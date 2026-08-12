@@ -1,0 +1,17 @@
+{
+  "name": "@ardp/ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.tsx",
+  "types": "./src/index.tsx",
+  "exports": { ".": "./src/index.tsx" },
+  "scripts": {
+    "build": "echo \"ui: 소스 그대로 소비된다\"",
+    "lint": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "echo \"ui: 시각 요소는 앱 테스트에서 함께 본다\""
+  },
+  "peerDependencies": { "react": "^19" },
+  "devDependencies": { "@types/react": "^19", "typescript": "^5.6.3" }
+}

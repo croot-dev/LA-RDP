@@ -1,0 +1,77 @@
+# ══════════════════════════════════════════════════════════════════════
+# ardp-starter — spring-boot-starter-* 에 해당하는 «메타 패키지»
+# ══════════════════════════════════════════════════════════════════════
+# 코드가 없다. 기본 조합을 한 번에 끌어오는 의존성 묶음일 뿐이다.
+#
+#   uv add ardp-starter                    → 기본 구성 (pgvector · onnx · inprocess)
+#   uv add ardp-starter[milvus,k8s]        → 벡터는 Milvus, 실행은 K8s Job
+#
+# 고객사마다 다른 조합은 «별도 starter» 로 만든다 — ardp-starter-<고객> .
+# 그러면 조합 자체가 버전 관리되고, 무엇을 설치했는지 나중에 추적할 수 있다.
+# ══════════════════════════════════════════════════════════════════════
+
+[project]
+name = "ardp-starter"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "ardp-core",
+    "ardp-autoconfigure",
+    "ardp-connector",
+    "ardp-extractor",
+    "ardp-domain-agent",
+    "ardp-llm",
+    "ardp-governance",
+    "ardp-packager",
+    "ardp-runner",
+    "ardp-store-relational",
+    "ardp-store-vector",
+    "ardp-store-graph",
+    "ardp-store-object",
+]
+
+# 기본이 아닌 구현은 여기서 켠다. 안 켜면 그 라이브러리는 설치되지 않는다.
+[project.optional-dependencies]
+# 인프라 없이 도는 기본 조합. 추가 라이브러리가 없다는 것이 이 조합의 요점이다.
+local = [
+    "ardp-connector[local]",
+    "ardp-extractor[local]",
+    "ardp-domain-agent[local]",
+    "ardp-llm[local]",
+    "ardp-governance[bundle]",
+    "ardp-packager[bundle]",
+    "ardp-runner[inprocess]",
+    "ardp-store-relational[sqlite]",
+    "ardp-store-vector[sqlite]",
+    "ardp-store-graph[sqlite]",
+    "ardp-store-object[filesystem]",
+]
+pgvector = ["ardp-store-vector[pgvector]"]
+milvus   = ["ardp-store-vector[milvus]"]
+qdrant   = ["ardp-store-vector[qdrant]"]
+typedb   = ["ardp-store-graph[typedb]"]
+onnx     = ["ardp-extractor[onnx]"]
+k8s      = ["ardp-runner[k8s]"]
+dlt      = ["ardp-connector[dlt]"]
+
+[tool.uv.sources]
+ardp-core = { workspace = true }
+ardp-autoconfigure = { workspace = true }
+ardp-connector = { workspace = true }
+ardp-extractor = { workspace = true }
+ardp-domain-agent = { workspace = true }
+ardp-llm = { workspace = true }
+ardp-governance = { workspace = true }
+ardp-packager = { workspace = true }
+ardp-runner = { workspace = true }
+ardp-store-relational = { workspace = true }
+ardp-store-vector = { workspace = true }
+ardp-store-graph = { workspace = true }
+ardp-store-object = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+bypass-selection = true

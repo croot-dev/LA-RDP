@@ -1,0 +1,28 @@
+# compose — infra/compose 가 올려준 것을 그대로 본다. `make infra-up` 이 선행한다.
+#
+# 로컬과 다른 것은 «어떤 구현을 고르는가»뿐이다. 코드는 한 줄도 다르지 않다.
+# 그 점을 확인하려면 두 프로파일로 make doctor 를 각각 실행해 비교한다.
+
+# ⚠ 이 조합은 «아직 전부 뜨지 않는다». postgres·pgvector 어댑터가 스캐폴드다.
+#   지금 실제로 쓸 수 있는 것은 오브젝트 스토리지(SeaweedFS)와 collector 다.
+#
+#   make infra-up
+#   ARDP_STORES__OBJECT__BINDING=s3 \
+#   ARDP_STORES__OBJECT__ENDPOINT_URL=http://localhost:8333 \
+#   ARDP_OBSERVABILITY__ENABLED=true make run
+#
+#   → 산출물은 filer UI(localhost:8888), 트레이스는 zPages(localhost:55679) 에서 본다.
+app: { profile: compose }
+
+components:
+  llm:    { binding: openai, base_url: "http://localhost:11434/v1", model: "qwen3:8b" }
+  runner: { binding: inprocess }
+
+stores:
+  relational: { binding: postgres, host: localhost, port: 5432, user: ardp_app, database: ardp }
+  vector:     { binding: pgvector, dimension: 384 }
+  graph:      { binding: postgres }
+  object:     { binding: s3, endpoint_url: "http://localhost:8333", bucket: ardp }
+
+# infra/compose 의 otel-collector 로 보낸다.
+observability: { enabled: true, endpoint: "localhost:4317" }

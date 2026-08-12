@@ -1,0 +1,22 @@
+# 로컬 — 실행도 스토리지도 한 대 안에서.
+storage:
+  postgres:
+    postgres_db:
+      username: ardp_engine
+      password:
+        env: ARDP_ENGINE_DB_PASSWORD
+      hostname: localhost
+      db_name: ardp
+      port: 5432
+      params:
+        options: "-c search_path=ardp_meta"
+
+run_launcher:
+  module: dagster.core.launcher
+  class: DefaultRunLauncher
+
+# 풀 상한은 config/ 가 «값»을 갖고, 자산이 pool= 로 «이름»을 선언한다.
+# 여기서는 전역 동시 실행 수만 막는다.
+concurrency:
+  runs:
+    max_concurrent_runs: 2

@@ -1,0 +1,48 @@
+# 기본 거버넌스 번들 — «판정 규칙»이지 코드가 아니다.
+#
+# 규칙 하나가 곧 DataPack governance 구획의 한 줄이 된다. rule_id 와 rationale 이
+# 필수인 이유: 판정만 남기면 「왜 이렇게 됐어?」에 나중에 답할 수 없다.
+#
+# 고객은 이 파일을 «덮을 수 있다» (governance 는 열린 항목). 다만 분류 등급 자체는
+# manifest.yaml 의 security 에 고정되어 있어 새 등급을 만들 수는 없다.
+
+version: "1.0"
+default:
+  classification: internal
+  action: allow
+  rule_id: default.allow
+  rationale: 어떤 규칙에도 걸리지 않았다 — 기본 등급으로 통과
+
+rules:
+  - id: pii.resident_registration
+    when:
+      matches: '\d{6}[-\s]?[1-4]\d{6}'
+    classification: restricted
+    action: redact
+    rationale: 주민등록번호 형태가 검출되었다
+
+  - id: pii.email
+    when:
+      matches: '[\w.+-]+@[\w-]+\.[\w.]+'
+    classification: confidential
+    action: redact
+    rationale: 이메일 주소가 검출되었다
+
+  - id: secret.credential
+    when:
+      any_of: ["password", "passwd", "api_key", "secret_key", "private_key"]
+    classification: restricted
+    action: deny
+    rationale: 자격증명으로 보이는 토큰이 포함되어 있다
+
+  - id: marking.confidential
+    when:
+      any_of: ["대외비", "confidential", "내부한정"]
+    classification: confidential
+    action: allow
+    rationale: 문서에 대외비 표기가 있다
+
+usage:
+  allowed_purposes: [search, rag, analytics]
+  redistribution: false
+  retention_days: 365

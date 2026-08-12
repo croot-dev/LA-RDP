@@ -1,0 +1,31 @@
+# OTel Collector — **백엔드 교체가 여기서 끝난다.**
+#
+# 앱은 OTLP 로만 말한다. Jaeger 를 쓰든 Tempo 를 쓰든 Datadog 을 쓰든
+# 바뀌는 것은 이 파일의 exporters 뿐이고 애플리케이션 코드는 그대로다.
+# registry.yaml 이 TelemetryPort 를 «포트가 아니다»라고 한 근거가 이것이다.
+
+receivers:
+  otlp:
+    protocols:
+      grpc: { endpoint: 0.0.0.0:4317 }
+      http: { endpoint: 0.0.0.0:4318 }
+
+processors:
+  batch: {}
+  # 산출물 URI 에 자격증명이 섞여 들어오는 사고를 막는다.
+  attributes/redact:
+    actions:
+      - { key: ardp.artifact.uri, action: hash }
+
+extensions:
+  # http://localhost:55679/debug/tracez — 수집이 «실제로» 되는지 눈으로 본다.
+  zpages: { endpoint: 0.0.0.0:55679 }
+
+exporters:
+  debug: { verbosity: normal }
+
+service:
+  extensions: [zpages]
+  pipelines:
+    traces:  { receivers: [otlp], processors: [batch], exporters: [debug] }
+    metrics: { receivers: [otlp], processors: [batch], exporters: [debug] }

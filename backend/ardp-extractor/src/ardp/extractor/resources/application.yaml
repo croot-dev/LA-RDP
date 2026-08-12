@@ -1,0 +1,18 @@
+# ardp-extractor 모듈 기본값 — Spring Boot 의 src/main/resources/application.yml 에 해당한다.
+#
+# 이 파일은 «모듈이 소유»한다. 모듈을 떼어내면 같이 사라지고, 붙이면 같이 따라온다.
+# 상위 config/application.yaml 이 이것을 덮고, 프로파일 파일이 그것을 덮고,
+# 환경변수 ARDP_COMPONENTS__EXTRACTOR__* 가 최종적으로 덮는다.
+#
+# 임베딩 계약은 여기 «선언 메타데이터»로 표면에 남는다 — 감추면 호환성 검증이 성립하지 않는다.
+# 이 값이 바뀌면 기존 벡터는 무효다. 그래서 환경별로 다르게 두지 않는다.
+
+components:
+  extractor:
+    binding: local
+    chunk_chars: 1200
+    chunk_overlap: 120
+    embedding:
+      dimension: 384
+      normalization: l2
+      distance_metric: cosine

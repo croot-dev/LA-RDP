@@ -1,0 +1,122 @@
+# ══════════════════════════════════════════════════════════════════════
+# ARDP — 부모 프로젝트 (Maven parent POM 에 해당)
+# ══════════════════════════════════════════════════════════════════════
+# 여기는 «조립 규칙»만 있다. 코드는 backend/ardp-* 각 모듈에만 있다.
+#   · <modules>            → [tool.uv.workspace] members
+#   · <dependencyManagement> → [tool.uv] constraint-dependencies (BOM)
+#   · <properties>         → [tool.ardp] 아래 공통 값
+# ══════════════════════════════════════════════════════════════════════
+
+[project]
+name = "ardp"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "ardp-starter",     # 구현 조합 한 벌
+    "ardp-app-api",     # REST 표면
+    "ardp-app-cli",     # ardp-engine 진입점
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.8", "httpx>=0.27", "jsonschema>=4.23", "moto[s3]>=5.0"]
+# 관측 계측을 «테스트로» 확인하려면 SDK 의 InMemorySpanExporter 가 필요하다.
+
+# 네이티브 아티팩트 빌드 전용. 런타임 의존성이 «아니다» — 최종 이미지에 들어가지 않는다.
+nuitka = ["nuitka>=2.5", "ordered-set>=4.1", "zstandard>=0.23"]
+
+# 오케스트레이터 이미지 전용. 엔진 바이너리는 이것을 «몰라야» 한다 (규칙 3).
+orchestrator = [
+    "ardp-app-orchestrator",
+    "dagster>=1.9",
+    "dagster-k8s>=0.25",
+    "dagster-webserver>=1.9",
+]
+
+# 구현 조합 — 고객사별로 여기서 고른다. 안 고른 구현은 바이너리에 «없다».
+local    = ["ardp-starter[local]"]
+s3       = ["ardp-store-object[s3]"]
+# 관측 — SDK 와 exporter 는 «인프라»다. core 는 API 만 안다.
+otel     = [
+    "opentelemetry-sdk>=1.29",
+    "opentelemetry-exporter-otlp-proto-grpc>=1.29",
+    "opentelemetry-exporter-otlp-proto-http>=1.29",
+    "opentelemetry-instrumentation-logging>=0.50b0",
+    "opentelemetry-instrumentation-fastapi>=0.50b0",
+]
+pgvector = ["ardp-store-vector[pgvector]"]
+milvus   = ["ardp-store-vector[milvus]"]
+qdrant   = ["ardp-store-vector[qdrant]"]
+typedb   = ["ardp-store-graph[typedb]"]
+onnx     = ["ardp-extractor[onnx]"]
+k8s      = ["ardp-runner[k8s]"]
+dlt      = ["ardp-connector[dlt]"]
+
+[tool.uv.workspace]
+members = [
+    "backend/ardp-connector",
+    "backend/ardp-extractor",
+    "backend/ardp-domain-agent",
+    "backend/ardp-llm",
+    "backend/ardp-governance",
+    "backend/ardp-packager",
+    "backend/ardp-runner",
+    "backend/ardp-store-relational",
+    "backend/ardp-store-vector",
+    "backend/ardp-store-graph",
+    "backend/ardp-store-object",
+    "backend/ardp-core",
+    "backend/ardp-autoconfigure",
+    "backend/ardp-starter",
+    "backend/ardp-app-api",
+    "backend/ardp-app-orchestrator",
+    "backend/ardp-app-cli",
+]
+
+# ── dependencyManagement — 버전은 «여기서만» 고정한다 ─────────────────
+# 각 모듈의 pyproject 는 «무엇을 쓰는지»만 적고 «몇 버전인지»는 적지 않는다.
+# 버전이 모듈마다 흩어지면 고객사 이식 때 충돌을 추적할 수 없다.
+[tool.uv]
+constraint-dependencies = [
+    "pydantic>=2.9,<3",
+    "pydantic-settings>=2.6,<3",
+    "pyyaml>=6,<7",
+    "httpx>=0.27,<1",
+    "psycopg[binary]>=3.2,<4",
+    "boto3>=1.35,<2",
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.32,<1",
+    "jsonschema>=4.23,<5",
+    "opentelemetry-api>=1.29,<2",
+    "opentelemetry-sdk>=1.29,<2",
+]
+
+[tool.uv.sources]
+ardp-starter = { workspace = true }
+ardp-app-api = { workspace = true }
+ardp-app-cli = { workspace = true }
+ardp-app-orchestrator = { workspace = true }
+ardp-store-vector = { workspace = true }
+ardp-store-graph = { workspace = true }
+ardp-extractor = { workspace = true }
+ardp-runner = { workspace = true }
+ardp-connector = { workspace = true }
+ardp-store-object = { workspace = true }
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# FastAPI 의 Depends 는 «인자 기본값에 두는 것»이 설계다. 모듈 전역 싱글턴으로
+# 옮기면 앱마다 다른 컨텍스트를 주입할 수 없게 된다 (테스트가 그것을 쓴다).
+"backend/ardp-app-api/**" = ["B008"]
+
+# `tests` 를 패키지로 취급한다. test_03 이 test_01 의 헬퍼를 재사용하므로
+# 리포 루트가 sys.path 에 있어야 한다 — 없으면 collection 단계에서 깨진다.
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+filterwarnings = ["ignore::DeprecationWarning"]

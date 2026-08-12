@@ -1,0 +1,12 @@
+# ardp-governance 모듈 기본값 — Spring Boot 의 src/main/resources/application.yml 에 해당한다.
+#
+# 이 파일은 «모듈이 소유»한다. 모듈을 떼어내면 같이 사라지고, 붙이면 같이 따라온다.
+# 환경변수 ARDP_COMPONENTS__GOVERNANCE__* 가 최종적으로 덮는다.
+#
+# strict: 정책 번들이 비어 있으면 부팅을 막는다. 규칙 없는 거버넌스는
+# «전부 통과»와 같고, 그것은 판정이 아니다.
+
+components:
+  governance:
+    binding: bundle
+    strict: true

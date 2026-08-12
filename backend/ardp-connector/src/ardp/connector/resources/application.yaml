@@ -1,0 +1,13 @@
+# ardp-connector 모듈 기본값 — Spring Boot 의 src/main/resources/application.yml 에 해당한다.
+#
+# 이 파일은 «모듈이 소유»한다. 모듈을 떼어내면 같이 사라지고, 붙이면 같이 따라온다.
+# 상위 config/application.yaml 이 이것을 덮고, 프로파일 파일이 그것을 덮고,
+# 환경변수 ARDP_COMPONENTS__CONNECTOR__* 가 최종적으로 덮는다.
+#
+# root 아래 «하위 폴더 하나가 원천 하나»로 보인다. 파티션의 원천 축과 같은 단위다.
+
+components:
+  connector:
+    binding: local
+    root: seed
+    max_bytes: 8388608

@@ -1,0 +1,15 @@
+# 로컬 — **아무것도 띄우지 않고 파이프라인이 끝까지 돈다.**
+#
+#     make run      seed/ 의 문서가 AIReadyDataPack 까지 간다
+#     make doctor   지금 어떤 구현이 조립됐는지 한 화면
+#
+# 모듈 기본값이 이미 «인프라 없는 조합»이므로 여기서 덮을 것이 거의 없다.
+# 그것이 의도다 — 기본 경로에 마찰이 있으면 vertical slice 가 죽는다.
+#
+# 인프라를 붙여 보려면 profile=compose 를 쓴다 (infra-up 이 필요하다).
+
+app: { profile: local }
+
+# 로컬은 기본으로 끈다 — collector 가 없는데 켜면 exporter 가 재시도만 한다.
+# 스팬을 눈으로 보려면:  ARDP_OBSERVABILITY__ENABLED=true ARDP_OBSERVABILITY__CONSOLE=true make run
+observability: { enabled: false }

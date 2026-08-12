@@ -1,0 +1,24 @@
+# 스키마 마이그레이션. 배포 «전»에 돌고, 실패하면 배포가 멈춘다.
+# Python(ardp 스키마)과 Drizzle(ardp_ui 스키마)은 «따로» 돈다 — 소유자가 다르기 때문이다.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ardp-migrate
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-5"
+spec:
+  backoffLimit: 1
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: platform
+          image: ardp/engine@sha256:REPLACE_ME
+          command: ["ardp-engine", "migrate"]
+          env: [{ name: ARDP_PROFILE, value: dev }]
+          envFrom: [{ secretRef: { name: ardp-secrets } }]
+        - name: ui
+          image: ardp/web@sha256:REPLACE_ME
+          command: ["pnpm", "db:migrate"]
+          envFrom: [{ secretRef: { name: ardp-bff-secrets } }]

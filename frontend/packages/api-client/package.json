@@ -1,0 +1,16 @@
+{
+  "name": "@ardp/api-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "build": "echo \"api-client: 소스 그대로 소비된다 (생성물 + 얇은 래퍼)\"",
+    "lint": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "echo \"api-client: 검증 대상은 생성물이다 — codegen 드리프트 검사가 CI 에 있다\""
+  },
+  "devDependencies": { "typescript": "^5.6.3" }
+}

@@ -1,0 +1,9 @@
+global: { profile: dev }
+web:          { replicaCount: 1, image: { repository: ardp/web,          digest: "" } }
+api:          { replicaCount: 1, image: { repository: ardp/api,          digest: "" } }
+orchestrator: { replicaCount: 1, image: { repository: ardp/orchestrator, digest: "" } }
+config: { profile: dev, mountPath: /app/config }
+jobs:
+  pipeline: { enabled: true, resources: { requests: { cpu: "1", memory: 2Gi } } }
+  models:   { enabled: true, pvcSize: 10Gi }
+ingress: { enabled: true, className: nginx, host: ardp.dev.internal }

@@ -1,0 +1,19 @@
+# 임베딩 모델 내려받기. PVC 에 받아두면 파이프라인 Job 들이 공유한다.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ardp-fetch-models
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: fetch
+          image: ardp/engine@sha256:REPLACE_ME
+          command: ["ardp-engine", "fetch-models"]
+          env: [{ name: ARDP_PROFILE, value: dev }]
+          volumeMounts: [{ name: models, mountPath: /app/models }]
+      volumes:
+        - name: models
+          persistentVolumeClaim: { claimName: ardp-models }

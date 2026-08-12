@@ -1,0 +1,45 @@
+# 고객 오버레이 예시 — `customer/<이름>/overlay.yaml`
+#
+# 활성화: config 의 `app.customer` 를 폴더 이름으로 둔다.
+#         (환경변수로는 ARDP_APP__CUSTOMER=_example)
+#
+# 여기 있는 항목이 «덮을 수 있는 전부»다. envelope · embedding · api · storage ·
+# security · lineage · provenance 를 적으면 부팅이 실패한다. 경고가 아니다 —
+# 그 항목들이 고객마다 달라지는 순간 DataPack 이 서로 다른 물건이 되기 때문이다.
+#
+# 검증: product/schemas/customer-overlay.schema.json
+#       ardp/autoconfigure/product.py:assert_overlay_is_allowed
+
+ui:
+  theme:
+    brand: 예시고객
+    primary: "#0f172a"
+    accent: "#e11d48"
+  navigation:
+    - { id: overview, label: 대시보드, path: / }
+    - { id: datapacks, label: 산출물, path: /datapacks }
+    - { id: lineage, label: 이력, path: /lineage }
+
+terms:
+  document: 도면
+  datapack: 납품셋
+  source: 수집처
+
+taxonomy:
+  root: example.engineering
+  nodes:
+    - { id: drawing, label: 도면 }
+    - { id: spec, label: 시방서 }
+    - { id: report, label: 검토보고서 }
+
+sources:
+  vault:
+    kind: local
+    label: 설계 아카이브
+
+prompts:
+  semantic_version: "1-example"
+
+features:
+  customer_branding: true
+  governance_review: false

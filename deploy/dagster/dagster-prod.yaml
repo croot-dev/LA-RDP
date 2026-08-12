@@ -1,0 +1,48 @@
+# 운영 — 각 단계가 «별도 K8s Job» 으로 뜬다.
+#
+# 그 Job 이 띄우는 것은 ardp-engine 네이티브 바이너리다.
+# 이 파일은 «어떻게 띄울지»만 알고, «무엇을 하는지»는 모른다.
+storage:
+  postgres:
+    postgres_db:
+      username: ardp_engine
+      password:
+        env: ARDP_ENGINE_DB_PASSWORD
+      hostname:
+        env: ARDP_ENGINE_DB_HOST
+      db_name: ardp
+      port: 5432
+      params:
+        options: "-c search_path=ardp_meta"
+
+run_launcher:
+  module: dagster_k8s
+  class: K8sRunLauncher
+  config:
+    job_namespace:
+      env: ARDP_RUNNER__NAMESPACE
+    service_account_name: ardp-engine
+    image_pull_policy: IfNotPresent
+    # 태그가 아니라 digest. 검증한 것과 뜬 것이 같다는 보장은 이것뿐이다.
+    job_image:
+      env: ARDP_ENGINE_IMAGE_DIGEST
+    env_config_maps: [ardp-config]
+    env_secrets: [ardp-secrets]
+
+# executor — op 하나에 파드 하나.
+# run_launcher 가 «런 파드»를 띄우고, 그 안에서 executor 가 «op 파드»를 띄운다.
+# 임베딩만 큰 파드를 요구하고 파싱은 작게 가는 것이 여기서 실현된다.
+execution:
+  config:
+    k8s:
+      job_namespace:
+        env: ARDP_RUNNER__NAMESPACE
+      image_pull_policy: IfNotPresent
+
+concurrency:
+  runs:
+    max_concurrent_runs: 8
+
+retention:
+  schedule: { purge_after_days: 30 }
+  sensor: { purge_after_days: 7 }

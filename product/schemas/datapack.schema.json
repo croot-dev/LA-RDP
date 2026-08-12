@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ardp.dev/schemas/datapack/1",
+  "title": "AIReadyDataPack manifest",
+  "description": "팩의 봉인. 이 스키마는 고정 항목이며 고객 오버레이가 덮을 수 없다.",
+  "type": "object",
+  "required": [
+    "pack_id",
+    "product",
+    "product_version",
+    "run_id",
+    "created_at",
+    "sections",
+    "provenance",
+    "lineage",
+    "execution"
+  ],
+  "properties": {
+    "pack_id": { "type": "string", "minLength": 1 },
+    "product": { "type": "string" },
+    "product_version": { "type": "string" },
+    "customer": { "type": "string" },
+    "run_id": { "type": "string" },
+    "partition": { "type": ["string", "null"] },
+    "created_at": { "type": "string" },
+    "schema_version": { "type": "string" },
+    "embedding": {
+      "type": "object",
+      "required": ["dimension", "normalization"],
+      "properties": {
+        "dimension": { "type": "integer", "minimum": 1 },
+        "normalization": { "type": "string" },
+        "distance_metric": { "type": "string" }
+      }
+    },
+    "sections": {
+      "description": "구획명 → digest. 팩을 받은 쪽이 혼자 무결성을 확인할 수 있다.",
+      "type": "object",
+      "additionalProperties": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+    },
+    "provenance": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source_id", "source_uri", "source_hash", "collected_at", "producer"],
+        "properties": {
+          "source_id": { "type": "string" },
+          "source_uri": { "type": "string" },
+          "source_hash": { "type": "string" },
+          "collected_at": { "type": "string" },
+          "producer": { "type": "string" }
+        }
+      }
+    },
+    "lineage": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["operation_id", "step", "input_digests", "output_digests"],
+        "properties": {
+          "operation_id": { "type": "string" },
+          "step": { "type": "string" },
+          "input_digests": { "type": "array", "items": { "type": "string" } },
+          "output_digests": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "execution": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["operation_id", "step", "operation_version", "engine_digest"],
+        "properties": {
+          "operation_id": { "type": "string" },
+          "step": { "type": "string" },
+          "operation_version": { "type": "string" },
+          "engine_digest": { "type": "string" },
+          "model_version": { "type": ["string", "null"] },
+          "prompt_version": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "governance": {
+      "type": ["object", "null"],
+      "required": ["classification", "policy_version"],
+      "properties": {
+        "classification": {
+          "type": "string",
+          "enum": ["public", "internal", "confidential", "restricted"]
+        },
+        "policy_version": { "type": "string" }
+      }
+    },
+    "semantic": { "type": ["object", "null"] },
+    "artifacts": { "type": "array" }
+  }
+}

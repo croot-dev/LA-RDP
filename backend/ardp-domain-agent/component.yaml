@@ -1,0 +1,21 @@
+# ardp-domain-agent — 모듈 기술서
+#
+# 이 파일이 «이 모듈에 대한 단일 진실»이다.
+#   · 어떤 포트를 구현하는가
+#   · 어떤 구현들이 있고 각각 무슨 extra 를 요구하는가
+#   · 기본값은 어디에 있는가 (src/ardp/domain_agent/resources/application.yaml)
+#
+# Spring Boot 의 spring-configuration-metadata.json 에 해당한다.
+
+artifact: ardp-domain-agent
+package: ardp.domain_agent
+port: DomainAgentPort
+config_prefix: components.domain_agent
+
+implementations:
+  local:
+    extra: local
+    provides: DomainAgentPort
+  pydanticai:
+    extra: pydanticai
+    provides: DomainAgentPort

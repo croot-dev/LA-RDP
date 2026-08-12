@@ -1,0 +1,13 @@
+# ardp-domain-agent 모듈 기본값 — Spring Boot 의 src/main/resources/application.yml 에 해당한다.
+#
+# 이 파일은 «모듈이 소유»한다. 모듈을 떼어내면 같이 사라지고, 붙이면 같이 따라온다.
+# 환경변수 ARDP_COMPONENTS__DOMAIN_AGENT__* 가 최종적으로 덮는다.
+#
+# prompt_version 은 반드시 남는다 — DataPack execution 구획에 실려
+# 「어떤 프롬프트가 이 결과를 만들었나」에 답한다.
+
+components:
+  domain_agent:
+    binding: local
+    prompt_version: "1"
+    min_cooccurrence: 1

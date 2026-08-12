@@ -1,0 +1,32 @@
+# 파이프라인 1회 실행 Job.
+#
+# 컨테이너가 아는 것은 ARDP_PROFILE 하나뿐이다.
+# 나머지는 ConfigMap(config/) 과 Secret 이 준다 — 코드에 아무것도 굽지 않는다.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ardp-pipeline-run
+  labels: { app.kubernetes.io/name: ardp, ardp.io/kind: pipeline }
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: runner
+          image: ardp/engine@sha256:REPLACE_ME
+          command: ["ardp-engine", "run"]
+          env:
+            - name: ARDP_PROFILE
+              value: dev
+          envFrom:
+            - secretRef: { name: ardp-secrets }
+          volumeMounts:
+            - { name: config, mountPath: /app/config, readOnly: true }
+          resources:
+            requests: { cpu: "1", memory: 2Gi }
+            limits:   { cpu: "4", memory: 8Gi }
+      volumes:
+        - name: config
+          configMap: { name: ardp-config }

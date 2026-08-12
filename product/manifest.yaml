@@ -1,0 +1,92 @@
+# ══════════════════════════════════════════════════════════════════════
+# ARDP 제품 정의 — 고객 오버레이가 하나도 없어도 이것만으로 완전히 동작한다.
+# ══════════════════════════════════════════════════════════════════════
+# 여기 있는 것은 «코드가 아니라 데이터»다. 제품 정의를 바꾸는 데 재배포가
+# 필요하다면 그것은 코드로 새어 나간 것이다.
+#
+# 항목이 두 부류로 나뉜다. 이 구분이 이 파일의 핵심이다.
+#
+#   고정  envelope · embedding · api · storage · security · lineage · provenance
+#         → 고객이 덮으면 «부팅 실패». 경고가 아니다.
+#   열림  ui · terms · taxonomy · sources · prompts · features · governance
+#         → customer/<이름>/overlay.yaml 이 덮는다
+#
+# 집행: ardp/autoconfigure/product.py:assert_overlay_is_allowed
+#       tests/architecture/test_10_product_overlay.py
+# ══════════════════════════════════════════════════════════════════════
+
+name: ardp
+version: "1.0"
+schema_version: "1"
+
+# ── 고정 ─────────────────────────────────────────────────────────────
+# AI Ready DataPack 의 봉투. 이것이 고객마다 다르면 «AI 가 안심하고 소비하는
+# 데이터»라는 주장 자체가 성립하지 않는다.
+envelope:
+  format: ardp-datapack
+  version: "1"
+  sections:
+    - data
+    - semantic
+    - governance
+    - provenance
+    - lineage
+    - execution
+  manifest: manifest.json
+
+# 임베딩 호환성. 이 값이 바뀌면 기존 벡터는 전부 무효다.
+embedding:
+  dimension: 384
+  normalization: l2
+  distance_metric: cosine
+
+lineage:
+  required: true
+  edge: [operation_id, step, input_digests, output_digests]
+
+provenance:
+  required: true
+  fields: [source_id, source_uri, source_hash, collected_at, producer]
+
+api:
+  version: v1
+  base_path: /api/v1
+
+storage:
+  artifact_layout: "runs/{run_id}/{partition}/{step}/{kind}.jsonl"
+  manifest_name: manifest.json
+
+security:
+  classifications: [public, internal, confidential, restricted]
+  default_classification: internal
+  redact_on: [confidential, restricted]
+
+# ── 열림 ─────────────────────────────────────────────────────────────
+terms:
+  document: 문서
+  chunk: 청크
+  datapack: 데이터팩
+  source: 원천
+
+taxonomy:
+  root: ardp.default
+  nodes:
+    - { id: spec, label: 사양 }
+    - { id: report, label: 보고서 }
+    - { id: manual, label: 매뉴얼 }
+    - { id: other, label: 기타 }
+
+sources:
+  default:
+    kind: local
+    label: 로컬 파일
+
+prompts:
+  semantic_version: "1"
+  relation_version: "1"
+
+features:
+  lineage_explorer: true
+  governance_review: true
+  vector_search: true
+  customer_branding: false

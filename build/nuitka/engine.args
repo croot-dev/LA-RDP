@@ -1,0 +1,29 @@
+# ardp-engine — Nuitka 인자 목록 (@build/nuitka/engine.args 로 넘긴다)
+#
+# 손으로 명령줄을 길게 적지 않는다. 인자가 코드리뷰 대상이 되어야
+# "누가 언제 --include 를 뺐는지"를 추적할 수 있다.
+
+--mode=standalone
+--output-dir=dist
+--output-filename=ardp-engine
+--assume-yes-for-downloads
+--company-name=ARDP
+--product-name=ardp-engine
+
+# ── 반드시 «명시적으로» 끌고 들어가야 하는 것 ────────────────────────
+# AOT 레지스트리가 정적 import 를 만들어 주지만, 리소스(application.yaml)는
+# import 가 아니라 데이터 파일이므로 별도로 지정한다.
+--include-package=ardp
+--include-package-data=ardp
+
+# 조건부로 켜지는 구현들. extra 를 켰다면 여기도 함께 늘린다.
+--include-package=yaml
+--include-package=pydantic
+--include-package=fastapi
+
+# ── 확실히 제외하는 것 ───────────────────────────────────────────────
+# 오케스트레이터는 별도 이미지다. 엔진 바이너리는 이것을 몰라야 한다.
+--nofollow-import-to=dagster
+--nofollow-import-to=pytest
+
+backend/ardp-app-cli/src/ardp/app/cli/main.py

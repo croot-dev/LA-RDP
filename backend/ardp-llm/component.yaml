@@ -1,0 +1,21 @@
+# ardp-llm — 모듈 기술서
+#
+# 이 파일이 «이 모듈에 대한 단일 진실»이다.
+#   · 어떤 포트를 구현하는가
+#   · 어떤 구현들이 있고 각각 무슨 extra 를 요구하는가
+#   · 기본값은 어디에 있는가 (src/ardp/llm/resources/application.yaml)
+#
+# Spring Boot 의 spring-configuration-metadata.json 에 해당한다.
+
+artifact: ardp-llm
+package: ardp.llm
+port: LLMPort
+config_prefix: components.llm
+
+implementations:
+  local:
+    extra: local
+    provides: LLMPort
+  openai:
+    extra: openai
+    provides: LLMPort

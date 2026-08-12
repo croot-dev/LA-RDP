@@ -1,0 +1,25 @@
+# 기본 화면 구성. 고객 오버레이가 이것을 덮는다 (ui 는 열린 항목).
+#
+# 화면 «구성»은 데이터이고 화면 «코드»는 frontend/ 에 있다. 메뉴 하나 바꾸려고
+# Next.js 를 다시 빌드해야 한다면 이 파일이 제 역할을 못 하는 것이다.
+
+theme:
+  brand: ARDP
+  primary: "#1f2937"
+  accent: "#2563eb"
+  logo: null
+
+navigation:
+  - { id: overview, label: 개요, path: / }
+  - { id: sources, label: 원천, path: /sources }
+  - { id: datapacks, label: 데이터팩, path: /datapacks }
+  - { id: lineage, label: 계보, path: /lineage }
+  - { id: governance, label: 거버넌스, path: /governance }
+
+tables:
+  datapacks:
+    columns: [created_at, run_id, partition, record_count, classification]
+    page_size: 25
+
+empty_states:
+  datapacks: 아직 생성된 데이터팩이 없다. 수집을 먼저 실행한다.
