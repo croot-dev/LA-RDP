@@ -17,15 +17,23 @@ import ast
 import re
 from pathlib import Path
 
+from tests.architecture.test_01_boundary import python_sources
+
 REPO = Path(__file__).resolve().parents[2]
 ORCHESTRATOR = REPO / "backend" / "ardp-app-orchestrator"
 BACKEND = REPO / "backend"
 
 #: 오케스트레이터 이미지에 들어오면 «안 되는» 것.
 FORBIDDEN_PREFIXES = ("ardp.core.pipeline",)
+
+#: 컴포넌트 목록의 출처는 `pyproject.toml` 이다. 예전에는 `component.yaml` 이었는데
+#: ADR 0004 로 그 파일들이 전부 사라져 **이 집합이 빈 채로 통과하고 있었다** —
+#: 즉 「오케스트레이터가 컴포넌트를 import 하지 않는다」를 아무도 검사하지 않았다.
 COMPONENT_PACKAGES = {
     f"ardp.{p.parent.name.removeprefix('ardp-').replace('-', '.')}"
-    for p in BACKEND.glob("ardp-*/component.yaml")
+    for p in BACKEND.glob("ardp-*/pyproject.toml")
+    #: core 는 계약이므로 누구나 의존한다. 오케스트레이터 자신도 뺀다.
+    if p.parent.name not in ("ardp-core", "ardp-app-orchestrator")
 }
 
 #: 자산 하나의 본문 상한. 넘으면 로직이 새고 있다는 신호다.
@@ -47,7 +55,7 @@ ASSETS_DIR = ORCHESTRATOR / "src" / "ardp" / "app" / "orchestrator" / "assets"
 
 
 def sources():
-    yield from ORCHESTRATOR.rglob("*.py")
+    yield from python_sources(ORCHESTRATOR)
 
 
 def _assets_source() -> str:
@@ -67,6 +75,14 @@ def test_orchestrator_does_not_import_pipeline_logic() -> None:
         "오케스트레이터가 파이프라인 로직을 import 한다 — 컴파일하지 않은 이미지로 소스가 샌다.\n"
         "자산은 JobRunnerPort 를 통해 «실행을 요청»만 한다:\n" + "\n".join(offenders)
     )
+
+
+def test_the_component_list_is_not_empty() -> None:
+    """**빈 집합 위에서 통과하는 검사는 통과가 아니다.**
+
+    목록의 출처(`component.yaml`)가 사라진 뒤로 아래 검사가 오래 공회전했다.
+    """
+    assert COMPONENT_PACKAGES, "컴포넌트를 찾지 못했다 — 목록의 출처를 확인한다"
 
 
 def test_orchestrator_does_not_import_component_implementations() -> None:

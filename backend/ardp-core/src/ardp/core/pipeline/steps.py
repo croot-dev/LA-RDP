@@ -19,12 +19,10 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 from typing import Any
 
 from ardp.core.contract.artifact import ArtifactKind
-from ardp.core.contract.codec import to_dict
 from ardp.core.contract.step import (
     OperationManifest,
     StepManifest,
@@ -170,16 +168,18 @@ def step_chunk(ctx: Any, request: StepRequest) -> StepManifest:
 
 
 def step_embed(ctx: Any, request: StepRequest) -> StepManifest:
-    """가장 비싼 단계. 벡터 저장소 반영까지 여기서 끝낸다."""
+    """가장 비싼 단계.
+
+    ── 벡터 저장소 반영이 여기 없는 이유 (ADR 0004) ──────────────────
+    저장소는 개발 서버의 기성 제품이고 우리는 접속만 한다. 임베딩을 «색인하는»
+    일은 그 제품의 일이며, 파이프라인이 낼 것은 아티팩트 하나다. 색인이 이
+    단계 안에 있으면 색인 실패가 수집 실패로 보이고, 재색인이 재실행이 된다.
+    """
     ex = StepExecution(ctx, request)
     extractor = ctx.get("extractor")
     chunks = ex.read(ArtifactKind.CHUNKS.value)
     embeddings = extractor.embed(chunks)
     ex.model_version = getattr(extractor, "model_version", extractor.name)
-
-    vector_store = ctx.get("vector")
-    _assert_embedding_contract(extractor, vector_store)
-    vector_store.upsert([to_dict(e) for e in embeddings])
 
     ref = ex.emit(
         ArtifactKind.EMBEDDINGS.value,
@@ -200,14 +200,13 @@ def step_analyze_semantics(ctx: Any, request: StepRequest) -> StepManifest:
 
 
 def step_analyze_relations(ctx: Any, request: StepRequest) -> StepManifest:
-    """관계. 그래프 저장소 반영까지 여기서 끝낸다."""
+    """관계. 그래프 저장소 반영은 하지 않는다 — `step_embed` 와 같은 이유다."""
     ex = StepExecution(ctx, request)
     agent = ctx.get("domain_agent")
     ex.model_version, ex.prompt_version = agent.model_version, agent.prompt_version
     relations = agent.analyze_relations(
         ex.read(ArtifactKind.CHUNKS.value), ex.read(ArtifactKind.SEMANTICS.value)
     )
-    ctx.get("graph").put_edges([to_dict(r) for r in relations])
     return ex.finish(ex.emit(ArtifactKind.RELATIONS.value, relations))
 
 
@@ -234,7 +233,9 @@ def step_package(ctx: Any, request: StepRequest) -> StepManifest:
     pack = packager.pack(
         {
             "request": request,
-            "product": ctx.product,
+            #: 제품 오버레이 계층은 ADR 0004 로 사라졌다. packager 는 이 값을
+            #: 전부 기본값과 함께 읽으므로 없으면 없는 대로 봉인된다.
+            "product": getattr(ctx, "product", None),
             "sections": {kind: ex.read_optional(kind) for kind in _PACK_SECTIONS},
             "operations": _operations_of(ex.store, request),
             "embedding": ctx.get("extractor").embedding_contract,
@@ -254,31 +255,17 @@ def step_package(ctx: Any, request: StepRequest) -> StepManifest:
 
 
 def step_publish(ctx: Any, request: StepRequest) -> StepManifest:
-    """Dataset Publisher — 팩을 «찾을 수 있게» 만든다."""
+    """Dataset Publisher — 팩을 «찾을 수 있게» 만든다.
+
+    ── 관계형 카탈로그 행이 여기 없는 이유 (ADR 0004) ────────────────
+    예전에는 목록 화면이 팩을 열지 않고도 등급을 말할 수 있게 카탈로그 행을
+    같이 썼다. 그 저장소 포트가 사라졌으므로 지금 남는 것은 발행 포인터뿐이다.
+    목록에 등급을 실어야 할 때는 **door 가 포인터를 읽어 채운다** — 파이프라인이
+    화면의 사정을 알기 시작하면 화면이 바뀔 때마다 파이프라인이 바뀐다.
+    """
     ex = StepExecution(ctx, request)
     ref = request.input_of(ArtifactKind.DATAPACK.value)
     uri = ctx.get("packager").publish(ref)
-
-    # 카탈로그 행에 등급을 «같이» 넣는다. 목록 화면이 팩을 열지 않고도
-    # 「이건 대외비」를 말할 수 있어야 하기 때문이다.
-    manifest = json.loads(ex.store.read_raw(ref).decode("utf-8"))["manifest"]
-    ctx.get("relational").put(
-        "datapack",
-        [
-            {
-                "run_id": request.run_id,
-                "partition": request.partition,
-                "pack_id": manifest.get("pack_id", ""),
-                "uri": uri,
-                "artifact_uri": ref.uri,
-                "digest": ref.digest,
-                "record_count": ref.record_count,
-                "classification": _governance(manifest).get("classification", "internal"),
-                "policy_version": _governance(manifest).get("policy_version", "0"),
-                "published_at": utc_now(),
-            }
-        ],
-    )
     return ex.finish(ref, message=uri)
 
 
@@ -292,10 +279,6 @@ _PACK_SECTIONS = (
 )
 
 
-def _governance(manifest: dict[str, Any]) -> dict[str, Any]:
-    return manifest.get("governance") or {}
-
-
 def _operations_of(store: ArtifactStore, request: StepRequest) -> list[OperationManifest]:
     """이 실행에서 이미 끝난 단계들의 연산 기록. **lineage 구획의 원재료.**"""
     found: list[OperationManifest] = []
@@ -306,19 +289,6 @@ def _operations_of(store: ArtifactStore, request: StepRequest) -> list[Operation
         if manifest and manifest.operation:
             found.append(manifest.operation)
     return found
-
-
-def _assert_embedding_contract(extractor: Any, vector_store: Any) -> None:
-    """차원이 어긋난 채로 upsert 하면 «조용히» 검색 품질만 나빠진다."""
-    if vector_store.dimension and vector_store.dimension != extractor.dimension:
-        raise EmbeddingContractViolation(
-            f"임베딩 계약 위반 — 추출기 {extractor.dimension} 차원, "
-            f"벡터 저장소 {vector_store.dimension} 차원. 기존 벡터는 무효다"
-        )
-
-
-class EmbeddingContractViolation(RuntimeError):
-    """선언된 임베딩 계약과 실제가 다르다."""
 
 
 #: StepName → 구현. **이 표가 없으면 단계 이름이 다시 흩어진다.**

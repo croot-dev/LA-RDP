@@ -8,9 +8,7 @@
     "lint": "pnpm -r lint",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
-    "codegen": "openapi-typescript ../contracts/openapi.json -o packages/api-client/src/schema.d.ts",
-    "db:generate": "pnpm --filter web drizzle-kit generate",
-    "db:migrate": "pnpm --filter web drizzle-kit migrate"
+    "codegen": "openapi-typescript ../contracts/openapi.json -o packages/api-client/src/schema.d.ts"
   },
   "devDependencies": {
     "openapi-typescript": "^7.4.4",

@@ -1,9 +1,0 @@
-# ardp-llm 모듈 기본값 — Spring Boot 의 src/main/resources/application.yml 에 해당한다.
-#
-# 이 파일은 «모듈이 소유»한다. 모듈을 떼어내면 같이 사라지고, 붙이면 같이 따라온다.
-# 환경변수 ARDP_COMPONENTS__LLM__* 가 최종적으로 덮는다.
-
-components:
-  llm:
-    binding: local
-    model: local-deterministic-1

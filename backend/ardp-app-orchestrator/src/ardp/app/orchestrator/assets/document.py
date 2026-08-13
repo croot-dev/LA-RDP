@@ -70,24 +70,13 @@ def ai_ready_dataset(context: AssetExecutionContext, ardp: ArdpResource, curated
     return ops._invoke(context, ardp, StepName.PUBLISH, curated_bundle)
 
 
-# ── 자산 체크 — «선언한 것»과 «실제»를 대조한다 ────────────────────────
-@dg.asset_check(asset=extracted_chunks, description="선언된 임베딩 계약 = 실제 산출")
-def embedding_contract_holds(ardp: ArdpResource) -> dg.AssetCheckResult:
-    """차원이 어긋난 벡터는 «조용히» 검색 품질만 떨어뜨린다. 시끄럽게 실패시킨다."""
-    declared = ardp.embedding_contract
-    actual = ardp.runner.last_report().get("embedding", {})
-    passed = bool(declared) and declared.get("dimension") == actual.get("dimension")
-    return dg.AssetCheckResult(
-        passed=passed, metadata={"declared": str(declared), "actual": str(actual)}
-    )
-
-
-@dg.asset_check(asset=ai_ready_dataset, description="우회된 포트 없이 만들어졌는가")
-def dataset_is_production_ready(ardp: ArdpResource) -> dg.AssetCheckResult:
-    """스캐폴드 어댑터가 섞인 팩을 «운영 준비됨»이라고 말하지 않기 위한 장치."""
-    report = ardp.runner.last_report()
-    bypassed = list(report.get("bypassed_ports", []))
-    return dg.AssetCheckResult(
-        passed=bool(report.get("production_ready")) and not bypassed,
-        metadata={"bypassed_ports": str(bypassed)},
-    )
+# ── 자산 체크 ─────────────────────────────────────────────────────────
+# 여기 둘이 있었다 — 「선언된 임베딩 계약 = 실제 산출」과 「우회된 포트 없이
+# 만들어졌는가」. 둘 다 `JobRunnerPort.last_report()` 가 주던 판정 자료에 기대고
+# 있었고, ADR 0004 로 그 포트와 자료가 함께 사라졌다.
+#
+# **되살리지 않고 지운다.** 언제나 실패하는 체크는 사람이 꺼 버리고, 꺼진 체크는
+# 근거가 생겼을 때 다시 켜지지 않는다. 담당 컴포넌트(외주 추출기)가 붙어
+# 응답에 임베딩 계약을 실어 주기 시작하면, 그때 «그 응답을 근거로» 되살린다.
+#
+# 그때까지 이 자리가 비어 있다는 사실 자체가 「무엇이 아직 검증되지 않는가」를 말한다.

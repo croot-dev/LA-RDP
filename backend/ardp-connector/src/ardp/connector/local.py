@@ -1,7 +1,7 @@
-"""connector.local — ConnectorPort 의 한 구현. **로컬 파일 트리에서 수집한다.**
+"""connector.local — **로컬 파일 트리에서 수집한다.**
 
-`autoconfigure` 가 이 모듈의 «유일한 공개 진입점»이다.
-Spring Boot 의 @Bean 메서드 하나에 해당하며, 조건이 맞을 때만 호출된다.
+조건부 조립(`autoconfigure` · `@conditional_on_property`)은 ADR 0004 로 사라졌다.
+이 클래스는 «그냥 생성»한다 — 값은 `.env` 를 읽는 쪽이 준다.
 
 ── 이 구현이 «인프라 없이 도는» 조합의 출발점인 이유 ──────────────────
 개발자가 리포를 받아 `make run` 을 쳤을 때 아무것도 안 뜨면 그 다음 질문이
@@ -20,11 +20,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ardp.autoconfigure import conditional_on_property
 from ardp.core.domain import SourceDocument
 
-#: 텍스트로 읽을 확장자. 바이너리 파서는 별도 구현(external)의 일이다.
+#: 텍스트로 읽을 확장자. 바이너리 파싱은 외주 컨테이너의 일이다 (ADR 0004).
 TEXT_SUFFIXES = (".md", ".txt", ".json", ".csv", ".yaml", ".yml", ".html")
+
+#: 한 파일의 상한. 이보다 크면 스트리밍 커넥터의 일이다.
+MAX_BYTES = 8 * 1024 * 1024
 
 
 class LocalConnector:
@@ -32,7 +34,12 @@ class LocalConnector:
 
     name = "local"
 
-    def __init__(self, root: Path, suffixes: tuple[str, ...], max_bytes: int) -> None:
+    def __init__(
+        self,
+        root: Path = Path("seed"),
+        suffixes: tuple[str, ...] = TEXT_SUFFIXES,
+        max_bytes: int = MAX_BYTES,
+    ) -> None:
         self._root = root
         self._suffixes = suffixes
         self._max_bytes = max_bytes
@@ -89,13 +96,3 @@ class LocalConnector:
             text=raw.decode("utf-8", errors="replace"),
             labels={"source": source},
         )
-
-
-@conditional_on_property("components.connector.binding", having_value="local")
-def autoconfigure(props: dict[str, Any]) -> LocalConnector:
-    """조건을 만족할 때만 호출된다. props 는 이 컴포넌트의 설정 서브트리다."""
-    return LocalConnector(
-        root=Path(str(props.get("root", "seed"))),
-        suffixes=tuple(props.get("suffixes", TEXT_SUFFIXES)),
-        max_bytes=int(props.get("max_bytes", 8 * 1024 * 1024)),
-    )
