@@ -1,635 +1,279 @@
 {
   "components": {
     "schemas": {
-      "ArtifactView": {
-        "properties": {
-          "digest": {
-            "title": "Digest",
-            "type": "string"
-          },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
-          "produced_at": {
-            "title": "Produced At",
-            "type": "string"
-          },
-          "produced_by": {
-            "title": "Produced By",
-            "type": "string"
-          },
-          "record_count": {
-            "title": "Record Count",
-            "type": "integer"
-          },
-          "uri": {
-            "title": "Uri",
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "uri",
-          "digest",
-          "record_count",
-          "produced_by",
-          "produced_at"
-        ],
-        "title": "ArtifactView",
-        "type": "object"
-      },
-      "DataPackView": {
-        "description": "목록 한 줄.\n\n`uri` 는 **팩 자체**를 가리킨다 — 이것이 `/lineage` 에 그대로 들어간다.\n`published_uri` 는 카탈로그 포인터이며 «찾기» 용이다. 둘을 하나로 합치면\n목록에서 계보로 넘어갈 때 한쪽이 다른 쪽을 가리키지 못한다.",
-        "properties": {
-          "classification": {
-            "title": "Classification",
-            "type": "string"
-          },
-          "created_at": {
-            "title": "Created At",
-            "type": "string"
-          },
-          "pack_id": {
-            "title": "Pack Id",
-            "type": "string"
-          },
-          "partition": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Partition"
-          },
-          "policy_version": {
-            "default": "0",
-            "title": "Policy Version",
-            "type": "string"
-          },
-          "published_uri": {
-            "title": "Published Uri",
-            "type": "string"
-          },
-          "record_count": {
-            "title": "Record Count",
-            "type": "integer"
-          },
-          "run_id": {
-            "title": "Run Id",
-            "type": "string"
-          },
-          "uri": {
-            "title": "Uri",
-            "type": "string"
-          }
-        },
-        "required": [
-          "pack_id",
-          "run_id",
-          "created_at",
-          "classification",
-          "record_count",
-          "uri",
-          "published_uri"
-        ],
-        "title": "DataPackView",
-        "type": "object"
-      },
-      "ExecutionView": {
-        "properties": {
-          "engine_digest": {
-            "title": "Engine Digest",
-            "type": "string"
-          },
-          "model_version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Model Version"
-          },
-          "operation_id": {
-            "title": "Operation Id",
-            "type": "string"
-          },
-          "operation_version": {
-            "title": "Operation Version",
-            "type": "string"
-          },
-          "prompt_version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Prompt Version"
-          },
-          "step": {
-            "title": "Step",
-            "type": "string"
-          }
-        },
-        "required": [
-          "operation_id",
-          "step",
-          "operation_version",
-          "engine_digest"
-        ],
-        "title": "ExecutionView",
-        "type": "object"
-      },
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "title": "Detail",
-            "type": "array"
-          }
-        },
-        "title": "HTTPValidationError",
-        "type": "object"
-      },
       "Health": {
+        "description": "door 자신에 대한 것만 말한다.\n\n뒤쪽 컴포넌트의 상태를 여기서 모아 보여주면, door 가 그것들을 «폴링»하게 되고\ndoor 의 건강이 컴포넌트의 건강에 묶인다. 컴포넌트는 각자 `/health` 를 갖는다.",
         "properties": {
-          "components": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "컴포넌트 → 조립된 구현",
-            "title": "Components",
-            "type": "object"
-          },
-          "customer": {
-            "title": "Customer",
-            "type": "string"
-          },
-          "engine_digest": {
-            "title": "Engine Digest",
+          "component": {
+            "default": "app-api",
+            "title": "Component",
             "type": "string"
           },
           "observability": {
             "default": false,
-            "description": "트레이스가 «실제로» 내보내지는가. 켠 줄 알았는데 안 켜진 상태를 구분한다.",
             "title": "Observability",
             "type": "boolean"
           },
-          "product": {
-            "title": "Product",
-            "type": "string"
-          },
-          "product_version": {
-            "title": "Product Version",
-            "type": "string"
-          },
-          "profile": {
-            "title": "Profile",
-            "type": "string"
-          },
           "status": {
-            "examples": [
-              "ok"
-            ],
             "title": "Status",
             "type": "string"
           }
         },
         "required": [
-          "status",
-          "profile",
-          "product",
-          "product_version",
-          "customer",
-          "engine_digest",
-          "components"
+          "status"
         ],
         "title": "Health",
-        "type": "object"
-      },
-      "LineageEdgeView": {
-        "properties": {
-          "input_digests": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Input Digests",
-            "type": "array"
-          },
-          "operation_id": {
-            "title": "Operation Id",
-            "type": "string"
-          },
-          "output_digests": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Output Digests",
-            "type": "array"
-          },
-          "step": {
-            "title": "Step",
-            "type": "string"
-          }
-        },
-        "required": [
-          "operation_id",
-          "step"
-        ],
-        "title": "LineageEdgeView",
-        "type": "object"
-      },
-      "LineageView": {
-        "description": "**「원본까지 돌아갈 수 있어?」의 REST 판.**",
-        "properties": {
-          "classification": {
-            "title": "Classification",
-            "type": "string"
-          },
-          "execution": {
-            "items": {
-              "$ref": "#/components/schemas/ExecutionView"
-            },
-            "title": "Execution",
-            "type": "array"
-          },
-          "lineage": {
-            "items": {
-              "$ref": "#/components/schemas/LineageEdgeView"
-            },
-            "title": "Lineage",
-            "type": "array"
-          },
-          "pack_id": {
-            "title": "Pack Id",
-            "type": "string"
-          },
-          "policy_version": {
-            "title": "Policy Version",
-            "type": "string"
-          },
-          "provenance": {
-            "items": {
-              "$ref": "#/components/schemas/ProvenanceView"
-            },
-            "title": "Provenance",
-            "type": "array"
-          }
-        },
-        "required": [
-          "pack_id",
-          "classification",
-          "policy_version"
-        ],
-        "title": "LineageView",
-        "type": "object"
-      },
-      "ProductView": {
-        "description": "화면 구성의 «데이터». 메뉴 하나 바꾸려고 프론트를 다시 빌드하지 않는다.",
-        "properties": {
-          "customer": {
-            "title": "Customer",
-            "type": "string"
-          },
-          "features": {
-            "additionalProperties": {
-              "type": "boolean"
-            },
-            "title": "Features",
-            "type": "object"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "taxonomy": {
-            "additionalProperties": true,
-            "title": "Taxonomy",
-            "type": "object"
-          },
-          "terms": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Terms",
-            "type": "object"
-          },
-          "ui": {
-            "additionalProperties": true,
-            "title": "Ui",
-            "type": "object"
-          },
-          "version": {
-            "title": "Version",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "version",
-          "customer"
-        ],
-        "title": "ProductView",
-        "type": "object"
-      },
-      "ProvenanceView": {
-        "properties": {
-          "collected_at": {
-            "title": "Collected At",
-            "type": "string"
-          },
-          "producer": {
-            "title": "Producer",
-            "type": "string"
-          },
-          "source_hash": {
-            "title": "Source Hash",
-            "type": "string"
-          },
-          "source_id": {
-            "title": "Source Id",
-            "type": "string"
-          },
-          "source_uri": {
-            "title": "Source Uri",
-            "type": "string"
-          }
-        },
-        "required": [
-          "source_id",
-          "source_uri",
-          "source_hash",
-          "collected_at",
-          "producer"
-        ],
-        "title": "ProvenanceView",
-        "type": "object"
-      },
-      "RunRequest": {
-        "properties": {
-          "partition": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "날짜|원천",
-            "title": "Partition"
-          },
-          "sources": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sources"
-          }
-        },
-        "title": "RunRequest",
-        "type": "object"
-      },
-      "RunView": {
-        "properties": {
-          "datapack_uri": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Datapack Uri"
-          },
-          "partition": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Partition"
-          },
-          "run_id": {
-            "title": "Run Id",
-            "type": "string"
-          },
-          "steps": {
-            "items": {
-              "$ref": "#/components/schemas/StepView"
-            },
-            "title": "Steps",
-            "type": "array"
-          }
-        },
-        "required": [
-          "run_id"
-        ],
-        "title": "RunView",
-        "type": "object"
-      },
-      "SearchHit": {
-        "properties": {
-          "chunk_id": {
-            "title": "Chunk Id",
-            "type": "string"
-          },
-          "score": {
-            "title": "Score",
-            "type": "number"
-          }
-        },
-        "required": [
-          "chunk_id",
-          "score"
-        ],
-        "title": "SearchHit",
-        "type": "object"
-      },
-      "SearchRequest": {
-        "properties": {
-          "limit": {
-            "default": 10,
-            "title": "Limit",
-            "type": "integer"
-          },
-          "query": {
-            "title": "Query",
-            "type": "string"
-          }
-        },
-        "required": [
-          "query"
-        ],
-        "title": "SearchRequest",
-        "type": "object"
-      },
-      "SearchResponse": {
-        "properties": {
-          "dimension": {
-            "title": "Dimension",
-            "type": "integer"
-          },
-          "hits": {
-            "items": {
-              "$ref": "#/components/schemas/SearchHit"
-            },
-            "title": "Hits",
-            "type": "array"
-          }
-        },
-        "required": [
-          "dimension"
-        ],
-        "title": "SearchResponse",
-        "type": "object"
-      },
-      "SourceView": {
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "label"
-        ],
-        "title": "SourceView",
-        "type": "object"
-      },
-      "StepView": {
-        "properties": {
-          "message": {
-            "default": "",
-            "title": "Message",
-            "type": "string"
-          },
-          "outputs": {
-            "items": {
-              "$ref": "#/components/schemas/ArtifactView"
-            },
-            "title": "Outputs",
-            "type": "array"
-          },
-          "record_count": {
-            "title": "Record Count",
-            "type": "integer"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "step": {
-            "title": "Step",
-            "type": "string"
-          }
-        },
-        "required": [
-          "step",
-          "status",
-          "record_count"
-        ],
-        "title": "StepView",
-        "type": "object"
-      },
-      "ValidationError": {
-        "properties": {
-          "ctx": {
-            "title": "Context",
-            "type": "object"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "loc": {
-            "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                }
-              ]
-            },
-            "title": "Location",
-            "type": "array"
-          },
-          "msg": {
-            "title": "Message",
-            "type": "string"
-          },
-          "type": {
-            "title": "Error Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "loc",
-          "msg",
-          "type"
-        ],
-        "title": "ValidationError",
         "type": "object"
       }
     }
   },
   "info": {
-    "description": "AI Ready Data Platform — 산출물과 그 계보를 돌려주는 유일한 표면",
+    "description": "AI Ready Data Platform — 프론트가 보는 유일한 문",
     "title": "ARDP Platform API",
     "version": "1"
   },
   "openapi": "3.1.0",
   "paths": {
-    "/api/v1/datapacks": {
-      "get": {
-        "operationId": "datapacks_api_v1_datapacks_get",
+    "/api/v1/data-connector/apply": {
+      "post": {
+        "operationId": "post_data_connector_apply_api_v1_data_connector_apply_post",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/DataPackView"
-                  },
-                  "title": "Response Datapacks Api V1 Datapacks Get",
-                  "type": "array"
-                }
+                "schema": {}
               }
             },
             "description": "Successful Response"
           }
         },
-        "summary": "Datapacks",
+        "summary": "POST /data-connector/apply → DataConnector",
         "tags": [
-          "datapacks"
+          "data-connector"
+        ]
+      }
+    },
+    "/api/v1/data-connector/collect": {
+      "post": {
+        "operationId": "post_data_connector_collect_api_v1_data_connector_collect_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "POST /data-connector/collect → DataConnector",
+        "tags": [
+          "data-connector"
+        ]
+      }
+    },
+    "/api/v1/data-connector/connections": {
+      "get": {
+        "operationId": "get_data_connector_connections_api_v1_data_connector_connections_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "GET /data-connector/connections → DataConnector",
+        "tags": [
+          "data-connector"
+        ]
+      },
+      "post": {
+        "operationId": "post_data_connector_connections_api_v1_data_connector_connections_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "POST /data-connector/connections → DataConnector",
+        "tags": [
+          "data-connector"
+        ]
+      }
+    },
+    "/api/v1/data-connector/connections/{connection_id}/test": {
+      "post": {
+        "operationId": "post_data_connector_connections_connection_id_test_api_v1_data_connector_connections__connection_id__test_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "POST /data-connector/connections/{connection_id}/test → DataConnector",
+        "tags": [
+          "data-connector"
+        ]
+      }
+    },
+    "/api/v1/data-connector/scan": {
+      "post": {
+        "operationId": "post_data_connector_scan_api_v1_data_connector_scan_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "POST /data-connector/scan → DataConnector",
+        "tags": [
+          "data-connector"
+        ]
+      }
+    },
+    "/api/v1/data-connector/scan/{scan_id}": {
+      "get": {
+        "operationId": "get_data_connector_scan_scan_id_api_v1_data_connector_scan__scan_id__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "GET /data-connector/scan/{scan_id} → DataConnector",
+        "tags": [
+          "data-connector"
+        ]
+      }
+    },
+    "/api/v1/data-connector/scan/{scan_id}/cancel": {
+      "post": {
+        "operationId": "post_data_connector_scan_scan_id_cancel_api_v1_data_connector_scan__scan_id__cancel_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "POST /data-connector/scan/{scan_id}/cancel → DataConnector",
+        "tags": [
+          "data-connector"
+        ]
+      }
+    },
+    "/api/v1/data-connector/spec-files": {
+      "post": {
+        "operationId": "post_data_connector_spec_files_api_v1_data_connector_spec_files_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "POST /data-connector/spec-files → DataConnector",
+        "tags": [
+          "data-connector"
+        ]
+      }
+    },
+    "/api/v1/data-connector/spec-files/exclude": {
+      "post": {
+        "operationId": "post_data_connector_spec_files_exclude_api_v1_data_connector_spec_files_exclude_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "POST /data-connector/spec-files/exclude → DataConnector",
+        "tags": [
+          "data-connector"
+        ]
+      }
+    },
+    "/api/v1/data-connector/spec-files/select": {
+      "post": {
+        "operationId": "post_data_connector_spec_files_select_api_v1_data_connector_spec_files_select_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "POST /data-connector/spec-files/select → DataConnector",
+        "tags": [
+          "data-connector"
+        ]
+      }
+    },
+    "/api/v1/data-connector/specs": {
+      "get": {
+        "operationId": "get_data_connector_specs_api_v1_data_connector_specs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "GET /data-connector/specs → DataConnector",
+        "tags": [
+          "data-connector"
+        ]
+      },
+      "post": {
+        "operationId": "post_data_connector_specs_api_v1_data_connector_specs_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "POST /data-connector/specs → DataConnector",
+        "tags": [
+          "data-connector"
         ]
       }
     },
@@ -651,237 +295,6 @@
         "summary": "Health",
         "tags": [
           "system"
-        ]
-      }
-    },
-    "/api/v1/lineage": {
-      "get": {
-        "description": "**제품의 주장을 증명하는 엔드포인트.** 팩 하나로 원본까지 접힌다.",
-        "operationId": "lineage_api_v1_lineage_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "uri",
-            "required": true,
-            "schema": {
-              "title": "Uri",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LineageView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Lineage",
-        "tags": [
-          "lineage"
-        ]
-      }
-    },
-    "/api/v1/product": {
-      "get": {
-        "description": "화면 구성은 «데이터»다. 고객 오버레이가 이미 병합된 상태로 나간다.",
-        "operationId": "product_api_v1_product_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProductView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Product",
-        "tags": [
-          "product"
-        ]
-      }
-    },
-    "/api/v1/runs": {
-      "post": {
-        "description": "파이프라인 1회. **오케스트레이터가 없어도 돈다** — 러너가 계약이기 때문이다.",
-        "operationId": "start_run_api_v1_runs_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RunRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RunView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Start Run",
-        "tags": [
-          "runs"
-        ]
-      }
-    },
-    "/api/v1/runs/{run_id}": {
-      "get": {
-        "operationId": "get_run_api_v1_runs__run_id__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "run_id",
-            "required": true,
-            "schema": {
-              "title": "Run Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "partition",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Partition"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RunView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Run",
-        "tags": [
-          "runs"
-        ]
-      }
-    },
-    "/api/v1/search": {
-      "post": {
-        "operationId": "search_api_v1_search_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SearchRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SearchResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Search",
-        "tags": [
-          "search"
-        ]
-      }
-    },
-    "/api/v1/sources": {
-      "get": {
-        "operationId": "sources_api_v1_sources_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/SourceView"
-                  },
-                  "title": "Response Sources Api V1 Sources Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Sources",
-        "tags": [
-          "sources"
         ]
       }
     }

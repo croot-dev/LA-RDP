@@ -6,7 +6,6 @@ __pycache__/
 .ruff_cache/
 
 # 생성물 — 손으로 고쳐지면 안 되는 것들
-backend/ardp-autoconfigure/src/ardp/autoconfigure/_aot_registry.py
 dist/
 build/nuitka/*.build/
 
@@ -19,6 +18,10 @@ node_modules/
 next-env.d.ts
 *.tsbuildinfo
 
-# 환경
+# 환경 — .env 가 «유일한» 설정 소스다. 예시(.env.example)만 커밋한다
 .env
-.env.local
+.env.*
+!.env.example
+
+# ADR 0004 정리 대기함. 확인 후 통째로 지운다
+_to_delete/

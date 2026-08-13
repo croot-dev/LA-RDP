@@ -21,7 +21,13 @@ op 는 «무엇을 실행하라»는 요청과 그 요청의 «실행 정책»�
 의존은 암묵적인 상태 — 계보를 제품 가치로 내세우면서 그 계보가 추정이었다.
 
 지금은 앞 단계의 `StepManifest` 를 인자로 받아 그 안의 `ArtifactRef` 를
-`StepRequest.inputs` 로 넘긴다. 그래서 **Dagster 가 그린 간선과 엔진이 읽는 것이 같다.**
+`StepRequest.inputs` 로 넘긴다. 그래서 **Dagster 가 그린 간선과 담당 컴포넌트가
+읽는 것이 같다.**
+
+── 「어디서 도는가」에서 「누가 담당하는가」로 ──────────────────────
+예전에는 `JobRunnerPort` 가 inprocess/k8s 를 감췄다. ADR 0004 로 실행 단위가
+컨테이너가 되면서 그 질문 자체가 사라졌고, `StepDispatcherPort` 가 대신
+「이 단계는 어느 컴포넌트가 담당하는가」를 감춘다. **op 는 그대로다.**
 """
 
 # `from __future__ import annotations` 를 쓰지 않는다 — 워크플로우 엔진이
@@ -54,7 +60,7 @@ def _invoke(
         inputs=tuple(ref for manifest in upstream for ref in manifest.outputs),
         operation_version=ardp.operation_version(step.value),
     )
-    result = ardp.runner.submit(request)
+    result = ardp.submit(request)
     context.log.info(f"{step.value}: {result.record_count} records → {result.artifact_uri}")
     return result
 

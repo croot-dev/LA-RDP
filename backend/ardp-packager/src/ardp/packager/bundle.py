@@ -1,6 +1,6 @@
-"""packager.bundle — PackagerPort 의 한 구현. **AIReadyDataPack 을 봉인한다.**
+"""packager.bundle — **AIReadyDataPack 을 봉인한다.**
 
-`autoconfigure` 가 이 모듈의 «유일한 공개 진입점»이다.
+조건부 조립은 ADR 0004 로 사라졌다. 이 클래스는 «그냥 생성»한다.
 
 ── 이 파일이 ARDP 의 산출물을 정의한다 ─────────────────────────────
 벡터 DB에 넣을 청크 묶음은 어느 파이프라인이나 만든다. 상품이 되는 지점은
@@ -27,7 +27,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from ardp.autoconfigure import conditional_on_property
 from ardp.core.contract import (
     DataPackManifest,
     ExecutionRecord,
@@ -216,13 +215,4 @@ def _execution_of(operations: list[Any]) -> tuple[ExecutionRecord, ...]:
             prompt_version=op.prompt_version,
         )
         for op in operations
-    )
-
-
-@conditional_on_property("components.packager.binding", having_value="bundle")
-def autoconfigure(props: dict[str, Any]) -> BundlePackager:
-    """조건을 만족할 때만 호출된다. props 는 이 컴포넌트의 설정 서브트리다."""
-    return BundlePackager(
-        pretty=bool(props.get("pretty", True)),
-        publish_prefix=str(props.get("publish_prefix", "datapacks")),
     )

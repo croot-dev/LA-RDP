@@ -1,37 +1,53 @@
 # frontend/
 
-Next.js 하나가 **화면과 BFF를 함께** 담는다. 백엔드와는 완전히 분리되어
-따로 빌드되고 따로 배포된다(`ardp-web` 이미지, Node.js 런타임).
+Next.js 하나가 **화면만** 담는다. 백엔드와는 완전히 분리되어 따로 빌드되고
+따로 배포된다(`ardp-web` 이미지, Node.js 런타임).
+
+백엔드로 나가는 문은 **`ardp-app-api`(API door) 하나뿐**이다.
+다른 백엔드 주소는 프론트 코드 어디에도 나타나지 않는다.
 
 ```
 frontend/
-├── apps/web/src/
+├── web/                    ← 앱 하나. apps/<app>/src 중첩 없음
 │   ├── app/
-│   │   ├── (ui)/          화면
-│   │   └── api/           ← BFF. Route Handlers (REST)
-│   ├── features/          기능 단위. 화면 · 훅 · zod 스키마가 한 폴더
-│   ├── components/        shadcn/ui 생성물
-│   └── server/            ← BFF 전용. 화면에서 import 금지
-│       ├── gateways/      Python API (fetch) · 외부 GraphQL (graphql-request)
-│       ├── db/            Drizzle — ardp_ui 스키마 «전용»
-│       └── session/
+│   │   └── (ui)/           화면
+│   ├── features/           기능 단위. 화면 · 훅 · zod 스키마가 한 폴더
+│   ├── components/         shadcn/ui 생성물
+│   └── lib/
+│       └── api.ts          ← door 클라이언트. 베이스 URL 은 여기 한 곳
 └── packages/
-    ├── api-client/        contracts/openapi.json 에서 «생성». 손으로 쓰지 않는다
-    ├── ui/                디자인 토큰 + shadcn 래핑
-    └── charts/            ECharts 래퍼 (테마 · SSR 회피)
+    ├── api-client/         contracts/openapi.json 에서 «생성». 손으로 쓰지 않는다
+    ├── ui/                 디자인 토큰 + shadcn 래핑
+    └── charts/             ECharts 래퍼 (테마 · SSR 회피)
 ```
+
+## BFF 를 없앴다
+
+예전에는 `app/api`(Route Handlers) · `server/gateways` · `server/db`(Drizzle,
+`ardp_ui` 스키마)가 있었다. **전부 제거했다** — API door 가 이미 그 일을 한다.
+
+| 없앤 것 | 어디로 갔나 |
+|---|---|
+| `app/api` Route Handlers | `ardp-app-api` (FastAPI 리버스 프록시) |
+| `server/gateways` (Python API fetch · GraphQL) | door 가 뒤쪽을 대신 부른다 |
+| `server/db` Drizzle · `ardp_ui` 스키마 | 제거. UI 상태가 필요해지면 door 뒤의 API 로 |
+
+BFF 를 남기면 인증 · 에러 형식 · 관측이 door 와 BFF 두 곳에 생긴다.
+「어디까지 적용됐는지」를 사람이 기억해야 하고, 그건 언젠가 틀린다.
+
+## 겹과 금지
 
 | 겹 | 아는 것 | 금지 |
 |---|---|---|
-| `app/(ui)` · `features` | `/api/*` (자기 BFF) · 생성된 타입 | `server/` import · Python API 주소 · DB |
-| `app/api` (BFF) | `server/gateways` · `server/db` · 세션 | 플랫폼 테이블 직접 조회 |
-| `server/db` | **`ardp_ui` 스키마만** | ARDP 플랫폼 스키마 |
+| `app/(ui)` · `features` | `lib/api.ts` · 생성된 타입 | 백엔드 주소 하드코딩 · DB · 서버 시크릿 |
+| `lib/api.ts` | door 베이스 URL(공개 env) 하나 | 두 번째 백엔드 주소 |
+| `packages/api-client` | `contracts/openapi.json` | 손으로 쓴 타입 |
 
-**Drizzle이 소유하는 것은 UI의 상태뿐이다** — 저장한 검색, 대시보드 배치, 사용자 설정.
-문서·번들·거버넌스 판정은 Python API 가 진실이며 BFF는 그것을 «지나가게» 한다.
-이 선을 넘으면 백엔드 스키마를 바꿀 때마다 프론트가 깨지고, 경계는 이름만 남는다.
+**door 주소는 `lib/api.ts` 한 곳에서만 읽는다.** 컴포넌트가 각자 `fetch('http://…')`
+를 하면 door 를 바꿀 때 몇 군데를 고쳐야 하는지 아무도 모르게 된다.
+CI 검사가 `lib/` 밖의 절대 URL 호출을 금지한다.
 
-## graphql-request 를 어디에 쓰는가
+## UI 전용 상태가 필요해지면
 
-`server/gateways/` 안에서만. **워크플로우 엔진의 GraphQL 을 직접 부르지 않는다** —
-실행 상태는 `/api/v1/runs` 를 통한다. 그래야 엔진을 바꿔도 프론트가 그대로다.
+저장한 검색 · 대시보드 배치 · 사용자 설정 같은 것은 **door 뒤의 API 로 올린다.**
+Next 서버에 DB 를 다시 붙이지 않는다. 그 순간 BFF 를 지운 이유가 사라진다.

@@ -1,7 +1,8 @@
 // 디자인 토큰 + 최소 프리미티브.
 //
-// 테마 «값»은 여기 있지 않다. product/ui/config.yaml 이 소유하고 API 가 내려준다.
-// 색을 여기 박으면 고객 브랜딩이 코드 변경이 되고, 그 순간 product/customer 구분이 무의미해진다.
+// 테마 «값»의 출처였던 product/ui/config.yaml 은 ADR 0004 로 사라졌다.
+// 지금은 FALLBACK_THEME 이 기본이고, 고객사 브랜딩이 실제로 필요해지면
+// API door 뒤에서 내려받아 themeVars(theme) 로 넘긴다.
 import type { CSSProperties, ReactNode } from "react";
 
 export type Theme = { brand: string; primary: string; accent: string };
@@ -12,7 +13,7 @@ export const FALLBACK_THEME: Theme = {
   accent: "#2563eb",
 };
 
-export function themeVars(theme: Partial<Theme> | undefined): CSSProperties {
+export function themeVars(theme?: Partial<Theme>): CSSProperties {
   const merged = { ...FALLBACK_THEME, ...(theme ?? {}) };
   return {
     ["--ardp-primary" as string]: merged.primary,

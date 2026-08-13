@@ -15,7 +15,16 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True)
 class SourceDocument:
-    """커넥터가 «받은» 것. 파이프라인이 만든 사실이 하나도 없는 유일한 레코드."""
+    """커넥터가 «받은» 것. 파이프라인이 만든 사실이 하나도 없는 유일한 레코드.
+
+    ── `object_key` 와 `text` 중 무엇이 채워지는가 ─────────────────
+    **원칙은 `object_key` 다.** 원본은 오브젝트 스토리지에 놓이고 여기에는 그 주소만
+    남는다. 화면 목업의 512MB 압축 파일이 `text` 로 들어오면 커넥터가 파일 하나
+    때문에 죽고, 그 실패는 «가장 큰 파일에서만» 나타나 재현이 어렵다.
+
+    `text` 는 원문이 «작고 이미 텍스트일 때»의 지름길이다 (seed 의 마크다운 등).
+    둘 다 비어 있으면 그것은 수집이 실패했는데 성공으로 기록된 것이다.
+    """
 
     source_id: str
     source_uri: str
@@ -24,6 +33,8 @@ class SourceDocument:
     producer: str
     media_type: str = "text/plain"
     byte_size: int = 0
+    #: 오브젝트 스토리지 안의 자리. 원본 바이트는 여기 있다.
+    object_key: str = ""
     text: str = ""
     labels: dict[str, str] = field(default_factory=dict)
 

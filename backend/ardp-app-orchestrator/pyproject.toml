@@ -3,11 +3,12 @@ name = "ardp-app-orchestrator"
 version = "0.1.0"
 requires-python = ">=3.11"
 # 워크플로우 엔진 어댑터. 지워도 CLI 가 돈다.
-dependencies = ["ardp-core", "ardp-autoconfigure", "dagster"]
+# httpx  — 담당 컴포넌트를 «HTTP 로» 부른다. 이것이 JobRunnerPort 를 대체한다.
+# psycopg — 봉투를 `dagster` DB 에 둔다. 오브젝트 스토리지는 알지 않는다.
+dependencies = ["ardp-core", "dagster", "httpx", "psycopg[binary,pool]", "pydantic-settings"]
 
 [tool.uv.sources]
 ardp-core = { workspace = true }
-ardp-autoconfigure = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

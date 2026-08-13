@@ -20,7 +20,6 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
-from ardp.autoconfigure import conditional_on_property
 from ardp.core.domain import Decision
 
 #: 등급의 «세기» 순서. 여러 규칙에 걸리면 가장 강한 것이 이긴다.
@@ -102,9 +101,3 @@ def _matches(when: dict[str, Any], text: str) -> bool:
         return True
     lowered = text.lower()
     return any(str(token).lower() in lowered for token in when.get("any_of", []))
-
-
-@conditional_on_property("components.governance.binding", having_value="bundle")
-def autoconfigure(props: dict[str, Any]) -> BundleGovernance:
-    """조건을 만족할 때만 호출된다. props 는 이 컴포넌트의 설정 서브트리다."""
-    return BundleGovernance(strict=bool(props.get("strict", True)))

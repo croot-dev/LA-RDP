@@ -25,11 +25,18 @@ defs = dg.Definitions(
     jobs=[jobs.ai_ready_pipeline, jobs.reanalyze_only],
     executor=_executor,
     schedules=[schedules.nightly],
-    sensors=[sensors.source_discovery, sensors.document_arrival, sensors.run_failure_alert],
+    sensors=[
+        sensors.source_discovery,
+        sensors.document_arrival,
+        sensors.handoff_cleanup,
+        sensors.run_failure_alert,
+    ],
     resources={
         "ardp": _ardp,
         # 기본 IOManager 를 «반드시» 덮는다. fs_io_manager 는 파드가 갈리면 깨진다.
-        # ardp 를 명시적으로 넘긴다 — 선언되지 않은 리소스는 IOManager 에 주입되지 않는다.
-        "io_manager": PointerIOManager(ardp=_ardp),
+        # 봉투는 `dagster` DB 에 둔다 — 운반 수단은 운반하는 쪽의 저장소에.
+        # 그래서 이 리소스는 `ardp` 를 «의존하지 않는다»: 오케스트레이터는
+        # 오브젝트 스토리지를 아예 모른다.
+        "io_manager": PointerIOManager(),
     },
 )
