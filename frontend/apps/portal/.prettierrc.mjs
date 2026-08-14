@@ -1,4 +1,4 @@
-import base from "@ardp/code-style/prettier";
+import base from "@ardp/coding-convention/prettier";
 
 const config = {
   ...base,

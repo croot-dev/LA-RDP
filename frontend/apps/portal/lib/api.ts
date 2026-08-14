@@ -41,6 +41,6 @@ export async function apiClientWithFallback<T>(
   }
 }
 
-/** @deprecated Use `apiRequest`. */
 // export const door = apiRequest
+
 export const apiClient = apiRequest;

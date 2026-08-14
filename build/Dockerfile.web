@@ -8,7 +8,7 @@ RUN corepack enable
 WORKDIR /app
 COPY frontend/package.json frontend/pnpm-workspace.yaml frontend/pnpm-lock.yaml ./
 COPY frontend/apps/portal/package.json apps/portal/
-COPY frontend/packages/code-style/package.json packages/code-style/
+COPY frontend/packages/coding-convention/package.json packages/coding-convention/
 COPY frontend/packages/api-client/package.json packages/api-client/
 RUN pnpm install --frozen-lockfile
 

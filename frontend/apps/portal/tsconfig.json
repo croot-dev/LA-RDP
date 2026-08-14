@@ -1,5 +1,5 @@
 {
-  "extends": "@ardp/code-style/tsconfig",
+  "extends": "@ardp/coding-convention/tsconfig",
   "compilerOptions": {
     "jsx": "preserve",
     "plugins": [{ "name": "next" }],

@@ -1,4 +1,4 @@
-import ardp from "@ardp/code-style/eslint";
+import ardp from "@ardp/coding-convention/eslint";
 import { FlatCompat } from "@eslint/eslintrc";
 
 const compat = new FlatCompat({ baseDirectory: import.meta.dirname });
