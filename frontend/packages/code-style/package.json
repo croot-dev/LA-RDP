@@ -1,0 +1,16 @@
+{
+  "name": "@ardp/code-style",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "팀 공용 코드 스타일 — ESLint 규칙 + Prettier 설정 + tsconfig 를 한 패키지로",
+  "exports": {
+    "./eslint": "./eslint.js",
+    "./prettier": "./prettier.js",
+    "./tsconfig": "./tsconfig.base.json"
+  },
+  "dependencies": {
+    "eslint-config-prettier": "^10.1.5",
+    "prettier-plugin-tailwindcss": "^0.6.9"
+  }
+}

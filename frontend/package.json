@@ -1,14 +1,17 @@
 {
   "name": "ardp-frontend",
   "private": true,
+  "type": "module",
   "packageManager": "pnpm@9.15.4",
   "scripts": {
-    "dev": "pnpm --filter web dev",
-    "build": "pnpm -r build",
-    "lint": "pnpm -r lint",
-    "test": "pnpm -r test",
+    "dev": "pnpm --filter portal dev",
+    "build": "pnpm --filter portal build",
+    "lint": "pnpm --filter portal lint",
+    "format": "pnpm --filter portal format",
+    "format:check": "pnpm --filter portal format:check",
+    "test": "pnpm --filter portal test",
     "typecheck": "pnpm -r typecheck",
-    "codegen": "openapi-typescript ../contracts/openapi.json -o packages/api-client/src/schema.d.ts"
+    "codegen": "openapi-typescript ../contracts/openapi.json -o packages/api-client/schema.d.ts"
   },
   "devDependencies": {
     "openapi-typescript": "^7.4.4",
