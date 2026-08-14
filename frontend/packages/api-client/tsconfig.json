@@ -1,4 +1,4 @@
 {
-  "extends": "@ardp/code-style/tsconfig",
+  "extends": "@ardp/coding-convention/tsconfig",
   "include": ["*.ts"]
 }

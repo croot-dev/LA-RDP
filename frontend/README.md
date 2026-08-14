@@ -19,7 +19,7 @@ frontend/
 │       └── lib/
 │           └── api.ts      ← door 클라이언트. 베이스 URL 은 여기 한 곳
 └── packages/               앱 밖에서 오는 것 — 팀 공용 설정 · 백엔드 계약
-    ├── code-style/         @ardp/code-style — 팀 ESLint 규칙 · Prettier 설정 · tsconfig
+    ├── coding-convention/  @ardp/coding-convention — 팀 ESLint 규약 · Prettier 설정 · tsconfig
     └── api-client/         @ardp/api-client — contracts/openapi.json 에서 «생성»
 ```
 
