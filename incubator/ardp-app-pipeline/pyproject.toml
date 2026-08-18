@@ -1,0 +1,73 @@
+# ══════════════════════════════════════════════════════════════════════
+# ardp-app-pipeline — 상태 기반 컨베이어
+# ══════════════════════════════════════════════════════════════════════
+# 루트 워크스페이스의 «멤버가 아니다». `incubator/` 에 있는 이유는 README 참고
+# (요약: test_03 이 backend/ 안에서 dagster import 를 orchestrator 로만 제한한다).
+#
+# `project.dependencies` 에 버전을 박지 않는다 — test_06 의 규칙이다. 승격했을 때
+# 그대로 통과하도록 지금부터 지킨다. 버전은 아래 constraint-dependencies 에서만
+# 고정하고, 그 값은 루트 pyproject 와 «같아야» 한다.
+# ══════════════════════════════════════════════════════════════════════
+
+[project]
+name = "ardp-app-pipeline"
+version = "0.1.0"
+requires-python = ">=3.11"
+# 형제 모듈을 의존하지 않는다. ardp-core 도 쓰지 않는다 — 이 설계의 단계 이름
+# (discover·ingest·extract·analyze·package·deliver)이 core 의 StepName
+# (collect·parse·chunk·embed…)과 다르기 때문이다. 계약을 합치는 것은 둘 중
+# 하나가 지워질 때 할 일이다.
+dependencies = [
+    "dagster",             # 실행 엔진. 단계 «기동»만 담당하고 로직은 갖지 않는다
+    "dagster-webserver",   # `dagster dev` — dagster 코어와 별도 패키지다
+    "psycopg[binary]",     # 상태의 단일 진실. ardp 스키마
+    "boto3",               # S3 호환 (SeaweedFS)
+    "httpx",               # 외주 컴포넌트 호출
+    "pydantic-settings",   # .env 를 읽는 유일한 방법 (ADR 0004)
+]
+
+[project.optional-dependencies]
+# fastapi · uvicorn 은 `tools/fake_component.py`(가짜 외주 컴포넌트) 전용이다.
+# 실제 파이프라인은 외주를 httpx 로만 부르지, 서버로 띄우지 않는다 — 그래서
+# `dependencies` 가 아니라 여기다.
+dev = ["pytest", "ruff", "fastapi", "uvicorn"]
+
+# `[project.scripts]` 를 두지 않는다 — test_13 (c). 서비스로 뜨는 컴포넌트만
+# 설치되는 명령을 갖는다. 손으로 부르는 자리는 `python -m ardp.app.pipeline` 이다.
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ardp"]
+
+# DDL 은 패키지 안에 있어야 한다. 리포 구조를 가정해 경로로 찾으면 네이티브
+# 아티팩트에서 사라진다 (test_08). importlib.resources 로 읽는다.
+# `adapters/` 에 있는 이유는 repository.py(DB 어댑터)가 이 파일을 읽기 때문이다.
+[tool.hatch.build.targets.wheel.force-include]
+"src/ardp/app/pipeline/adapters/schema.sql" = "ardp/app/pipeline/adapters/schema.sql"
+
+# ── 버전 고정 — 루트 pyproject 의 constraint-dependencies 와 같아야 한다 ──
+[tool.uv]
+constraint-dependencies = [
+    "pydantic>=2.9,<3",
+    "pydantic-settings>=2.6,<3",
+    "httpx>=0.27,<1",
+    "psycopg[binary]>=3.2,<4",
+    "boto3>=1.35,<2",
+    "dagster>=1.9",
+    "dagster-webserver>=1.9",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+filterwarnings = ["ignore::DeprecationWarning"]
