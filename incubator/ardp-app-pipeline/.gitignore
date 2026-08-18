@@ -1,0 +1,10 @@
+# DAGSTER_HOME 을 이 디렉터리 자신으로 잡고 `dagster dev` 를 돌리면
+# (README 의 「돌려 보기」 참고) 로컬 인스턴스 산출물이 여기 쌓인다.
+# 런 하나마다 storage/ 아래 폴더가 하나씩 늘어난다 — 파이프라인 데이터
+# (Postgres 의 ardp.pipeline_file 등)와는 무관한 Dagster 자체 부산물이다.
+storage/
+history/
+logs/
+schedules/
+.nux/
+.telemetry/
