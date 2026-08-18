@@ -29,7 +29,9 @@ from __future__ import annotations
 
 from ardp.app.api.gateway import build_connector_router
 from ardp.app.api.observability import configure as configure_observability
+from ardp.app.api.settings import DoorSettings
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse, Response
 from pydantic import BaseModel
 
@@ -48,12 +50,29 @@ class Health(BaseModel):
     observability: bool = False
 
 
-def create_app() -> FastAPI:
+def create_app(settings: DoorSettings | None = None) -> FastAPI:
+    resolved = settings or DoorSettings()
     app = FastAPI(
         title="ARDP Platform API",
         version="1",
         description="AI Ready Data Platform — 프론트가 보는 유일한 문",
         openapi_url=f"{API_PREFIX}/openapi.json",
+    )
+
+    # ── 브라우저가 들어오는 자리 ─────────────────────────────────
+    # door 를 하나로 모은 값이 「인증·관측·에러 형식이 한 곳에서 정해진다」이므로,
+    # 「누가 부를 수 있는가」도 여기서 정해진다. 컴포넌트(8100)는 이것을 모른다 —
+    # 브라우저가 컴포넌트를 직접 부르지 않기 때문이다.
+    #
+    # `allow_origins=["*"]` 로 두지 않는다. 나중에 쿠키·인증 헤더가 붙는 순간
+    # 와일드카드는 브라우저가 «거부»하고, 그때 이 줄이 원인이라는 것은
+    # 로그인 기능을 만들면서야 드러난다.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=resolved.origins(),
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
 
     # ── 운영자 편의 — **계약이 아니다** ───────────────────────────

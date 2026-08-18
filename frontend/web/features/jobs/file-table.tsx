@@ -85,6 +85,7 @@ export function FileTable({
               <th>형식</th>
               <th>크기</th>
               <th>수정일</th>
+              <th>수집</th>
             </tr>
           </thead>
           <tbody>
@@ -105,6 +106,17 @@ export function FileTable({
                 <td>{file.ext.toUpperCase() || "-"}</td>
                 <td>{formatBytes(file.size_bytes)}</td>
                 <td>{formatWhen(file.modified_at)}</td>
+                {/* 「올렸다」는 말만으로는 확인이 안 된다 — 어디에 있는지가 있어야
+                    스토리지에서 그 키를 찾아보고 「맞다」를 말할 수 있다. */}
+                <td>
+                  {file.collect_state === "collected" ? (
+                    <code title={file.object_key}>{file.object_key || "collected"}</code>
+                  ) : file.collect_state === "failed" ? (
+                    <span role="alert">실패</span>
+                  ) : (
+                    "-"
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>

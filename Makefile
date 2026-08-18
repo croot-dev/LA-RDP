@@ -159,10 +159,25 @@ demo:  ## 컴포넌트마다 대표 동작을 한 번 — 눈으로 「맞다/�
 # DAGSTER_HOME 은 «존재하는 절대 경로»여야 한다. $(PWD) 는 MSYS make 에 넘어오지
 # 않고 $(CURDIR) 은 /d/AIRDP/... POSIX 경로라 네이티브 파이썬이 못 읽는다.
 # 그래서 «파이썬에게 물어본다».
-ui:  ## 워크플로우 엔진 UI (오케스트레이터를 «켤» 때만)
+#
+# ── `dagster.yaml` 을 «놓는» 이유 ────────────────────────────────
+# DAGSTER_HOME 에 그 파일이 없으면 Dagster 는 기본값인 SQLite 로 뜬다. 조용히
+# 뜨기 때문에 「Postgres 에 붙었다」고 믿은 채로 런 이력이 로컬 파일에 쌓이고,
+# 그 사실은 개발서버와 비교해 볼 때까지 드러나지 않는다. 실제로 그랬다 —
+# `deploy/dagster/dagster-local.yaml` 은 있는데 아무도 읽지 않았다.
+#
+# 매번 덮어쓴다. 정본은 `deploy/dagster/` 이고 DAGSTER_HOME 은 «생성물»이다
+# (`.ardp/` 는 make clean 이 지운다). 손으로 고친 것이 살아남으면 그것이 정본이 된다.
+#
+# `.env` 를 export 하는 이유: yaml 의 `env:` 는 프로세스 환경을 읽고 `.env` 파일을
+# 모른다. set -a 로 실어 주면 설정의 소스는 여전히 `.env` 하나다 (ADR 0004).
+ui: env  ## 워크플로우 엔진 UI (오케스트레이터를 «켤» 때만)
 	@mkdir -p .ardp/dagster
-	@DAGSTER_HOME="$$(uv run python -c 'import pathlib; print(pathlib.Path(".ardp/dagster").resolve())')"; \
-	 echo "  DAGSTER_HOME=$$DAGSTER_HOME"; \
+	@cp deploy/dagster/dagster-local.yaml .ardp/dagster/dagster.yaml
+	@set -a; . ./.env; set +a; \
+	 DAGSTER_HOME="$$(uv run python -c 'import pathlib; print(pathlib.Path(".ardp/dagster").resolve())')"; \
+	 echo "  DAGSTER_HOME=$$DAGSTER_HOME  (dagster.yaml ← deploy/dagster/dagster-local.yaml)"; \
+	 echo "  스토리지     $${ARDP_DAGSTER_PG_DSN%%\?*}"; \
 	 echo "  UI  http://localhost:3070"; \
 	 DAGSTER_HOME="$$DAGSTER_HOME" uv run dagster dev -p 3070 \
 	   -m ardp.app.orchestrator.definitions

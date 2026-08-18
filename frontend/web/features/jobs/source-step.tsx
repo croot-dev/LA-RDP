@@ -12,9 +12,11 @@ import { FileTable, PAGE_SIZE } from "./file-table";
 import {
   applySpec,
   cancelScan,
+  collectFile,
   createSpec,
   getScan,
   listFiles,
+  listTargets,
   setSelected,
   startScan,
 } from "./load";
@@ -49,6 +51,9 @@ export function SourceStep() {
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  //: 수집은 파일마다 한 요청이다. 「몇 개 중 몇 개」를 말하지 않으면 큰 원천에서
+  //: 화면이 멈춘 것처럼 보인다.
+  const [collecting, setCollecting] = useState<{ done: number; total: number } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const refresh = useCallback(
@@ -131,8 +136,43 @@ export function SourceStep() {
     }
   }
 
+  /**
+   * 확정된 목록을 오브젝트 스토리지로 옮긴다 (DC-F101).
+   *
+   * ── 한 파일씩 «순서대로» 부르는 이유 ──────────────────────────
+   * 동시에 던지면 실패한 것이 어느 파일인지 화면에서 흐려지고, 원천이 로컬
+   * 디스크일 때는 병렬이 오히려 느리다. 재시도의 단위가 파일이므로 진행도
+   * 파일 단위로 보이는 것이 정직하다.
+   *
+   * 실패해도 **멈추지 않는다** — 한 파일이 사라졌다고 나머지를 안 올릴 이유가 없다.
+   * 대신 실패한 파일을 화면에 남긴다.
+   */
+  async function collect() {
+    if (!spec) return;
+    setError("");
+    const targets = await listTargets(spec.id);
+    setCollecting({ done: 0, total: targets.length });
+
+    const failed: string[] = [];
+    for (const [index, target] of targets.entries()) {
+      try {
+        const collected = await collectFile(spec.id, target.id);
+        setFiles((current) =>
+          current.map((row) => (row.id === collected.id ? collected : row)),
+        );
+      } catch (cause) {
+        failed.push(`${target.name} (${cause instanceof Error ? cause.message : cause})`);
+      }
+      setCollecting({ done: index + 1, total: targets.length });
+    }
+
+    if (failed.length) setError(`수집 실패 ${failed.length}건 — ${failed[0]}`);
+    void refresh(spec.id, page, query);
+  }
+
   const scanning = scan?.state === "running";
   const applied = spec?.state === "applied";
+  const collectingNow = collecting !== null && collecting.done < collecting.total;
 
   return (
     <>
@@ -225,7 +265,21 @@ export function SourceStep() {
 
       <div>
         {applied ? (
-          <p role="status">확정됨 — 이 목록이 수집 대상이다.</p>
+          <>
+            <p role="status">확정됨 — 이 목록이 수집 대상이다.</p>
+            {/* 확정은 «무엇을» 이고, 수집은 «옮긴다» 이다. 둘을 한 버튼으로 묶으면
+                확정을 되돌리지 못하는 것과 파일이 밖으로 나가는 것이 한 번에 일어난다. */}
+            <button type="button" onClick={() => void collect()} disabled={collectingNow}>
+              {collecting ? "수집 재실행" : "수집 시작"}
+            </button>
+            {collecting ? (
+              <span role="status">
+                {collectingNow
+                  ? `수집 중 ${collecting.done} / ${collecting.total}`
+                  : `수집 완료 ${collecting.done} / ${collecting.total}`}
+              </span>
+            ) : null}
+          </>
         ) : (
           <button type="button" onClick={() => void confirm()} disabled={!spec || scanning}>
             선택 확정

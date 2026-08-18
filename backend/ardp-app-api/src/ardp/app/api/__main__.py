@@ -44,4 +44,7 @@ def demo() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(run("ardp-app-api", {"doctor": doctor, "demo": demo}))
+    code = run("ardp-app-api", {"doctor": doctor, "demo": demo})
+    print("end", code)  # ← 여기는 걸린다
+    raise SystemExit(code)
+

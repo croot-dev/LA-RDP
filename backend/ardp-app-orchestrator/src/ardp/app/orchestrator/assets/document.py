@@ -43,31 +43,31 @@ def raw_documents(context: AssetExecutionContext, ardp: ArdpResource):
     return ops._invoke(context, ardp, StepName.COLLECT)
 
 
-@dg.graph_asset(description="Extract Processor — 파싱·청킹·임베딩", **_asset)
-def extracted_chunks(raw_documents):
-    """엔진 호출 세 번. **graph_asset 은 op 를 «잇기만» 한다.**"""
-    return ops.embed_chunks(ops.chunk_documents(ops.parse_documents(raw_documents)))
+# @dg.graph_asset(description="Extract Processor — 파싱·청킹·임베딩", **_asset)
+# def extracted_chunks(raw_documents):
+#     """엔진 호출 세 번. **graph_asset 은 op 를 «잇기만» 한다.**"""
+#     return ops.embed_chunks(ops.chunk_documents(ops.parse_documents(raw_documents)))
 
 
-@dg.graph_asset(description="Domain Agent — 의미·관계", **_asset)
-def domain_analyses(extracted_chunks):
-    """의미와 관계는 실패 양상이 달라 op 가 둘이다."""
-    return ops.analyze_relations(extracted_chunks, ops.analyze_semantics(extracted_chunks))
+# @dg.graph_asset(description="Domain Agent — 의미·관계", **_asset)
+# def domain_analyses(extracted_chunks):
+#     """의미와 관계는 실패 양상이 달라 op 가 둘이다."""
+#     return ops.analyze_relations(extracted_chunks, ops.analyze_semantics(extracted_chunks))
 
 
-@dg.asset(pool="io_heavy", description="Governance Manager — 판정과 근거", **_asset)
-def governance_decisions(context: AssetExecutionContext, ardp: ArdpResource, domain_analyses):
-    return ops._invoke(context, ardp, StepName.GOVERN, domain_analyses)
+# @dg.asset(pool="io_heavy", description="Governance Manager — 판정과 근거", **_asset)
+# def governance_decisions(context: AssetExecutionContext, ardp: ArdpResource, domain_analyses):
+#     return ops._invoke(context, ardp, StepName.GOVERN, domain_analyses)
 
 
-@dg.asset(pool="io_heavy", description="Data Packager — AIReadyDataPack 봉인", **_asset)
-def curated_bundle(context: AssetExecutionContext, ardp: ArdpResource, governance_decisions):
-    return ops._invoke(context, ardp, StepName.PACKAGE, governance_decisions)
+# @dg.asset(pool="io_heavy", description="Data Packager — AIReadyDataPack 봉인", **_asset)
+# def curated_bundle(context: AssetExecutionContext, ardp: ArdpResource, governance_decisions):
+#     return ops._invoke(context, ardp, StepName.PACKAGE, governance_decisions)
 
 
-@dg.asset(pool="io_heavy", description="Dataset Publisher — 팩을 찾을 수 있게", **_asset)
-def ai_ready_dataset(context: AssetExecutionContext, ardp: ArdpResource, curated_bundle):
-    return ops._invoke(context, ardp, StepName.PUBLISH, curated_bundle)
+# @dg.asset(pool="io_heavy", description="Dataset Publisher — 팩을 찾을 수 있게", **_asset)
+# def ai_ready_dataset(context: AssetExecutionContext, ardp: ArdpResource, curated_bundle):
+#     return ops._invoke(context, ardp, StepName.PUBLISH, curated_bundle)
 
 
 # ── 자산 체크 ─────────────────────────────────────────────────────────

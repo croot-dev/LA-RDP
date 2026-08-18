@@ -39,10 +39,16 @@ dev = [
 nuitka = ["nuitka>=2.5", "ordered-set>=4.1", "zstandard>=0.23"]
 
 # 오케스트레이터 이미지 전용. 엔진 바이너리는 이것을 «몰라야» 한다 (규칙 3).
+#
+# dagster-postgres 가 없으면 `deploy/dagster/dagster-*.yaml` 의 `storage: postgres` 는
+# 인스턴스를 «만드는 순간» 죽는다 — 「Couldn't import module dagster_postgres」다.
+# 로컬은 SQLite 로 조용히 떨어지므로 그 사실이 배포 뒤에야 드러난다. 스토리지를
+# 선언하는 쪽과 그것을 구현하는 패키지는 «같이» 있어야 한다.
 orchestrator = [
     "ardp-app-orchestrator",
     "dagster>=1.9",
     "dagster-k8s>=0.25",
+    "dagster-postgres>=0.25",
     "dagster-webserver>=1.9",
 ]
 
