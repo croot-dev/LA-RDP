@@ -13,6 +13,7 @@
 | 2 | [development.md](development.md) — 세팅 · 실행 · 확인 · 검사 | 이 리포를 고치는 사람 |
 | 3 | [outsourced-component.md](outsourced-component.md) — 우리에게 컨테이너를 납품하는 쪽의 계약 | 외주 개발 |
 | 4 | [rules.md](rules.md) — 구조 규칙과 그것을 집행하는 테스트 | 이 리포를 고치는 사람 |
+| 5 | [gitea-sync.md](gitea-sync.md) — Gitea 변경분을 미커밋 작업 위에 받아오는 절차 | 이 리포를 고치는 사람 |
 
 ## 세 줄 요약
 
