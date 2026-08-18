@@ -1,0 +1,19 @@
+{
+  "name": "@ardp/coding-convention",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "팀 코딩 규약 — 프론트 내부 대상이며, 제품 경계는 tests/architecture 에서 정의",
+  "exports": {
+    "./eslint": "./eslint.js",
+    "./prettier": "./prettier.js",
+    "./tsconfig": "./tsconfig.base.json"
+  },
+  "dependencies": {
+    "@typescript-eslint/eslint-plugin": "^8.0.0",
+    "@typescript-eslint/parser": "^8.0.0",
+    "eslint-config-prettier": "^10.1.5",
+    "eslint-plugin-check-file": "^3.3.0",
+    "prettier-plugin-tailwindcss": "^0.6.9"
+  }
+}

@@ -1,1 +1,4 @@
-{ "extends": "../../tsconfig.base.json", "include": ["src"] }
+{
+  "extends": "@ardp/coding-convention/tsconfig",
+  "include": ["*.ts"]
+}

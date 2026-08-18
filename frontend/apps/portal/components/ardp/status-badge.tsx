@@ -1,0 +1,40 @@
+import type { VariantProps } from "class-variance-authority";
+import { cva } from "class-variance-authority";
+import { Circle } from "lucide-react";
+import type { HTMLAttributes } from "react";
+
+import { cn } from "@/lib/utils";
+
+const statusBadgeVariants = cva(
+  "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[0.6875rem] font-semibold leading-none",
+  {
+    variants: {
+      tone: {
+        success: "border-status-success-border bg-status-success-subtle text-status-success",
+        running: "border-status-running-border bg-status-running-subtle text-status-running",
+        review: "border-status-review-border bg-status-review-subtle text-status-review",
+        error: "border-status-error-border bg-status-error-subtle text-status-error",
+        waiting: "border-status-waiting-border bg-status-waiting-subtle text-status-waiting",
+      },
+    },
+    defaultVariants: {
+      tone: "waiting",
+    },
+  },
+);
+
+export interface StatusBadgeProps
+  extends HTMLAttributes<HTMLSpanElement>, VariantProps<typeof statusBadgeVariants> {
+  dot?: boolean;
+}
+
+export function StatusBadge({ tone, dot = true, className, children, ...props }: StatusBadgeProps) {
+  return (
+    <span className={cn(statusBadgeVariants({ tone }), className)} {...props}>
+      {dot ? <Circle className="size-1.5 fill-current stroke-none" /> : null}
+      {children}
+    </span>
+  );
+}
+
+export { statusBadgeVariants };
