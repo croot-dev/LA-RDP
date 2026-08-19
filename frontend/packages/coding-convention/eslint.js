@@ -11,17 +11,19 @@ export default [
         "error",
         {
           selector: "Literal[value=/^https?:\\/\\//]",
-          message: "URL 을 화면에 하드코딩하지 않는다 — 주소는 lib/api.ts 한 곳에서 정해진다.",
+          message:
+            "URL 을 화면에 하드코딩하지 않는다 — 주소는 lib/api/client.ts 한 곳에서 정해진다.",
         },
         {
           selector: "CallExpression[callee.name='fetch']",
           message:
-            "네트워크 호출은 lib/api.ts 의 apiClient 를 거친다 — 에러 형식과 캐시 정책이 화면마다 갈리지 않게.",
+            "네트워크 호출은 lib/api/client.ts 의 client 를 거친다 — 에러 형식과 캐시 정책이 화면마다 갈리지 않게.",
         },
         {
-          selector: "MemberExpression[object.name='process'][property.name='env']",
+          selector:
+            "MemberExpression[object.name='process'][property.name='env']",
           message:
-            "환경변수는 lib/api.ts 에서만 읽는다 — 설정이 화면으로 새면 어디서 무엇을 읽는지 추적할 수 없다.",
+            "환경변수는 lib/api/client.ts 에서만 읽는다 — 설정이 화면으로 새면 어디서 무엇을 읽는지 추적할 수 없다.",
         },
       ],
       "no-restricted-imports": [
@@ -29,8 +31,15 @@ export default [
         {
           patterns: [
             {
-              group: ["drizzle-orm*", "postgres", "graphql-request", "**/server/*", "@/server/*"],
-              message: "데이터는 lib/api.ts 의 apiClient 로만 들어온다 — 화면은 DB 를 모른다.",
+              group: [
+                "drizzle-orm*",
+                "postgres",
+                "graphql-request",
+                "**/server/*",
+                "@/server/*",
+              ],
+              message:
+                "데이터는 lib/api/client.ts 의 client 로만 들어온다 — 화면은 DB 를 모른다.",
             },
           ],
         },
@@ -38,7 +47,14 @@ export default [
       "import/order": [
         "error",
         {
-          groups: ["builtin", "external", "internal", "parent", "sibling", "index"],
+          groups: [
+            "builtin",
+            "external",
+            "internal",
+            "parent",
+            "sibling",
+            "index",
+          ],
           pathGroups: [{ pattern: "@/**", group: "internal" }],
           alphabetize: { order: "asc", caseInsensitive: true },
         },
@@ -71,7 +87,7 @@ export default [
     },
   },
   {
-    files: ["lib/**/*.ts"],
+    files: ["lib/api/client.ts", "next.config.mjs"],
     rules: { "no-restricted-syntax": "off" },
   },
 ];
