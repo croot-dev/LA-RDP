@@ -2,7 +2,7 @@
 
 제품 경계만 검사한다.
 
-* ARDP API 주소 설정은 ``lib/api.ts`` 한 곳에서만 읽는다.
+* ARDP API 주소 설정은 ``lib/api/client.ts`` 한 곳에서만 읽는다.
 * 프론트는 워크플로우 엔진을 직접 호출하지 않는다.
 
 폴더 배치, ``fetch`` 사용 여부, Next Route Handler나 특정 ESLint 설정은 구현
@@ -16,7 +16,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 WEB = REPO / "frontend" / "apps" / "portal"
-API_CLIENT = WEB / "lib" / "api.ts"
+API_CLIENT = WEB / "lib" / "api" / "client.ts"
 
 API_ADDRESS_SETTING = re.compile(r"\b(?:NEXT_PUBLIC_)?ARDP_API_BASE_URL\b")
 ENGINE_CALL = re.compile(r"""["'`]/?(dagster|airflow|prefect)\b""")
@@ -43,10 +43,15 @@ def offenders(pattern: re.Pattern[str], *, exclude: Path | None = None) -> list[
 
 
 def test_the_backend_address_setting_lives_only_in_the_api_module() -> None:
-    assert API_CLIENT.is_file(), "ARDP API 진입점 frontend/apps/portal/lib/api.ts 가 없다"
+    assert API_CLIENT.is_file(), (
+        "ARDP API 진입점 frontend/apps/portal/lib/api/client.ts 가 없다"
+    )
 
     strays = offenders(API_ADDRESS_SETTING, exclude=API_CLIENT)
-    assert not strays, "ARDP API 주소 설정은 lib/api.ts 한 곳에서만 읽는다:\n" + "\n".join(strays)
+    assert not strays, (
+        "ARDP API 주소 설정은 lib/api/client.ts 한 곳에서만 읽는다:\n"
+        + "\n".join(strays)
+    )
 
 
 def test_frontend_does_not_call_the_engine() -> None:
