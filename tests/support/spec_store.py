@@ -80,9 +80,7 @@ class InMemorySpecStore:
         if query:
             needle = query.lower()
             rows = [
-                f
-                for f in rows
-                if needle in f.file.name.lower() or needle in f.file.path.lower()
+                f for f in rows if needle in f.file.name.lower() or needle in f.file.path.lower()
             ]
         return rows[offset : offset + limit], len(rows)
 

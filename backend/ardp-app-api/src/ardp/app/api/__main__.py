@@ -1,6 +1,6 @@
-"""`python -m ardp.app.api` — door 가 «무엇을 열어 두었는지»와 «뒤에 닿는지».
+"""`python -m ardp.app.api` — `ardp-app-api` 가 «무엇을 열어 두었는지»와 «뒤에 닿는지».
 
-door 는 프록시다. 그래서 확인할 것도 둘뿐이다 — 어떤 경로를 여는가, 중계 대상에
+`ardp-app-api` 는 프록시다. 그래서 확인할 것도 둘뿐이다 — 어떤 경로를 여는가, 중계 대상에
 닿는가. 도메인 로직이 없으므로 `demo` 가 보여줄 «계산»도 없다.
 """
 
@@ -14,7 +14,7 @@ from ardp.core.cli import line, run
 
 
 def doctor() -> int:
-    """중계 대상에 «실제로» 닿아 본다. 안 닿으면 door 는 502 만 내는 문이 된다."""
+    """중계 대상에 «실제로» 닿아 본다. 안 닿으면 `ardp-app-api` 는 502 만 내는 문이 된다."""
     settings = GatewaySettings()
     ok = True
 
@@ -44,7 +44,4 @@ def demo() -> int:
 
 
 if __name__ == "__main__":
-    code = run("ardp-app-api", {"doctor": doctor, "demo": demo})
-    print("end", code)  # ← 여기는 걸린다
-    raise SystemExit(code)
-
+    raise SystemExit(run("ardp-app-api", {"doctor": doctor, "demo": demo}))

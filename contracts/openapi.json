@@ -2,7 +2,7 @@
   "components": {
     "schemas": {
       "Health": {
-        "description": "door 자신에 대한 것만 말한다.\n\n뒤쪽 컴포넌트의 상태를 여기서 모아 보여주면, door 가 그것들을 «폴링»하게 되고\ndoor 의 건강이 컴포넌트의 건강에 묶인다. 컴포넌트는 각자 `/health` 를 갖는다.",
+        "description": "`ardp-app-api` 자신에 대한 것만 말한다.\n\n뒤쪽 컴포넌트의 상태를 여기서 모아 보여주면, `ardp-app-api` 가 그것들을 «폴링»하게 되고\n`ardp-app-api` 의 건강이 컴포넌트의 건강에 묶인다. 컴포넌트는 각자 `/health` 를 갖는다.",
         "properties": {
           "component": {
             "default": "app-api",

@@ -41,7 +41,7 @@
 | `backend/ardp-runner` | 실행 단위가 컨테이너로 바뀌어 `JobRunnerPort` 의 자리가 없다 |
 | `backend/ardp-starter` | 조합할 구현이 없으면 메타 패키지도 없다 |
 | `backend/ardp-autoconfigure` | 조건부 조립을 포기한다 (아래 2번) |
-| `backend/ardp-app-cli` | 진입점을 API door 하나로 모은다 |
+| `backend/ardp-app-cli` | 진입점을 `ardp-app-api` 하나로 모은다 |
 | `config/` | 설정 계층을 `.env` 하나로 접는다 (아래 2번) |
 
 ### 2. 설정은 **전역 `.env` 하나**
@@ -57,7 +57,7 @@
 새 설정 값을 모듈 로컬에 두지 않는다. 설정이 두 곳에 생기는 순간 «어느 쪽이
 이겼는지»를 실행해 봐야 알게 되고, 그것이 원래 지우려던 비용이다.
 
-### 3. `backend/ardp-app-api` = **FastAPI 리버스 프록시, API door**
+### 3. `backend/ardp-app-api` = **FastAPI 리버스 프록시, `ardp-app-api`**
 
 백엔드로 들어오는 문은 하나다. 프론트엔드는 **오직 여기만** 바라본다.
 
@@ -69,13 +69,13 @@
 ```
 
 문이 하나라서 인증 · 관측 · 레이트리밋 · 에러 형식이 한 곳에서 정해진다.
-외주 컨테이너의 API 가 바뀌어도 프론트는 door 의 계약만 본다.
+외주 컨테이너의 API 가 바뀌어도 프론트는 `ardp-app-api` 의 계약만 본다.
 
 ### 4. 프론트엔드: BFF 제거, `frontend/web` 로 평탄화
 
 - **BFF 를 없앤다.** Next.js Route Handlers(`app/api`) · Drizzle · `ardp_ui`
-  스키마 · `server/gateways` 를 제거하고 브라우저가 API door 를 직접 호출한다.
-  door 가 이미 그 역할이므로 BFF 는 같은 일을 한 겹 더 하는 것이었다.
+  스키마 · `server/gateways` 를 제거하고 브라우저가 `ardp-app-api` 를 직접 호출한다.
+  `ardp-app-api` 가 이미 그 역할이므로 BFF 는 같은 일을 한 겹 더 하는 것이었다.
 - **경로를 평탄화한다.** `frontend/apps/web/src/**` → `frontend/web/**`.
   앱이 하나뿐인데 모노레포 3단 중첩(`apps/<app>/src`)을 유지할 이유가 없다.
 
@@ -103,7 +103,7 @@ backend/
 |---|---|
 | **포트/어댑터를 남기고 어댑터만 도커 호출로 교체** | 구현이 하나뿐인 포트는 간접만 남은 인터페이스다. 두 번째 구현이 실제로 생길 때 되살리는 편이 싸다 |
 | **`.env` 대신 `config/application.yaml` 유지** | 접속 정보 · 엔드포인트가 대부분 시크릿이라 어차피 환경변수로 주입된다. 두 소스가 겹치면 «어느 쪽이 이겼는지»를 실행해 봐야 안다 |
-| **BFF 유지, 게이트웨이만 API door 로 통일** | door 가 이미 인증 · 집계 · 에러 형식을 갖는다. BFF 는 같은 일을 한 겹 더 하면서 배포 단위만 늘린다 |
+| **BFF 유지, 게이트웨이만 `ardp-app-api` 로 통일** | `ardp-app-api` 가 이미 인증 · 집계 · 에러 형식을 갖는다. BFF 는 같은 일을 한 겹 더 하면서 배포 단위만 늘린다 |
 | **`frontend/apps/web` 모노레포 구조 유지** | 두 번째 앱이 생기면 되돌리면 된다. 앱 하나에 3단 중첩은 경로 비용만 낸다 |
 
 **잃는 것** — 구현을 설정으로 갈아끼우는 능력. 지금은 컨테이너를 갈아끼운다.
@@ -114,12 +114,12 @@ backend/
 - **두 번째 고객사가 다른 벡터DB/그래프DB 를 요구하는데** `.env` 의 접속 정보
   변경으로 끝나지 않고 코드를 고쳐야 한다 → 저장소 포트를 지운 것이 이르다.
 - **외주 컨테이너를 호출하는 코드가 `ardp-app-api` 안에서 분기하기 시작한다**
-  (`if provider == …`) → door 가 프록시를 넘어 로직을 갖기 시작한 것이다.
+  (`if provider == …`) → `ardp-app-api` 가 프록시를 넘어 로직을 갖기 시작한 것이다.
 - **`.env` 가 100줄을 넘고 «어느 환경의 값인지» 주석으로 구분해야 한다**
   → 프로파일 계층을 지운 대가가 나타난 것이다. 그때는 `.env.<env>` 파일 분리로
   최소한만 되살린다 — `application.yaml` 4겹으로 돌아가지 않는다.
 - **프론트에 서버 전용 상태(저장한 검색 · 대시보드 배치)가 필요해진다**
-  → BFF 를 지운 대가. 그 상태는 door 뒤의 API 로 올린다, Next 서버로 되돌리지 않는다.
+  → BFF 를 지운 대가. 그 상태는 `ardp-app-api` 뒤의 API 로 올린다, Next 서버로 되돌리지 않는다.
 
 ## 어떤 테스트가 이 결정을 집행하는가
 
@@ -131,7 +131,7 @@ backend/
 | 모듈은 형제 모듈을 import 하지 않는다 | `test_06_module_independence` (유지) |
 | 오케스트레이터가 로직을 갖지 않는다 | `test_09_orchestrator_thinness` (유지) |
 | 관측 SDK 는 조립하는 곳에만 | `test_11_observability` (**대상 모듈 교체** — autoconfigure → app-api) |
-| **프론트는 API door 외의 백엔드 주소를 모른다** | `test_05_frontend_boundary` (**재작성** — BFF 겹 검사 → door 단일 주소 검사). eslint `no-restricted-syntax` 가 `lib/` 밖의 절대 URL 리터럴을 함께 막는다 |
+| **프론트는 `ardp-app-api` 외의 백엔드 주소를 모른다** | `test_05_frontend_boundary` (**재작성** — BFF 겹 검사 → `ardp-app-api` 단일 주소 검사). eslint `no-restricted-syntax` 가 `lib/` 밖의 절대 URL 리터럴을 함께 막는다 |
 | **`ardp-app-api` 는 프록시다** — 도메인 로직/저장소 직접 접근 금지 | **신규** |
 
 전제가 사라져 **제거**하는 테스트:
@@ -163,7 +163,7 @@ make env && make install
 - `backend/ardp-core` — `.env` 를 `pydantic-settings` 로 직접 읽도록. 사라진
   `ardp.autoconfigure.bootstrap()` / `Environment` 참조 제거
 - `tests/architecture/` — `test_02_config` · `test_05_frontend_boundary` ·
-  `test_11_observability` 재작성, door 프록시 규칙 신규 1건
+  `test_11_observability` 재작성, `ardp-app-api` 프록시 규칙 신규 1건
 - `build/` — `Dockerfile.engine` 의 `EXTRAS` 인자, AOT 단계 제거
 - `contracts/openapi.json` → `make codegen` 재생성
 - `deploy/` — 사라진 모듈을 참조하는 values/차트

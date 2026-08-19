@@ -1,7 +1,8 @@
-"""door 가 «직접» 읽는 설정. 소스는 루트 `.env` 하나다 (ADR 0004).
+"""`ardp-app-api` 가 «직접» 읽는 설정. 소스는 루트 `.env` 하나다 (ADR 0004).
 
 중계 대상의 주소는 `gateway.GatewaySettings`, 관측은 `observability.ObservabilitySettings`
-가 갖는다. 여기 있는 것은 **door 자신에 대한 값** — 누가 door 를 부를 수 있는가다.
+가 갖는다. 여기 있는 것은 **`ardp-app-api` 자신에 대한 값** —
+누가 그것을 부를 수 있는가다.
 
 `main` 이 아니라 이 파일에 두는 이유: `main` 에는 응답 모델(`Health`)이 산다.
 설정 클래스와 응답 모델이 한 파일에 있으면 「이 필드가 `.env` 키인가 응답 필드인가」가
@@ -13,16 +14,16 @@ from __future__ import annotations
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class DoorSettings(BaseSettings):
-    """브라우저가 door 를 «부를 수 있는가».
+class ApiSettings(BaseSettings):
+    """브라우저가 `ardp-app-api` 를 «부를 수 있는가».
 
     ── 이 값이 없으면 무엇이 보이는가 ──────────────────────────────
-    화면은 3000, door 는 8000 이다. 출처가 다르므로 본문 있는 요청은 브라우저가
-    먼저 OPTIONS 를 보내고, door 가 CORS 헤더 없이 405 를 돌려주면 실제 POST 는
+    화면은 3000, `ardp-app-api` 는 8000 이다. 출처가 다르므로 본문 있는 요청은 브라우저가
+    먼저 OPTIONS 를 보내고, `ardp-app-api` 가 CORS 헤더 없이 405 를 돌려주면 실제 POST 는
     **나가지도 않는다.** 개발자 도구에는 `ERR_FAILED` 만 남는다 — 서버 로그에는
     아무것도 찍히지 않으므로 「API 가 죽었나」로 읽히지만 API 는 멀쩡하다.
 
-    조회(GET)는 `doorOr` 가 실패를 삼켜 «목록이 비어 있는» 모습이 되므로,
+    조회(GET)는 `apiOr` 가 실패를 삼켜 «목록이 비어 있는» 모습이 되므로,
     증상은 언제나 등록·확정 같은 «쓰기»에서 먼저 나온다.
 
     허용 출처는 `,` 로 여럿 적을 수 있다 (로컬과 개발서버를 같이 열 때).
@@ -36,4 +37,4 @@ class DoorSettings(BaseSettings):
         return [part.strip() for part in self.web_origin.split(",") if part.strip()]
 
 
-__all__ = ["DoorSettings"]
+__all__ = ["ApiSettings"]

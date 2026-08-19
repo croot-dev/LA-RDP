@@ -75,7 +75,7 @@ DC-F101 은 **Data Handler**(= 오케스트레이터)가 부른다.
 
 ### 9. 인바운드 어댑터가 둘, 로직은 한 벌
 
-    api.py       컴포넌트 API   화면 · door 가 부른다
+    api.py       컴포넌트 API   화면 · `ardp-app-api` 가 부른다
     pipeline.py  ConnectorPort  오케스트레이터가 단계로 부른다
 
 둘 다 같은 `DataConnectorService` 를 부른다. 로직이 두 벌이 되는 순간 「화면으로 한 것」과

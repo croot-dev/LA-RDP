@@ -17,7 +17,7 @@ API 는 **아무 일도 하지 않는 no-op 구현**을 돌려준다. 설정하�
 비용이 0이고, 조립도 필요 없다. test_01 의 금지 목록에 OTel 이 없는 것은 그 때문이다.
 
 **SDK 는 다르다.** `opentelemetry.sdk` 는 exporter·샘플러·리소스를 아는 인프라이며,
-그것을 고르는 곳은 설정을 읽는 곳 — 즉 `.env` 를 읽는 API door(`ardp-app-api`) —
+그것을 고르는 곳은 설정을 읽는 곳 — 즉 `.env` 를 읽는 `ardp-app-api` —
 뿐이어야 한다. core 가 SDK 를 import 하면 규칙 2가 깨진다.
 `test_11_observability` 가 막는다.
 """

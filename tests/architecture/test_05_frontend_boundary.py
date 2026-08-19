@@ -1,4 +1,4 @@
-"""규칙 5 — 프론트는 API door 외의 백엔드 주소를 모른다 (ADR 0004).
+"""규칙 5 — 프론트는 `ardp-app-api` 외의 백엔드 주소를 모른다 (ADR 0004).
 
 제품 경계만 검사한다.
 
@@ -46,9 +46,7 @@ def test_the_backend_address_setting_lives_only_in_the_api_module() -> None:
     assert API_CLIENT.is_file(), "ARDP API 진입점 frontend/apps/portal/lib/api.ts 가 없다"
 
     strays = offenders(API_ADDRESS_SETTING, exclude=API_CLIENT)
-    assert not strays, (
-        "ARDP API 주소 설정은 lib/api.ts 한 곳에서만 읽는다:\n" + "\n".join(strays)
-    )
+    assert not strays, "ARDP API 주소 설정은 lib/api.ts 한 곳에서만 읽는다:\n" + "\n".join(strays)
 
 
 def test_frontend_does_not_call_the_engine() -> None:

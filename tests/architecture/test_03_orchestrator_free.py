@@ -30,8 +30,13 @@ ORCHESTRATOR = BACKEND / "ardp-app-orchestrator"
 #: `dagster_pipes` 도 포함한다 — 의존성이 없는 작은 패키지라도 «출력 계약»이 묶인다.
 #: 근거: docs/adr/0003-dagster-pipes.md
 ENGINES = {
-    "dagster", "dagster_graphql", "dagster_pipes", "dagster_k8s",
-    "airflow", "prefect", "argo_workflows",
+    "dagster",
+    "dagster_graphql",
+    "dagster_pipes",
+    "dagster_k8s",
+    "airflow",
+    "prefect",
+    "argo_workflows",
 }
 
 #: 엔진을 «없는 것으로» 만든 뒤 파이프라인 표면을 세워 본다.
@@ -69,8 +74,8 @@ def test_engine_imports_are_confined_to_the_orchestrator_module() -> None:
         for p in python_sources(BACKEND)
         if ORCHESTRATOR not in p.parents and (top_level_imports(p) & ENGINES)
     ]
-    assert not offenders, (
-        "워크플로우 엔진은 ardp-app-orchestrator 안에서만 쓴다:\n" + "\n".join(offenders)
+    assert not offenders, "워크플로우 엔진은 ardp-app-orchestrator 안에서만 쓴다:\n" + "\n".join(
+        offenders
     )
 
 

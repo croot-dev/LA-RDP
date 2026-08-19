@@ -3,7 +3,7 @@
 가짜 저장소로는 검증되지 않는 것들이 있다.
 
     path-style 주소        virtual-host 기본값이면 «연결은 되는데 버킷을 못 찾는다»
-    없는 키의 예외 모양     `ArtifactStore` 와 door 가 404 를 그것으로 구분한다
+    없는 키의 예외 모양     `ArtifactStore` 와 `ardp-app-api` 가 404 를 그것으로 구분한다
     버킷 자동 생성          첫 쓰기에서 죽으면 설정 문제와 구분되지 않는다
     digest 왕복             바이트가 그대로 돌아오지 않으면 계보가 무너진다
 
@@ -18,7 +18,6 @@ from __future__ import annotations
 import uuid
 
 import pytest
-
 from ardp.connector.adapters.seaweed import ObjectStoreError, S3ObjectStore
 from ardp.core.contract.artifact import digest_of
 from ardp.core.pipeline.artifacts import ArtifactIntegrityError, ArtifactStore
@@ -69,7 +68,7 @@ def test_missing_key_is_a_file_not_found(store, prefix) -> None:
     """**404 를 빈 바이트로 돌려주지 않는다.**
 
     없는 것을 `b""` 로 돌려주면 「아직 안 만들어진 산출물」과 「빈 산출물」이
-    같아진다. door 의 404 도 그 구분 위에 서 있다.
+    같아진다. `ardp-app-api` 의 404 도 그 구분 위에 서 있다.
     """
     with pytest.raises(FileNotFoundError):
         store.get_bytes(f"{prefix}/absent")

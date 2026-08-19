@@ -4,7 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.11"
 # REST 표면. 프론트가 보는 유일한 백엔드.
 # pydantic-settings — `.env` 를 읽는 «유일한» 방법 (ADR 0004).
-# httpx — 컴포넌트 API 로 중계한다. door 가 «프록시»라는 말의 실체다.
+# httpx — 컴포넌트 API 로 중계한다. `ardp-app-api` 가 «프록시»라는 말의 실체다.
 dependencies = ["ardp-core", "fastapi", "uvicorn", "httpx", "pydantic-settings"]
 
 [tool.uv.sources]
