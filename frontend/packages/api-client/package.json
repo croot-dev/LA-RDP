@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "contracts/openapi.json 에서 생성된 계약 타입 — 손으로 쓰지 않는다",
+  "description": "OpenAPI에서 생성된 계약 타입과 framework-agnostic typed client",
   "types": "./index.ts",
   "exports": {
     ".": "./index.ts"
@@ -14,5 +14,8 @@
   "devDependencies": {
     "@ardp/coding-convention": "workspace:*",
     "typescript": "^5.6.3"
+  },
+  "dependencies": {
+    "openapi-fetch": "^0.17.0"
   }
 }

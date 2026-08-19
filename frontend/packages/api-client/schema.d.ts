@@ -4,17 +4,189 @@
  */
 
 export interface paths {
-    "/api/v1/datapacks": {
+    "/api/v1/data-connector/apply": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Datapacks */
-        get: operations["datapacks_api_v1_datapacks_get"];
+        get?: never;
+        put?: never;
+        /** POST /data-connector/apply → DataConnector */
+        post: operations["post_data_connector_apply_api_v1_data_connector_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-connector/collect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** POST /data-connector/collect → DataConnector */
+        post: operations["post_data_connector_collect_api_v1_data_connector_collect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-connector/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GET /data-connector/connections → DataConnector */
+        get: operations["get_data_connector_connections_api_v1_data_connector_connections_get"];
+        put?: never;
+        /** POST /data-connector/connections → DataConnector */
+        post: operations["post_data_connector_connections_api_v1_data_connector_connections_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-connector/connections/{connection_id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** POST /data-connector/connections/{connection_id}/test → DataConnector */
+        post: operations["post_data_connector_connections_connection_id_test_api_v1_data_connector_connections__connection_id__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-connector/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** POST /data-connector/scan → DataConnector */
+        post: operations["post_data_connector_scan_api_v1_data_connector_scan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-connector/scan/{scan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GET /data-connector/scan/{scan_id} → DataConnector */
+        get: operations["get_data_connector_scan_scan_id_api_v1_data_connector_scan__scan_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-connector/scan/{scan_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** POST /data-connector/scan/{scan_id}/cancel → DataConnector */
+        post: operations["post_data_connector_scan_scan_id_cancel_api_v1_data_connector_scan__scan_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-connector/spec-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** POST /data-connector/spec-files → DataConnector */
+        post: operations["post_data_connector_spec_files_api_v1_data_connector_spec_files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-connector/spec-files/exclude": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** POST /data-connector/spec-files/exclude → DataConnector */
+        post: operations["post_data_connector_spec_files_exclude_api_v1_data_connector_spec_files_exclude_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-connector/spec-files/select": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** POST /data-connector/spec-files/select → DataConnector */
+        post: operations["post_data_connector_spec_files_select_api_v1_data_connector_spec_files_select_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-connector/specs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GET /data-connector/specs → DataConnector */
+        get: operations["get_data_connector_specs_api_v1_data_connector_specs_get"];
+        put?: never;
+        /** POST /data-connector/specs → DataConnector */
+        post: operations["post_data_connector_specs_api_v1_data_connector_specs_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -38,368 +210,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/lineage": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Lineage
-         * @description **제품의 주장을 증명하는 엔드포인트.** 팩 하나로 원본까지 접힌다.
-         */
-        get: operations["lineage_api_v1_lineage_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/product": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Product
-         * @description 화면 구성은 «데이터»다. 고객 오버레이가 이미 병합된 상태로 나간다.
-         */
-        get: operations["product_api_v1_product_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/runs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Start Run
-         * @description 파이프라인 1회. **오케스트레이터가 없어도 돈다** — 러너가 계약이기 때문이다.
-         */
-        post: operations["start_run_api_v1_runs_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/runs/{run_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Run */
-        get: operations["get_run_api_v1_runs__run_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/search": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Search */
-        post: operations["search_api_v1_search_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/sources": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Sources */
-        get: operations["sources_api_v1_sources_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** ArtifactView */
-        ArtifactView: {
-            /** Digest */
-            digest: string;
-            /** Kind */
-            kind: string;
-            /** Produced At */
-            produced_at: string;
-            /** Produced By */
-            produced_by: string;
-            /** Record Count */
-            record_count: number;
-            /** Uri */
-            uri: string;
-        };
         /**
-         * DataPackView
-         * @description 목록 한 줄.
+         * Health
+         * @description door 자신에 대한 것만 말한다.
          *
-         *     `uri` 는 **팩 자체**를 가리킨다 — 이것이 `/lineage` 에 그대로 들어간다.
-         *     `published_uri` 는 카탈로그 포인터이며 «찾기» 용이다. 둘을 하나로 합치면
-         *     목록에서 계보로 넘어갈 때 한쪽이 다른 쪽을 가리키지 못한다.
+         *     뒤쪽 컴포넌트의 상태를 여기서 모아 보여주면, door 가 그것들을 «폴링»하게 되고
+         *     door 의 건강이 컴포넌트의 건강에 묶인다. 컴포넌트는 각자 `/health` 를 갖는다.
          */
-        DataPackView: {
-            /** Classification */
-            classification: string;
-            /** Created At */
-            created_at: string;
-            /** Pack Id */
-            pack_id: string;
-            /** Partition */
-            partition?: string | null;
-            /**
-             * Policy Version
-             * @default 0
-             */
-            policy_version: string;
-            /** Published Uri */
-            published_uri: string;
-            /** Record Count */
-            record_count: number;
-            /** Run Id */
-            run_id: string;
-            /** Uri */
-            uri: string;
-        };
-        /** ExecutionView */
-        ExecutionView: {
-            /** Engine Digest */
-            engine_digest: string;
-            /** Model Version */
-            model_version?: string | null;
-            /** Operation Id */
-            operation_id: string;
-            /** Operation Version */
-            operation_version: string;
-            /** Prompt Version */
-            prompt_version?: string | null;
-            /** Step */
-            step: string;
-        };
-        /** HTTPValidationError */
-        HTTPValidationError: {
-            /** Detail */
-            detail?: components["schemas"]["ValidationError"][];
-        };
-        /** Health */
         Health: {
             /**
-             * Components
-             * @description 컴포넌트 → 조립된 구현
+             * Component
+             * @default app-api
              */
-            components: {
-                [key: string]: string;
-            };
-            /** Customer */
-            customer: string;
-            /** Engine Digest */
-            engine_digest: string;
+            component: string;
             /**
              * Observability
-             * @description 트레이스가 «실제로» 내보내지는가. 켠 줄 알았는데 안 켜진 상태를 구분한다.
              * @default false
              */
             observability: boolean;
-            /** Product */
-            product: string;
-            /** Product Version */
-            product_version: string;
-            /** Profile */
-            profile: string;
-            /**
-             * Status
-             * @example ok
-             */
-            status: string;
-        };
-        /** LineageEdgeView */
-        LineageEdgeView: {
-            /** Input Digests */
-            input_digests?: string[];
-            /** Operation Id */
-            operation_id: string;
-            /** Output Digests */
-            output_digests?: string[];
-            /** Step */
-            step: string;
-        };
-        /**
-         * LineageView
-         * @description **「원본까지 돌아갈 수 있어?」의 REST 판.**
-         */
-        LineageView: {
-            /** Classification */
-            classification: string;
-            /** Execution */
-            execution?: components["schemas"]["ExecutionView"][];
-            /** Lineage */
-            lineage?: components["schemas"]["LineageEdgeView"][];
-            /** Pack Id */
-            pack_id: string;
-            /** Policy Version */
-            policy_version: string;
-            /** Provenance */
-            provenance?: components["schemas"]["ProvenanceView"][];
-        };
-        /**
-         * ProductView
-         * @description 화면 구성의 «데이터». 메뉴 하나 바꾸려고 프론트를 다시 빌드하지 않는다.
-         */
-        ProductView: {
-            /** Customer */
-            customer: string;
-            /** Features */
-            features?: {
-                [key: string]: boolean;
-            };
-            /** Name */
-            name: string;
-            /** Taxonomy */
-            taxonomy?: {
-                [key: string]: unknown;
-            };
-            /** Terms */
-            terms?: {
-                [key: string]: string;
-            };
-            /** Ui */
-            ui?: {
-                [key: string]: unknown;
-            };
-            /** Version */
-            version: string;
-        };
-        /** ProvenanceView */
-        ProvenanceView: {
-            /** Collected At */
-            collected_at: string;
-            /** Producer */
-            producer: string;
-            /** Source Hash */
-            source_hash: string;
-            /** Source Id */
-            source_id: string;
-            /** Source Uri */
-            source_uri: string;
-        };
-        /** RunRequest */
-        RunRequest: {
-            /**
-             * Partition
-             * @description 날짜|원천
-             */
-            partition?: string | null;
-            /** Sources */
-            sources?: string[] | null;
-        };
-        /** RunView */
-        RunView: {
-            /** Datapack Uri */
-            datapack_uri?: string | null;
-            /** Partition */
-            partition?: string | null;
-            /** Run Id */
-            run_id: string;
-            /** Steps */
-            steps?: components["schemas"]["StepView"][];
-        };
-        /** SearchHit */
-        SearchHit: {
-            /** Chunk Id */
-            chunk_id: string;
-            /** Score */
-            score: number;
-        };
-        /** SearchRequest */
-        SearchRequest: {
-            /**
-             * Limit
-             * @default 10
-             */
-            limit: number;
-            /** Query */
-            query: string;
-        };
-        /** SearchResponse */
-        SearchResponse: {
-            /** Dimension */
-            dimension: number;
-            /** Hits */
-            hits?: components["schemas"]["SearchHit"][];
-        };
-        /** SourceView */
-        SourceView: {
-            /** Id */
-            id: string;
-            /** Label */
-            label: string;
-        };
-        /** StepView */
-        StepView: {
-            /**
-             * Message
-             * @default
-             */
-            message: string;
-            /** Outputs */
-            outputs?: components["schemas"]["ArtifactView"][];
-            /** Record Count */
-            record_count: number;
             /** Status */
             status: string;
-            /** Step */
-            step: string;
-        };
-        /** ValidationError */
-        ValidationError: {
-            /** Context */
-            ctx?: Record<string, never>;
-            /** Input */
-            input?: unknown;
-            /** Location */
-            loc: (string | number)[];
-            /** Message */
-            msg: string;
-            /** Error Type */
-            type: string;
         };
     };
     responses: never;
@@ -410,7 +244,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    datapacks_api_v1_datapacks_get: {
+    post_data_connector_apply_api_v1_data_connector_apply_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -425,7 +259,247 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DataPackView"][];
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    post_data_connector_collect_api_v1_data_connector_collect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    get_data_connector_connections_api_v1_data_connector_connections_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    post_data_connector_connections_api_v1_data_connector_connections_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    post_data_connector_connections_connection_id_test_api_v1_data_connector_connections__connection_id__test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    post_data_connector_scan_api_v1_data_connector_scan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    get_data_connector_scan_scan_id_api_v1_data_connector_scan__scan_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    post_data_connector_scan_scan_id_cancel_api_v1_data_connector_scan__scan_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    post_data_connector_spec_files_api_v1_data_connector_spec_files_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    post_data_connector_spec_files_exclude_api_v1_data_connector_spec_files_exclude_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    post_data_connector_spec_files_select_api_v1_data_connector_spec_files_select_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    get_data_connector_specs_api_v1_data_connector_specs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    post_data_connector_specs_api_v1_data_connector_specs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };
@@ -446,176 +520,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
-                };
-            };
-        };
-    };
-    lineage_api_v1_lineage_get: {
-        parameters: {
-            query: {
-                uri: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LineageView"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    product_api_v1_product_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProductView"];
-                };
-            };
-        };
-    };
-    start_run_api_v1_runs_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RunRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RunView"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_run_api_v1_runs__run_id__get: {
-        parameters: {
-            query?: {
-                partition?: string | null;
-            };
-            header?: never;
-            path: {
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RunView"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    search_api_v1_search_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SearchRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SearchResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    sources_api_v1_sources_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SourceView"][];
                 };
             };
         };
