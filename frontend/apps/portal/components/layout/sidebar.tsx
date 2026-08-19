@@ -4,7 +4,6 @@ import type { LucideIcon } from "lucide-react";
 import { Database, FilePlus2, Gauge, GitBranch, Package, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-
 import {
   Sidebar,
   SidebarContent,
@@ -19,6 +18,7 @@ import {
   SidebarMenuSubItem,
   SidebarRail,
 } from "@/components/ui/sidebar";
+import { BrandLogo } from "../ardp/logo";
 
 // href 가 없는 항목은 갈 곳이 없는 «묶음»이다 — 링크를 걸지 않고 하위만 펼친다.
 type NavItem = {
@@ -56,17 +56,9 @@ export function LayoutSidebar({ activePath }: { activePath?: string }) {
 
   return (
     <Sidebar collapsible="icon" className="border-sidebar-border">
-      <SidebarHeader className="border-sidebar-border h-[var(--app-header-height)] justify-center border-b px-5">
-        <Link href="/" className="flex min-w-0 items-center gap-3">
-          <span className="bg-sidebar-primary text-sidebar-primary-foreground grid size-8 shrink-0 place-items-center rounded-md text-xs font-bold">
-            LIG
-          </span>
-          <span className="group-data-[collapsible=icon]:hidden">
-            <strong className="block text-sm tracking-[0.08em] text-white">ARDP</strong>
-            <span className="text-sidebar-foreground/70 block text-[0.5625rem] tracking-[0.12em]">
-              AI READY DATA PLATFORM
-            </span>
-          </span>
+      <SidebarHeader className="border-sidebar-border h-[var(--app-header-height)] justify-center border-b">
+        <Link href="/" className="px-2">
+          <BrandLogo />
         </Link>
       </SidebarHeader>
 
