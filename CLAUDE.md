@@ -174,8 +174,6 @@ core 는 바뀌면 여섯 컴포넌트를 전부 다시 배포해야 하는 자�
 
 | 어디 | 무엇 |
 |---|---|
-| `runner.py` `_apply()` | `Overloaded`(429)만 예외로 두고 **연결 거부는 실패로 센다.** 컴포넌트가 90초 안 뜨면 그 배치가 영구 `FAILED` |
-| `repository.complete()` | 성공해도 `attempt_count` 를 리셋하지 않는다 — 재시도 한계가 **수명 제한**으로 작동한다 |
 | `StepName.parse()` | 모르는 단계 이름에 `ValueError`. 새 단계를 추가하면 **옛 컴포넌트가 죽는다** |
 | `deploy/chart/` | **존재하지 않는다.** `make deploy`·`make template` 이 부르는데 없다. 무중단 설정이 놓일 자리 자체가 없다 |
 | `deploy/values/*.yaml` | ADR 0004 로 사라진 `profile` 이 남아 있고, connector·governance·packager 항목이 없다 |
@@ -198,7 +196,7 @@ core 는 바뀌면 여섯 컴포넌트를 전부 다시 배포해야 하는 자�
 
 오케스트레이터가 담당 컴포넌트에 **작업등록을 보내고 기다리지 않는다.** 실제 처리는
 1분~1시간이고 예측 불가라서, 끝날 때까지 붙잡고 있으면 런이 실행 슬롯을 그만큼 점유한다.
-정본 구현은 [`incubator/ardp-app-pipeline`](incubator/ardp-app-pipeline/ARCHITECTURE.md) 이다.
+정본 구현은 `backend/ardp-app-orchestrator/` 의 `stages/` · `adapters/` 다.
 
 ```
 제출  POST /jobs         {input_uri, output_uri}        → {job_id}   ← 작업번호만 받는다
@@ -234,7 +232,7 @@ DISCOVERED → INGESTED → EXTRACT_SUBMITTED → EXTRACTED
 **규칙 3(오케스트레이터를 지워도 파이프라인이 선다)은 이 모델에서도 산다** — 단, 지키는
 방법이 바뀐다. 전이 로직은 `stages/` 의 평범한 함수에 있고 `dagster/` 는 그것을 부르는
 얇은 배선일 뿐이다. **`dagster` 를 import 하는 곳이 `dagster/` 폴더 하나로 보이는 것**이
-그 규칙의 실체다. 배치는 인큐베이터 기조를 따른다 ([ADR 0012](docs/adr/0012-execution-unit-job-file.md) §6).
+그 규칙의 실체다. 배치는 [ADR 0012](docs/adr/0012-execution-unit-job-file.md) §6 을 따른다.
 
 ### `ardp-app-api` 중계
 
@@ -266,7 +264,7 @@ DISCOVERED → INGESTED → EXTRACT_SUBMITTED → EXTRACTED
 - `/health` 는 `ardp-app-api` 자신만 말한다. 뒤쪽을 모아 보여주면 `ardp-app-api` 의 건강이 컴포넌트의 건강에 묶인다.
 - 죽은 라우트는 **되살리지 않고 지운다.** 500 을 내는 라우트를 남기면 화면이 그것을 상태로 다룬다.
 
-> **정해진 것 (2026-08-19)** — 위 인큐베이터 방식을 채택한다.
+> **정해진 것 (2026-08-19)** — 위 제출/폴링 방식을 채택한다.
 > **실행 단위는 `job_id × file_id`** 이고, 단계 호출은 **비동기 제출/폴링**이다.
 > 따라서 현행 `run_id × partition` · `StepRequest → StepManifest` 동기 호출
 > (`POST /<component>/step`)은 **대체 대상**이다. 새 코드는 위 계약으로 쓴다.
@@ -494,11 +492,12 @@ docs/
 | [`docs/components/`](docs/components/) | **컴포넌트마다 폴더 하나** — 소유 · 운영 · `drift.md`(가이드와의 차이). 프론트(`portal`)도 포함 |
 | [`docs/adr/`](docs/adr/) | 0004 구조 축소 · 0005 단계 디스패치 · 0006 모듈별 환경 · 0009 `ardp-app-api`(§3 개정) · 0010 진입점 · **0011 무중단 교체** · **0012 실행 단위** · **0013 거버넌스** · **0014 connection** |
 | [`contracts/openapi.json`](contracts/openapi.json) | 프론트/백엔드가 공유하는 유일한 것 (생성물) |
-| [`incubator/ardp-app-pipeline/`](incubator/ardp-app-pipeline/ARCHITECTURE.md) | 검증된 파이프라인 구현 — 제출/폴링 · 선점 · 배리어 |
 | [`contracts/interface.md`](contracts/interface.md) | **인터페이스 명세의 정본** — 컴포넌트별 API · 상태 전이 · 외주 의무. `contracts/interface.docx` 는 여기서 `make interface` 로 찍는 배포본이고 **손으로 고치지 않는다** |
 
 **우리 리포에 없는 것** — `store-*` · `llm` · `runner` · `starter` · `autoconfigure` · `app-cli`.
 지웠다 (ADR 0004). 되살리기 전에 그 ADR 을 읽는다.
+`incubator/ardp-app-pipeline` 도 없다 — **`ardp-app-orchestrator` 로 승격하고 지웠다** (2026-08-20).
+제출/폴링 · 선점 · 배리어는 이제 `backend/ardp-app-orchestrator/{stages,adapters}` 에 있다.
 
 **우리가 만들지 않는 것** — `ardp-extractor` · `ardp-domainAgent`. 파이썬 모듈로 있었으나
 (`extractor` · `domain-agent`) ADR 0004 로 지웠고, 지금은 **외주가 만들어 도커 이미지로 준다.**
