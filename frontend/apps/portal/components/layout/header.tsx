@@ -1,12 +1,17 @@
-import { SidebarTrigger } from "../ui/sidebar";
+// import { NotificationButton } from "@/components/layout/notification-button";
+import { UserMenu } from "@/components/layout/user-menu";
+import { Separator } from "@/components/ui/separator";
+import { SidebarTrigger } from "@/components/ui/sidebar";
 
 export const LayoutHeader = () => {
   return (
-    <header className="sticky top-0 z-30 flex h-[var(--app-header-height)] items-center gap-3 border-b bg-card/95 px-6 backdrop-blur">
+    <header className="bg-card/95 sticky top-0 z-30 flex h-[var(--app-header-height)] items-center gap-3 border-b px-6 backdrop-blur">
       <SidebarTrigger className="-ml-1" />
-      <div>
-        <p className="text-lg font-semibold tracking-[-0.02em] text-foreground">ARDP Operations</p>
-        <p className="text-xs text-muted-foreground">Workflow Manager</p>
+
+      <div className="ml-auto flex items-center gap-1">
+        {/* <NotificationButton /> */}
+        <Separator orientation="vertical" className="mx-1 h-6" />
+        <UserMenu />
       </div>
     </header>
   );
