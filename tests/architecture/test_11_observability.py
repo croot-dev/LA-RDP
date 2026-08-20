@@ -124,7 +124,7 @@ def test_observability_settings_are_actually_read() -> None:
 def test_telemetry_is_still_declared_as_a_non_port() -> None:
     """구현이 생겼다고 근거가 사라지면 안 된다. 근거는 레지스트리에 남아 있어야 한다."""
     registry = yaml.safe_load(
-        (CORE / "src" / "ardp" / "core" / "ports" / "registry.yaml").read_text("utf-8")
+        (CORE / "src" / "ardp" / "core" / "non_ports.yaml").read_text("utf-8")
     )
     non_ports = {entry["id"]: entry["reason"] for entry in registry.get("non_ports", [])}
     assert "TelemetryPort" in non_ports

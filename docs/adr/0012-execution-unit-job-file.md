@@ -4,8 +4,11 @@
 - 날짜: 2026-08-19
 - 전제: ADR 0004 (교체 단위는 컨테이너) · ADR 0011 (교체해도 제품은 선다)
 - 대체하는 것: **ADR 0005** (`StepDispatcherPort` 동기 `submit`) · **ADR 0007** (핸드오프 봉투)
-- 근거 자료: `incubator/ardp-app-pipeline` (1만 건 규모로 검증) ·
-  `docs/incubator-mapping.md` (**대조표. 결정이 이 ADR 과 0013·0014 로 옮겨간 뒤 폐기됨**)
+- 근거 자료 (**둘 다 지금은 리포에 없다**):
+  - `incubator/ardp-app-pipeline` — 1만 건 규모로 검증. **`ardp-app-orchestrator` 로
+    승격하고 삭제됐다 (2026-08-20).** 제출/폴링 · 선점 · 배리어는 이제
+    `backend/ardp-app-orchestrator/{stages,adapters}` 에 있다
+  - `docs/incubator-mapping.md` — 대조표. 결정이 이 ADR 과 0013·0014 로 옮겨간 뒤 폐기됨
 
 ## 맥락
 

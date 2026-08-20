@@ -29,7 +29,9 @@ class ObservabilitySettings(BaseSettings):
     #: console — 콘솔로 스팬을 찍는다. collector 가 필요 없다 (`make trace`)
     #: otlp — otel_endpoint 로 보낸다 (`make infra-up`)
     otel_exporter: Literal["off", "console", "otlp"] = "off"
-    otel_endpoint: str = "http://localhost:4317"
+    #: **기본값을 두지 않는다** — 코드에 박힌 주소가 되고, 「교체 = `.env` 한 줄」이
+    #: 거짓이 된다. 더 나쁜 것은 키를 빠뜨려도 조용히 뜨는 것이다 (규칙 2).
+    otel_endpoint: str
     otel_service_name: str = "ardp"
 
 

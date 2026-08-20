@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ardp.app.orchestrator.adapters.component import Transient
-from ardp.core.contract import EventStatus, FileEvent, PipelineFile
+from ardp.app.orchestrator.state import EventStatus, FileEvent, PipelineFile
 
 from .table import Stage, StageResult
 

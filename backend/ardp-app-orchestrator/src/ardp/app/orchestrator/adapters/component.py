@@ -20,7 +20,7 @@
 from __future__ import annotations
 
 import httpx
-from ardp.core.contract import (
+from ardp.app.orchestrator.adapters.protocol import (
     POLL_CHUNK_MAX,
     JobReport,
     JobState,

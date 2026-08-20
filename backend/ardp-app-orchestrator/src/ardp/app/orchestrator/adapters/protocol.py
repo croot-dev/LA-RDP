@@ -8,8 +8,9 @@
 
 조회가 벌크인 이유는 규모다 — 10만 건을 2분 주기로 «건당» 물으면 초당 800 요청이다.
 
-정본 명세는 `contracts/interface.md` §2 이고, 이 파일은 그것의 파이썬 표현이다.
-어긋나면 명세가 옳다.
+정본 명세는 `contracts/interface.md` §2 이고, 이 파일은 **부르는 쪽의** 파이썬
+표현이다. 받는 쪽(외주 컨테이너)은 우리 파이썬을 import 할 수 없으므로
+이것을 공유하지 않는다 — 그래서 core 가 아니라 여기 있다. 어긋나면 명세가 옳다.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from ardp.core.contract.pipeline import parse_or_none
+from ardp.app.orchestrator.state import parse_or_none
 
 #: 벌크 조회 한 번의 상한. 이보다 크게 물으면 컴포넌트가 거절해도 된다.
 POLL_CHUNK_MAX = 500

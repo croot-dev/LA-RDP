@@ -26,7 +26,9 @@ class S3Settings(BaseSettings):
 
     model_config = _ENV
 
-    s3_endpoint: str = "http://localhost:8333"
+    #: **기본값을 두지 않는다** — 코드에 박힌 접속 정보가 되고, 키를 빠뜨려도
+    #: 조용히 뜬다. 그것은 로컬에서만 도는 상태다 (규칙 2).
+    s3_endpoint: str
     s3_bucket: str = "ardp"
     s3_access_key: str = ""
     s3_secret_key: str = ""
@@ -61,7 +63,10 @@ class DatabaseSettings(BaseSettings):
 
     model_config = _ENV
 
-    pg_dsn: str = "postgresql://ardp:ardp@localhost:5432/ardp"
+    #: **기본값을 두지 않는다** — 코드에 박힌 주소가 되고, 「교체 = `.env` 한 줄」이
+    #: 거짓이 된다. 더 나쁜 것은 키를 빠뜨려도 조용히 뜨는 것이다 (규칙 2).
+    #: 계정·호스트·DB 이름이 전부 여기 실린다 — 코드에 있으면 안 되는 것의 표본이다.
+    pg_dsn: str
 
 
 __all__ = ["ConnectorSettings", "DatabaseSettings", "S3Settings"]

@@ -1,24 +1,26 @@
-"""Gateway — **컴포넌트 API 를 프론트에 중계한다.**
+"""중계 — **접두사 하나로 통째로 지나간다.**
 
-프론트는 `ardp-app-api` 한 곳만 본다 (ADR 0004). 그래야 인증·관측·레이트리밋·에러 형식이
-한 곳에서 정해지고, 컴포넌트의 주소가 브라우저 번들에 들어가지 않는다.
+    /api/v1/data-connector/…  ──▶  ARDP_CONNECTOR_URL/data-connector/…
+    /api/v1/governance/…      ──▶  ARDP_GOVERNANCE_URL/governance/…
+    /api/v1/packager/…        ──▶  ARDP_PACKAGER_URL/packager/…
+    /api/v1/jobs/definitions/… ─▶  ARDP_ORCHESTRATOR_URL/jobs/definitions/…
 
-── 여기에 규칙이 «하나도» 없어야 하는 이유 ─────────────────────────
-`ardp-app-api` 가 판단을 시작하면 「화면이 부를 때」와 「오케스트레이터가 부를 때」가 갈린다.
-그러면 컴포넌트를 단위 테스트로 검증해 놓고도 화면에서 다르게 동작한다.
-그래서 이 파일은 **본문을 열어 보지 않는다** — 그대로 넘기고 그대로 돌려준다.
+── 왜 경로를 «하나씩» 적지 않는가 ──────────────────────────────────
+적어 두면 컴포넌트가 엔드포인트를 하나 늘릴 때마다 여기도 고쳐야 하고,
+**안 고치면 그 경로는 「없는 것」이 된다.** 화면 개발자는 백엔드가 만들었다는데
+404 를 받고, 원인이 이 파일에 있다는 것을 아무도 떠올리지 못한다.
 
-── 스키마를 여기서 다시 적지 않는 이유 ─────────────────────────────
-요청·응답의 모양은 **컴포넌트가 소유한다.** `ardp-app-api` 가 pydantic 모델로 다시 적으면
-계약이 두 곳에 생기고, 컴포넌트가 필드를 하나 늘릴 때마다 `ardp-app-api` 도 고쳐야 한다.
-고치지 않으면 `ardp-app-api` 가 «조용히» 필드를 떨어뜨린다 — 화면에서만 보이는 버그다.
+접두사만 알면 그 사고가 없다. 컴포넌트가 무엇을 여는지는 **컴포넌트가 안다** —
+그것이 「계약은 컴포넌트가 소유한다」(ADR 0009 §3)의 실제 모습이다.
 
-프론트는 `features/*/schema.ts` 의 zod 로 경계에서 검증한다. 그것이 계약을
-읽는 쪽의 방어이고, `ardp-app-api` 는 그 사이를 막지 않는다.
+**대가** — `openapi.json` 에 개별 경로가 남지 않는다. 프론트가 「무엇을 부를 수
+있는가」를 생성된 타입에서 못 읽는다. ADR 0009 §2 가 catch-all 을 안 쓴 이유가
+그것이었고, 이 파일은 그 결정을 뒤집는다. 갚는 방법은
+`docs/adr/0015-…` 와 각 컴포넌트의 `drift.md` 에 적는다.
 
-── 중계하지 «않는» 것 ──────────────────────────────────────────────
-`/data-connector/step` 은 열지 않는다. 그것은 오케스트레이터가 단계를 보내는
-자리이고, 브라우저가 파이프라인 단계를 직접 띄울 이유가 없다.
+── 여기가 «하지 않는» 것 ───────────────────────────────────────────
+본문을 열지 않는다. 경로를 해석하지 않는다. 공급자로 분기하지 않는다.
+컴포넌트의 4xx 는 그대로 4xx 로 올리고, 닿지 못하면 502 를 낸다.
 """
 
 from __future__ import annotations
@@ -27,38 +29,47 @@ from typing import Any
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+#: 브라우저가 쓸 수 있는 메서드. `TRACE` 처럼 쓰지 않는 것은 열지 않는다.
+METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 
 
 class GatewaySettings(BaseSettings):
-    """중계 대상의 주소. 소스는 루트 `.env` 하나다 (ADR 0004).
+    """중계 대상의 주소. **소스는 루트 `.env` 하나다** (규칙 2).
 
-    컴포넌트를 «교체»한다는 것은 이 한 줄을 바꾸는 것이다.
+    ── 기본값을 두지 않는 이유 ─────────────────────────────────────
+    `"http://localhost:8100"` 같은 기본값을 적어 두면 그것이 **코드에 박힌 주소**가
+    되고, 「컴포넌트 교체 = `.env` 한 줄」이라는 말이 그 순간 거짓이 된다.
+    더 나쁜 것은 `.env` 에 키를 안 넣어도 조용히 뜬다는 것이다 — 로컬에서는
+    돌고 배포하면 엉뚱한 데를 부른다.
+
+    **없으면 기동 시점에 죽는다.** 「설정이 빠졌다」는 배포 전에 알아야 하는 사실이다.
     """
 
     model_config = SettingsConfigDict(env_prefix="ARDP_", env_file=".env", extra="ignore")
 
-    connector_url: str = "http://localhost:8100"
-    outsourced_timeout_s: float = 60.0
+    connector_url: str
+    extractor_url: str
+    domain_agent_url: str
+    governance_url: str
+    packager_url: str
+    orchestrator_url: str
+    outsourced_timeout_s: float
 
 
-#: `ardp-app-api` 가 여는 경로 → 컴포넌트의 경로. **한 화면에서 읽히는 표로 둔다.**
-#: 정의서(DC-API-001~008)의 URI 를 그대로 쓰므로 표 한 줄이 곧 정의서 한 줄이다.
-CONNECTOR_ROUTES: tuple[tuple[str, str], ...] = (
-    ("POST", "/data-connector/connections"),
-    ("GET", "/data-connector/connections"),
-    ("POST", "/data-connector/connections/{connection_id}/test"),
-    ("POST", "/data-connector/specs"),
-    ("GET", "/data-connector/specs"),
-    ("POST", "/data-connector/scan"),
-    ("GET", "/data-connector/scan/{scan_id}"),
-    ("POST", "/data-connector/scan/{scan_id}/cancel"),
-    ("POST", "/data-connector/spec-files"),
-    ("POST", "/data-connector/spec-files/select"),
-    ("POST", "/data-connector/spec-files/exclude"),
-    ("POST", "/data-connector/apply"),
-    ("POST", "/data-connector/collect"),
+#: 접두사 → 설정 필드. **표 한 줄이 컴포넌트 하나다.**
+#:
+#: 여기 없는 접두사는 열리지 않는다 — 그것이 「무엇을 중계하는가」의 전부다.
+#: `/jobs` · `/jobs/status`(작업 제출·폴링)는 **의도적으로 없다.** 그것은
+#: 오케스트레이터가 컴포넌트에 직접 보내는 자리이고, 브라우저가 파이프라인
+#: 단계를 띄울 이유가 없다 (ADR 0009 §5).
+ROUTES: tuple[tuple[str, str, str], ...] = (
+    ("/data-connector", "connector_url", "data-connector"),
+    ("/governance", "governance_url", "governance"),
+    ("/packager", "packager_url", "packager"),
+    ("/jobs/definitions", "orchestrator_url", "jobs"),
 )
 
 
@@ -72,65 +83,109 @@ class ComponentUnreachable(HTTPException):
         super().__init__(status_code=502, detail=detail)
 
 
-def build_connector_router(settings: GatewaySettings | None = None) -> APIRouter:
-    """표대로 라우트를 «만들어» 단다. 손으로 열두 번 적지 않는다."""
+def build_gateway_router(settings: GatewaySettings | None = None) -> APIRouter:
+    """접두사마다 catch-all 하나를 단다. **경로를 열거하지 않는다.**"""
     resolved = settings or GatewaySettings()
-    router = APIRouter(tags=["data-connector"])
+    router = APIRouter()
 
-    for method, path in CONNECTOR_ROUTES:
+    for prefix, field, tag in ROUTES:
+        base = str(getattr(resolved, field)).rstrip("/")
         router.add_api_route(
-            path,
-            _handler_for(resolved, method, path),
-            methods=[method],
-            name=_operation_name(method, path),
-            summary=f"{method} {path} → DataConnector",
+            f"{prefix}/{{rest:path}}",
+            _bypass(base, prefix, resolved.outsourced_timeout_s),
+            methods=list(METHODS),
+            name=f"bypass_{tag}",
+            summary=f"{prefix}/* → {field}",
+            tags=[tag],
             response_model=None,
+            #: 개별 경로가 아니라 «접두사»가 계약이다. 스키마에 와일드카드를
+            #: 남겨 두면 프론트가 그것을 «부를 수 있는 경로»로 오해한다.
+            include_in_schema=False,
         )
     return router
 
 
-def _operation_name(method: str, path: str) -> str:
-    """생성된 클라이언트의 함수 이름이 된다. 경로가 그대로 읽히게 둔다."""
-    slug = path.strip("/").replace("/", "_").replace("{", "").replace("}", "")
-    return f"{method.lower()}_{slug}"
+def _bypass(base: str, prefix: str, timeout: float):
+    """요청을 «그대로» 옮긴다. 경로·본문·쿼리·헤더를 해석하지 않는다."""
 
-
-def _handler_for(settings: GatewaySettings, method: str, path: str):
-    """경로 파라미터는 URL 에서 그대로 다시 만든다 — 값을 «해석»하지 않는다."""
-
-    async def forward(request: Request) -> JSONResponse:
-        target = f"{settings.connector_url.rstrip('/')}{request.url.path.split('/api/v1', 1)[-1]}"
-        body: Any = None
-        if method != "GET":
-            raw = await request.body()
-            body = raw or None
+    async def forward(request: Request, rest: str) -> Response:
+        target = f"{base}{prefix}/{rest}" if rest else f"{base}{prefix}"
+        body = await request.body()
 
         try:
-            async with httpx.AsyncClient(timeout=settings.outsourced_timeout_s) as client:
-                response = await client.request(
-                    method,
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                upstream = await client.request(
+                    request.method,
                     target,
-                    content=body,
+                    content=body or None,
                     params=dict(request.query_params),
-                    headers={"content-type": "application/json"},
+                    headers=_forwarded_headers(request),
                 )
         except httpx.HTTPError as exc:
+            #: 「지금 없다」와 「있는데 깨졌다」는 다른 사건이다. 앞엣것만 502 다.
             raise ComponentUnreachable(
-                f"DataConnector 에 닿지 못했다 ({type(exc).__name__}) — {target}"
+                f"{prefix} 컴포넌트에 닿지 못했다 ({type(exc).__name__}) — {target}"
             ) from exc
 
-        return JSONResponse(status_code=response.status_code, content=_json_of(response))
+        return _passthrough(upstream)
 
-    forward.__name__ = f"forward_{method.lower()}"
     return forward
 
 
-def _json_of(response: httpx.Response) -> Any:
-    """컴포넌트가 JSON 이 아닌 것을 돌려주면 그대로 «보이게» 한다."""
+#: 홉바이홉 헤더는 옮기지 않는다 — 옮기면 연결이 깨진다.
+#: `host` 도 뺀다: 우리 호스트를 그대로 보내면 컴포넌트가 자기를 남으로 본다.
+_HOP_BY_HOP = frozenset(
+    {
+        "host",
+        "connection",
+        "keep-alive",
+        "proxy-authenticate",
+        "proxy-authorization",
+        "te",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+        "content-length",
+    }
+)
+
+
+def _forwarded_headers(request: Request) -> dict[str, str]:
+    """본문을 손대지 않듯 헤더도 손대지 않는다 — 홉바이홉만 뺀다.
+
+    인증 헤더가 그대로 지나가야 컴포넌트가 「누가 불렀는가」를 알 수 있다.
+    여기서 걸러 내면 인증이 `ardp-app-api` 에만 있고 뒤에는 없는 상태가 된다.
+    """
+    return {k: v for k, v in request.headers.items() if k.lower() not in _HOP_BY_HOP}
+
+
+def _passthrough(upstream: httpx.Response) -> Response:
+    """컴포넌트의 응답을 «그대로» 돌려준다.
+
+    JSON 이 아니어도 그대로 보인다 — 우리가 JSON 으로 감싸면 컴포넌트가
+    무엇을 돌려줬는지가 가려지고, 그것이 디버깅을 한 겹 어렵게 만든다.
+    """
+    media = upstream.headers.get("content-type", "")
+    if media.startswith("application/json"):
+        return JSONResponse(status_code=upstream.status_code, content=_json_of(upstream))
+    return Response(
+        status_code=upstream.status_code,
+        content=upstream.content,
+        media_type=media or None,
+    )
+
+
+def _json_of(upstream: httpx.Response) -> Any:
     try:
-        return response.json()
+        return upstream.json()
     except ValueError:
-        return {"detail": response.text[:500]}
+        return {"detail": upstream.text[:500]}
 
 
-__all__ = ["CONNECTOR_ROUTES", "ComponentUnreachable", "GatewaySettings", "build_connector_router"]
+__all__ = [
+    "METHODS",
+    "ROUTES",
+    "ComponentUnreachable",
+    "GatewaySettings",
+    "build_gateway_router",
+]

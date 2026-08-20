@@ -36,7 +36,9 @@ class DispatchSettings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="ARDP_", env_file=".env", extra="ignore")
 
-    connector_url: str = "http://localhost:8100"
+    #: **기본값을 두지 않는다** — 코드에 박힌 주소가 되고, 「교체 = `.env` 한 줄」이
+    #: 거짓이 된다. 더 나쁜 것은 키를 빠뜨려도 조용히 뜨는 것이다 (규칙 2).
+    connector_url: str
     outsourced_timeout_s: float = 60.0
 
 

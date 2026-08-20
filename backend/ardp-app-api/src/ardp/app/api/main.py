@@ -27,7 +27,7 @@
 
 from __future__ import annotations
 
-from ardp.app.api.gateway import build_connector_router
+from ardp.app.api.gateway import build_gateway_router
 from ardp.app.api.observability import configure as configure_observability
 from ardp.app.api.settings import ApiSettings
 from fastapi import FastAPI
@@ -99,7 +99,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         return Health(status="ok", observability=_observability_enabled)
 
     # ── 컴포넌트 중계 ─────────────────────────────────────────────
-    app.include_router(build_connector_router(), prefix=API_PREFIX)
+    app.include_router(build_gateway_router(), prefix=API_PREFIX)
 
     # 관측을 켤지는 `.env` 가 정한다. 조립이 아직 안 됐어도 `ardp-app-api` 는 뜨고,
     # 트레이스는 HTTP 부터 이어진다.

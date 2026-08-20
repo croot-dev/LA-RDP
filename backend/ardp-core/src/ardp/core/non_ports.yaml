@@ -1,21 +1,15 @@
-# ARDP Port Registry — 포트 목록의 단일 진실
+# ARDP — **포트로 만들지 «않은» 것의 근거.**
 #
-#   1. 여기 없는 포트는 존재하지 않는 것으로 간주한다.
-#   2. 포트 추가·삭제·분류 변경은 ADR 개정을 수반한다.
-#   3. 개수를 계약으로 쓰지 않는다. 개수는 파생 사실이다.
-#   4. 포트가 «아닌» 것의 근거도 여기 적는다.
+# `ports/` 는 ADR 0012 로 사라졌다 — 교체 단위가 컨테이너인 이상 파이썬 Protocol 이
+# 표현할 교체 가능성이 없고, 실제로 부르는 곳이 0 이었다.
 #
-# 검사: tests/architecture/test_11_observability.py (non_ports 의 TelemetryPort 근거)
+# 그런데 «만들지 않은 이유»는 사라지면 안 된다. 그것이 없으면 다음 사람이
+# 「왜 여기만 추상화가 없지?」를 코드에서 알아낼 수 없고, 언젠가 다시 만든다.
+#
+# 검사: tests/architecture/test_11_observability.py
 
-version: 2
+version: 3
 
-ports:
-  - { id: ConnectorPort, module: ardp.core.ports.source, artifact: ardp-connector }
-  - { id: GovernancePort, module: ardp.core.ports.platform, artifact: ardp-governance }
-  - { id: PackagerPort, module: ardp.core.ports.platform, artifact: ardp-packager }
-  - { id: ObjectStorePort, module: ardp.core.ports.store, artifact: ardp-connector }
-
-# ── 명시적 비-포트 — 배제 근거도 레지스트리의 일부다 ────────────────
 non_ports:
   - id: TelemetryPort
     reason: >-

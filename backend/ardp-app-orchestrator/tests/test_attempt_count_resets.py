@@ -30,7 +30,7 @@ import inspect
 import textwrap
 
 from ardp.app.orchestrator.adapters import transitions
-from ardp.core.contract import Status
+from ardp.app.orchestrator.state import Status
 
 
 def _sql_of(method) -> str:

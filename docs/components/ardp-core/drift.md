@@ -88,4 +88,18 @@
 
 ## 닫힌 항목
 
-아직 없다.
+### C-3. `core/ports/` 를 아무도 부르지 않던 것 (2026-08-20 닫힘)
+
+| | |
+|---|---|
+| **결론** | **닫힘.** `ports/` 제거. 「만들지 «않은» 이유」는 `core/non_ports.yaml` 로 옮겨 남겼다 — 근거가 사라지면 다음 사람이 언젠가 다시 만든다. `test_11` 이 그 파일을 계속 읽는다 |
+
+### C-8. 새 계약을 core 에 두었던 것 (2026-08-20 닫힘)
+
+| | |
+|---|---|
+| **가이드는** | 「둘 이상이 같은 값을 주고받으면 core」 |
+| **실제는** | 실측하니 새 계약 전부가 **한 모듈만** import 했다 — `Status`·`Step`·`PipelineFile`·`FileEvent`·`JobSubmission` 은 오케스트레이터만, `Decision` 은 governance 만. `Connection`·`Job`·`JobFile`·`Direction`·`Verdict`·`PolicyBundle` 은 **0곳** (connector 는 자기 `Connection` 을 쓴다) |
+| **왜 갈렸나** | ADR 0012 로 **컴포넌트끼리 HTTP+JSON 으로만 만나기로** 한 순간 기준의 답이 바뀌었다. JSON 을 주고받는 것이지 파이썬 객체를 주고받는 게 아니다 — 받는 쪽(외주)은 애초에 파이썬이 아니다 |
+| **어느 쪽이 옳은가** | **구현.** 「공유」의 정의를 잘못 적용했다 |
+| **결론** | **닫힘.** `contract/pipeline.py` → `orchestrator/state.py`, `contract/component.py` → `orchestrator/adapters/protocol.py`, `uri.py` → `orchestrator/uri.py`, `contract/governance.py` → `governance/contract.py`. `parse_or_none` 은 다섯 줄이라 **복사했다** — 그것을 공유하려고 여섯 모듈의 공통 의존을 만드는 값이 더 비싸다 |

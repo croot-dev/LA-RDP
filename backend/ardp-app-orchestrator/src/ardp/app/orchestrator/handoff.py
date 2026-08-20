@@ -43,7 +43,9 @@ class HandoffSettings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="ARDP_", env_file=".env", extra="ignore")
 
-    dagster_pg_dsn: str = "postgresql://dagster:dagster@localhost:5432/dagster"
+    #: **기본값을 두지 않는다** — 코드에 박힌 접속 정보가 되고, 키를 빠뜨려도
+    #: 조용히 뜬다. 그것은 로컬에서만 도는 상태다 (규칙 2).
+    dagster_pg_dsn: str
 
 
 class HandoffMissing(KeyError):

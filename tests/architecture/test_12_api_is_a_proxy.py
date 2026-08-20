@@ -89,8 +89,7 @@ def test_the_api_does_not_absorb_the_pipeline() -> None:
     ]
     assert not offenders, (
         "`ardp-app-api` 가 파이프라인 구현 모듈을 import 한다 — "
-        "그것은 요청을 넘길 뿐이다:\n"
-        + "\n".join(offenders)
+        "그것은 요청을 넘길 뿐이다:\n" + "\n".join(offenders)
     )
 
 
@@ -103,8 +102,7 @@ def test_outsourced_calls_go_through_one_http_client() -> None:
     ]
     assert not offenders, (
         "`ardp-app-api` 의 HTTP 클라이언트는 httpx 하나다 "
-        "(`.env` 의 ARDP_OUTSOURCED_TIMEOUT_S 가 붙는 곳):\n"
-        + "\n".join(offenders)
+        "(`.env` 의 ARDP_OUTSOURCED_TIMEOUT_S 가 붙는 곳):\n" + "\n".join(offenders)
     )
 
 

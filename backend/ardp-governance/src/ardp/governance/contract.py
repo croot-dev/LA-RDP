@@ -16,8 +16,23 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import TypeVar
 
-from ardp.core.contract.pipeline import parse_or_none
+_E = TypeVar("_E", bound=StrEnum)
+
+
+def parse_or_none(enum: type[_E], raw: str | None) -> _E | None:
+    """모르는 값이면 `None`. **던지지 않는다** (ADR 0011 §2).
+
+    각 컴포넌트가 «자기» 계약에 이것을 갖는다 — 공유하면 core 가 다시 커진다.
+    다섯 줄을 복사하는 값이 여섯 모듈의 공통 의존을 만드는 값보다 싸다.
+    """
+    if raw is None:
+        return None
+    try:
+        return enum(raw)
+    except ValueError:
+        return None
 
 
 class Verdict(StrEnum):

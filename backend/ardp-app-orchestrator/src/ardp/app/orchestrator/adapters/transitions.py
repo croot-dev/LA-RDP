@@ -17,7 +17,7 @@ from contextlib import contextmanager
 from typing import Any
 
 import psycopg
-from ardp.core.contract import FileEvent, PipelineFile, Status, Step
+from ardp.app.orchestrator.state import FileEvent, PipelineFile, Status, Step
 from psycopg.rows import dict_row
 from psycopg.types.json import Json
 
