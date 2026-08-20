@@ -50,7 +50,7 @@ ardp-app-orchestrator ──StepDispatcher(httpx)──▶ 담당 컴포넌트
 
 ```
 connector · extractor · domainAgent · packager  ──판정 요청──▶  governance
-                                    domainAgent  ──규칙 갱신──▶  governance
+                                    domainAgent  ──신규 후보 규칙 생성(사용자 승인은 UI에서)──▶  governance
 ```
 
 넷 모두 거버넌스 판정을 **입력으로 받는다.** 거버넌스의 규칙·기준을 **바꾸는 것은
