@@ -489,6 +489,7 @@ docs/
 
 | 어디 | 무엇 |
 |---|---|
+| [`docs/architecture.md`](docs/architecture.md) | **전체 그림** — 컴포넌트 지도 · 상태 기계 · 제출/폴링 · 소유 · 교체 (mermaid) |
 | [`docs/guide/`](docs/guide/) | **개발 «전» 가이드** — 컴포넌트별로 만들기 전에 정한 것. 옛 문서는 낡아서 지웠고 새로 채운다 |
 | [`docs/components/`](docs/components/) | **컴포넌트마다 폴더 하나** — 소유 · 운영 · `drift.md`(가이드와의 차이). 프론트(`portal`)도 포함 |
 | [`docs/adr/`](docs/adr/) | 0004 구조 축소 · 0005 단계 디스패치 · 0006 모듈별 환경 · 0009 `ardp-app-api`(§3 개정) · 0010 진입점 · **0011 무중단 교체** · **0012 실행 단위** · **0013 거버넌스** · **0014 connection** |

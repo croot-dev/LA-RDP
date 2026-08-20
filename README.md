@@ -11,6 +11,7 @@ make dev                                           # `ardp-app-api`(:8000) + 화
 ```
 
 > **문서는 [`docs/`](docs/) 에 있다.**
+> [`docs/architecture.md`](docs/architecture.md) — **전체 그림** (mermaid)
 > [`docs/guide/`](docs/guide/) — 컴포넌트별 **개발 전 가이드**
 > [`docs/components/`](docs/components/) — 컴포넌트별 **개발 후 사실** · `drift.md`
 > [`contracts/interface.md`](contracts/interface.md) — **인터페이스 명세** (외주가 읽는 계약)
