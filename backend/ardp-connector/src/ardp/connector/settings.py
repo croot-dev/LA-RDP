@@ -53,6 +53,10 @@ class ConnectorSettings(BaseSettings):
     def allowed_roots(self) -> list[str]:
         return [part.strip() for part in self.connector_allowed_roots.split(",") if part.strip()]
 
+    #: 로그 레벨. **여기서 읽어 `ardp.core.log.configure()` 에 넘긴다** —
+    #: core 는 `.env` 를 읽지 않으므로(규칙 2) 넘겨 주는 쪽이 컴포넌트다.
+    log_level: str = "INFO"
+
 
 class DatabaseSettings(BaseSettings):
     """제어면의 영속. **`ardp` DB 다** — 워크플로우 엔진의 `dagster` DB 와 다르다.

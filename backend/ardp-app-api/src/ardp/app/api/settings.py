@@ -35,6 +35,10 @@ class ApiSettings(BaseSettings):
     #: 거짓이 된다. 더 나쁜 것은 키를 빠뜨려도 조용히 뜨는 것이다 (규칙 2).
     web_origin: str
 
+    #: 로그 레벨. **여기서 읽어 `ardp.core.log.configure()` 에 넘긴다** —
+    #: core 는 `.env` 를 읽지 않으므로(규칙 2) 넘겨 주는 쪽이 컴포넌트다.
+    log_level: str = "INFO"
+
     def origins(self) -> list[str]:
         return [part.strip() for part in self.web_origin.split(",") if part.strip()]
 
