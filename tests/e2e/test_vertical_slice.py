@@ -17,8 +17,9 @@ from __future__ import annotations
 import json
 
 import pytest
-from ardp.core.contract import ArtifactKind, DataPackManifest, StepName, from_dict
+from ardp.core.contract import ArtifactKind, StepName, from_dict
 from ardp.core.pipeline import PipelineError, plan_request, run
+from ardp.packager.contract import DataPackManifest
 
 
 @pytest.fixture(scope="module")

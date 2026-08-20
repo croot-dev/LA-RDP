@@ -27,9 +27,22 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 
-from ardp.core.contract.artifact import ArtifactRef
+
+def digest_of(payload: bytes) -> str:
+    """내용 주소. **팩 봉인의 재료다** (ADR 0012 §5(b)).
+
+    접두사를 붙여 두면 나중에 알고리즘을 바꿔도 옛 값이 읽힌다.
+
+    ── 파일 «내용»의 해시와 헷갈리지 않는다 ────────────────────────
+    ADR 0012 §5(a) 로 «처리 대상 파일»의 해시는 지웠다 — 100만 건을 해싱하는
+    비용을 읽는 곳 없이 냈다. 여기 남은 것은 **팩 하나당 한 번** 계산하는
+    구획 digest 이고, 받은 쪽이 우리에게 묻지 않고 「이게 그 팩인가」를
+    확인하는 유일한 수단이다.
+    """
+    return f"sha256:{hashlib.sha256(payload).hexdigest()}"
 
 
 @dataclass(frozen=True)
@@ -108,7 +121,6 @@ class DataPackManifest:
     created_at: str
     embedding: dict[str, object] = field(default_factory=dict)
     sections: dict[str, str] = field(default_factory=dict)  # 구획명 → digest
-    artifacts: tuple[ArtifactRef, ...] = ()
     provenance: tuple[ProvenanceRecord, ...] = ()
     semantic: SemanticRecord | None = None
     governance: GovernanceRecord | None = None

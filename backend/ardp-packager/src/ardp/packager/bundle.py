@@ -27,7 +27,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from ardp.core.contract import (
+#: ⚠️ 아직 core 를 본다. `to_dict` 는 지금 «정말로» 넷이 공유한다 —
+#: orchestrator · connector · core · packager. 다만 앞의 셋이 쓰는 이유가
+#: 옛 실행 모델(`StepRequest`/`StepManifest`)이라, 그것이 사라지면 이 의존도
+#: 같이 끊긴다 (drift C-1).
+from ardp.core.contract.codec import to_dict
+from ardp.packager.contract import (
     DataPackManifest,
     ExecutionRecord,
     GovernanceRecord,
@@ -35,7 +40,6 @@ from ardp.core.contract import (
     ProvenanceRecord,
     SemanticRecord,
     digest_of,
-    to_dict,
 )
 
 SEVERITY = {"public": 0, "internal": 1, "confidential": 2, "restricted": 3}
@@ -93,7 +97,6 @@ class BundlePackager:
             created_at=datetime.now(UTC).isoformat(timespec="seconds"),
             embedding=dict(spec.get("embedding", {})),
             sections={name: _digest(value) for name, value in body_sections.items()},
-            artifacts=tuple(request.inputs),
             provenance=_provenance_of(sections),
             semantic=_semantic_of(sections, product),
             governance=_governance_of(sections, product),

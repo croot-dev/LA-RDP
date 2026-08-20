@@ -98,6 +98,24 @@
 
 ## 닫힌 항목
 
+### C-11. 팩 봉인이 core 에 있던 것 (2026-08-20 닫힘)
+
+| | |
+|---|---|
+| **가이드는** | 「구획 digest 로 팩을 봉인한다」는 **`ardp-packager` 의 정의**다 |
+| **실제는** | `contract/datapack.py`(140) 와 `digest_of` 가 core 에 있었고, **packager 만** 썼다 |
+| **왜 갈렸나** | 「계약이니까 core」로 읽었다. 팩을 «만드는» 것도 «봉인하는» 것도 packager 하나인데 |
+| **어느 쪽이 옳은가** | **가이드** |
+| **결론** | **닫힘.** → `packager/contract.py`. `digest_of` 도 같이 갔고, docstring 에 **(a)와 (b)를 헷갈리지 말 것**을 적었다 — 파일 내용 해시는 지웠고(§5(a)) 구획 digest 는 남긴다(§5(b)). `DataPackManifest.artifacts`(옛 `ArtifactRef` 목록)는 제거했다 |
+
+### C-12. `codec` 은 **아직 정말로 공유된다** (열림 · 기록)
+
+| | |
+|---|---|
+| **실제는** | `to_dict`/`from_dict` 를 넷이 쓴다 — orchestrator · connector · core · packager. §1 기준을 «지금은» 통과한다 |
+| **왜** | 앞의 셋이 쓰는 이유가 **옛 실행 모델**(`StepRequest`/`StepManifest` 직렬화)이다. 공유의 근거가 모델에 묶여 있다 |
+| **결론** | **옮기지 않는다.** 옛 모델이 사라지면 packager 하나만 남고, 그때 packager 로 간다. `packager/bundle.py` 의 import 위에 그 사실을 주석으로 적어 두었다 |
+
 ### C-9. `core/domain/` 을 아무도 안 쓰던 것 (2026-08-20 닫힘)
 
 | | |
