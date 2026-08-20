@@ -27,16 +27,22 @@
 |---|---|---|
 | [0003](0003-dagster-pipes.md) | Dagster Pipes 를 «지금은» 쓰지 않는다 | 채택 |
 | [0004](0004-structure-reduction.md) | 구조 축소 — 모듈을 지우고 경계를 두 개만 남긴다 | 채택 · 0001~0002 대체 |
-| [0005](0005-component-dispatch.md) | 단계는 «담당 컴포넌트»가 실행한다 (`JobRunnerPort` 폐기) | 채택 · 0004 의 「규칙 3이 비는 문제」를 메움 |
+| [0005](0005-component-dispatch.md) | 단계는 «담당 컴포넌트»가 실행한다 (`JobRunnerPort` 폐기) | **0012 로 대체됨** |
 | [0006](0006-per-module-environments.md) | 락은 한 벌, 환경은 모듈별 | 채택 |
-| [0007](0007-handoff-envelope.md) | 핸드오프 봉투는 `dagster` DB 에 둔다 | 채택 |
+| [0007](0007-handoff-envelope.md) | 핸드오프 봉투는 `dagster` DB 에 둔다 | **0012 로 대체됨** |
 | [0008](0008-data-connector.md) | DataConnector — 제어면과 데이터면을 나눈다 | 채택 |
-| [0009](0009-door-as-gateway.md) | door 는 중계한다 — 계약은 컴포넌트가 소유한다 | 채택 |
+| [0009](0009-api-as-gateway.md) | `ardp-app-api` 는 중계한다 — 계약은 컴포넌트가 소유한다 | 채택 · **§3 개정 2026-08-19** (`ardp-app-api` 가 응답 스키마를 선언) |
 | [0010](0010-component-entrypoints.md) | 컴포넌트마다 손으로 부를 자리를 둔다 | 채택 |
+| [0011](0011-replaceable-without-downtime.md) | 컴포넌트를 교체해도 제품은 서 있다 | 채택 |
+| [0012](0012-execution-unit-job-file.md) | 실행 단위는 `job_id × file_id` 다 | 채택 · **0005·0007 대체** |
+| [0013](0013-governance-is-a-service.md) | 거버넌스는 «부르는 것»이지 «가져가는 것»이 아니다 | 채택 |
+| [0014](0014-connection-has-a-direction.md) | connection 은 방향을 갖는다 — source 와 destination 은 같은 것이다 | 채택 |
 
 ## 결정이 아닌 것
 
 「어떻게 돌리는가」는 결정이 아니라 절차다. 여기 두면 ADR 이 런북이 되고,
 런북이 된 문서는 결정이 바뀌지 않아도 계속 고쳐진다. 그래서 따로 둔다.
 
-- [docs/guide/](../guide/) — 아키텍처 전체 그림 · 개발 실행법 · 외주 컴포넌트 계약
+- [docs/guide/](../guide/) — 컴포넌트별 개발 «전» 가이드
+- [docs/components/](../components/) — 컴포넌트별 개발 «후» 사실 · `drift.md`
+- [contracts/interface.md](../../contracts/interface.md) — 인터페이스 명세 (외주가 읽는 계약)

@@ -6,9 +6,9 @@
 
 그래서 오케스트레이터가 알아도 되는 것은 셋뿐이다.
 
-    dagster · ardp.autoconfigure · JobRunnerPort
+    dagster · ardp.core.contract · StepDispatcherPort
 
-실행은 항상 러너를 통한다 — inprocess 든 K8s Job 이든 자산 코드는 같다.
+실행은 항상 디스패처를 통한다 — 담당 컴포넌트가 누구든 자산 코드는 같다 (ADR 0005).
 """
 
 from __future__ import annotations
@@ -60,9 +60,7 @@ def sources():
 
 def _assets_source() -> str:
     """도메인이 늘면 파일이 는다. 전부를 한 덩어리로 검사한다."""
-    return "\n".join(
-        p.read_text(encoding="utf-8") for p in sorted(ASSETS_DIR.glob("*.py"))
-    )
+    return "\n".join(p.read_text(encoding="utf-8") for p in sorted(ASSETS_DIR.glob("*.py")))
 
 
 def test_orchestrator_does_not_import_pipeline_logic() -> None:
@@ -105,8 +103,7 @@ def test_assets_stay_thin() -> None:
     offenders = [
         f"{node.name} ({node.end_lineno - node.lineno}줄)"
         for node in tree.body
-        if isinstance(node, ast.FunctionDef)
-        and node.end_lineno - node.lineno > MAX_ASSET_LINES
+        if isinstance(node, ast.FunctionDef) and node.end_lineno - node.lineno > MAX_ASSET_LINES
     ]
     assert not offenders, (
         f"자산 본문이 {MAX_ASSET_LINES}줄을 넘는다 — 로직이 새고 있다: {offenders}"
@@ -134,22 +131,18 @@ def test_graph_assets_only_wire_ops() -> None:
         if not any("graph_asset" in ast.dump(d) for d in node.decorator_list):
             continue
         if any(
-            isinstance(inner, (ast.If, ast.For, ast.While, ast.Try))
-            for inner in ast.walk(node)
+            isinstance(inner, (ast.If, ast.For, ast.While, ast.Try)) for inner in ast.walk(node)
         ):
             offenders.append(node.name)
-    assert not offenders, (
-        f"graph_asset 에 제어 흐름이 있다 — 분기는 엔진 안에서 한다: {offenders}"
-    )
+    assert not offenders, f"graph_asset 에 제어 흐름이 있다 — 분기는 엔진 안에서 한다: {offenders}"
 
 
-def test_dagster_instance_config_is_not_mixed_into_app_config() -> None:
-    """dagster.yaml 은 Dagster 제품의 스키마다. 우리 설정과 섞지 않는다."""
-    for path in (REPO / "config").glob("*.yaml"):
-        body = path.read_text(encoding="utf-8")
-        assert "run_launcher" not in body and "dagster" not in body.lower(), (
-            f"{path.relative_to(REPO)} 에 Dagster 설정이 섞였다 — deploy/dagster/ 로 옮긴다"
-        )
+# 「dagster.yaml 을 우리 설정과 섞지 않는다」를 검사하던 자리다. `config/` 를 훑었는데
+# ADR 0004 가 그 폴더를 지웠고, 그때부터 **빈 집합 위에서 통과**하고 있었다 —
+# 이 리포에서 세 번째로 나온 공회전 검사다 (rules.md 「검사가 공회전하고 있지 않은지」).
+#
+# 되살리지 않는다. 설정 소스가 `.env` 하나가 되면서 「섞일 두 번째 소스」 자체가
+# 없어졌고, 그것은 `test_02_config` 가 이미 훨씬 강하게 집행한다.
 
 
 # ── Dagster 개념별 분리가 «필요한 만큼만» 되어 있는가 ────────────────
@@ -195,9 +188,7 @@ def test_ops_only_invoke_the_engine() -> None:
             no_invoke.append(node.name)
 
     assert not too_long, f"op 본문이 {MAX_OP_LINES}줄을 넘는다 — 기능이 새고 있다: {too_long}"
-    assert not no_invoke, (
-        f"엔진을 호출하지 않는 op — 기능을 직접 수행하려는 것이다: {no_invoke}"
-    )
+    assert not no_invoke, f"엔진을 호출하지 않는 op — 기능을 직접 수행하려는 것이다: {no_invoke}"
 
 
 def test_every_op_declares_pool_and_retry() -> None:
@@ -207,11 +198,7 @@ def test_every_op_declares_pool_and_retry() -> None:
         return
     text = ops_file.read_text(encoding="utf-8")
     decorators = re.findall(r"@dg\.op\((.*?)\)\s*\ndef", text, re.DOTALL)
-    offenders = [
-        d.strip()[:50]
-        for d in decorators
-        if "pool=" not in d or "retry_policy=" not in d
-    ]
+    offenders = [d.strip()[:50] for d in decorators if "pool=" not in d or "retry_policy=" not in d]
     assert not offenders, f"pool= 또는 retry_policy= 가 없는 op: {offenders}"
 
 

@@ -25,13 +25,26 @@ def python_sources(root: Path):
         if not (EXCLUDED_DIRS & set(path.parts)):
             yield path
 
+
 FORBIDDEN = {
-    "fastapi", "starlette", "uvicorn",
-    "psycopg", "sqlalchemy", "asyncpg", "pgvector", "pymilvus", "qdrant_client",
-    "boto3", "botocore", "minio", "seaweedfs",
+    "fastapi",
+    "starlette",
+    "uvicorn",
+    "psycopg",
+    "sqlalchemy",
+    "asyncpg",
+    "pgvector",
+    "pymilvus",
+    "qdrant_client",
+    "boto3",
+    "botocore",
+    "minio",
+    "seaweedfs",
     "kubernetes",
-    "dagster", "dagster_graphql",
-    "onnxruntime", "tokenizers",
+    "dagster",
+    "dagster_graphql",
+    "onnxruntime",
+    "tokenizers",
     "yaml",
 }
 

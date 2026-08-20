@@ -160,5 +160,5 @@ export async function loadDataPacks() {
 ## 관련 문서
 
 - [ADR 0004 — 구조 축소](../docs/adr/0004-structure-reduction.md)
-- [ADR 0009 — API gateway](../docs/adr/0009-door-as-gateway.md)
+- [ADR 0009 — API gateway](../docs/adr/0009-api-as-gateway.md)
 - [ADR 0008 — Data Connector](../docs/adr/0008-data-connector.md)

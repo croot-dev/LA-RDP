@@ -17,7 +17,6 @@ from __future__ import annotations
 import json
 
 import pytest
-
 from ardp.core.contract import ArtifactKind, DataPackManifest, StepName, from_dict
 from ardp.core.pipeline import PipelineError, plan_request, run
 
@@ -45,7 +44,7 @@ def test_every_artifact_is_content_addressed(ctx, result) -> None:
     for manifest in result.manifests:
         for ref in manifest.outputs:
             assert ref.digest.startswith("sha256:")
-            _read_raw(ctx, ref)          # digest 검증을 «통과»해야 읽힌다
+            _read_raw(ctx, ref)  # digest 검증을 «통과»해야 읽힌다
 
 
 def test_tampered_artifact_is_refused(ctx, result) -> None:

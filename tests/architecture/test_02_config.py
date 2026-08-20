@@ -49,8 +49,7 @@ def test_configuration_is_read_only_through_the_env_file() -> None:
                 if pattern.search(code):
                     offenders.append(f"{path.relative_to(REPO)}:{i}  [{label}]")
     assert not offenders, (
-        "설정은 루트 `.env` 에서 pydantic-settings 로만 읽는다 (ADR 0004):\n"
-        + "\n".join(offenders)
+        "설정은 루트 `.env` 에서 pydantic-settings 로만 읽는다 (ADR 0004):\n" + "\n".join(offenders)
     )
 
 
@@ -65,8 +64,8 @@ def test_the_configuration_layers_do_not_come_back() -> None:
         for p in [*BACKEND.rglob("application*.yaml"), *BACKEND.rglob("component.yaml")]
         if not (EXCLUDED_DIRS & set(p.parts))
     )
-    assert not strays, (
-        "모듈 로컬 설정 계층이 되살아났다 — 값은 `.env` 에 둔다:\n" + "\n".join(strays)
+    assert not strays, "모듈 로컬 설정 계층이 되살아났다 — 값은 `.env` 에 둔다:\n" + "\n".join(
+        strays
     )
     assert not (REPO / "config").exists(), "config/ 계층은 ADR 0004 로 사라졌다 — `.env` 를 쓴다"
 

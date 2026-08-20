@@ -1,15 +1,15 @@
-"""API door — **프론트가 보는 유일한 백엔드.**
+"""`ardp-app-api` — **프론트가 보는 유일한 백엔드.**
 
-브라우저는 컴포넌트의 주소를 모른다. door 만 안다. 그래서 컴포넌트를 옮기거나
+브라우저는 컴포넌트의 주소를 모른다. `ardp-app-api` 만 안다. 그래서 컴포넌트를 옮기거나
 바꾸는 것이 화면 코드와 무관해지고, 인증·관측·에러 형식이 한 곳에서 정해진다.
 
-    브라우저 ──REST──▶ door ──▶ DataConnector 컴포넌트 API
+    브라우저 ──REST──▶ `ardp-app-api` ──▶ DataConnector 컴포넌트 API
                             └─▶ (외주 컨테이너 · 오케스트레이터 — 붙는 대로)
 
-── door 는 프록시다 ────────────────────────────────────────────────
+── `ardp-app-api` 는 프록시다 ────────────────────────────────────────────────
 여기에 도메인 로직이 없다. 판단이 생기는 순간 「화면이 부를 때」와 「다른 것이
 부를 때」가 갈리고, 컴포넌트를 검증해 놓고도 화면에서 다르게 동작한다.
-`test_12_door_is_a_proxy` 가 그것을 검사한다.
+`test_12_api_is_a_proxy` 가 그것을 검사한다.
 
 ── 사라진 라우트들 (ADR 0004) ──────────────────────────────────────
 `/product` · `/sources` · `/runs` · `/datapacks` · `/lineage` · `/search` 가 있었다.
@@ -29,7 +29,9 @@ from __future__ import annotations
 
 from ardp.app.api.gateway import build_connector_router
 from ardp.app.api.observability import configure as configure_observability
+from ardp.app.api.settings import ApiSettings
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse, Response
 from pydantic import BaseModel
 
@@ -37,10 +39,10 @@ API_PREFIX = "/api/v1"
 
 
 class Health(BaseModel):
-    """door 자신에 대한 것만 말한다.
+    """`ardp-app-api` 자신에 대한 것만 말한다.
 
-    뒤쪽 컴포넌트의 상태를 여기서 모아 보여주면, door 가 그것들을 «폴링»하게 되고
-    door 의 건강이 컴포넌트의 건강에 묶인다. 컴포넌트는 각자 `/health` 를 갖는다.
+    뒤쪽 컴포넌트의 상태를 여기서 모아 보여주면, `ardp-app-api` 가 그것들을 «폴링»하게 되고
+    `ardp-app-api` 의 건강이 컴포넌트의 건강에 묶인다. 컴포넌트는 각자 `/health` 를 갖는다.
     """
 
     status: str
@@ -48,12 +50,29 @@ class Health(BaseModel):
     observability: bool = False
 
 
-def create_app() -> FastAPI:
+def create_app(settings: ApiSettings | None = None) -> FastAPI:
+    resolved = settings or ApiSettings()
     app = FastAPI(
         title="ARDP Platform API",
         version="1",
         description="AI Ready Data Platform — 프론트가 보는 유일한 문",
         openapi_url=f"{API_PREFIX}/openapi.json",
+    )
+
+    # ── 브라우저가 들어오는 자리 ─────────────────────────────────
+    # `ardp-app-api` 를 하나로 모은 값이 「인증·관측·에러 형식이 한 곳에서 정해진다」이므로,
+    # 「누가 부를 수 있는가」도 여기서 정해진다. 컴포넌트(8100)는 이것을 모른다 —
+    # 브라우저가 컴포넌트를 직접 부르지 않기 때문이다.
+    #
+    # `allow_origins=["*"]` 로 두지 않는다. 나중에 쿠키·인증 헤더가 붙는 순간
+    # 와일드카드는 브라우저가 «거부»하고, 그때 이 줄이 원인이라는 것은
+    # 로그인 기능을 만들면서야 드러난다.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=resolved.origins(),
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
 
     # ── 운영자 편의 — **계약이 아니다** ───────────────────────────
@@ -82,7 +101,7 @@ def create_app() -> FastAPI:
     # ── 컴포넌트 중계 ─────────────────────────────────────────────
     app.include_router(build_connector_router(), prefix=API_PREFIX)
 
-    # 관측을 켤지는 `.env` 가 정한다. 조립이 아직 안 됐어도 door 는 뜨고,
+    # 관측을 켤지는 `.env` 가 정한다. 조립이 아직 안 됐어도 `ardp-app-api` 는 뜨고,
     # 트레이스는 HTTP 부터 이어진다.
     globals()["_observability_enabled"] = configure_observability(app)
     return app

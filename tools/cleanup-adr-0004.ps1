@@ -149,7 +149,7 @@ Write-Host @"
                            cd frontend && pnpm install
   3. 남은 참조를 찾는다    git grep -n -E "ardp-(store|starter|runner|llm|extractor|domain-agent|autoconfigure|app-cli)|ARDP_PROFILE|application\.yaml|drizzle|ardp_ui"
   4. 재작성 대상 테스트    tests/architecture/test_02_config.py     (.env 단일 소스로)
-                           tests/architecture/test_05_frontend_boundary.py (door 단일 주소로)
+                           tests/architecture/test_05_frontend_boundary.py (`ardp-app-api` 단일 주소로)
                            tests/architecture/test_11_observability.py     (대상: app-api)
   5. .env 를 만든다        cp .env.example .env   (make env)
   6. 확인 후 삭제          git rm -r --cached _to_delete && Remove-Item -Recurse -Force _to_delete

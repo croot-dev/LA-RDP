@@ -213,9 +213,7 @@ def test_archives_follow_the_spec_option(service, tree) -> None:
         "압축 포함", connection.id, SpecOptions(include_archives=True)
     )
     service.run_scan(service.start_scan(with_archives.id).id)
-    assert "bundle.zip" in {
-        f.file.path for f in service.list_files(with_archives.id, limit=100)[0]
-    }
+    assert "bundle.zip" in {f.file.path for f in service.list_files(with_archives.id, limit=100)[0]}
 
 
 # ── 없는 것 ──────────────────────────────────────────────────────────

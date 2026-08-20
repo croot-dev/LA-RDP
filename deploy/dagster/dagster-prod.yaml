@@ -2,18 +2,14 @@
 #
 # 그 Job 이 띄우는 것은 ardp-engine 네이티브 바이너리다.
 # 이 파일은 «어떻게 띄울지»만 알고, «무엇을 하는지»는 모른다.
+#
+# 스토리지는 로컬과 «같은 키»를 읽는다 (ARDP_DAGSTER_PG_DSN). 로컬과 운영이
+# 다른 키를 읽으면 로컬에서 되는 설정이 운영에서 없는 값을 찾게 되고,
+# 그 차이는 배포한 뒤에 발견된다. 값이 다른 것은 정상이고, 키가 다른 것은 사고다.
 storage:
   postgres:
-    postgres_db:
-      username: ardp_engine
-      password:
-        env: ARDP_ENGINE_DB_PASSWORD
-      hostname:
-        env: ARDP_ENGINE_DB_HOST
-      db_name: ardp
-      port: 5432
-      params:
-        options: "-c search_path=ardp_meta"
+    postgres_url:
+      env: ARDP_DAGSTER_PG_DSN
 
 run_launcher:
   module: dagster_k8s

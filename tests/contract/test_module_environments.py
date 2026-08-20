@@ -91,7 +91,7 @@ def test_the_workspace_keeps_a_single_lockfile() -> None:
     («직렬화는 됐는데 필드가 없다») 드러난다. 버전 고정은 루트 한 곳이다.
     """
     strays = [str(p.relative_to(REPO)) for p in BACKEND.glob("ardp-*/uv.lock")]
-    assert not strays, (
-        "모듈에 락파일이 생겼다 — 버전 고정은 루트 uv.lock 하나다:\n" + "\n".join(strays)
+    assert not strays, "모듈에 락파일이 생겼다 — 버전 고정은 루트 uv.lock 하나다:\n" + "\n".join(
+        strays
     )
     assert (REPO / "uv.lock").is_file(), "루트 uv.lock 이 없다"

@@ -1,7 +1,14 @@
-"""오케스트레이터 테스트 — **워크플로우 엔진 없이도, 엔진 없이도 돈다.**
+"""오케스트레이터 테스트 — **워크플로우 엔진 없이도, 컴포넌트 없이도 돈다.**
 
-자산이 얇다는 것은 «가짜 러너 하나면 전부 검증된다»는 뜻이기도 하다.
-여기서 실제 DB·모델·엔진 바이너리가 필요해진다면 자산이 두꺼워진 것이다.
+자산이 얇다는 것은 «가짜 디스패처 하나면 전부 검증된다»는 뜻이기도 하다.
+여기서 실제 DB·모델·컴포넌트가 필요해진다면 자산이 두꺼워진 것이다.
+
+── 무엇이 바뀌었나 ──────────────────────────────────────────────────
+예전에는 `FakeRunner` 가 `JobRunnerPort` 를 흉내 냈다 — `status()` · `manifest()` ·
+`last_report()` · `pending_partitions()` 까지. ADR 0004 로 그 포트가 사라지고
+ADR 0005 가 `StepDispatcherPort` 로 대체하면서 **계약이 `submit` 하나로 줄었다.**
+가짜도 같이 줄어야 한다. 실물에 없는 메서드를 가짜가 갖고 있으면 그 가짜를 쓰는
+테스트는 «없는 기능»을 검증하게 된다.
 """
 
 from __future__ import annotations
@@ -27,8 +34,8 @@ OUTPUT_KIND = {
 
 
 @dataclass
-class FakeRunner:
-    """JobRunnerPort 의 가짜 구현.
+class FakeDispatcher:
+    """`StepDispatcherPort` 의 가짜 구현 — 계약은 `submit` 하나뿐이다.
 
     «무엇이 어떤 순서로, 어떤 입력을 달고 요청됐는지»를 기록한다.
     입력을 기록하는 것이 핵심이다 — 자산 그래프의 간선과 실제 데이터 의존이
@@ -36,14 +43,6 @@ class FakeRunner:
     """
 
     requests: list[StepRequest] = field(default_factory=list)
-    report: dict = field(
-        default_factory=lambda: {
-            "production_ready": True,
-            "bypassed_ports": [],
-            "embedding": {"dimension": 384, "normalization": "l2"},
-        }
-    )
-    sources: list[str] = field(default_factory=lambda: ["handbook", "reports"])
 
     name = "fake"
 
@@ -72,38 +71,28 @@ class FakeRunner:
             outputs=(ref,),
         )
 
-    def status(self, external_id: str) -> dict:
-        return {"state": "succeeded"}
-
-    def manifest(self, run_id: str, step: str) -> StepManifest | None:
-        return None
-
-    def last_report(self) -> dict:
-        return self.report
-
-    def list_sources(self) -> list[str]:
-        return self.sources
-
-    def pending_partitions(self, since: str) -> list[tuple[str, str]]:
-        return [("2026-08-01|handbook", "2026-08-01T00:00:00Z")]
-
 
 class StubResource:
-    """ArdpResource 의 자리. 자산은 러너 하나만 필요로 해야 한다."""
+    """`ArdpResource` 의 자리. **실물과 같은 표면만 갖는다** — 셋뿐이다."""
 
-    def __init__(self, runner: FakeRunner) -> None:
-        self.runner = runner
-        self.embedding_contract = {"dimension": 384, "normalization": "l2"}
+    def __init__(self, dispatcher: FakeDispatcher) -> None:
+        self.dispatcher = dispatcher
+
+    def submit(self, request: StepRequest) -> StepManifest:
+        return self.dispatcher.submit(request)
+
+    def list_sources(self) -> list[str]:
+        return ["handbook", "reports"]
 
     def operation_version(self, step: str) -> str:
         return "1"
 
 
 @pytest.fixture
-def runner() -> FakeRunner:
-    return FakeRunner()
+def dispatcher() -> FakeDispatcher:
+    return FakeDispatcher()
 
 
 @pytest.fixture
-def ardp(runner: FakeRunner) -> StubResource:
-    return StubResource(runner)
+def ardp(dispatcher: FakeDispatcher) -> StubResource:
+    return StubResource(dispatcher)

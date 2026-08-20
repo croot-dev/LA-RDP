@@ -44,9 +44,7 @@ def test_the_module_list_is_not_empty() -> None:
 
 def test_every_component_can_be_run_by_hand() -> None:
     """`python -m ardp.<모듈>` 이 닿을 자리가 있는가."""
-    missing = [
-        name for name, root in MODULES.items() if not main_file(root).is_file()
-    ]
+    missing = [name for name, root in MODULES.items() if not main_file(root).is_file()]
     assert not missing, (
         "손으로 불러 볼 자리가 없는 컴포넌트: " + ", ".join(sorted(missing)) + "\n"
         "`__main__.py` 를 두고 doctor · demo 를 붙인다"
@@ -72,8 +70,8 @@ def test_only_services_install_a_command() -> None:
         scripts = pyproject.get("project", {}).get("scripts", {})
         if scripts and name not in SERVICES:
             offenders.append(f"{name}: {sorted(scripts)}")
-    assert not offenders, (
-        "서비스가 아닌 컴포넌트가 설치되는 실행 파일을 갖는다:\n" + "\n".join(offenders)
+    assert not offenders, "서비스가 아닌 컴포넌트가 설치되는 실행 파일을 갖는다:\n" + "\n".join(
+        offenders
     )
 
 

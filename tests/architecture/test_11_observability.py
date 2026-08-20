@@ -10,7 +10,7 @@
   (a) core 는 OTel **API** 만 안다 — SDK·exporter 를 알면 인프라를 아는 것이다
   (b) SDK 를 고르는 곳은 설정을 읽는 곳뿐이다 (규칙 2와 같은 이유)
 
-ADR 0004 로 «설정을 읽는 곳»이 `ardp-autoconfigure` 에서 **API door**
+ADR 0004 로 «설정을 읽는 곳»이 `ardp-autoconfigure` 에서 **`ardp-app-api`**
 (`ardp-app-api`)로 옮겨 왔다. 규칙은 그대로고 대상만 바뀐 것이다.
 
 셋째로, 설정에만 있고 «읽는 코드가 없는» 값을 다시 만들지 않는다.
@@ -30,8 +30,8 @@ REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "backend"
 CORE = BACKEND / "ardp-core"
 #: 설정을 읽고 SDK 를 고르는 유일한 자리 (ADR 0004).
-DOOR = BACKEND / "ardp-app-api"
-WIRING = DOOR / "src" / "ardp" / "app" / "api" / "observability.py"
+API_SRC = BACKEND / "ardp-app-api"
+WIRING = API_SRC / "src" / "ardp" / "app" / "api" / "observability.py"
 
 #: core 에 들어오면 안 되는 관측 «구현». API 는 계약이므로 여기 없다.
 SDK_MODULES = {
@@ -55,7 +55,8 @@ def imported_paths(path: Path) -> set[str]:
 def test_core_uses_the_otel_api_but_not_the_sdk() -> None:
     """SDK 는 exporter·샘플러·리소스를 아는 «인프라»다. core 가 알면 안 된다."""
     offenders = [
-        f"{p.relative_to(REPO)} → {sorted(m for m in imported_paths(p) if m.startswith(tuple(SDK_MODULES)))}"
+        f"{p.relative_to(REPO)} → "
+        f"{sorted(m for m in imported_paths(p) if m.startswith(tuple(SDK_MODULES)))}"
         for p in python_sources(CORE)
         if any(m.startswith(tuple(SDK_MODULES)) for m in imported_paths(p))
     ]
@@ -81,11 +82,10 @@ def test_sdk_is_configured_only_where_configuration_is_read() -> None:
     offenders = [
         str(p.relative_to(REPO))
         for p in python_sources(BACKEND)
-        if DOOR not in p.parents
+        if API_SRC not in p.parents
         and "tests" not in p.parts
         and any(
-            m.startswith(("opentelemetry.sdk", "opentelemetry.exporter"))
-            for m in imported_paths(p)
+            m.startswith(("opentelemetry.sdk", "opentelemetry.exporter")) for m in imported_paths(p)
         )
     ]
     assert not offenders, "ardp-app-api 밖에서 OTel SDK 를 조립한다:\n" + "\n".join(offenders)

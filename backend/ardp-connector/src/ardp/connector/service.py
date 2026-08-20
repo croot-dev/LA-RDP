@@ -34,7 +34,7 @@ from ardp.connector.ports import ObjectWriterPort, SourceScannerPort, SpecStoreP
 
 
 class ConnectorError(RuntimeError):
-    """제어면의 요청이 성립하지 않는다. door 가 4xx 로 옮긴다."""
+    """제어면의 요청이 성립하지 않는다. `ardp-app-api` 가 4xx 로 옮긴다."""
 
 
 class NotFound(ConnectorError):

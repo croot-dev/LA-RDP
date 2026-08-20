@@ -15,8 +15,8 @@ name = "ardp"
 version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
-    "ardp-app-api",     # API door — 프론트가 보는 유일한 문
-    # 파이프라인 모듈. door 가 이것들을 import 하지는 않지만(test_12), 엔진과
+    "ardp-app-api",     # `ardp-app-api` — 프론트가 보는 유일한 문
+    # 파이프라인 모듈. `ardp-app-api` 가 이것들을 import 하지는 않지만(test_12), 엔진과
     # 테스트가 돌려면 워크스페이스에 «설치»는 되어 있어야 한다.
     "ardp-connector",
     "ardp-governance",
@@ -39,10 +39,16 @@ dev = [
 nuitka = ["nuitka>=2.5", "ordered-set>=4.1", "zstandard>=0.23"]
 
 # 오케스트레이터 이미지 전용. 엔진 바이너리는 이것을 «몰라야» 한다 (규칙 3).
+#
+# dagster-postgres 가 없으면 `deploy/dagster/dagster-*.yaml` 의 `storage: postgres` 는
+# 인스턴스를 «만드는 순간» 죽는다 — 「Couldn't import module dagster_postgres」다.
+# 로컬은 SQLite 로 조용히 떨어지므로 그 사실이 배포 뒤에야 드러난다. 스토리지를
+# 선언하는 쪽과 그것을 구현하는 패키지는 «같이» 있어야 한다.
 orchestrator = [
     "ardp-app-orchestrator",
     "dagster>=1.9",
     "dagster-k8s>=0.25",
+    "dagster-postgres>=0.25",
     "dagster-webserver>=1.9",
 ]
 
@@ -76,7 +82,7 @@ constraint-dependencies = [
     "pydantic>=2.9,<3",
     "pydantic-settings>=2.6,<3",   # .env 를 읽는 «유일한» 방법
     "python-dotenv>=1.0,<2",
-    "httpx>=0.27,<1",              # 외주 컨테이너 호출 · door 프록시
+    "httpx>=0.27,<1",              # 외주 컨테이너 호출 · `ardp-app-api` 프록시
     "psycopg[binary]>=3.2,<4",
     "boto3>=1.35,<2",              # S3 호환 (SeaweedFS)
     "fastapi>=0.115,<1",

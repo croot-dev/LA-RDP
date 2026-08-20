@@ -65,7 +65,7 @@ infra-reset: ## 볼륨까지 지운다 — 콜드스타트 측정용
 # ── 검사 — 커밋 전에 이것부터 ────────────────────────────────────
 check: lint test-architecture test-unit test-contract test-e2e codegen-check  ## 구조·계약 전체 검사
 
-test-architecture:  ## 규칙 1~9 (경계 · .env 단일 소스 · door · 프론트)
+test-architecture:  ## 규칙 1~9 (경계 · .env 단일 소스 · ardp-app-api · 프론트)
 	uv run pytest tests/architecture -q
 
 test-unit:
@@ -91,6 +91,12 @@ codegen:  ## 응답 모델 → contracts/openapi.json → frontend api-client
 codegen-check:
 	uv run python tools/export_openapi.py --check
 
+# 정본은 `contracts/interface.md` 다. docx 는 «배포본»이고 손으로 고치면 다음
+# 생성 때 사라진다 — 계약 문서를 diff 할 수 없는 형식에 두면 「언제 이렇게 됐지?」에
+# 답할 수 없기 때문이다.
+interface:  ## contracts/interface.md → interface.docx (외주에 보내는 배포본)
+	uv run python tools/md_to_docx.py contracts/interface.md
+
 # ── 개발 서버 ────────────────────────────────────────────────────
 # 포트가 막혀 있으면 «멈추고 알려준다». Next 가 3001 로 슬쩍 옮겨 뜨면
 # 화면이 «정상처럼 보이는 채로» 비어 버린다.
@@ -102,19 +108,19 @@ WEB_PORT ?= $(ARDP_PORTAL_PORT)
 
 # 두 서버를 한 터미널에서 띄우면 «한쪽만 죽는» 문제가 생긴다.
 # trap 으로 나갈 때 «둘 다» 정리한다.
-dev: dev-check  ## 화면 + API door 동시에 (Ctrl+C 하면 둘 다 내려간다)
-	@echo "  door  http://localhost:$(API_PORT)/docs"
+dev: dev-check  ## 화면 + ardp-app-api 동시에 (Ctrl+C 하면 둘 다 내려간다)
+	@echo "  ardp-app-api  http://localhost:$(API_PORT)/docs"
 	@echo "  화면  http://localhost:$(WEB_PORT)"
 	@echo
 	@trap 'echo; tools/dev.sh free $(API_PORT) $(WEB_PORT)' EXIT INT TERM; \
 	 ( cd frontend && PORT=$(WEB_PORT) pnpm dev ) & \
 	 uv run uvicorn ardp.app.api.main:app --reload --port $(API_PORT)
 
-dev-api: ## API door 만 (8000) — Swagger 는 /docs
+dev-api: ## ardp-app-api 만 (8000) — Swagger 는 /docs
 	@FORCE=$(FORCE) tools/dev.sh check $(API_PORT)
 	uv run uvicorn ardp.app.api.main:app --reload --port $(API_PORT)
 
-dev-web: ## 화면만 (3000). door 가 떠 있어야 데이터가 찬다
+dev-web: ## 화면만 (3000). ardp-app-api 가 떠 있어야 데이터가 찬다
 	@FORCE=$(FORCE) tools/dev.sh check $(WEB_PORT)
 	cd frontend && PORT=$(WEB_PORT) pnpm dev
 
@@ -124,7 +130,7 @@ dev-check:
 dev-down:  ## 두 포트의 리스너를 종료한다
 	@tools/dev.sh free $(API_PORT) $(WEB_PORT)
 
-dev-doctor:  ## door 가 «어느 파일을» 물고 있는지 — 리로드가 안 먹을 때
+dev-doctor:  ## ardp-app-api 가 «어느 파일을» 물고 있는지 — 리로드가 안 먹을 때
 	@uv run python -c "import ardp.app.api.main as m; \
 	 print('module :', m.__file__); \
 	 print('routes :', sorted({r.path for r in m.app.routes}))"
@@ -159,10 +165,25 @@ demo:  ## 컴포넌트마다 대표 동작을 한 번 — 눈으로 「맞다/�
 # DAGSTER_HOME 은 «존재하는 절대 경로»여야 한다. $(PWD) 는 MSYS make 에 넘어오지
 # 않고 $(CURDIR) 은 /d/AIRDP/... POSIX 경로라 네이티브 파이썬이 못 읽는다.
 # 그래서 «파이썬에게 물어본다».
-ui:  ## 워크플로우 엔진 UI (오케스트레이터를 «켤» 때만)
+#
+# ── `dagster.yaml` 을 «놓는» 이유 ────────────────────────────────
+# DAGSTER_HOME 에 그 파일이 없으면 Dagster 는 기본값인 SQLite 로 뜬다. 조용히
+# 뜨기 때문에 「Postgres 에 붙었다」고 믿은 채로 런 이력이 로컬 파일에 쌓이고,
+# 그 사실은 개발서버와 비교해 볼 때까지 드러나지 않는다. 실제로 그랬다 —
+# `deploy/dagster/dagster-local.yaml` 은 있는데 아무도 읽지 않았다.
+#
+# 매번 덮어쓴다. 정본은 `deploy/dagster/` 이고 DAGSTER_HOME 은 «생성물»이다
+# (`.ardp/` 는 make clean 이 지운다). 손으로 고친 것이 살아남으면 그것이 정본이 된다.
+#
+# `.env` 를 export 하는 이유: yaml 의 `env:` 는 프로세스 환경을 읽고 `.env` 파일을
+# 모른다. set -a 로 실어 주면 설정의 소스는 여전히 `.env` 하나다 (ADR 0004).
+ui: env  ## 워크플로우 엔진 UI (오케스트레이터를 «켤» 때만)
 	@mkdir -p .ardp/dagster
-	@DAGSTER_HOME="$$(uv run python -c 'import pathlib; print(pathlib.Path(".ardp/dagster").resolve())')"; \
-	 echo "  DAGSTER_HOME=$$DAGSTER_HOME"; \
+	@cp deploy/dagster/dagster-local.yaml .ardp/dagster/dagster.yaml
+	@set -a; . ./.env; set +a; \
+	 DAGSTER_HOME="$$(uv run python -c 'import pathlib; print(pathlib.Path(".ardp/dagster").resolve())')"; \
+	 echo "  DAGSTER_HOME=$$DAGSTER_HOME  (dagster.yaml ← deploy/dagster/dagster-local.yaml)"; \
+	 echo "  스토리지     $${ARDP_DAGSTER_PG_DSN%%\?*}"; \
 	 echo "  UI  http://localhost:3070"; \
 	 DAGSTER_HOME="$$DAGSTER_HOME" uv run dagster dev -p 3070 \
 	   -m ardp.app.orchestrator.definitions

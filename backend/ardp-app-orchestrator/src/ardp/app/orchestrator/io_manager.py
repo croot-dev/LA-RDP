@@ -86,16 +86,70 @@ class PointerIOManager(dg.ConfigurableIOManager):
 
         run_id, slot = self._key(context)
         self._store.put(run_id, slot, body)
-        context.add_output_metadata(
-            {
-                "handoff_bytes": len(body),
-                "artifact_uri": getattr(obj, "artifact_uri", None) or "",
-                "records": getattr(obj, "record_count", 0),
-            }
-        )
+        context.add_output_metadata(_metadata_of(obj, len(body)))
 
     def load_input(self, context: dg.InputContext) -> StepManifest:
         """**선언된 타입 그대로** 돌려준다. dict 를 돌려주면 봉투가 계약을 깬다."""
         run_id, slot = self._key(context.upstream_output)
         raw = self._store.get(run_id, slot)
         return from_dict(StepManifest, json.loads(raw.decode("utf-8")))
+
+
+# ── 이벤트에 실리는 것 ────────────────────────────────────────────────
+# 봉투는 «운반 수단»이라 런이 끝나면 지워진다 (handoff_cleanup 센서). 이벤트 로그는
+# 남는다. 그래서 「이 파티션이 무엇을 만들었나」를 나중에 답하려면 그 요약이
+# 이벤트에 실려 있어야 한다 — 봉투를 뒤지는 것은 봉투가 사라진 뒤엔 불가능하다.
+#
+# ── digest 를 싣는 이유 ─────────────────────────────────────────────
+# uri 는 «어디 있나»까지만 답한다. 같은 파티션을 두 번 돌리면 uri 는 런마다 다르고,
+# 「내용이 같은가」는 답하지 못한다. digest 가 있어야 재실행이 같은 것을 만들었는지
+# 말할 수 있고, 그것이 계보를 «추정»이 아니게 만드는 값이다.
+#
+# ── 왜 여기이고 자산이 아닌가 ────────────────────────────────────────
+# 자산 본문은 «요청»뿐이어야 한다 (test_09 가 20줄을 강제한다). 자산마다 metadata 를
+# 적으면 여섯 곳에 같은 코드가 생기고, 새 자산에서 빠뜨린 것은 그 자산만 비어 있는
+# 형태로 나타난다. 모든 산출물이 이 IOManager 를 지나므로 여기가 «한 곳»이다.
+
+
+def _refs(refs) -> str:
+    """`kind digest uri` 한 줄씩. **표시용이 아니라 읽는 사람을 위한 것이다.**
+
+    dict 로 넣으면 Dagster 가 라벨마다 칸을 만들어 산출물이 둘일 때 라벨이 겹친다.
+    한 덩어리 텍스트가 UI 에서도 GraphQL 에서도 같은 모양으로 나온다.
+    """
+    return "\n".join(f"{r.kind}  {r.digest}  {r.uri}" for r in refs) or "(없음)"
+
+
+def _metadata_of(manifest: Any, envelope_bytes: int) -> dict[str, Any]:
+    """`StepManifest` → 이벤트 metadata. **여기서 계산하지 않는다** — 옮기기만 한다."""
+    meta: dict[str, Any] = {
+        "handoff_bytes": envelope_bytes,
+        "step": str(getattr(manifest, "step", "")),
+        "status": str(getattr(manifest, "status", "")),
+        "records": getattr(manifest, "record_count", 0),
+        "artifact_uri": getattr(manifest, "artifact_uri", None) or "",
+        "outputs": _refs(getattr(manifest, "outputs", ())),
+    }
+
+    operation = getattr(manifest, "operation", None)
+    if operation is None:
+        # 담당 컴포넌트가 연산 기록을 안 실어 준 것이다. «비어 있음»을 말해 둔다 —
+        # 라벨이 아예 없으면 「기록이 없다」와 「이 단계는 원래 없다」가 같아 보인다.
+        meta["operation"] = "(없음 — 컴포넌트가 OperationManifest 를 싣지 않았다)"
+        return meta
+
+    meta |= {
+        "operation_id": operation.operation_id,
+        "operation_version": operation.operation_version,
+        "engine_digest": operation.engine_digest,
+        "started_at": operation.started_at,
+        "ended_at": operation.ended_at,
+        "inputs": _refs(operation.inputs),
+    }
+    # 모델·프롬프트는 «있을 때만». None 을 실으면 「안 쓰는 단계」와 「기록을
+    # 빠뜨린 단계」가 같은 모양이 된다.
+    if operation.model_version:
+        meta["model_version"] = operation.model_version
+    if operation.prompt_version:
+        meta["prompt_version"] = operation.prompt_version
+    return meta

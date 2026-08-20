@@ -16,11 +16,5 @@ ai_ready_pipeline = dg.define_asset_job(
     description="Raw → AI Ready Data — 파티션 하나(날짜 × 원천) 단위",
 )
 
-#: 모델·프롬프트만 바뀌었을 때. 수집과 추출을 다시 하지 않는다.
-#: 자산 키를 «하나씩» 적는다 — 리스트 하나를 넘기면 경로가 합쳐진 단일 키로 해석된다.
-reanalyze_only = dg.define_asset_job(
-    name="reanalyze_only",
-    selection=dg.AssetSelection.assets("domain_analyses").downstream(),
-    partitions_def=partitions.document_partitions,
-    description="의미분석 이후만 재처리 — 수집·추출 결과를 재사용",
-)
+# 부분 재처리 잡(`reanalyze_only` 등)은 그 대상 자산이 생길 때 같이 만든다.
+# 없는 자산을 고르는 잡은 정의 로드에서 죽는다 — 주석으로 두면 그 사실도 안 보인다.

@@ -18,7 +18,25 @@
 
 ## 메타데이터 DB
 
-Dagster 는 `ardp_meta` 스키마와 전용 롤(`ardp_engine`)을 쓴다.
-업무 데이터(`ardp`)와 **커넥션 풀 상한을 분리**한다 — 엔진의 런 폭주가
-업무 질의를 굶기지 않게 하기 위해서다. 스키마·롤 생성은
-`infra/compose/postgres/init/00-roles-and-schemas.sql` 에 있다.
+Dagster 는 **별도 `dagster` DB** 를 쓴다. 접속 정보는 루트 `.env` 의
+`ARDP_DAGSTER_PG_DSN` 하나이고, yaml 은 `postgres_url: {env: …}` 로 그것을 읽는다.
+DB·롤 생성은 `infra/compose/postgres/init/00-databases.sh` 가 한다.
+
+업무 데이터(`ardp` DB)와 나누는 이유는 둘이다.
+
+- **커넥션 풀 상한 분리** — 엔진의 런 폭주가 업무 질의를 굶기지 않는다.
+- **버릴 수 있음** — 엔진을 바꾸기로 하면 이 DB 를 통째로 버린다.
+  스키마로 나누면 남길 것을 골라내야 하고, 그 작업은 언제나 마이그레이션 중에 한다.
+  `backend/ardp-app-orchestrator/…/handoff.py` 가 같은 근거를 적어 두고 있다.
+
+> 예전에는 이 문서가 `ardp` DB 의 `ardp_meta` 스키마와 롤 `ardp_engine` 을 적고
+> 그 근거로 `00-roles-and-schemas.sql` 을 가리켰다. **그 파일은 존재한 적이 없고**,
+> 로컬 compose 도 개발서버도 별도 `dagster` DB 로 떠 있었다. 즉 문서와 yaml 둘만
+> 혼자 다른 곳을 가리키고 있었고, `make ui` 가 그 yaml 을 읽지 않아 아무도 몰랐다.
+
+## dagster-postgres 는 «의존성»이다
+
+`storage: postgres` 를 적으면 `dagster-postgres` 가 필요하다. 없으면 인스턴스를
+만드는 순간 「Couldn't import module dagster_postgres」로 죽는다. 루트
+`pyproject.toml` 의 `orchestrator` extra 가 그것을 선언한다 — 스토리지를 «적는» 쪽과
+그것을 «구현하는» 패키지는 같이 있어야 한다.

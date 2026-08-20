@@ -1,21 +1,32 @@
 # 로컬 — 실행도 스토리지도 한 대 안에서.
+#
+# ── 접속 정보를 여기 «적지 않는» 이유 ────────────────────────────────
+# 설정의 소스는 루트 `.env` 하나다 (ADR 0004). 여기에 계정을 박으면 소스가 둘이
+# 되고, 「어느 쪽이 이겼나」를 실행해 봐야 알게 된다. dagster-postgres 는
+# `postgres_url` 을 통째로 받으므로 `.env` 의 키 하나가 그대로 들어온다.
+#
+# `env:` 는 «프로세스 환경»을 읽는다 — dagster.yaml 은 `.env` 파일을 모른다.
+# 그래서 `make ui` 가 `.env` 를 export 한 뒤 이 파일을 DAGSTER_HOME 에 놓는다.
+#
+# ── 왜 `ardp` DB 의 `ardp_meta` 스키마가 아닌가 ─────────────────────
+# 예전에는 그렇게 적혀 있었다(롤 `ardp_engine`, `search_path=ardp_meta`). 그런데
+# 그 롤·스키마를 만드는 스크립트가 리포에 없었고, 로컬 compose 도 개발서버도
+# «별도 `dagster` DB» 로 떠 있었다. 즉 이 파일만 혼자 다른 곳을 가리켰다.
+#
+# 별도 DB 가 맞는 이유는 `handoff.py` 가 이미 적어 둔 그것이다 — 엔진을 바꾸기로
+# 하면 이 DB 를 «통째로» 버릴 수 있어야 한다. 스키마로 나누면 남길 것을 골라내야
+# 하고, 그 작업은 언제나 마이그레이션 중에 한다. 커넥션 풀 상한 분리도 DB 가
+# 다르면 저절로 달성된다.
 storage:
   postgres:
-    postgres_db:
-      username: ardp_engine
-      password:
-        env: ARDP_ENGINE_DB_PASSWORD
-      hostname: localhost
-      db_name: ardp
-      port: 5432
-      params:
-        options: "-c search_path=ardp_meta"
+    postgres_url:
+      env: ARDP_DAGSTER_PG_DSN
 
 run_launcher:
   module: dagster.core.launcher
   class: DefaultRunLauncher
 
-# 풀 상한은 config/ 가 «값»을 갖고, 자산이 pool= 로 «이름»을 선언한다.
+# 풀 상한은 자산이 pool= 로 «이름»을 선언하고, 값은 여기가 갖는다.
 # 여기서는 전역 동시 실행 수만 막는다.
 concurrency:
   runs:

@@ -43,40 +43,21 @@ def raw_documents(context: AssetExecutionContext, ardp: ArdpResource):
     return ops._invoke(context, ardp, StepName.COLLECT)
 
 
-@dg.graph_asset(description="Extract Processor — 파싱·청킹·임베딩", **_asset)
-def extracted_chunks(raw_documents):
-    """엔진 호출 세 번. **graph_asset 은 op 를 «잇기만» 한다.**"""
-    return ops.embed_chunks(ops.chunk_documents(ops.parse_documents(raw_documents)))
-
-
-@dg.graph_asset(description="Domain Agent — 의미·관계", **_asset)
-def domain_analyses(extracted_chunks):
-    """의미와 관계는 실패 양상이 달라 op 가 둘이다."""
-    return ops.analyze_relations(extracted_chunks, ops.analyze_semantics(extracted_chunks))
-
-
-@dg.asset(pool="io_heavy", description="Governance Manager — 판정과 근거", **_asset)
-def governance_decisions(context: AssetExecutionContext, ardp: ArdpResource, domain_analyses):
-    return ops._invoke(context, ardp, StepName.GOVERN, domain_analyses)
-
-
-@dg.asset(pool="io_heavy", description="Data Packager — AIReadyDataPack 봉인", **_asset)
-def curated_bundle(context: AssetExecutionContext, ardp: ArdpResource, governance_decisions):
-    return ops._invoke(context, ardp, StepName.PACKAGE, governance_decisions)
-
-
-@dg.asset(pool="io_heavy", description="Dataset Publisher — 팩을 찾을 수 있게", **_asset)
-def ai_ready_dataset(context: AssetExecutionContext, ardp: ArdpResource, curated_bundle):
-    return ops._invoke(context, ardp, StepName.PUBLISH, curated_bundle)
-
-
-# ── 자산 체크 ─────────────────────────────────────────────────────────
-# 여기 둘이 있었다 — 「선언된 임베딩 계약 = 실제 산출」과 「우회된 포트 없이
-# 만들어졌는가」. 둘 다 `JobRunnerPort.last_report()` 가 주던 판정 자료에 기대고
-# 있었고, ADR 0004 로 그 포트와 자료가 함께 사라졌다.
+# ── 아직 없는 자산 ────────────────────────────────────────────────────
+# `extracted_chunks`(파싱·청킹·임베딩) · `domain_analyses`(의미·관계) ·
+# `governance_decisions` · `curated_bundle` · `ai_ready_dataset` 가 여기 온다.
 #
-# **되살리지 않고 지운다.** 언제나 실패하는 체크는 사람이 꺼 버리고, 꺼진 체크는
-# 근거가 생겼을 때 다시 켜지지 않는다. 담당 컴포넌트(외주 추출기)가 붙어
-# 응답에 임베딩 계약을 실어 주기 시작하면, 그때 «그 응답을 근거로» 되살린다.
+# **주석으로 «대기»시키지 않는다.** 주석 처리된 자산은 「구현됐는데 꺼져 있는 것」처럼
+# 읽히고, 되살릴 때 그 코드가 지금 계약에 맞는지 아무도 모른다. 담당표
+# (`dispatcher.COMPONENT_OF`)의 빈 줄이 이미 「아직 담당이 없다」를 말하고 있으므로,
+# 같은 사실을 두 곳에 적지 않는다.
 #
-# 그때까지 이 자리가 비어 있다는 사실 자체가 「무엇이 아직 검증되지 않는가」를 말한다.
+# 담당 컴포넌트가 붙으면 그 줄을 채우고 자산을 «그때» 쓴다. ops.py 에는 호출이
+# 이미 있으므로 자산 본문은 한 줄이다.
+#
+# ── 자산 체크도 마찬가지다 ───────────────────────────────────────────
+# 「선언된 임베딩 계약 = 실제 산출」과 「우회된 포트 없이 만들어졌는가」 둘이 있었다.
+# `JobRunnerPort.last_report()` 가 주던 판정 자료에 기대고 있었고, ADR 0004 로 그
+# 포트와 자료가 함께 사라졌다. 언제나 실패하는 체크는 사람이 꺼 버리고, 꺼진 체크는
+# 근거가 생겼을 때 다시 켜지지 않는다. 외주 추출기가 응답에 임베딩 계약을 실어 주기
+# 시작하면 그때 «그 응답을 근거로» 되살린다.
