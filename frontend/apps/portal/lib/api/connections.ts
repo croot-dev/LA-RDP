@@ -25,7 +25,7 @@ export async function registerConnection(input: {
   name: string;
   root_path: string;
 }): Promise<Connection> {
-  const { data, error } = await apiClient.POST("/api/v1/data-connector/connections", {
+  const { data, error } = await apiClient.POST("/api/mock/data-connector/connections", {
     body: { ...input, kind: "filesystem" },
   });
   if (error) throw new Error(`Connection 등록 실패: ${String(error)}`);
@@ -34,7 +34,7 @@ export async function registerConnection(input: {
 
 /** 등록된 뒤에도 원천은 사라진다. Connection 표의 «연결 오류» 배지가 이것을 쓴다. */
 export async function testConnection(id: string) {
-  const path = `/api/v1/data-connector/connections/${id}/test` as const;
+  const path = `/api/mock/data-connector/connections/${id}/test` as const;
   const { data, error } = await apiClient.POST(path);
   if (error) throw new Error(`Connection 확인 실패: ${String(error)}`);
   return connectionCheck.parse(data);
