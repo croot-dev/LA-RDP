@@ -65,7 +65,7 @@ infra-reset: ## 볼륨까지 지운다 — 콜드스타트 측정용
 # ── 검사 — 커밋 전에 이것부터 ────────────────────────────────────
 check: lint test-architecture test-unit test-contract test-e2e codegen-check  ## 구조·계약 전체 검사
 
-test-architecture:  ## 규칙 1~9 (경계 · .env 단일 소스 · door · 프론트)
+test-architecture:  ## 규칙 1~9 (경계 · .env 단일 소스 · ardp-app-api · 프론트)
 	uv run pytest tests/architecture -q
 
 test-unit:
@@ -91,6 +91,12 @@ codegen:  ## 응답 모델 → contracts/openapi.json → frontend api-client
 codegen-check:
 	uv run python tools/export_openapi.py --check
 
+# 정본은 `contracts/interface.md` 다. docx 는 «배포본»이고 손으로 고치면 다음
+# 생성 때 사라진다 — 계약 문서를 diff 할 수 없는 형식에 두면 「언제 이렇게 됐지?」에
+# 답할 수 없기 때문이다.
+interface:  ## contracts/interface.md → interface.docx (외주에 보내는 배포본)
+	uv run python tools/md_to_docx.py contracts/interface.md
+
 # ── 개발 서버 ────────────────────────────────────────────────────
 # 포트가 막혀 있으면 «멈추고 알려준다». Next 가 3001 로 슬쩍 옮겨 뜨면
 # 화면이 «정상처럼 보이는 채로» 비어 버린다.
@@ -102,19 +108,19 @@ WEB_PORT ?= $(ARDP_PORTAL_PORT)
 
 # 두 서버를 한 터미널에서 띄우면 «한쪽만 죽는» 문제가 생긴다.
 # trap 으로 나갈 때 «둘 다» 정리한다.
-dev: dev-check  ## 화면 + API door 동시에 (Ctrl+C 하면 둘 다 내려간다)
-	@echo "  door  http://localhost:$(API_PORT)/docs"
+dev: dev-check  ## 화면 + ardp-app-api 동시에 (Ctrl+C 하면 둘 다 내려간다)
+	@echo "  ardp-app-api  http://localhost:$(API_PORT)/docs"
 	@echo "  화면  http://localhost:$(WEB_PORT)"
 	@echo
 	@trap 'echo; tools/dev.sh free $(API_PORT) $(WEB_PORT)' EXIT INT TERM; \
 	 ( cd frontend && PORT=$(WEB_PORT) pnpm dev ) & \
 	 uv run uvicorn ardp.app.api.main:app --reload --port $(API_PORT)
 
-dev-api: ## API door 만 (8000) — Swagger 는 /docs
+dev-api: ## ardp-app-api 만 (8000) — Swagger 는 /docs
 	@FORCE=$(FORCE) tools/dev.sh check $(API_PORT)
 	uv run uvicorn ardp.app.api.main:app --reload --port $(API_PORT)
 
-dev-web: ## 화면만 (3000). door 가 떠 있어야 데이터가 찬다
+dev-web: ## 화면만 (3000). ardp-app-api 가 떠 있어야 데이터가 찬다
 	@FORCE=$(FORCE) tools/dev.sh check $(WEB_PORT)
 	cd frontend && PORT=$(WEB_PORT) pnpm dev
 
@@ -124,7 +130,7 @@ dev-check:
 dev-down:  ## 두 포트의 리스너를 종료한다
 	@tools/dev.sh free $(API_PORT) $(WEB_PORT)
 
-dev-doctor:  ## door 가 «어느 파일을» 물고 있는지 — 리로드가 안 먹을 때
+dev-doctor:  ## ardp-app-api 가 «어느 파일을» 물고 있는지 — 리로드가 안 먹을 때
 	@uv run python -c "import ardp.app.api.main as m; \
 	 print('module :', m.__file__); \
 	 print('routes :', sorted({r.path for r in m.app.routes}))"

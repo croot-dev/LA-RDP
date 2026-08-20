@@ -7,17 +7,19 @@ make env && make install && make install-modules   # 설정 · 검사환경 · �
 make infra-up                                      # Postgres(둘) + SeaweedFS
 make doctor                                        # 여섯 컴포넌트가 «자기 환경에서» 서는가
 make check                                         # 구조 · 계약 · 수직슬라이스
-make dev                                           # door(:8000) + 화면(:3000)
+make dev                                           # `ardp-app-api`(:8000) + 화면(:3000)
 ```
 
 > **문서는 [`docs/`](docs/) 에 있다.**
-> [`docs/guide/`](docs/guide/) — 아키텍처 · 개발 실행법 · **외주 컴포넌트 계약** · 구조 규칙
+> [`docs/guide/`](docs/guide/) — 컴포넌트별 **개발 전 가이드**
+> [`docs/components/`](docs/components/) — 컴포넌트별 **개발 후 사실** · `drift.md`
+> [`contracts/interface.md`](contracts/interface.md) — **인터페이스 명세** (외주가 읽는 계약)
 > [`docs/adr/`](docs/adr/) — 왜 그렇게 정했는가. 각 결정은 그것을 집행하는 테스트를 갖는다
 >
 > 구조 축소(모듈 17개 → 6개, 설정 4겹 → `.env` 하나)는 적용이 끝났다 —
 > [ADR 0004](docs/adr/0004-structure-reduction.md). 파싱·임베딩·도메인 분석은
 > **외주 컨테이너**의 몫이라 아직 붙지 않았다 —
-> [외주 계약](docs/guide/outsourced-component.md).
+> [인터페이스 명세](contracts/interface.md).
 
 ---
 
@@ -61,7 +63,7 @@ PostgreSQL · 벡터DB · 그래프DB · S3 호환 스토리지(SeaweedFS)는 �
 ```
 backend/
 ├── ardp-core/             계약 · 파이프라인 로직 · 계보. 인프라 라이브러리 0개
-├── ardp-app-api/          FastAPI 리버스 프록시  ← 유일한 문 (API door)
+├── ardp-app-api/          FastAPI 리버스 프록시  ← 유일한 문 (`ardp-app-api`)
 ├── ardp-app-orchestrator/ Dagster 자산            ← 지워도 파이프라인이 돈다
 ├── ardp-connector/        수집
 ├── ardp-governance/       판정
@@ -98,18 +100,18 @@ backend/
 레이트리밋 · 에러 응답 형식 · CORS. 여러 곳에 흩어지면 «어디까지 적용됐는지»를
 사람이 기억해야 하고, 그건 언젠가 틀린다.
 
-**door 는 프록시다.** 여기에 도메인 로직이 들어오면 (`if provider == …`,
+**`ardp-app-api` 는 프록시다.** 여기에 도메인 로직이 들어오면 (`if provider == …`,
 저장소 직접 조회) 그것은 프록시가 아니라 또 하나의 백엔드다. 그 순간
 「문이 하나」라는 말은 이름만 남는다.
 
 ### 프론트에는 BFF 가 없다
 
 Next.js Route Handlers(`app/api`) · Drizzle · `ardp_ui` 스키마 · `server/gateways`
-를 **제거했다.** door 가 이미 그 일을 하므로 BFF 는 같은 일을 한 겹 더 하면서
+를 **제거했다.** `ardp-app-api` 가 이미 그 일을 하므로 BFF 는 같은 일을 한 겹 더 하면서
 배포 단위와 스키마 하나를 더 만들 뿐이었다.
 
 UI 전용 상태(저장한 검색 · 대시보드 배치 · 사용자 설정)가 필요해지면
-**door 뒤의 API 로 올린다.** Next 서버로 되돌리지 않는다.
+**`ardp-app-api` 뒤의 API 로 올린다.** Next 서버로 되돌리지 않는다.
 
 ---
 
@@ -177,7 +179,7 @@ ARDP_OTEL_EXPORTER=…
 | 5 | **네이티브 빌드에서 깨질 코드가 없다** | `test_08_native_artifact` |
 | 6 | **오케스트레이터가 로직을 갖지 않는다** | `test_09_orchestrator_thinness` |
 | 7 | **`ardp-app-api` 는 프록시다** — 도메인 로직·저장소 직접 접근 금지 | 신규 |
-| 8 | **프론트는 API door 외의 주소를 모른다** | 신규 |
+| 8 | **프론트는 `ardp-app-api` 외의 주소를 모른다** | 신규 |
 | 9 | **관측은 표준 위에 얹고, SDK 는 조립하는 곳에만** | `test_11_observability` |
 
 아홉 규칙 모두 사람의 주의력이 아니라 **CI가 지킨다.**
@@ -200,8 +202,8 @@ ARDP_OTEL_EXPORTER=…
 | Frontend | Form | React Hook Form |
 | Frontend | 시각화 | Apache ECharts |
 | Frontend | 서버 상태 관리 | TanStack Query |
-| Frontend | HTTP Client | fetch → **API door 직접 호출** |
-| **API door** | **프레임워크** | **FastAPI (리버스 프록시)** |
+| Frontend | HTTP Client | fetch → **`ardp-app-api` 직접 호출** |
+| **`ardp-app-api`** | **프레임워크** | **FastAPI (리버스 프록시)** |
 | **Application** | **개발 언어** | **Python 3.11+** |
 | **Application** | **Build Compiler** | **Nuitka** |
 | **Application** | **배포 Artifact** | **Native Executable** |
@@ -236,7 +238,7 @@ ardp-orchestrator@sha256:CCC  Python      →  (컴파일 안 함)  →  CPython
 | `ardp-orchestrator` | 자산 선언 · 순서 · 풀 설정 | 알고리즘이 없어 보호할 것이 없고, Dagster 는 동적 로딩이라 컴파일과 궁합이 나쁘다 |
 
 > **이 표는 아직 «목표»다.** 빌드는 미뤄 두었고, 지금 실제로 뜨는 것은
-> DataConnector(`:8100`)와 door(`:8000`)의 CPython 프로세스다.
+> DataConnector(`:8100`)와 `ardp-app-api`(`:8000`)의 CPython 프로세스다.
 > `ardp-engine` CLI 는 [ADR 0005](docs/adr/0005-component-dispatch.md) 로 자리가
 > 사라졌다 — 단계를 «어디서 돌릴까»가 아니라 «누가 담당하는가»의 문제가 됐기 때문이다.
 
@@ -378,7 +380,7 @@ datapack.json
 
 ```bash
 # 계보 조회 명령은 `ardp-engine` 과 함께 사라졌다 (ADR 0005).
-# 팩을 소유하는 컴포넌트가 생기면 door 의 /lineage 로 돌아온다.
+# 팩을 소유하는 컴포넌트가 생기면 `ardp-app-api` 의 /lineage 로 돌아온다.
 $ <계보 조회>  RUN_ID=run-a29d51657ff94ca4
 pack=pack-…  classification=confidential
 
@@ -392,8 +394,8 @@ pack=pack-…  classification=confidential
   embed  v1  engine=dev-unpinned  model=local-hash-384
 ```
 
-door 의 `/api/v1/lineage` 와 화면의 `/lineage` 도 같은 것을 보여준다 — **다만 지금은
-비어 있다.** 그 라우트는 삭제된 저장소 포트에 기대고 있어 [ADR 0009](docs/adr/0009-door-as-gateway.md)
+`ardp-app-api` 의 `/api/v1/lineage` 와 화면의 `/lineage` 도 같은 것을 보여준다 — **다만 지금은
+비어 있다.** 그 라우트는 삭제된 저장소 포트에 기대고 있어 [ADR 0009](docs/adr/0009-api-as-gateway.md)
 로 지웠고, 팩을 소유하는 컴포넌트가 생길 때 중계로 돌아온다.
 
 ---
@@ -401,7 +403,7 @@ door 의 `/api/v1/lineage` 와 화면의 `/lineage` 도 같은 것을 보여준�
 ## 관측 — 계약이 곧 스팬 속성이다
 
 ```
-POST /api/v1/runs                          ← door 의 HTTP 요청이 트레이스의 뿌리
+POST /api/v1/runs                          ← `ardp-app-api` 의 HTTP 요청이 트레이스의 뿌리
  └─ ardp.pipeline.run        run_id · partition · engine_digest
      └─ ardp.step.embed      step · operation_version · model_version
         │                    ardp.input.digests  ← 무엇을 «읽고» 돌았나
@@ -412,11 +414,11 @@ POST /api/v1/runs                          ← door 의 HTTP 요청이 트레이
 
 계보 계약이 **그대로 스팬 속성**이다. 그래서 「이 실행이 무엇을 읽고 돌았나」를
 DataPack 을 열지 않고 트레이스에서 바로 묻는다. 외주 컨테이너 호출도
-door 에서 시작한 같은 트레이스에 붙는다 — 트레이스 컨텍스트 전파가
+`ardp-app-api` 에서 시작한 같은 트레이스에 붙는다 — 트레이스 컨텍스트 전파가
 그 계약의 일부다.
 
 **`ardp-core` 는 OTel API 만 안다.** SDK 도 exporter 도 없으면 API 는 no-op 이다.
-SDK 를 고르는 곳은 **`ardp-app-api`(door) 하나뿐**이며,
+SDK 를 고르는 곳은 **`ardp-app-api` 하나뿐**이며,
 `test_11_observability` 가 그 경계를 집행한다.
 
 ---
@@ -424,7 +426,7 @@ SDK 를 고르는 곳은 **`ardp-app-api`(door) 하나뿐**이며,
 ## 초등학생 버전
 
 - **ardp-core** = 레고 블록 규격서. 구멍 모양만 정해 놓은 것.
-- **API door** = 건물 정문. 손님은 정문으로만 들어오고, 경비도 거기 한 명만 있으면 된다.
+- **`ardp-app-api`** = 건물 정문. 손님은 정문으로만 들어오고, 경비도 거기 한 명만 있으면 된다.
 - **.env** = 열쇠 꾸러미. 어느 창고 문을 어떤 열쇠로 여는지 여기 다 적혀 있다.
 - **외주 컨테이너** = 밖에서 사 오는 반찬. 우리가 만들지 않지만 «성분표는 꼭 받는다».
 - **infra(개발서버)** = 냉장고. 안 움직이고 늘 그 자리에 있다.

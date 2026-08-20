@@ -122,7 +122,7 @@ src/ardp/app/pipeline/
 | `source_connection.secret` 복호화 | 인증이 필요한 소스 드라이버가 없으므로 쓸 자리가 없다 |
 | 배포 목적지 드라이버 | `file://` 와 `s3` 만. 목적지 접속정보를 어디에 둘지 아직 정해지지 않았다 |
 | 정체 감지 경보 | 쿼리(`repository.recent_event_count()`)는 있지만, 경보를 어디로(Slack? 이메일?) 보낼지가 안 정해졌다 |
-| `POST /jobs` HTTP API | door(`backend/ardp-app-api`) 뒤에 붙일 자리라 이 모듈의 경계가 아니다. `repository.create_job()` 이 그 자리를 대신한다 |
+| `POST /jobs` HTTP API | `ardp-app-api`(`backend/ardp-app-api`) 뒤에 붙일 자리라 이 모듈의 경계가 아니다. `repository.create_job()` 이 그 자리를 대신한다 |
 | 콜백 수신 HTTP 엔드포인트 | `repo.resolve_callback()`(결과 있음)·`note_callback()`(신호뿐) 둘 다 있지만 이걸 부르는 라우트가 없다. `resolve_callback()`은 개발서버에 직접 값 넣어 검증했지만, 지금까지 1만 건 규모 검증은 전부 폴링만으로 끝까지 통과시킨 것이다 |
 | Job 취소 | `JobStatus.CANCELED` 값만 있고 세팅하는 코드가 없다 |
 | 외주 in-flight 예산값 | `ARDP_PIPELINE_EXTRACTOR_MAX_IN_FLIGHT`/`ANALYZER_MAX_IN_FLIGHT` 가 기본값 0(=모른다)이다. 외주와 실제 협의가 끝나야 채워진다 — 그 전까진 제출 단계가 `BudgetUnset` 으로 멈춘다 |
