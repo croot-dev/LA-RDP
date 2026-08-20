@@ -3,23 +3,25 @@
 **이 리포에서 가장 중요한 테스트다.** 워크플로우 엔진 종속은 말이 아니라
 이 검사로만 막힌다. 두 겹으로 확인한다.
 
-  (a) 정적: 엔진 import 가 ardp-app-orchestrator 밖에 있으면 실패
-  (b) 동적: 엔진이 «설치조차 안 된» 인터프리터에서 파이프라인이 서는지
+  (a) 엔진 import 가 ardp-app-orchestrator 밖에 있으면 실패
+  (b) 오케스트레이터 «안»에서도 엔진을 아는 곳이 `definitions.py` 하나여야 한다
 
-── (b) 가 «끝까지 한 번 돌리기»가 아닌 이유 ────────────────────────
-ADR 0004 이전에는 `ardp-app-cli` 를 서브프로세스로 띄워 팩이 나오는 것까지
-봤다. 그 모듈이 사라졌고 대체 진입점(`ardp-engine`)은 아직 없다 —
-ADR 0004 의 「규칙 3 이 비는 문제」가 그것이고, 별도 ADR 로 정리한다.
+── (b) 가 규칙 3 의 실체가 된 이유 (2026-08-20) ────────────────────
+전에는 「엔진이 설치조차 안 된 인터프리터에서 `ardp.core.pipeline` 이 서는가」를
+물었다. ADR 0012 로 그 모듈이 사라졌다 — 파이프라인을 관장하는 것은 core 가
+아니라 오케스트레이터다.
 
-그동안 비워 두지 않는다. import 는 «가장 흔한 종속 경로»다. core 가
-엔진 심볼을 타입힌트나 데코레이터로 슬쩍 끌어 쓰면 여기서 걸린다.
-진입점이 생기면 이 테스트에 끝까지 돌리는 겹을 «되돌린다», 지우지 않는다.
+그래서 질문을 옮긴다. **전이 로직은 `stages/` 와 `adapters/` 의 평범한 함수에
+있고, 엔진을 아는 것은 배선뿐이다.** 배선을 걷어내도 그 함수들은 그대로 돈다 —
+「엔진 없이 선다」의 실제 모습이 그것이다.
+
+`dagster` 를 import 하는 곳이 «한 파일로 보이는 것»이 이 규칙의 눈에 보이는 형태다.
+그 파일이 늘어나면 (`dagster/` 폴더가 되면) 이 테스트의 목록도 같이 늘린다 —
+**늘리는 것은 되지만, 그 목록 밖에서 import 하는 것은 안 된다.**
 """
 
 from __future__ import annotations
 
-import subprocess
-import sys
 from pathlib import Path
 
 from tests.architecture.test_01_boundary import python_sources, top_level_imports
@@ -39,33 +41,12 @@ ENGINES = {
     "argo_workflows",
 }
 
-#: 엔진을 «없는 것으로» 만든 뒤 파이프라인 표면을 세워 본다.
-#: 조립된 컨텍스트는 필요 없다 — 여기서 묻는 것은 「엔진 없이 서는가」뿐이다.
-PROBE = """
-import sys
-
-BLOCKED = %r
-
-
-class _Missing:
-    def find_spec(self, name, path=None, target=None):
-        if name.split(".")[0] in BLOCKED:
-            raise ImportError(name + " 은 이 프로세스에 없는 것으로 친다")
-        return None
-
-
-sys.meta_path.insert(0, _Missing())
-
-from ardp.core.contract.step import StepName
-from ardp.core.pipeline import STEP_INPUTS, execute, new_run_id, run
-
-steps = list(StepName.sequence())
-assert steps, "단계 목록이 비었다"
-assert all(step in STEP_INPUTS for step in steps), "입력 표에 빠진 단계가 있다"
-assert new_run_id().startswith("run-")
-assert callable(run) and callable(execute)
-print("steps=%%d" %% len(steps))
-""" % (sorted(ENGINES),)
+#: 오케스트레이터 «안»에서 엔진을 알아도 되는 파일. 여기 없는 곳에서
+#: `import dagster` 가 보이면 배선이 새고 있는 것이다.
+#:
+#: 지금은 진입점 하나다. `dagster/` 폴더로 나뉘면 이 목록을 늘린다 —
+#: 늘리는 것은 결정이고, 늘리지 «않은» 채로 새는 것이 사고다.
+WIRING = {"definitions.py"}
 
 
 def test_engine_imports_are_confined_to_the_orchestrator_module() -> None:
@@ -79,17 +60,41 @@ def test_engine_imports_are_confined_to_the_orchestrator_module() -> None:
     )
 
 
-def test_pipeline_stands_up_without_any_engine_installed() -> None:
-    proc = subprocess.run(
-        [sys.executable, "-c", PROBE],
-        cwd=REPO,
-        capture_output=True,
-        text=True,
-        timeout=300,
+def test_the_engine_is_known_only_by_the_wiring() -> None:
+    """**전이 로직은 엔진을 모른다.** 배선만 안다.
+
+    `stages/` 와 `adapters/` 에 `import dagster` 가 들어오는 순간, 그 함수를
+    부르려면 엔진이 있어야 한다 — 그때 규칙 3 은 문장으로만 남는다.
+    """
+    sources = [q for q in python_sources(ORCHESTRATOR) if "tests" not in q.parts]
+    assert sources, "오케스트레이터에 소스가 없다 — 빈 집합 위에서 통과하는 검사다"
+
+    offenders = [
+        f"{q.relative_to(REPO)} -> {sorted(top_level_imports(q) & ENGINES)}"
+        for q in sources
+        if q.name not in WIRING and (top_level_imports(q) & ENGINES)
+    ]
+    assert not offenders, (
+        f"엔진을 아는 곳은 {sorted(WIRING)} 뿐이어야 한다 — 전이 로직이 엔진에 묶였다:\n"
+        + "\n".join(offenders)
     )
-    assert proc.returncode == 0, (
-        "엔진을 뺀 인터프리터에서 파이프라인이 서지 않는다 — "
-        "로직이 엔진 안으로 새어 나갔다.\n"
-        f"{proc.stdout}\n{proc.stderr}"
-    )
-    assert "steps=" in proc.stdout, f"probe 가 끝까지 가지 않았다:\n{proc.stdout}\n{proc.stderr}"
+
+
+def test_the_transition_logic_is_not_empty() -> None:
+    """**빈 집합 위에서 통과하는 검사는 통과가 아니다.**
+
+    위 검사는 `stages/` 가 통째로 비어도 초록이다. 그래서 「무엇이 엔진 없이
+    도는가」를 여기서 같이 못 박는다.
+    """
+    from ardp.app.orchestrator.stages.runner import run_stage
+    from ardp.app.orchestrator.stages.table import STAGES, conveyor
+
+    assert callable(run_stage)
+    assert STAGES, "전이표가 비었다"
+    chain = conveyor()
+    assert chain, "전이 사슬이 비었다"
+    for before, after in zip(chain, chain[1:], strict=False):
+        assert before.produces is after.consumes, (
+            f"사슬이 끊겼다: {before.name} 이 {before.produces.value} 를 내는데 "
+            f"{after.name} 은 {after.consumes.value} 를 기다린다"
+        )

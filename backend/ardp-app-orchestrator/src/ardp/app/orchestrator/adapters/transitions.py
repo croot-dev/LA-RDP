@@ -20,6 +20,20 @@ import psycopg
 from ardp.app.orchestrator.state import FileEvent, PipelineFile, Status, Step
 from psycopg.rows import dict_row
 from psycopg.types.json import Json
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class ConnectionSettings(BaseSettings):
+    """진행 상태 보관소의 접속 정보. **소스는 루트 `.env` 하나다** (규칙 2).
+
+    기본값을 두지 않는다 — 계정·호스트·DB 이름이 코드에 박히면 「교체 =
+    `.env` 한 줄」이 거짓이 되고, 키를 빠뜨려도 조용히 뜬다.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="ARDP_", env_file=".env", extra="ignore")
+
+    pg_dsn: str
+
 
 #: 단계가 «읽는» 컬럼. DB 행 전부가 아니다.
 FILE_FIELDS = (
@@ -363,6 +377,7 @@ class Transitions:
 
 __all__ = [
     "FILE_FIELDS",
+    "ConnectionSettings",
     "WRITABLE",
     "SchemaMissing",
     "Transitions",

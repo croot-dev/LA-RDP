@@ -27,11 +27,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-#: ⚠️ 아직 core 를 본다. `to_dict` 는 지금 «정말로» 넷이 공유한다 —
-#: orchestrator · connector · core · packager. 다만 앞의 셋이 쓰는 이유가
-#: 옛 실행 모델(`StepRequest`/`StepManifest`)이라, 그것이 사라지면 이 의존도
-#: 같이 끊긴다 (drift C-1).
-from ardp.core.contract.codec import to_dict
+from ardp.packager.codec import to_dict
 from ardp.packager.contract import (
     DataPackManifest,
     ExecutionRecord,
@@ -92,8 +88,8 @@ class BundlePackager:
             product=getattr(product, "name", "ardp"),
             product_version=str(getattr(product, "version", "0")),
             customer=str(getattr(product, "customer", "_default")),
-            run_id=request.run_id,
-            partition=request.partition,
+            run_id=str(getattr(request, "run_id", "") or ""),
+            partition=getattr(request, "partition", None),
             created_at=datetime.now(UTC).isoformat(timespec="seconds"),
             embedding=dict(spec.get("embedding", {})),
             sections={name: _digest(value) for name, value in body_sections.items()},

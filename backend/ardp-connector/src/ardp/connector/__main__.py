@@ -21,11 +21,9 @@ from ardp.connector.adapters.postgres import PostgresSpecStore
 from ardp.connector.adapters.seaweed import S3ObjectStore
 from ardp.connector.api import create_app
 from ardp.connector.domain import Connection
-from ardp.connector.pipeline import build_context, run_step
 from ardp.connector.service import DataConnectorService
 from ardp.connector.settings import ConnectorSettings, DatabaseSettings, S3Settings
 from ardp.core.cli import line, run
-from ardp.core.contract import StepManifest, StepRequest, from_dict, to_dict
 
 
 def build_service(objects: S3ObjectStore | None = None) -> DataConnectorService:
@@ -37,21 +35,6 @@ def build_service(objects: S3ObjectStore | None = None) -> DataConnectorService:
         scanner=FilesystemScanner(ConnectorSettings()),
         objects=objects or S3ObjectStore(S3Settings()),
     )
-
-
-def build_step_runner(service: DataConnectorService, objects: S3ObjectStore):
-    """디스패처가 보낸 `StepRequest` 를 실행하는 클로저.
-
-    계약 ↔ JSON 변환을 «여기 한 곳»에서 한다. 라우트가 그것을 알면 API 모듈이
-    파이프라인 계약을 알게 되고, 인바운드 어댑터가 두께를 갖기 시작한다.
-    """
-    context = build_context(service, objects)
-
-    def dispatch(payload: dict) -> dict:
-        manifest: StepManifest = run_step(context, from_dict(StepRequest, payload))
-        return to_dict(manifest)
-
-    return dispatch
 
 
 def doctor() -> int:
@@ -97,7 +80,7 @@ def serve() -> int:
     objects = S3ObjectStore(S3Settings())
     objects.ensure_bucket()
     service = build_service(objects)
-    app = create_app(service, step_runner=build_step_runner(service, objects))
+    app = create_app(service)
 
     settings = ConnectorSettings()
     uvicorn.run(app, host="0.0.0.0", port=settings.connector_port)  # noqa: S104

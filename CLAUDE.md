@@ -21,9 +21,9 @@
 
 > **`import` 가 보이면 그것은 컴포넌트 경계가 아니다.** 형제가 필요하면 그것은
 > import 대상이 아니라 **HTTP 로 부를 주소**이고, 그 주소는 `.env` 한 줄이다.
-> 예외는 `ardp.core` 하나뿐이고, **그 예외는 줄어드는 중이다** (1장 참고) —
-> 지금 전원이 공유하는 것은 `doctor`/`demo` 뼈대(`ardp.core.cli`)이고,
-> 나머지는 옛 실행 모델의 잔재라 사라진다.
+> 예외는 `ardp.core` 하나뿐이고, **그 예외는 203줄이다** (1장 참고) —
+> 전원이 공유하는 것은 `doctor`/`demo` 뼈대(`ardp.core.cli`)와
+> 로깅 형식(`ardp.core.log`) 둘뿐이다.
 
 교체 단위는 파이썬 모듈이 아니라 **컨테이너**다 (ADR 0004). 「컴포넌트를 교체한다」는
 `.env` 의 URL 한 줄을 바꾸는 것이고, 그래서 우리 코드는 상대가 누구인지 모른다.
@@ -61,7 +61,7 @@ domainAgent 하나뿐**이다. 다른 컴포넌트가 거버넌스에 쓰기 시
 
 | 컴포넌트 | 패키지 | 성격 | 진입점 |
 |---|---|---|---|
-| `ardp-core` | `ardp.core` | **공용 뼈대** — 실제로 여섯이 공유하는 것만 남긴다 (`doctor`/`demo`). 나머지는 옛 실행 모델의 잔재이고 **줄어드는 중**이다 | `python -m ardp.core` |
+| `ardp-core` | `ardp.core` | **공용 뼈대** — 실제로 여섯이 공유하는 것만. `doctor`/`demo` 뼈대와 로깅 형식 **둘뿐이고 203줄이다**. 계약은 여기 없다 | `python -m ardp.core` |
 | `ardp-app-api` | `ardp.app.api` | 서비스 — 유일한 문. 중계만 | `uvicorn ardp.app.api.main:app` |
 | `ardp-app-orchestrator` | `ardp.app.orchestrator` | 서비스 — Dagster 배선. `@op`·`@asset`·`@job`·`@sensor` 로 **순서와 트리거만** 정하고, 일은 각 컴포넌트 API 를 불러 시킨다. 상태 기계(`state.py`)와 호출 계약(`adapters/protocol.py`)을 **자기가** 갖는다 | `dagster dev -m …definitions` |
 | `ardp-connector` | `ardp.connector` | 서비스 — 수집 | `ardp-connector` / `python -m ardp.connector serve` |
@@ -89,7 +89,8 @@ domainAgent 하나뿐**이다. 다른 컴포넌트가 거버넌스에 쓰기 시
 | core 에 남는다 | core 에 두지 않는다 |
 |---|---|
 | `doctor`/`demo` 뼈대 (`ardp.core.cli`) — **여섯이 실제로 쓴다** | 한 컴포넌트만 쓰는 타입 — 그 모듈 안에 둔다 |
-| 「만들지 «않은» 것의 근거」 (`non_ports.yaml`) | HTTP 로 주고받는 값의 dataclass — 보내는 쪽이 갖는다 |
+| 로깅 형식 (`ardp.core.log`) — **형식이 갈리면 모아 놓고 못 읽는다** | HTTP 로 주고받는 값의 dataclass — 보내는 쪽이 갖는다 |
+| 「만들지 «않은» 것의 근거」 (`non_ports.yaml`) | 관측 SDK · exporter — 조립하는 곳의 일 (규칙 9) |
 | | 인프라 라이브러리 (`boto3` · `psycopg` · `fastapi`) — 규칙 1 |
 | | 단계를 «실행하는» 코드 — 담당 컴포넌트의 일 |
 | | 포트 번호 · 주소 — 설정이고 자리는 `.env` (규칙 2) |
@@ -99,11 +100,15 @@ domainAgent 하나뿐**이다. 다른 컴포넌트가 거버넌스에 쓰기 시
 내린 것보다 크다.** 다섯 줄짜리 헬퍼는 공유하지 말고 복사한다 — 실제로
 `parse_or_none` 이 그렇게 복사되어 있다.
 
-> **지금 core 에 남은 것 대부분은 «옛 실행 모델»이다** — `contract/step.py` ·
-> `contract/artifact.py` · `pipeline/` · `context.py` · `domain/`.
-> `StepRequest → StepManifest` 동기 호출 모델의 것이고 ADR 0012 로 **대체 대상**이다.
-> `ardp-connector` · `ardp-packager` 가 아직 그것을 쓰고 있어 남아 있을 뿐이다.
-> 승격 3·4단계가 끝나면 사라진다 — [`docs/components/ardp-core/drift.md`](docs/components/ardp-core/drift.md) C-1.
+> **옛 실행 모델은 2026-08-20 에 전부 사라졌다** — `contract/` · `pipeline/` ·
+> `context.py` · `domain/` · `ports/` · `observability.py`. `StepRequest → StepManifest`
+> 동기 호출 모델의 것이었고 ADR 0012 로 대체됐다. core 는 **1,614줄에서 203줄**이 됐다.
+> 무엇이 어디로 갔는지는 [`docs/components/ardp-core/drift.md`](docs/components/ardp-core/drift.md)
+> 의 닫힌 항목 여덟 개에 있다.
+>
+> **로깅이 그 자리에 새로 들어왔다** — `ardp.core.log`. 여섯이 같은 형식으로 찍고,
+> **레벨은 컴포넌트가 `.env` 에서 읽어 넘긴다** (core 는 설정을 읽지 않는다, 규칙 2).
+> 분산 추적을 얹지 않은 이유는 `non_ports.yaml` 의 `TelemetryPort` 항목에 있다.
 
 > **`contracts/interface.md` 와의 관계** — 그쪽이 계약의 정본이고, 각 컴포넌트가
 > 자기 표현을 «따로» 갖는다. 외주 컨테이너는 우리 파이썬을 import 할 수 없으므로
@@ -200,7 +205,7 @@ domainAgent 하나뿐**이다. 다른 컴포넌트가 거버넌스에 쓰기 시
 - **모듈 안에 `application.yaml`·`component.yaml` 을 만들었다** → `.env` 로 관리.
 - **`ardp.core` 에 새 dataclass 를 넣었다** → 둘 이상이 «실제로» 그 객체를 쓰는지 세어 본다.
   아니면 그 컴포넌트 안이다 (1장). HTTP 로 오가는 값은 공유 객체가 아니다.
-- **오케스트레이터가 `ardp.core.pipeline` 을 import 했다** → 단계 실행은 담당 컴포넌트가 한다.
+- **`stages/` 나 `adapters/` 에서 `dagster` 를 import 했다** → 엔진을 아는 곳은 `definitions.py` 뿐이다 (규칙 3).
 - **`ardp-app-api` 에 `if provider == …` 가 생겼다** → 그 분기는 뒤쪽 컴포넌트의 일이다.
 - **`ardp-app-api` 가 요청/응답을 pydantic 모델로 다시 선언했다** → 계약은 컴포넌트가 소유한다.
   `ardp-app-api` 가 본문을 열면 필드가 늘 때마다 `ardp-app-api` 도 고쳐야 하고, **안 고치면 조용히 떨어뜨린다.**

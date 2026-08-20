@@ -24,7 +24,7 @@ from pathlib import Path
 
 import yaml
 
-from tests.architecture.test_01_boundary import python_sources, top_level_imports
+from tests.architecture.test_01_boundary import python_sources
 
 REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "backend"
@@ -66,15 +66,54 @@ def test_core_uses_the_otel_api_but_not_the_sdk() -> None:
     )
 
 
-def test_core_is_instrumented_at_all() -> None:
-    """계측이 없으면 위 규칙은 «지킬 것이 없어서» 통과한다. 그것은 통과가 아니다."""
-    observability = CORE / "src" / "ardp" / "core" / "observability.py"
-    assert observability.exists(), "core 에 관측 모듈이 없다"
-    assert "opentelemetry" in top_level_imports(observability) | imported_paths(observability)
+def test_core_gives_the_components_a_way_to_speak() -> None:
+    """**관측이 없으면 위 규칙은 «지킬 것이 없어서» 통과한다.** 그것은 통과가 아니다.
 
-    pipeline = (CORE / "src" / "ardp" / "core" / "pipeline" / "__init__.py").read_text("utf-8")
-    assert "ardp.pipeline.run" in pipeline, "실행 전체를 감싸는 스팬이 없다"
-    assert "ardp.step." in pipeline, "단계마다 스팬이 없다"
+    ── 분산 추적에서 로깅으로 (2026-08-20) ─────────────────────────
+    전에는 `core/observability.py` 의 스팬을 확인했다. 그 모듈은 세 기능 중 둘이
+    옛 계약(`StepManifest`)을 펼치는 함수였고, ADR 0012 로 그 계약이 사라지면서
+    같이 사라졌다.
+
+    지금 필요한 것은 **「무엇이 돌고 있고 무엇이 실패했는가」**이고, 그건 로그
+    한 줄이면 된다. 그래서 확인할 것도 바뀐다 — 여섯이 «같은 모양으로» 찍을
+    수단이 있는가.
+    """
+    log = CORE / "src" / "ardp" / "core" / "log.py"
+    assert log.exists(), "core 에 로깅 수단이 없다 — 컴포넌트가 말할 방법이 없다"
+
+    from ardp.core import log as log_mod
+
+    #: 컴포넌트 이름이 «모든 줄»에 들어가야 한다. 컨테이너 여섯의 로그가 섞이면
+    #: 사람이 가장 먼저 묻는 것이 「이 줄을 누가 냈나」다.
+    assert "%(name)" in log_mod.FORMAT, "형식에 컴포넌트 이름이 없다"
+    assert "%(levelname)" in log_mod.FORMAT, "형식에 레벨이 없다"
+
+    #: **모르는 레벨에 죽지 않는다** (ADR 0011 §2 와 같은 태도).
+    #: 오타 하나로 서비스가 안 뜨는 것보다, 뜨고 나서 레벨이 이상한 편이 낫다.
+    logger = log_mod.configure("ardp-test", "없는레벨")
+    assert logger.level == 20, "모르는 레벨을 INFO 로 떨어뜨리지 않는다"
+
+
+def test_the_log_level_comes_from_the_env() -> None:
+    """**core 는 설정을 읽지 않는다** (규칙 2). 컴포넌트가 읽어서 넘긴다.
+
+    이것이 없으면 `ARDP_LOG_LEVEL` 이 다시 「예시에만 있는 죽은 키」가 된다 —
+    실제로 그랬다 (drift C-10).
+    """
+    from ardp.app.api.settings import ApiSettings
+    from ardp.connector.settings import ConnectorSettings
+
+    for settings in (ConnectorSettings(), ApiSettings()):
+        assert hasattr(settings, "log_level"), f"{type(settings).__name__} 이 레벨을 안 읽는다"
+
+    core_sources = list(python_sources(CORE / "src"))
+    assert core_sources, "core 에 소스가 없다"
+    offenders = [
+        str(q.relative_to(REPO)) for q in core_sources if "BaseSettings" in q.read_text("utf-8")
+    ]
+    assert not offenders, (
+        "core 가 설정을 읽는다 — 값을 받는 쪽이지 읽는 쪽이 아니다:\n" + "\n".join(offenders)
+    )
 
 
 def test_sdk_is_configured_only_where_configuration_is_read() -> None:

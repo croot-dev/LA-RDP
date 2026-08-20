@@ -15,7 +15,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 from ardp.connector.domain import ConnectionKind, SpecOptions
@@ -96,10 +95,7 @@ class FilePage(BaseModel):
     total: int
 
 
-def create_app(
-    service: DataConnectorService,
-    step_runner: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
-) -> FastAPI:
+def create_app(service: DataConnectorService) -> FastAPI:
     """서비스를 **주입받는다.** 여기서 조립하지 않는다 — 조립은 `__main__` 의 일이다.
 
     ── `Depends` 를 쓰지 않는 이유 ────────────────────────────────
@@ -204,25 +200,6 @@ def create_app(
         retry_policy 가 걸 자리가 없어진다.
         """
         return _file_view(service.collect_file(payload.spec_id, payload.file_id))
-
-    # ── 파이프라인 단계 ────────────────────────────────────────────
-    @app.post(f"{PREFIX}/step", tags=["pipeline"])
-    def run_step(request: dict[str, Any]) -> dict[str, Any]:
-        """오케스트레이터의 디스패처가 «담당 단계»를 보낸다.
-
-        본문은 `StepRequest`, 응답은 `StepManifest` — **계약 그대로**다. 여기서
-        모양을 바꾸면 나가는 것과 들어오는 것이 다른 코드에서 나오게 되고,
-        그 어긋남은 파드를 나누는 순간에만 드러난다.
-
-        `dict` 를 그대로 받는 이유: 계약은 `ardp.core.contract` 가 소유한다.
-        pydantic 모델로 다시 적으면 계약이 두 곳에 생기고 «둘 중 어느 쪽이
-        진짜인가»를 실행해 봐야 알게 된다.
-        """
-        if step_runner is None:
-            raise ConnectorError(
-                "단계 실행이 조립되지 않았다 — 오브젝트 스토리지가 연결되지 않았다"
-            )
-        return step_runner(request)
 
     # ── 상태 ───────────────────────────────────────────────────────
     @app.get("/health", tags=["system"], include_in_schema=False)

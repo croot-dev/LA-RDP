@@ -22,15 +22,10 @@
 
 from __future__ import annotations
 
-import uuid
 from pathlib import Path
 
 import pytest
 from ardp.connector.adapters.seaweed import S3ObjectStore
-from ardp.connector.local import LocalConnector
-from ardp.core.context import Context
-from ardp.governance.bundle import BundleGovernance
-from ardp.packager.bundle import BundlePackager
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -43,23 +38,3 @@ def object_store() -> S3ObjectStore:
     except Exception as exc:  # noqa: BLE001 — 어떤 연결 실패든 «없는 것»으로 본다
         pytest.skip(f"오브젝트 스토리지에 닿지 못했다 ({type(exc).__name__}) — make infra-up")
     return store
-
-
-@pytest.fixture(scope="session")
-def ctx(object_store) -> Context:
-    """**실제 부팅 경로 그대로.** 등록부를 채우고 연결 단계를 한 번 돈다."""
-    context = Context(
-        beans={
-            "object": object_store,
-            "connector": LocalConnector(root=REPO / "seed"),
-            # `strict=False` — 정책 번들의 출처(product/governance/policy.yaml)가
-            # ADR 0004 로 사라졌다. strict 로 두면 조립 자체가 죽어 수집까지 못 본다.
-            "governance": BundleGovernance(strict=False),
-            "packager": BundlePackager(pretty=True, publish_prefix="datapacks"),
-        },
-        env={
-            # 엔진 신원. 실제 값은 빌드가 넣는다 — 지금은 «측정되지 않았다»가 정직하다.
-            "app.engine_digest": f"test-{uuid.uuid4().hex[:8]}",
-        },
-    )
-    return context.bind()
