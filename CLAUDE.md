@@ -21,7 +21,9 @@
 
 > **`import` 가 보이면 그것은 컴포넌트 경계가 아니다.** 형제가 필요하면 그것은
 > import 대상이 아니라 **HTTP 로 부를 주소**이고, 그 주소는 `.env` 한 줄이다.
-> 유일한 예외는 `ardp.core` — 계약(타입·프로토콜)이므로 전원이 import 한다.
+> 예외는 `ardp.core` 하나뿐이고, **그 예외는 줄어드는 중이다** (1장 참고) —
+> 지금 전원이 공유하는 것은 `doctor`/`demo` 뼈대(`ardp.core.cli`)이고,
+> 나머지는 옛 실행 모델의 잔재라 사라진다.
 
 교체 단위는 파이썬 모듈이 아니라 **컨테이너**다 (ADR 0004). 「컴포넌트를 교체한다」는
 `.env` 의 URL 한 줄을 바꾸는 것이고, 그래서 우리 코드는 상대가 누구인지 모른다.
@@ -59,9 +61,9 @@ domainAgent 하나뿐**이다. 다른 컴포넌트가 거버넌스에 쓰기 시
 
 | 컴포넌트 | 패키지 | 성격 | 진입점 |
 |---|---|---|---|
-| `ardp-core` | `ardp.core` | **계약 코어** — 컴포넌트 사이를 오가는 값의 모양과 단계 이름의 단일 진실. 공유요소(계약)와 독립요소(각 컴포넌트의 로직)를 가르는 선이 곧 이 패키지의 경계다 | `python -m ardp.core` |
+| `ardp-core` | `ardp.core` | **공용 뼈대** — 실제로 여섯이 공유하는 것만 남긴다 (`doctor`/`demo`). 나머지는 옛 실행 모델의 잔재이고 **줄어드는 중**이다 | `python -m ardp.core` |
 | `ardp-app-api` | `ardp.app.api` | 서비스 — 유일한 문. 중계만 | `uvicorn ardp.app.api.main:app` |
-| `ardp-app-orchestrator` | `ardp.app.orchestrator` | 서비스 — Dagster 배선. `@op`·`@asset`·`@job`·`@sensor` 로 **순서와 트리거만** 정하고, 일은 각 컴포넌트 API 를 불러 시킨다. 오가는 값의 모양은 `ardp.core.contract` 를 import 해서 쓴다 | `dagster dev -m …definitions` |
+| `ardp-app-orchestrator` | `ardp.app.orchestrator` | 서비스 — Dagster 배선. `@op`·`@asset`·`@job`·`@sensor` 로 **순서와 트리거만** 정하고, 일은 각 컴포넌트 API 를 불러 시킨다. 상태 기계(`state.py`)와 호출 계약(`adapters/protocol.py`)을 **자기가** 갖는다 | `dagster dev -m …definitions` |
 | `ardp-connector` | `ardp.connector` | 서비스 — 수집 | `ardp-connector` / `python -m ardp.connector serve` |
 | `ardp-governance` | `ardp.governance` | 서비스(:8103) — 판정. **라이브러리에서 전환해야 한다** | `ardp-governance` / `python -m ardp.governance serve` |
 | `ardp-packager` | `ardp.packager` | 서비스(:8104) — 팩 봉인. **라이브러리에서 전환해야 한다** | `ardp-packager` / `python -m ardp.packager serve` |
@@ -70,32 +72,45 @@ domainAgent 하나뿐**이다. 다른 컴포넌트가 거버넌스에 쓰기 시
 > `/jobs/status`)과 `[project.scripts]`. 지금은 라이브러리라 프로세스로 뜨지 못한다.
 > **대전제(독립 가동 · API 로만 결합)를 이 둘이 아직 안 지킨다** — 전환이 끝나야 지도가 참이 된다.
 
-### `ardp-core` 의 역할 — 무엇을 넣고 무엇을 넣지 않는가
+### `ardp-core` 의 역할 — **작을수록 좋다**
 
-**core 는 「컴포넌트끼리 오가는 값의 파이썬 표현」이다.** 여섯 컴포넌트 전부가 이것을
-import 한다 — 그것이 규칙 4 의 유일한 예외인 이유다.
+**core 에 두어도 되는 것은 «둘 이상이 실제로 같은 파이썬 객체를 쓰는 것»뿐이다.**
 
-| 넣는다 | 넣지 않는다 |
+이 기준을 실측에 대 본 결과가 이 절의 근거다 (2026-08-20). 「오가는 값의 계약」이라며
+넣어 둔 것이 전부 **한 모듈만** import 하고 있었다 — `Status`·`PipelineFile`·
+`JobSubmission` 은 오케스트레이터만, `Decision` 은 governance 만, `Connection`·`Job`·
+`Direction` 은 **0곳**(connector 는 자기 것을 쓴다). 그래서 전부 소유자에게 옮겼다.
+
+> **「오가는 값」과 「공유하는 객체」는 다른 말이다.**
+> 컴포넌트끼리는 **HTTP + JSON** 으로 만난다 (ADR 0012). 받는 쪽이 외주 컨테이너면
+> 애초에 우리 파이썬을 import 할 수 없다. 그러면 그 dataclass 는 **보내는 쪽 혼자의
+> 편의**이지 공유 계약이 아니다. 계약의 정본은 `contracts/interface.md` 다.
+
+| core 에 남는다 | core 에 두지 않는다 |
 |---|---|
-| 오가는 값의 dataclass (`ArtifactRef` · 요청/응답 · 계보 필드) | 인프라 라이브러리 (`boto3` · `psycopg` · `fastapi`) — 규칙 1 |
-| 단계·상태 이름의 열거형 (`StepName` · `Status`) — **단일 진실** | 그 단계를 «실행하는» 코드. 실행은 담당 컴포넌트의 일 |
-| 직렬화 코덱 한 벌 (`to_dict`/`from_dict`) | 포트 번호 · 주소 — 그것은 설정이고 자리는 `.env` (규칙 2) |
-| 컴포넌트 이름 ↔ 엔드포인트 이름의 대응 | 특정 컴포넌트만 쓰는 타입 — 그 모듈 안에 둔다 |
-| `doctor`/`demo` 뼈대 (`ardp.core.cli`) | 오케스트레이터가 아는 것 (`@op` · `@asset` · Dagster) |
+| `doctor`/`demo` 뼈대 (`ardp.core.cli`) — **여섯이 실제로 쓴다** | 한 컴포넌트만 쓰는 타입 — 그 모듈 안에 둔다 |
+| 「만들지 «않은» 것의 근거」 (`non_ports.yaml`) | HTTP 로 주고받는 값의 dataclass — 보내는 쪽이 갖는다 |
+| | 인프라 라이브러리 (`boto3` · `psycopg` · `fastapi`) — 규칙 1 |
+| | 단계를 «실행하는» 코드 — 담당 컴포넌트의 일 |
+| | 포트 번호 · 주소 — 설정이고 자리는 `.env` (규칙 2) |
 
-**「공유요소 vs 독립요소」를 가르는 기준은 하나다 — 둘 이상이 같은 값을 주고받는가.**
-주고받으면 core, 아니면 그 컴포넌트 안. 애매하면 **컴포넌트 안에 두고 시작한다.**
-core 는 바뀌면 여섯 컴포넌트를 전부 다시 배포해야 하는 자리라, 잘못 올린 것의
-비용이 잘못 내린 것보다 크다.
+**애매하면 컴포넌트 안에 두고 시작한다.** core 는 바뀌면 여섯을 전부 재배포해야 하고
+(ADR 0011 §2), 그 경로가 곧 커밋 충돌 지점이 된다. **잘못 올린 것의 비용이 잘못
+내린 것보다 크다.** 다섯 줄짜리 헬퍼는 공유하지 말고 복사한다 — 실제로
+`parse_or_none` 이 그렇게 복사되어 있다.
 
-> **`contracts/interface.md` 와의 차이** — 같은 계약의 «두 표현»이다.
-> `interface.md` 는 **사람과 외주가 읽는 명세**(엔드포인트 · 필드 · 예시 · 오류표),
-> `ardp.core` 는 **파이썬이 읽는 같은 계약**이다. 외주 컨테이너는 우리 파이썬 패키지를
-> import 할 수 없으므로 그들에게는 `interface.md` 가 유일한 계약이다.
+> **지금 core 에 남은 것 대부분은 «옛 실행 모델»이다** — `contract/step.py` ·
+> `contract/artifact.py` · `pipeline/` · `context.py` · `domain/`.
+> `StepRequest → StepManifest` 동기 호출 모델의 것이고 ADR 0012 로 **대체 대상**이다.
+> `ardp-connector` · `ardp-packager` 가 아직 그것을 쓰고 있어 남아 있을 뿐이다.
+> 승격 3·4단계가 끝나면 사라진다 — [`docs/components/ardp-core/drift.md`](docs/components/ardp-core/drift.md) C-1.
+
+> **`contracts/interface.md` 와의 관계** — 그쪽이 계약의 정본이고, 각 컴포넌트가
+> 자기 표현을 «따로» 갖는다. 외주 컨테이너는 우리 파이썬을 import 할 수 없으므로
+> 그들에게는 그 문서가 유일한 계약이다.
 > **`interface.md` 는 아직 «초안»이다** — 외주와 합의되기 전까지 확정본이 아니다.
 > 그래서 구현이 거기 어긋나 있어도 「구현이 틀렸다」로 단정하지 않는다.
 > 차이는 그 컴포넌트의 `drift.md` 에 적고 회의에서 정한다.
-> 합의가 끝나면 `ardp.core` 가 그것을 따른다.
 
 **모든 컴포넌트는 `__main__.py` 에 `doctor` · `demo` 를 갖는다** (ADR 0010).
 
@@ -123,7 +138,7 @@ core 는 바뀌면 여섯 컴포넌트를 전부 다시 배포해야 하는 자�
 | 5 | 프론트는 `ardp-app-api` 외의 주소를 모른다 | `test_05_frontend_boundary` |
 | 6 | 네이티브 아티팩트에서 깨질 코드를 미리 잡는다 | `test_08_native_artifact` |
 | 7 | 오케스트레이터는 얇다 — op ≤ 12줄, 자산 ≤ 20줄 | `test_09_orchestrator_thinness` |
-| 9 | 관측 SDK 는 조립하는 곳에만. core 는 API(계약)만 | `test_11_observability` |
+| 9 | 관측 SDK 는 조립하는 곳에만. core 는 API 만 안다 | `test_11_observability` |
 | 10 | `ardp-app-api` 는 리버스 프록시다 — 분기·저장소 접근 금지 | `test_12_api_is_a_proxy` |
 | 11 | 컴포넌트마다 `doctor` 진입점이 있다 | `test_13_component_entrypoints` |
 | 12 | **교체하는 «동안»에도 제품이 서 있다** | 9개 중 1개만 존재 — [ADR 0011](docs/adr/0011-replaceable-without-downtime.md) |
@@ -158,7 +173,7 @@ core 는 바뀌면 여섯 컴포넌트를 전부 다시 배포해야 하는 자�
 | 층 | 규칙 |
 |---|---|
 | **컴포넌트** | 무상태 · 발급한 작업번호가 재시작을 견딘다 · SIGTERM 에 진행 중 응답은 끝낸다 · `/health` 가 「받을 수 있는가」에 답한다 · 같은 `output_uri` 에 두 번 써도 안전하다 |
-| **`ardp-core`** | **여기만 무중단이 «불가능»하다** — 바뀌면 여섯이 전부 재배포된다. 그래서 **앞뒤 호환으로만** 바꾼다: 필드 추가는 optional+기본값, 삭제·의미변경 금지, **모르는 enum 값을 만나도 죽지 않는다**, 모르는 필드를 떨어뜨리지 않는다 |
+| **`ardp-core`** | **여기만 무중단이 «불가능»하다** — 바뀌면 여섯이 전부 재배포된다. 그래서 **첫째 방어는 «작게 유지하는 것»**이다 (1장). 남는 것은 앞뒤 호환으로만 바꾼다: 필드 추가는 optional+기본값, 삭제·의미변경 금지, **모르는 enum 값을 만나도 죽지 않는다** |
 | **오케스트레이터** | 진행 상태는 DB 에 · 선점은 만료로 회수 · **연결 거부는 `attempt_count` 를 올리지 않는다** · **성공하면 `attempt_count` 를 리셋한다** |
 | **`ardp-app-api`** | 유일한 단일 장애점이다. 무상태 · `replicaCount ≥ 2` · 뒤가 죽어도 502 만 내고 자기는 안 죽는다 · 읽기 화면은 뒤가 없어도 빈 채로 뜬다(`apiOr`) |
 | **배포** | `readiness` ≠ `liveness` · `maxUnavailable: 0` · PDB · `terminationGracePeriod` ≥ 최대 요청 시간 |
@@ -183,6 +198,8 @@ core 는 바뀌면 여섯 컴포넌트를 전부 다시 배포해야 하는 자�
 - **`os.getenv` 를 썼다** → `pydantic-settings` 의 `BaseSettings` 를 쓴다. 새 키를 추가했으면
   **`.env.example` 에도 적는다.**
 - **모듈 안에 `application.yaml`·`component.yaml` 을 만들었다** → `.env` 로 관리.
+- **`ardp.core` 에 새 dataclass 를 넣었다** → 둘 이상이 «실제로» 그 객체를 쓰는지 세어 본다.
+  아니면 그 컴포넌트 안이다 (1장). HTTP 로 오가는 값은 공유 객체가 아니다.
 - **오케스트레이터가 `ardp.core.pipeline` 을 import 했다** → 단계 실행은 담당 컴포넌트가 한다.
 - **`ardp-app-api` 에 `if provider == …` 가 생겼다** → 그 분기는 뒤쪽 컴포넌트의 일이다.
 - **`ardp-app-api` 가 요청/응답을 pydantic 모델로 다시 선언했다** → 계약은 컴포넌트가 소유한다.
@@ -361,11 +378,11 @@ make codegen          # 응답 모델 → contracts/openapi.json → api-client
 ---
 
 ## 7. 새 컴포넌트를 추가할 때
-0. **계약이 먼저다.** 그 컴포넌트가 무엇을 맡고, 무엇을 남과 공유하고(→ `ardp.core.contract`),
-   무엇이 자기만의 것인지(→ 그 모듈 안)를 먼저 가른다. 여기서 갈리지 않은 것은 나중에
-   양쪽에 복붙되어 조용히 어긋난다.
-   포트 **번호**는 `ardp-core` 에 두지 않는다 — 그것은 설정이고 자리는 `.env` 다 (규칙 2).
-   core 가 갖는 것은 「컴포넌트 이름 ↔ 엔드포인트 이름」뿐이다.
+0. **계약이 먼저다.** 그 컴포넌트가 무엇을 맡는지, 남과 무엇을 주고받는지를
+   [`contracts/interface.md`](contracts/interface.md) 에 먼저 적는다 — **거기가 정본이다.**
+   파이썬 표현은 **그 컴포넌트 안에** 둔다. 「남도 쓸 것 같으니 core 에」는 하지 않는다 —
+   둘 이상이 실제로 같은 객체를 쓰게 됐을 때 그때 올린다 (1장).
+   포트 **번호**·주소는 코드에 두지 않는다. 자리는 `.env` 다 (규칙 2).
 1. `backend/ardp-<이름>/` — `pyproject.toml` 에 **직접 쓰는 것만** 적는다. 버전은 루트가 고정한다.
 2. 루트 `pyproject.toml` 의 `[tool.uv.workspace] members` · `[tool.uv.sources]` 에 등록.
 3. `Makefile` 의 `MODULES` 에 추가.
@@ -478,7 +495,7 @@ docs/
 - 커밋 전 **`make check`**. `ardp-app-api` 라우트를 바꿨으면 **`make codegen`** 도.
 - 문서 · 주석 · 커밋 메시지는 **한국어**로 쓴다. 기존 문서의 어조(무엇을 · 왜 · 틀렸다면
   무엇을 보고 아는가)를 따른다.
-- 계약(`ardp.core`)을 바꾸면 **외주가 읽는 명세**
+- 계약을 바꾸면 **외주가 읽는 명세**
   ([`contracts/interface.md`](contracts/interface.md))도 같이 본다 — 그쪽이 정본이다.
 
 ---
