@@ -83,6 +83,7 @@ docs/
 | `ardp-app-orchestrator` (:3070) | 우리 | 아직 없다 | 아직 없다 | [✅](ardp-app-orchestrator/drift.md) |
 | `ardp-app-api` (:8000) | 우리 | 아직 없다 | 아직 없다 | [✅](ardp-app-api/drift.md) |
 | `ardp-core` | 우리 | 아직 없다 — 라이브러리 | 아직 없다 | [✅](ardp-core/drift.md) |
+| **`portal`** (:3000) · 프론트 | 우리 | 아직 없다 | 아직 없다 | [✅](ardp-portal/drift.md) |
 
 **`drift.md` 를 먼저 채웠다.** 무엇이 어긋나 있는지가 지금 가장 급한 사실이고,
 `README.md`·`operating.md` 는 승격이 그 컴포넌트에 닿을 때 같이 쓴다.

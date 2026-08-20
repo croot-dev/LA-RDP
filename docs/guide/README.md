@@ -49,6 +49,7 @@ docs/components/ardp-core/       만들고 «나서»의 사실         ← 실�
 | `ardp-domainAgent` (:8102) · 외주 | [ardp-domainAgent.md](ardp-domainAgent.md) | [../components/ardp-domainAgent/](../components/ardp-domainAgent/) |
 | `ardp-governance` (:8103) | [ardp-governance.md](ardp-governance.md) | [../components/ardp-governance/](../components/ardp-governance/) |
 | `ardp-packager` (:8104) | [ardp-packager.md](ardp-packager.md) | [../components/ardp-packager/](../components/ardp-packager/) |
+| **`portal`** (:3000) · 프론트 | [ardp-portal.md](ardp-portal.md) | [../components/ardp-portal/](../components/ardp-portal/) |
 
 **횡단 규칙과 실행법은 [`../../CLAUDE.md`](../../CLAUDE.md) 가 갖는다.**
 옛 문서(`architecture.md` · `development.md` · `rules.md` · `outsourced-component.md`)는

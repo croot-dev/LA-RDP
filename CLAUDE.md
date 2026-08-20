@@ -281,10 +281,13 @@ DISCOVERED → INGESTED → EXTRACT_SUBMITTED → EXTRACTED
 Next.js 하나(`frontend/apps/portal`)가 **화면만** 담는다. **BFF 는 없다** — Route Handlers ·
 Drizzle · `server/gateways` 를 제거했고, 되살리지 않는다.
 
-- 프론트의 컴포넌트 단위는 **`features/<기능>/`** 이다. 화면 · 훅이 한 폴더에 있고,
-  **feature 끼리 서로를 import 하지 않는다.** 공유가 필요하면 `components/ardp/` 나 `lib/` 로 올린다.
-- **`ardp-app-api` 주소는 `lib/api.ts` 한 곳에서만 읽는다.** 컴포넌트가 각자 `fetch('http://…')` 하면
+- 화면은 `app/(ui)/` 에, 백엔드 호출은 `lib/api/` 에 둔다. **`features/` 는 없앴다** —
+  기능 폴더가 실제로는 API 호출의 집합이었고, 화면은 `app/` 라우팅이 이미 나누고 있어 겹이 두 벌이었다.
+- **`ardp-app-api` 주소는 `lib/api/client.ts` 한 곳에서만 읽는다.** 화면이 각자 `fetch('http://…')` 하면
   `ardp-app-api` 를 옮길 때 몇 군데를 고쳐야 하는지 아무도 모르게 된다. CI 가 `lib/` 밖의 절대 URL 을 금지한다.
+- 브라우저 번들에 들어가는 설정은 `NEXT_PUBLIC_ARDP_` 접두사를 쓰고 **`.env.example` 에 적는다** (규칙 2).
+- **자격증명을 번들에 넣지 않는다.** 인증은 `ardp-app-api` 의 일이고, 화면은 세션을 표시하고
+  라우팅할 뿐이다.
 - 백엔드 타입은 **손으로 쓰지 않는다.** `@ardp/api-client` 가 `contracts/openapi.json` 에서
   생성된다.
 - **zod 를 쓰지 않는다.** `ardp-app-api` 가 API 서버로서 응답 스키마를 관리하고 그것이
@@ -295,7 +298,7 @@ Drizzle · `server/gateways` 를 제거했고, 되살리지 않는다.
   화면은 생성된 타입을 믿고 쓴다.
 - UI 전용 상태(저장한 검색 · 대시보드 배치 · 사용자 설정)가 필요하면 **`ardp-app-api` 뒤의 API 로 올린다.**
   Next 서버에 DB 를 다시 붙이지 않는다.
-- 독립 배포가 필요한 화면이 생기면 `features/` 가 아니라 **`frontend/apps/<새 앱>`** 으로 만든다.
+- 독립 배포가 필요한 화면이 생기면 **`frontend/apps/<새 앱>`** 으로 만든다.
   그때도 아는 백엔드 주소는 `ardp-app-api` 하나다.
 - ESLint · Prettier · tsconfig 는 `@ardp/coding-convention` 이 정본이다. 앱에서 다시 선언하지 않는다.
 
@@ -487,7 +490,7 @@ docs/
 | 어디 | 무엇 |
 |---|---|
 | [`docs/guide/`](docs/guide/) | **개발 «전» 가이드** — 컴포넌트별로 만들기 전에 정한 것. 옛 문서는 낡아서 지웠고 새로 채운다 |
-| [`docs/components/`](docs/components/) | **컴포넌트마다 폴더 하나** — 소유 · 운영 · `drift.md`(가이드와의 차이) |
+| [`docs/components/`](docs/components/) | **컴포넌트마다 폴더 하나** — 소유 · 운영 · `drift.md`(가이드와의 차이). 프론트(`portal`)도 포함 |
 | [`docs/adr/`](docs/adr/) | 0004 구조 축소 · 0005 단계 디스패치 · 0006 모듈별 환경 · 0009 `ardp-app-api`(§3 개정) · 0010 진입점 · **0011 무중단 교체** · **0012 실행 단위** · **0013 거버넌스** · **0014 connection** |
 | [`contracts/openapi.json`](contracts/openapi.json) | 프론트/백엔드가 공유하는 유일한 것 (생성물) |
 | [`incubator/ardp-app-pipeline/`](incubator/ardp-app-pipeline/ARCHITECTURE.md) | 검증된 파이프라인 구현 — 제출/폴링 · 선점 · 배리어 |
