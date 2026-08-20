@@ -7,7 +7,6 @@
   `docs/components/<이름>/drift.md` 에 적고 회의에서 정한다.
 - 정본이 «되려는» 문서다. 합의가 끝나면 `ardp.core` 의 dataclass 와
   `contracts/openapi.json` 이 이것을 따른다.
-- 배포본: `contracts/interface.docx` (이 파일에서 생성. 손으로 고치지 않는다)
 
 ---
 

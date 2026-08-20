@@ -509,7 +509,7 @@ docs/
 | [`docs/components/`](docs/components/) | **컴포넌트마다 폴더 하나** — 소유 · 운영 · `drift.md`(가이드와의 차이). 프론트(`portal`)도 포함 |
 | [`docs/adr/`](docs/adr/) | 0004 구조 축소 · 0005 단계 디스패치 · 0006 모듈별 환경 · 0009 `ardp-app-api`(§3 개정) · 0010 진입점 · **0011 무중단 교체** · **0012 실행 단위** · **0013 거버넌스** · **0014 connection** |
 | [`contracts/openapi.json`](contracts/openapi.json) | 프론트/백엔드가 공유하는 유일한 것 (생성물) |
-| [`contracts/interface.md`](contracts/interface.md) | **인터페이스 명세의 정본** — 컴포넌트별 API · 상태 전이 · 외주 의무. `contracts/interface.docx` 는 여기서 `make interface` 로 찍는 배포본이고 **손으로 고치지 않는다** |
+| [`contracts/interface.md`](contracts/interface.md) | **인터페이스 명세** — 컴포넌트별 API · 상태 전이 · 외주 의무. **초안이고 외주 합의 전이다** |
 
 **우리 리포에 없는 것** — `store-*` · `llm` · `runner` · `starter` · `autoconfigure` · `app-cli`.
 지웠다 (ADR 0004). 되살리기 전에 그 ADR 을 읽는다.

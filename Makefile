@@ -91,12 +91,6 @@ codegen:  ## 응답 모델 → contracts/openapi.json → frontend api-client
 codegen-check:
 	uv run python tools/export_openapi.py --check
 
-# 정본은 `contracts/interface.md` 다. docx 는 «배포본»이고 손으로 고치면 다음
-# 생성 때 사라진다 — 계약 문서를 diff 할 수 없는 형식에 두면 「언제 이렇게 됐지?」에
-# 답할 수 없기 때문이다.
-interface:  ## contracts/interface.md → interface.docx (외주에 보내는 배포본)
-	uv run python tools/md_to_docx.py contracts/interface.md
-
 # ── 개발 서버 ────────────────────────────────────────────────────
 # 포트가 막혀 있으면 «멈추고 알려준다». Next 가 3001 로 슬쩍 옮겨 뜨면
 # 화면이 «정상처럼 보이는 채로» 비어 버린다.
