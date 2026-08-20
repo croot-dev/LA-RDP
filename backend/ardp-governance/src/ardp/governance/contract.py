@@ -74,17 +74,30 @@ class Decision:
 
     판정만 돌려주면 팩의 governance 구획을 채울 수 없고,
     「왜 이렇게 됐어?」에 답할 수 없다.
+
+    ── 「무엇에 대한 판정인가」를 싣는 이유 ─────────────────────────
+    `subject_id` 가 없으면 판정 결과를 파일과 다시 잇지 못한다. 벌크로 물으면
+    응답 순서에 기대게 되고, 그것은 언젠가 어긋난다.
     """
+
+    #: 무엇에 대한 판정인가. 부르는 쪽이 준 값을 그대로 돌려준다.
+    subject_id: str
+    subject_kind: str
 
     verdict: Verdict
     #: 사람이 읽는 근거. 어떤 규칙이 왜 걸렸는가.
     reason: str
     #: **어떤 기준으로 판정됐나.** 이것이 없으면 판정은 기록이 아니라 의견이다.
     policy_version: str
+
+    #: 분류(`internal` · `confidential` …). 팩의 governance 구획에 들어간다.
+    classification: str = "internal"
+    #: 걸린 규칙의 식별자 — 감사에서 「어느 조항인가」를 되짚는 자리.
+    rule_id: str = ""
     #: `CONDITIONAL` 일 때의 사용 조건. 팩에 같이 봉인된다.
     conditions: tuple[str, ...] = ()
-    #: 걸린 규칙의 식별자들 — 감사에서 「어느 조항인가」를 되짚는 자리.
-    rules: tuple[str, ...] = ()
+    #: 언제 판정했나 (ISO8601). 정책이 바뀌면 같은 입력에 다른 답이 나온다.
+    decided_at: str = ""
 
     def __post_init__(self) -> None:
         if not self.policy_version:

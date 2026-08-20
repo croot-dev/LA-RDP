@@ -23,11 +23,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from ardp.connector.domain import CollectState
+from ardp.connector.domain import CollectState, SourceDocument
 from ardp.connector.service import DataConnectorService
 from ardp.core.context import Context
 from ardp.core.contract import StepManifest, StepRequest
-from ardp.core.domain import SourceDocument
 from ardp.core.pipeline import execute
 
 #: 원천 축이 가리키는 것. 파티션이 `날짜|spec_id` 이므로 여기 오는 값이 spec id 다.

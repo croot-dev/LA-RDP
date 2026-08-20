@@ -223,6 +223,27 @@
 차원이 어긋난 채 색인되면 증상이 「검색 품질이 좀 나쁘다」로만 나타난다.
 값으로 노출해야 선언과 실제를 대조할 수 있다.
 
+### 산출물 레코드의 «모양» — JSONL 한 줄이 한 레코드
+
+**`ardp.core.domain` 의 파이썬 dataclass 로 있던 것을 여기로 옮겼다 (2026-08-20).**
+외주는 우리 파이썬을 import 할 수 없으므로 그것이 계약일 수 없었다 — 실제로
+우리 코드에서도 쓰는 곳이 없었다.
+
+| 레코드 | 필수 | 선택 |
+|---|---|---|
+| **parsed** | `source_id` · `title` | `sections[]{heading,text}` · `text` · `language` |
+| **chunk** | `chunk_id` · `source_id` · `ordinal` · `text` | `char_start` · `char_end` · `section` |
+| **embedding** | `chunk_id` · `vector[]` · `dimension` · `normalization` · `model` | — |
+| **entity** | `entity_id` · `kind` · `name` | `chunk_ids[]` · `confidence` · `attributes{}` |
+| **relation** | `relation_id` · `kind` · `source_entity` · `target_entity` | `chunk_ids[]` · `confidence` |
+
+**`ordinal` 이 필수인 이유** — 원문 안의 위치를 남긴다. 없으면 청크에서 원문으로
+역추적할 수 없고, 「이 답이 어디서 나왔나」에 답하지 못한다.
+
+**`dimension` · `normalization` 이 값과 «같이» 다니는 이유** — 차원이 어긋난 채
+색인되면 증상이 「검색 품질이 좀 나쁘다」로만 나타난다. 값에 실려 있어야
+선언과 실제를 대조할 수 있다.
+
 ### 4.3 `ardp-domainAgent` (:8102) — 외주
 
 의미와 관계를 뽑는다. **거버넌스의 규칙을 갱신할 수 있는 유일한 컴포넌트다.**

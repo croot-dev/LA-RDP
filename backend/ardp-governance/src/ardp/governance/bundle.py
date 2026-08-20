@@ -20,7 +20,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
-from ardp.core.domain import Decision
+from ardp.governance.contract import Decision, Verdict
 
 #: 등급의 «세기» 순서. 여러 규칙에 걸리면 가장 강한 것이 이긴다.
 SEVERITY = {"public": 0, "internal": 1, "confidential": 2, "restricted": 3}
@@ -71,14 +71,25 @@ class BundleGovernance:
         return self._decision(subject_id, subject_kind, strongest)
 
     def _decision(self, subject_id: str, subject_kind: str, rule: dict[str, Any]) -> Decision:
+        #: `action` 문자열을 `Verdict` 로 접는다. 모르는 값이면 **거절이 아니라**
+        #: 조건부다 — 정책이 새 동작을 추가했는데 옛 컴포넌트가 그것 때문에
+        #: 데이터를 막으면, 규칙을 하나 더하는 일이 곧 장애가 된다 (ADR 0011 §2).
+        action = str(rule.get("action", "allow"))
+        verdict = {
+            "allow": Verdict.ALLOWED,
+            "deny": Verdict.DENIED,
+            "redact": Verdict.CONDITIONAL,
+        }.get(action, Verdict.CONDITIONAL)
+
         return Decision(
             subject_id=subject_id,
             subject_kind=subject_kind,
-            classification=str(rule.get("classification", "internal")),
-            action=str(rule.get("action", "allow")),
-            rule_id=str(rule.get("id", rule.get("rule_id", "default.allow"))),
-            rationale=str(rule.get("rationale", "")),
+            verdict=verdict,
+            reason=str(rule.get("rationale", "")),
             policy_version=self.policy_version,
+            classification=str(rule.get("classification", "internal")),
+            rule_id=str(rule.get("id", rule.get("rule_id", "default.allow"))),
+            conditions=(action,) if verdict is Verdict.CONDITIONAL else (),
             decided_at=datetime.now(UTC).isoformat(timespec="seconds"),
         )
 

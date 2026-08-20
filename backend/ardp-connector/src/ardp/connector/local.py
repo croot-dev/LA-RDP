@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ardp.core.domain import SourceDocument
+from ardp.connector.domain import SourceDocument
 
 #: 텍스트로 읽을 확장자. 바이너리 파싱은 외주 컨테이너의 일이다 (ADR 0004).
 TEXT_SUFFIXES = (".md", ".txt", ".json", ".csv", ".yaml", ".yml", ".html")

@@ -88,6 +88,14 @@
 
 ## 닫힌 항목
 
+### C-9. `core/domain/` 을 아무도 안 쓰던 것 (2026-08-20 닫힘)
+
+| | |
+|---|---|
+| **실제는** | `SourceDocument` 는 connector 만, `Decision` 은 governance 만, 나머지 넷(`ParsedDocument`·`Chunk`·`Embedding`·`Entity`·`Relation`)은 **0곳** — core 안에서조차 안 썼다 |
+| **왜 갈렸나** | 넷은 **외주가 만들 JSONL 의 모양**이었다. 외주는 우리 파이썬을 import 할 수 없으므로 애초에 계약일 수 없었는데, 파이썬으로 적어 두고 계약이라 불렀다 |
+| **결론** | **닫힘.** `SourceDocument` → `connector/domain.py`, `Decision` → `governance/contract.py`(구현이 실제로 내는 모양과 합침). 나머지 넷은 **지우기 전에 `contracts/interface.md` 로 옮겼다** — 쓰는 코드가 없어도 「외주가 무엇을 내야 하는가」는 값이 있다. 지우기만 했으면 그 정보가 사라졌다 |
+
 ### C-3. `core/ports/` 를 아무도 부르지 않던 것 (2026-08-20 닫힘)
 
 | | |
