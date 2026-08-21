@@ -26,7 +26,8 @@ export function UserMenu() {
     setMenuOpen(false);
 
     const agreed = await confirm({
-      title: "로그아웃할까요?",
+      title: "로그아웃",
+      description: "현재 계정에서 로그아웃 하시겠습니까?",
       confirmLabel: "로그아웃",
     });
     if (!agreed) return;
