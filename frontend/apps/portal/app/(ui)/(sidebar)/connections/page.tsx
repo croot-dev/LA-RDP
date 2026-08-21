@@ -1,18 +1,18 @@
-import Link from "next/link";
+import { PageHeader } from "@/components/layout/page-header";
 
-import { ConnectionPanel } from "@/components/ardp/connection-panel";
+import { ConnectionTable } from "./_components/connection-table";
 
 export const dynamic = "force-dynamic";
 
 export default function ConnectionsPage() {
   return (
     <>
-      <h1>원천 연결</h1>
-      <p>
-        고객 원천을 등록하고 상태를 확인한다. 수집할 파일을 고르는 것은{" "}
-        <Link href="/jobs/new">Job 생성</Link>에서 한다.
-      </p>
-      <ConnectionPanel />
+      <PageHeader
+        title="Connection 목록"
+        description="고객 원천을 등록하고 관리한다. 수집할 파일을 고르는 것은 Job 생성에서 한다."
+        path={[{ label: "Connection" }, { label: "Connection 목록" }]}
+      />
+      <ConnectionTable />
     </>
   );
 }
