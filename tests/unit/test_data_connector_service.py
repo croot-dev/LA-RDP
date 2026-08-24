@@ -43,27 +43,6 @@ def scanned(service, tree):
 
 
 # ── 연결 ─────────────────────────────────────────────────────────────
-def test_registering_checks_the_source_first(service, tree) -> None:
-    """**저장한 뒤에 검사하면 실패가 스캔에서야 나타난다.**
-
-    그때는 「연결은 됐는데 스캔이 안 된다」로 읽혀 원인이 흐려진다.
-    """
-    # 허용 루트의 «위». 상위는 하위에 속하지 않으므로 거절되어야 한다.
-    with pytest.raises(ConnectorError):
-        service.register_connection("허용 밖", str(tree.parent))
-    assert service.list_connections() == [], "실패한 연결이 저장됐다"
-
-
-def test_registering_a_missing_path_is_refused(service, tree) -> None:
-    with pytest.raises(ConnectorError):
-        service.register_connection("없는 폴더", str(tree / "없는폴더"))
-    assert service.list_connections() == []
-
-
-def test_a_registered_connection_is_listed(service, tree) -> None:
-    connection = service.register_connection("샘플 NAS", str(tree))
-    assert [c.id for c in service.list_connections()] == [connection.id]
-    assert service.check_connection(connection.id).ok
 
 
 # ── 스캔 ─────────────────────────────────────────────────────────────

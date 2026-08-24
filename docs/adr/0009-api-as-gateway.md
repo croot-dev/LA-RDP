@@ -2,7 +2,7 @@
 
 - 상태: 채택 (Accepted) · **§3 개정 (Amended) 2026-08-19**
 - 날짜: 2026-08-13
-- 전제: ADR 0004 §3 (`ardp-app-api` = `ardp-app-api`)
+- 전제: ADR 0004 §3 (`ardp-app-api` = 유일한 문 · FastAPI 리버스 프록시)
 
 > **§3 은 2026-08-19 에 개정됐다.** `ardp-app-api` 는 이제 **응답 스키마를 선언한다.**
 > 원문과 개정의 이유는 [§3 개정](#3-개정-2026-08-19--ardp-app-api-가-응답-스키마를-선언한다) 참고.
@@ -38,8 +38,10 @@ ADR 0004 는 `ardp-app-api` 를 「FastAPI 리버스 프록시, 유일한 문」
 CONNECTOR_ROUTES = (("POST", "/data-connector/connections"), ...)
 ```
 
-정의서(DC-API-001~008)의 URI 를 그대로 쓴다. **표 한 줄이 곧 정의서 한 줄**이므로 그 문서를
-두 번 읽지 않아도 된다. 손으로 열두 번 적지 않고 표에서 라우트를 만들어 단다.
+[`contracts/interface.md`](../../contracts/interface.md) 의 **`IF-ID` 열**에 적힌 URI 를 그대로 쓴다.
+**표 한 줄이 곧 명세 한 줄**이므로 그 문서를 두 번 읽지 않아도 된다.
+손으로 열두 번 적지 않고 표에서 라우트를 만들어 단다.
+(옛 인터페이스 정의서의 `DC-API-###`·`DC-F###` 번호는 그 `IF-ID` 열로 흡수했다.)
 
 ### 3. ~~**본문을 열어 보지 않는다**~~ — 개정됨 (2026-08-19)
 
@@ -109,7 +111,7 @@ CONNECTOR_ROUTES = (("POST", "/data-connector/connections"), ...)
 | `ardp-app-api` 가 저장소 드라이버·파이프라인 모듈을 import 하지 않는다 | `tests/architecture/test_12_api_is_a_proxy.py` |
 | `ardp-app-api` 가 공급자별로 분기하지 않는다 | 〃 |
 | 외주 호출은 `httpx` 하나로 모인다 | 〃 |
-| 정의서의 경로가 `/api/v1` 아래 그대로 열린다 | `tests/e2e/test_api_surface.py` |
+| `interface.md` 의 경로가 `/api/v1` 아래 그대로 열린다 | `tests/e2e/test_api_surface.py` — **지금 `openapi.json` 에는 `/api/v1/health` 하나뿐이다** |
 | 본문·경로 파라미터가 손대지 않고 오간다 | 〃 |
 | 선언하지 않은 응답 필드가 살아서 통과한다 (§3 개정) | 〃 |
 | 컴포넌트의 4xx 가 그대로, 안 뜨면 502 | 〃 |
@@ -162,7 +164,8 @@ CONNECTOR_ROUTES = (("POST", "/data-connector/connections"), ...)
 
 **`contracts/interface.md` 를 계약의 정본으로 둔다.** 컴포넌트도 `ardp-app-api` 도 그것을 따르고,
 외주는 **애초에 우리 파이썬 패키지를 import 할 수 없으므로** 그 문서가 유일한 계약이다.
-`ardp.core` 의 dataclass 와 `ardp-app-api` 의 응답 모델은 둘 다 그 문서의 «표현»이지 정본이 아니다.
+각 컴포넌트의 모델과 `ardp-app-api` 의 응답 모델은 둘 다 그 문서의 «표현»이지 정본이 아니다.
+(`ardp.core` 가 계약을 갖던 시절의 문장이었다 — core 는 2026-08-21 에 축소됐다, CLAUDE.md 1장.)
 
 정본이 하나면 두 곳은 「복제」가 아니라 「같은 것의 두 표현」이 된다. 어긋나면 문서가 옳다.
 
@@ -171,7 +174,7 @@ CONNECTOR_ROUTES = (("POST", "/data-connector/connections"), ...)
 | 채택하지 않은 대안 | 왜 |
 |---|---|
 | **zod 를 프론트에 유지** (원문 유지) | 스키마가 두 곳(`ardp-app-api` 의 openapi · 프론트의 zod)에 생기고, `ardp-app-api` 가 필드를 늘릴 때마다 프론트도 고쳐야 한다. 안 고치면 **프론트가 조용히 떨어뜨린다** — 같은 사고가 한 겹 뒤로 옮겨질 뿐이다 |
-| **`ardp-app-api` 가 엄격히 검증** (`extra="forbid"`) | 컴포넌트가 필드를 늘리는 순간 `ardp-app-api` 가 502 를 낸다. 운영 중 컴포넌트 교체가 불가능해지고 규칙 12 와 정면충돌한다 |
+| **`ardp-app-api` 가 엄격히 검증** (`extra="forbid"`) | 컴포넌트가 필드를 늘리는 순간 `ardp-app-api` 가 502 를 낸다. 운영 중 컴포넌트 교체가 불가능해지고 규칙 10(무중단 교체) 과 정면충돌한다 |
 | **아무도 검증하지 않는다** | 지금 상태다. 외주가 계약을 어긴 것이 브라우저의 `undefined` 로만 나타난다 |
 | **catch-all 프록시로 되돌린다** | `openapi.json` 에 경로가 안 남아 프론트가 타입을 못 얻는다 (원문 §2 와 같은 이유) |
 
@@ -188,7 +191,7 @@ CONNECTOR_ROUTES = (("POST", "/data-connector/connections"), ...)
 - **502 가 흔해진다** — 계약이 실제와 계속 어긋나고 있다는 뜻이고, 그것은
   `interface.md` 를 아무도 안 고치고 있다는 뜻이다.
 - **`ardp-app-api` 가 응답을 «가공»하기 시작한다** — 선언은 검증이지 변환이 아니다.
-  필드를 합치거나 이름을 바꾸면 그것은 도메인 로직이고 규칙 10 위반이다.
+  필드를 합치거나 이름을 바꾸면 그것은 도메인 로직이고 규칙 8(`ardp-app-api` 는 리버스 프록시다) 위반이다.
 
 ### 어떤 테스트가 이 개정을 집행하는가
 

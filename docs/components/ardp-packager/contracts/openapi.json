@@ -1,0 +1,59 @@
+{
+  "components": {
+    "schemas": {
+      "Health": {
+        "description": "`ardp-app-api` 자신에 대한 것만 말한다.\n\n뒤쪽 컴포넌트의 상태를 여기서 모아 보여주면, `ardp-app-api` 가 그것들을 «폴링»하게 되고\n`ardp-app-api` 의 건강이 컴포넌트의 건강에 묶인다. 컴포넌트는 각자 `/health` 를 갖는다.",
+        "properties": {
+          "component": {
+            "default": "app-api",
+            "title": "Component",
+            "type": "string"
+          },
+          "observability": {
+            "default": false,
+            "title": "Observability",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "Health",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "AI Ready Data Platform — 프론트가 보는 유일한 문",
+    "title": "ARDP Platform API",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "operationId": "health_api_v1_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health",
+        "tags": [
+          "system"
+        ]
+      }
+    }
+  }
+}

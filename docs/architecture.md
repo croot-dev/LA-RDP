@@ -37,7 +37,7 @@ flowchart TB
         S3[("SeaweedFS S3<br/>버킷 ardp")]
     end
 
-    CORE{{"ardp-core<br/>계약 — 전원이 import"}}
+    CORE{{"ardp-core<br/>doctor·demo 뼈대 · 로깅 형식 (203줄)<br/>계약은 여기 없다"}}
 
     PORTAL -- "fetch · 아는 주소는 이것 하나" --> API
 
@@ -58,11 +58,11 @@ flowchart TB
     EXT -.-> S3
     DA -.-> S3
 
-    CORE -.->|계약| API
-    CORE -.->|계약| CONN
-    CORE -.->|계약| GOV
-    CORE -.->|계약| PACK
-    CORE -.->|계약| ORCH
+    CORE -.->|import| API
+    CORE -.->|import| CONN
+    CORE -.->|import| GOV
+    CORE -.->|import| PACK
+    CORE -.->|import| ORCH
 
     classDef vendor stroke-dasharray:5 5
     classDef missing stroke-dasharray:5 5,opacity:0.6
@@ -158,7 +158,7 @@ stateDiagram-v2
 | 장치 | 왜 |
 |---|---|
 | `FOR UPDATE SKIP LOCKED` + **즉시 커밋** | 잠금을 처리 내내 쥐면 490번째에서 죽었을 때 앞의 489건이 롤백된다 |
-| `stale_claim` 만료 회수 | 죽은 런이 물고 있던 작업을 **별도 청소 작업 없이** 되찾는다 |
+| `stale_claim_minutes`(설정 키) 만료 회수 | 죽은 런이 물고 있던 작업을 **별도 청소 작업 없이** 되찾는다 |
 | 콜백·폴링이 **둘 다** 전이 | 같은 조건부 UPDATE(`WHERE status = 제출상태`)를 거치므로 먼저 반영되는 쪽만 이긴다. **별도 잠금을 만들지 않는다** |
 | in-flight 예산 | `*_SUBMITTED` 행 수가 곧 「컴포넌트가 물고 있는 작업 수」 |
 
@@ -237,7 +237,8 @@ s3://ardp/job/{job_id}/analyze/{file_id}/{원본파일명}   ← domainAgent
 s3://ardp/job/{job_id}/bundle.tar.gz                    ← packager
 ```
 
-**`file_id` 로 폴더링하는 것이 재시도 안전성의 전부다.** 내용 해시를 계산하지 않으므로
+**`job_id`/`file_id` 로 폴더링하는 것이 재시도 안전성의 전부다.**
+(파일이 단위가 아닌 컴포넌트는 `{run_id}` 를 폴더로 쓴다 — ADR 0012 §1. 축은 `file_id` 그대로다.) 내용 해시를 계산하지 않으므로
 「같은 파일이면 같은 자리」를 보장하는 것은 이 경로 규칙뿐이다.
 **잃는 것 — 파일 변조·손상을 감지할 수단이 없다.**
 
@@ -310,17 +311,18 @@ flowchart TB
 
 ## 8. 지금 «없는» 것 — 그림과 현실의 차이
 
-위 그림의 점선이 여기 대응한다. 상세는 각 컴포넌트의 `drift.md`.
+위 그림의 점선이 여기 대응한다. 상세는 각 컴포넌트의 `result.md` 「어긋남」 절.
 
 | 무엇 | 상태 | 어디 |
 |---|---|---|
-| `ardp-extractor` · `ardp-domainAgent` 컨테이너 | 계약만 있다. 외주 합의 전 | [extractor](components/ardp-extractor/drift.md) · [domainAgent](components/ardp-domainAgent/drift.md) |
-| `ardp-governance` · `ardp-packager` 서비스 표면 | 라이브러리다. 프로세스로 못 뜬다 | [governance](components/ardp-governance/drift.md) · [packager](components/ardp-packager/drift.md) |
-| 새 상태 기계의 Dagster 배선 | 부품은 섰고 배선이 없다 | [orchestrator](components/ardp-app-orchestrator/drift.md) |
-| `ardp-app-api` 의 응답 모델 | 없다. **어느 층도 런타임 검증을 안 한다** | [app-api](components/ardp-app-api/drift.md) |
-| `deploy/chart/` | **존재하지 않는다.** 무중단 설정이 놓일 자리가 없다 | [app-api A-4](components/ardp-app-api/drift.md) |
+| `ardp-extractor` · `ardp-domainAgent` 컨테이너 | 계약만 있다. 외주 합의 전 | 컴포넌트 폴더 아직 없다 |
+| `ardp-governance` · `ardp-packager` 서비스 표면 | 라이브러리다. 프로세스로 못 뜬다 | 컴포넌트 폴더 아직 없다 |
+| 새 상태 기계의 Dagster 배선 | 부품은 섰고 배선이 없다 | 컴포넌트 폴더 아직 없다 |
+| `contracts/interface.md` 의 컴포넌트별 절 | connector 만 채워졌다. 나머지 넷은 **미정** | [interface.md](../contracts/interface.md) |
+| `ardp-app-api` 의 응답 모델 | 없다. **어느 층도 런타임 검증을 안 한다** | [app-api](components/ardp-app-api/result.md) |
+| `deploy/chart/` | **존재하지 않는다.** 무중단 설정이 놓일 자리가 없다 | [app-api A-4](components/ardp-app-api/result.md) |
 | `.env.example` 의 컴포넌트 주소 | 옛 어휘(`PARSER`·`CHUNKER`·`EMBEDDER`·`ANALYZER`)로 남아 있다. 지도는 `ARDP_EXTRACTOR_URL` 등을 쓴다 | — |
-| 규칙 12 집행 테스트 | 9개 중 1개만 존재 | [ADR 0011](adr/0011-replaceable-without-downtime.md) |
+| 규칙 10 집행 테스트 | 9개 중 1개만 존재 | [ADR 0011](adr/0011-replaceable-without-downtime.md) |
 
 ---
 
@@ -328,8 +330,8 @@ flowchart TB
 
 | 어디 | 무엇 |
 |---|---|
-| [`../CLAUDE.md`](../CLAUDE.md) | 횡단 규칙 12개와 그것을 집행하는 테스트 |
+| [`../CLAUDE.md`](../CLAUDE.md) | 횡단 규칙 10개와 그것을 집행하는 테스트 |
 | [`adr/`](adr/) | 왜 그렇게 정했는가 |
 | [`guide/`](guide/) | 컴포넌트별 개발 «전» 가이드 |
-| [`components/`](components/) | 컴포넌트별 개발 «후» 사실 · `drift.md` |
-| [`../contracts/interface.md`](../contracts/interface.md) | 인터페이스 명세 — **초안이고 외주 합의 전이다** |
+| [`components/`](components/) | 컴포넌트별 `plan.md`(계획) · `result.md`(결과 · 어긋남) |
+| [`../contracts/interface.md`](../contracts/interface.md) | 인터페이스 명세 — **정본.** 아직 못 정한 절은 「미정」으로 표시된다 |

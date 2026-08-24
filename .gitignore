@@ -14,6 +14,7 @@ build/nuitka/*.build/
 .ardp/
 
 # 프론트
+frontend_ref/
 node_modules/
 .next/
 next-env.d.ts

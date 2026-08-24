@@ -8,10 +8,11 @@ docs/guide/ardp-core.md          만들기 «전»에 정한 것        ← 설�
       │
       ▼  구현
 docs/components/ardp-core/       만들고 «나서»의 사실         ← 실제
-      └─ drift.md                그 «차이»                    → 회의 안건 → ADR 수정
+      ├─ plan.md                 어떻게 할 것인가             (코드 «전»)
+      └─ result.md               실제로 어떻게 됐나 + 그 «차이» → 회의 안건 → ADR 수정
 ```
 
-**짝이 없으면 `drift.md` 가 성립하지 않는다.** 비교 대상이 없는 차이는 차이가 아니다.
+**짝이 없으면 `result.md` 의 「어긋남」 절이 성립하지 않는다.** 비교 대상이 없는 차이는 차이가 아니다.
 컴포넌트를 새로 만들 때 이 폴더의 문서가 **먼저** 생긴다.
 
 ## 가이드가 담는 것 — 여섯
@@ -41,19 +42,25 @@ docs/components/ardp-core/       만들고 «나서»의 사실         ← 실�
 
 | 컴포넌트 | 가이드 (전) | 사실 (후) |
 |---|---|---|
-| `ardp-core` | [ardp-core.md](ardp-core.md) | [../components/ardp-core/](../components/ardp-core/) |
+| `ardp-core` | 아직 없다 | 아직 없다 |
 | `ardp-app-api` (:8000) | [ardp-app-api.md](ardp-app-api.md) | [../components/ardp-app-api/](../components/ardp-app-api/) |
-| `ardp-app-orchestrator` (:3070) | [ardp-app-orchestrator.md](ardp-app-orchestrator.md) | [../components/ardp-app-orchestrator/](../components/ardp-app-orchestrator/) |
+| `ardp-app-orchestrator` (:3070) | 아직 없다 | 아직 없다 |
 | `ardp-connector` (:8100) | [ardp-connector.md](ardp-connector.md) | [../components/ardp-connector/](../components/ardp-connector/) |
-| `ardp-extractor` (:8101) · 외주 | [ardp-extractor.md](ardp-extractor.md) | [../components/ardp-extractor/](../components/ardp-extractor/) |
-| `ardp-domainAgent` (:8102) · 외주 | [ardp-domainAgent.md](ardp-domainAgent.md) | [../components/ardp-domainAgent/](../components/ardp-domainAgent/) |
-| `ardp-governance` (:8103) | [ardp-governance.md](ardp-governance.md) | [../components/ardp-governance/](../components/ardp-governance/) |
-| `ardp-packager` (:8104) | [ardp-packager.md](ardp-packager.md) | [../components/ardp-packager/](../components/ardp-packager/) |
+| `ardp-extractor` (:8101) · 외주 | 아직 없다 | 아직 없다 |
+| `ardp-domainAgent` (:8102) · 외주 | 아직 없다 | 아직 없다 |
+| `ardp-governance` (:8103) | 아직 없다 | 아직 없다 |
+| `ardp-packager` (:8104) | 아직 없다 | 아직 없다 |
 | **`portal`** (:3000) · 프론트 | [ardp-portal.md](ardp-portal.md) | [../components/ardp-portal/](../components/ardp-portal/) |
 
-**횡단 규칙과 실행법은 [`../../CLAUDE.md`](../../CLAUDE.md) 가 갖는다.**
-옛 문서(`architecture.md` · `development.md` · `rules.md` · `outsourced-component.md`)는
-낡아서 지웠고, 되살리지 않는다.
+**「아직 없다」와 빈 칸은 다르다.** 빈 칸은 「누가 안 썼나」이고 「아직 없다」는 「그런 게 없다」이다.
+지금 짝이 선 것은 **`ardp-app-api` · `ardp-connector` · `portal`** 셋이고,
+그 셋이 화면 ID `ARDP-CN-001-001`(Connection 등록) 하나를 끝까지 통과시키는 조합이다.
 
-**계약 명세는 [`../../contracts/interface.md`](../../contracts/interface.md)** —
-단 그것은 **초안**이고 외주와 합의되기 전까지 확정본이 아니다.
+**횡단 규칙과 실행법은 [`../../CLAUDE.md`](../../CLAUDE.md) 가 갖는다.**
+옛 문서(`docs/guide/architecture.md` · `development.md` · `rules.md` · `outsourced-component.md`)는
+낡아서 지웠고, 되살리지 않는다. **전체 그림은 [`../architecture.md`](../architecture.md) 가 갖는다** —
+그것은 지운 문서가 아니라 현행 정본이다.
+
+**계약 명세는 [`../../contracts/interface.md`](../../contracts/interface.md) 이고 «정본»이다.**
+어긋나면 문서가 옳다 (ADR 0009 §3 개정). 아직 못 정한 절은 **「미정」으로 명시**되어 있고,
+빈 칸으로 두지 않는다 — 빈 칸은 다음 사람이 「합의된 것」으로 읽는다.
