@@ -50,7 +50,8 @@
 ## 4. 만들 때 순서
 
 1. `pyproject.toml` 에 `fastapi` · `uvicorn` + `[project.scripts]`.
-2. `ardp.core.contract.governance` 로 계약 교체 (옛 `core.domain.Decision` 폐기).
+2. 계약은 **`governance/contract.py` 가 소유한다** — core 가 아니다.
+   판정을 «내는» 것이 여기 하나이고, 묻는 네은 HTTP+JSON 으로 받는다 (drift C-8).
 3. `POST /governance/decide` · `GET/PUT /governance/bundle` · `GET /health`.
 4. **호출자 식별** — `PUT` 을 누가 부를 수 있는지. **아직 안 정해졌다 (§5 참고).**
 5. `serve` 명령 + `.env.example` 에 `ARDP_GOVERNANCE_URL`/`_PORT`.

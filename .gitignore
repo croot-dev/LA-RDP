@@ -14,10 +14,14 @@ build/nuitka/*.build/
 .ardp/
 
 # 프론트
+frontend_ref/
 node_modules/
 .next/
 next-env.d.ts
 *.tsbuildinfo
+
+# Office 잠금 파일 — 문서를 열어 두면 생긴다. 커밋되면 안 된다
+~$*
 
 # 환경 — .env 가 «유일한» 설정 소스다. 예시(.env.example)만 커밋한다
 .env

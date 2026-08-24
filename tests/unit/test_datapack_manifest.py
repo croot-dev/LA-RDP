@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ardp.core.contract import DataPackManifest, LineageEdge
+from ardp.packager.contract import DataPackManifest, LineageEdge
 
 
 def pack() -> DataPackManifest:

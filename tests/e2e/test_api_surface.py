@@ -3,7 +3,7 @@
 `ardp-app-api` 는 프록시다. 그래서 여기서 검사하는 것은 «무엇을 계산하는가»가 아니라
 **«무엇을 열어 두었는가»와 «어떻게 중계하는가»**다.
 
-  (a) 정의서의 경로가 `/api/v1` 아래에 그대로 열려 있다
+  (a) 접두사가 `/api/v1` 아래에서 **통째로** 지나간다 (bypass)
   (b) 본문을 열어 보지 않고 그대로 넘긴다 — `ardp-app-api` 가 필드를 떨어뜨리면 화면에서만 보인다
   (c) 컴포넌트의 상태 코드가 그대로 올라온다 — 4xx 를 500 으로 바꾸면 원인이 흐려진다
   (d) 컴포넌트가 죽으면 **502** 다 — 「내가 잘못 눌렀나」와 구분되어야 한다
@@ -20,7 +20,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from ardp.app.api.gateway import CONNECTOR_ROUTES  # noqa: E402
+from ardp.app.api.gateway import ROUTES  # noqa: E402
 from ardp.app.api.main import API_PREFIX, create_app  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -64,22 +64,46 @@ def published_paths(api) -> set[str]:
     return set(api.get(f"{API_PREFIX}/openapi.json").json()["paths"])
 
 
-def test_every_declared_route_is_open(api) -> None:
-    paths = published_paths(api)
-    for _method, path in CONNECTOR_ROUTES:
-        assert f"{API_PREFIX}{path}" in paths, f"정의서의 URI 가 열려 있지 않다: {path}"
+def test_every_declared_prefix_bypasses(api, component) -> None:
+    """**접두사 아래는 «무엇이든» 지나간다.** 경로를 열거하지 않는다.
+
+    컴포넌트가 엔드포인트를 하나 늘릴 때 여기를 고치지 않아도 되는 것이
+    bypass 로 바꾼 이유다. 그래서 검사도 「이 경로가 열렸나」가 아니라
+    **「이 접두사가 지나가나」**를 묻는다.
+    """
+    assert ROUTES, "중계 표가 비었다 — 빈 집합 위에서 통과하는 검사는 통과가 아니다"
+    for prefix, _field, _tag in ROUTES:
+        seen = component()
+        deep = f"{API_PREFIX}{prefix}/anything/deep/path"
+        assert api.get(deep).status_code != 404, f"접두사가 안 지나간다: {prefix}"
+        assert seen["url"].endswith("/anything/deep/path"), f"경로가 손상됐다: {prefix}"
 
 
-def test_the_pipeline_step_is_not_exposed(api) -> None:
-    """**브라우저가 파이프라인 단계를 직접 띄울 이유가 없다.**"""
-    assert f"{API_PREFIX}/data-connector/step" not in published_paths(api)
+def test_an_unknown_prefix_is_404(api) -> None:
+    """**표에 없는 접두사는 열리지 않는다.** 그것이 「무엇을 중계하는가」의 전부다."""
+    assert api.get(f"{API_PREFIX}/없는컴포넌트/x").status_code == 404
 
 
-def test_dead_routes_are_gone(api) -> None:
-    """500 을 내는 라우트를 남기면 「내가 잘못 눌렀나」와 「아직 없다」가 섞인다."""
-    paths = published_paths(api)
+def test_the_job_submission_path_is_not_exposed(api) -> None:
+    """**브라우저가 파이프라인 단계를 직접 띄울 이유가 없다** (ADR 0009 §5).
+
+    `/jobs` · `/jobs/status` 는 오케스트레이터가 컴포넌트에 «직접» 보내는 자리다.
+    화면에 여는 것은 지시서(`/jobs/definitions`)뿐이다.
+    """
+    prefixes = {prefix for prefix, _f, _t in ROUTES}
+    assert "/jobs" not in prefixes, "작업 제출 경로가 중계 표에 있다"
+    assert "/jobs/definitions" in prefixes, "지시서 경로가 없다"
+
+
+def test_dead_prefixes_are_gone(api) -> None:
+    """삭제된 개념이 접두사로 남아 있으면 안 된다.
+
+    bypass 는 «있는 접두사»를 전부 통과시키므로, 죽은 접두사가 남으면
+    그 아래 무엇을 불러도 502 가 된다 — 「아직 없다」가 「뒤가 죽었다」로 보인다.
+    """
+    prefixes = {prefix for prefix, _f, _t in ROUTES}
     for removed in ("/product", "/sources", "/runs", "/datapacks", "/lineage", "/search"):
-        assert f"{API_PREFIX}{removed}" not in paths, f"삭제된 개념의 라우트가 남았다: {removed}"
+        assert removed not in prefixes, f"삭제된 개념의 접두사가 남았다: {removed}"
 
 
 def test_root_sends_a_human_to_the_docs(api) -> None:
@@ -91,6 +115,20 @@ def test_root_sends_a_human_to_the_docs(api) -> None:
 def test_operator_conveniences_stay_out_of_the_contract(api) -> None:
     schema = api.get(f"{API_PREFIX}/openapi.json").json()
     assert "/" not in schema["paths"] and "/favicon.ico" not in schema["paths"]
+
+
+def test_bypass_paths_are_not_in_the_schema(api) -> None:
+    """**와일드카드를 계약에 싣지 않는다.**
+
+    `/data-connector/{rest}` 가 스키마에 있으면 프론트는 그것을 «부를 수 있는
+    경로»로 읽고 생성된 클라이언트에 함수가 하나 생긴다. 부를 수 없는 함수다.
+
+    ⚠️ 대가 — 개별 경로가 계약에 안 남는다. 프론트가 「무엇을 부를 수 있는가」를
+    타입에서 못 읽는다. 갚는 방법은 각 컴포넌트가 «자기» openapi 를 내고
+    그것을 합치는 것이다. 아직 안 했다.
+    """
+    paths = published_paths(api)
+    assert not any("{rest" in p for p in paths), "와일드카드가 계약에 실렸다"
 
 
 def test_health_speaks_only_for_the_api(api) -> None:
@@ -151,4 +189,7 @@ def test_an_unreachable_component_is_a_502(api, monkeypatch) -> None:
 
     response = api.get(f"{API_PREFIX}/data-connector/connections")
     assert response.status_code == 502
-    assert "DataConnector" in response.json()["detail"]
+    #: 어느 «접두사»가 안 닿았는지가 메시지에 있어야 한다 — 컴포넌트가 넷이면
+    #: 「닿지 못했다」만으로는 넷 중 무엇인지 몰라 넷을 다 확인하게 된다.
+    detail = response.json()["detail"]
+    assert "/data-connector" in detail and "http://" in detail

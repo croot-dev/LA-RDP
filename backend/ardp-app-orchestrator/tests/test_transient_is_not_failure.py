@@ -29,7 +29,7 @@ from ardp.app.orchestrator.adapters.component import (
 )
 from ardp.app.orchestrator.stages.runner import Outcome, run_stage
 from ardp.app.orchestrator.stages.table import STAGE_BY_NAME
-from ardp.core.contract import PipelineFile, Status
+from ardp.app.orchestrator.state import PipelineFile, Status
 
 STAGE = STAGE_BY_NAME["ingest"]
 

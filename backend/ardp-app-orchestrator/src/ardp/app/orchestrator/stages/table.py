@@ -1,9 +1,8 @@
 """전이표 — **어느 상태에서 어느 상태로, 누가 옮기는가.**
 
-`ardp.core.contract` 가 「어떤 상태가 있는가」를 정하고, 이 표가 「그 사이를
-누가 잇는가」를 정한다. 둘을 나눈 이유는 **아는 범위가 다르기** 때문이다 —
-상태 이름은 여섯 컴포넌트가 전부 알아야 하지만, 전이표는 오케스트레이터
-혼자 안다. core 에 두면 core 가 실행을 알게 되고 규칙 1·3 이 깨진다.
+`state.py` 가 「어떤 상태가 있는가」를 정하고, 이 표가 「그 사이를 누가 잇는가」를
+정한다. 둘 다 이 컴포넌트의 것이지만 파일을 나눈 이유는 **수명이 다르기** 때문이다 —
+상태 이름은 거의 안 바뀌고, 전이표는 단계를 더할 때마다 바뀐다.
 
 ── 세 표가 한 곳에 접힌다 ──────────────────────────────────────────
 상태 머신 · 전이표 · 선점 규칙. 흩어져 있으면 서로 어긋나도 아무도 실패하지 않는다.
@@ -18,7 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ardp.core.contract import Status, Step
+from ardp.app.orchestrator.state import Status, Step
 
 
 @dataclass(frozen=True, slots=True)

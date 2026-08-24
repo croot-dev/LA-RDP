@@ -3,7 +3,7 @@
 가짜 저장소로는 검증되지 않는 것들이 있다.
 
     path-style 주소        virtual-host 기본값이면 «연결은 되는데 버킷을 못 찾는다»
-    없는 키의 예외 모양     `ArtifactStore` 와 `ardp-app-api` 가 404 를 그것으로 구분한다
+    없는 키의 예외 모양     부르는 쪽이 404 를 그것으로 구분한다
     버킷 자동 생성          첫 쓰기에서 죽으면 설정 문제와 구분되지 않는다
     digest 왕복             바이트가 그대로 돌아오지 않으면 계보가 무너진다
 
@@ -19,8 +19,6 @@ import uuid
 
 import pytest
 from ardp.connector.adapters.seaweed import ObjectStoreError, S3ObjectStore
-from ardp.core.contract.artifact import digest_of
-from ardp.core.pipeline.artifacts import ArtifactIntegrityError, ArtifactStore
 
 
 @pytest.fixture(scope="module")
@@ -48,7 +46,7 @@ def test_bytes_come_back_exactly(store, prefix) -> None:
 
     assert uri == store.uri_for(key)
     assert store.get_bytes(key) == body
-    assert digest_of(store.get_bytes(key)) == digest_of(body)
+    assert store.get_bytes(key) == body
 
 
 def test_ensure_bucket_is_idempotent(store) -> None:
@@ -83,39 +81,3 @@ def test_a_foreign_bucket_reference_is_refused(store) -> None:
     """다른 버킷의 URI 를 «우리 버킷에서» 찾으면 남의 산출물을 읽고도 성공한다."""
     with pytest.raises(ObjectStoreError):
         store.key_for("s3://someone-elses-bucket/runs/r1/collect/documents.jsonl")
-
-
-# ── ArtifactStore 와 맞물리는가 ───────────────────────────────────────
-# 파이프라인은 이 저장소를 «직접» 부르지 않는다. 계약이 성립하는 지점은
-# ArtifactStore 를 거쳤을 때이므로, 거기까지 확인해야 계약을 지킨 것이다.
-def test_artifact_store_writes_and_verifies_through_it(store, prefix) -> None:
-    artifacts = ArtifactStore(store)
-    ref = artifacts.write(
-        run_id=f"{prefix.replace('/', '-')}-run",
-        partition="2026-08-13|handbook",
-        step="collect",
-        kind="documents",
-        records=[{"source_id": "a.md", "source_hash": "sha256:deadbeef"}],
-        labels={"producer": "local"},
-    )
-
-    assert ref.digest.startswith("sha256:")
-    assert ref.record_count == 1
-    assert artifacts.read(ref)[0]["source_id"] == "a.md"
-
-
-def test_tampered_bytes_are_refused_through_it(store, prefix) -> None:
-    """저장소가 조용히 바뀌어도 참조가 그것을 잡아야 한다."""
-    artifacts = ArtifactStore(store)
-    ref = artifacts.write(
-        run_id=f"{prefix.replace('/', '-')}-tamper",
-        partition=None,
-        step="collect",
-        kind="documents",
-        records=[{"source_id": "a.md"}],
-    )
-
-    store.put_bytes(store.key_for(ref.uri), b'{"source_id":"injected"}\n')
-
-    with pytest.raises(ArtifactIntegrityError):
-        artifacts.read(ref)

@@ -11,6 +11,7 @@ make dev                                           # `ardp-app-api`(:8000) + 화
 ```
 
 > **문서는 [`docs/`](docs/) 에 있다.**
+> [`docs/architecture.md`](docs/architecture.md) — **전체 그림** (mermaid)
 > [`docs/guide/`](docs/guide/) — 컴포넌트별 **개발 전 가이드**
 > [`docs/components/`](docs/components/) — 컴포넌트별 **개발 후 사실** · `drift.md`
 > [`contracts/interface.md`](contracts/interface.md) — **인터페이스 명세** (외주가 읽는 계약)
@@ -335,30 +336,40 @@ ARDP 가 파는 것은 청크 묶음이 아니다. 그건 어느 파이프라인
 Source ──▶ Artifact ──▶ Operation ──▶ Artifact ──▶ … ──▶ AIReadyDataPack
 ```
 
-이 사슬을 **1급 객체로** 만든 것이 `ardp.core.contract` 다.
-
-| 계약 | 답하는 질문 |
-|---|---|
-| `ArtifactRef` (uri + **digest**) | 「이게 그때 그 산출물 맞아?」 |
-| `StepRequest.inputs` | 「무엇을 읽고 만들었어?」 |
-| `OperationManifest` | 「어떤 코드·모델·프롬프트·파라미터였어?」 |
-| `StepManifest` | 「그 단계가 무엇을 냈어?」 |
-| `DataPackManifest.trace()` | 「원본까지 돌아갈 수 있어?」 |
-
-**이 계약은 축소 대상이 아니다.** 오히려 처리를 외주 컨테이너에 맡기면서
+**이 사슬은 축소 대상이 아니다.** 오히려 처리를 외주 컨테이너에 맡기면서
 더 중요해졌다 — 남이 만든 이미지가 무엇을 했는지 말할 수 있는 유일한 근거다.
+
+계보를 «기록»으로 만드는 것은 셋이다.
+
+| 어디 | 답하는 질문 |
+|---|---|
+| `pipeline_file_event` (오케스트레이터 소유) | 「이 파일이 언제 어느 상태를 지났어?」 |
+| `JobReport.component_version` (응답 의무) | 「어떤 버전이 처리했어?」 |
+| `DataPackManifest` 의 구획 digest (packager 소유) | 「내가 받은 것이 만들어진 그것인가?」 |
+
+> **2026-08-20 — 이 셋은 `ardp.core` 에 있지 않다.** 각각을 «내는» 컴포넌트가 소유한다.
+> 컴포넌트끼리는 HTTP+JSON 으로 만나고 외주는 우리 파이썬을 import 할 수 없으므로,
+> 파이썬 dataclass 는 계약이 아니라 «우리 쪽 표현»이다. **계약의 정본은
+> [`contracts/interface.md`](contracts/interface.md)** 이고, `component_version` 을
+> 응답에 싣는 것이 외주와의 협상 조건이다.
+> 옛 계약(`ArtifactRef` · `StepRequest` · `OperationManifest` · `StepManifest`)은
+> ADR 0012 로 대체됐다 — [`docs/components/ardp-core/drift.md`](docs/components/ardp-core/drift.md).
 
 ### 단계 이름의 단일 진실
 
-`StepName` 열거형 하나. 예전에는 같은 이름이 여러 곳에 문자열로 흩어져 있었고,
-**서로 어긋나도 아무도 실패하지 않았다.**
+`Step` 열거형 하나 (`orchestrator/state.py`). 예전에는 같은 이름이 여러 곳에 문자열로
+흩어져 있었고, **서로 어긋나도 아무도 실패하지 않았다.**
 
-```python
-StepName.COLLECT · PARSE · CHUNK · EMBED
-        · ANALYZE_SEMANTICS · ANALYZE_RELATIONS · GOVERN · PACKAGE · PUBLISH
+전이는 그 이름들이 아니라 **파일 한 행의 `status` 컬럼**으로 이어진다.
+
+```
+DISCOVERED → INGESTED → EXTRACT_SUBMITTED → EXTRACTED
+           → ANALYZE_SUBMITTED → ANALYZED → DELIVERED      (실패는 FAILED)
 ```
 
-`StepRequest` 는 생성 시점에 이름을 검증한다. 오타는 import 나 테스트에서 죽는다.
+**모르는 이름을 만나면 죽지 않고 `None` 을 준다** (`Step.parse()`). 롤링 중에는
+옛 컴포넌트와 새 컴포넌트가 같이 떠 있고, 담당이 아닌 단계 이름 때문에 죽을 이유가
+없다 — [ADR 0011](docs/adr/0011-replaceable-without-downtime.md) §2.
 
 ---
 

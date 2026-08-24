@@ -8,9 +8,9 @@ digest 가 실제로 박히는지, 그리고 그 구획들이 매니페스트와
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 from ardp.core.cli import line, run
-from ardp.core.contract import StepName, StepRequest
 from ardp.packager.bundle import BundlePackager
 
 SAMPLE_SECTIONS = {
@@ -49,9 +49,9 @@ SAMPLE_SECTIONS = {
 
 def _packed():
     packager = BundlePackager(pretty=True, publish_prefix="datapacks")
-    request = StepRequest(
-        run_id="run-demo", step=StepName.PACKAGE.value, partition="2026-08-13|spec-demo"
-    )
+    #: 봉인에 필요한 것은 «어느 실행의 어느 파티션인가» 둘뿐이다.
+    #: 옛 `StepRequest` 를 만들지 않는다 — 그 계약은 ADR 0012 로 사라졌다.
+    request = SimpleNamespace(run_id="run-demo", partition="2026-08-13|spec-demo")
     return packager.pack(
         {
             "request": request,

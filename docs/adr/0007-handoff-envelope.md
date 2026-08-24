@@ -1,6 +1,8 @@
 # ADR 0007 — 핸드오프 봉투는 `dagster` DB 에 둔다
 
-- 상태: 채택 (Accepted)
+- 상태: **대체됨 (Superseded by [ADR 0012](0012-execution-unit-job-file.md) §3, 2026-08-19)**
+  — 단계가 값을 반환하지 않게 되면서 봉투가 담을 것이 없어졌다.
+  아래 `handoff` 테이블 DDL 과 16KB 상한은 **현행 설계가 아니다.**
 - 날짜: 2026-08-13
 
 ## 맥락

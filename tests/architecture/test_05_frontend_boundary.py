@@ -43,14 +43,11 @@ def offenders(pattern: re.Pattern[str], *, exclude: Path | None = None) -> list[
 
 
 def test_the_backend_address_setting_lives_only_in_the_api_module() -> None:
-    assert API_CLIENT.is_file(), (
-        "ARDP API 진입점 frontend/apps/portal/lib/api/client.ts 가 없다"
-    )
+    assert API_CLIENT.is_file(), "ARDP API 진입점 frontend/apps/portal/lib/api/client.ts 가 없다"
 
     strays = offenders(API_ADDRESS_SETTING, exclude=API_CLIENT)
-    assert not strays, (
-        "ARDP API 주소 설정은 lib/api/client.ts 한 곳에서만 읽는다:\n"
-        + "\n".join(strays)
+    assert not strays, "ARDP API 주소 설정은 lib/api/client.ts 한 곳에서만 읽는다:\n" + "\n".join(
+        strays
     )
 
 

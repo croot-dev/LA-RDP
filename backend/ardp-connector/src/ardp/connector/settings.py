@@ -26,7 +26,9 @@ class S3Settings(BaseSettings):
 
     model_config = _ENV
 
-    s3_endpoint: str = "http://localhost:8333"
+    #: **기본값을 두지 않는다** — 코드에 박힌 접속 정보가 되고, 키를 빠뜨려도
+    #: 조용히 뜬다. 그것은 로컬에서만 도는 상태다 (규칙 2).
+    s3_endpoint: str
     s3_bucket: str = "ardp"
     s3_access_key: str = ""
     s3_secret_key: str = ""
@@ -51,6 +53,10 @@ class ConnectorSettings(BaseSettings):
     def allowed_roots(self) -> list[str]:
         return [part.strip() for part in self.connector_allowed_roots.split(",") if part.strip()]
 
+    #: 로그 레벨. **여기서 읽어 `ardp.core.log.configure()` 에 넘긴다** —
+    #: core 는 `.env` 를 읽지 않으므로(규칙 2) 넘겨 주는 쪽이 컴포넌트다.
+    log_level: str = "INFO"
+
 
 class DatabaseSettings(BaseSettings):
     """제어면의 영속. **`ardp` DB 다** — 워크플로우 엔진의 `dagster` DB 와 다르다.
@@ -61,7 +67,10 @@ class DatabaseSettings(BaseSettings):
 
     model_config = _ENV
 
-    pg_dsn: str = "postgresql://ardp:ardp@localhost:5432/ardp"
+    #: **기본값을 두지 않는다** — 코드에 박힌 주소가 되고, 「교체 = `.env` 한 줄」이
+    #: 거짓이 된다. 더 나쁜 것은 키를 빠뜨려도 조용히 뜨는 것이다 (규칙 2).
+    #: 계정·호스트·DB 이름이 전부 여기 실린다 — 코드에 있으면 안 되는 것의 표본이다.
+    pg_dsn: str
 
 
 __all__ = ["ConnectorSettings", "DatabaseSettings", "S3Settings"]

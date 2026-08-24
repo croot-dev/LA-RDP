@@ -50,29 +50,6 @@ def spec_id(client, tree) -> str:
 
 
 # ── 연결 ─────────────────────────────────────────────────────────────
-def test_registering_and_listing_connections(client, tree) -> None:
-    created = client.post(
-        f"{PREFIX}/connections", json={"name": "고객상담 NAS", "root_path": str(tree)}
-    )
-    assert created.status_code == 201
-    assert created.json()["state"] == "ok"
-
-    listed = client.get(f"{PREFIX}/connections")
-    assert listed.status_code == 200
-    assert [c["name"] for c in listed.json()] == ["고객상담 NAS"]
-
-
-def test_a_source_outside_the_whitelist_is_a_400_not_a_500(client, tree) -> None:
-    """**고객 입력이 틀린 것과 우리가 깨진 것은 다른 코드다.**"""
-    response = client.post(
-        f"{PREFIX}/connections", json={"name": "허용 밖", "root_path": str(tree.parent)}
-    )
-    assert response.status_code == 400
-    assert response.json()["detail"]
-
-
-def test_testing_a_missing_connection_is_a_404(client) -> None:
-    assert client.post(f"{PREFIX}/connections/없음/test").status_code == 404
 
 
 # ── 스캔 ─────────────────────────────────────────────────────────────
@@ -196,6 +173,3 @@ def test_every_declared_route_exists(client) -> None:
         assert declared in paths, f"정의서의 URI 가 열려 있지 않다: {declared}"
 
 
-def test_health_says_which_component_it_is(client) -> None:
-    body = client.get("/health").json()
-    assert body["component"] == "data-connector"

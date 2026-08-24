@@ -79,8 +79,10 @@
 
 ## 4. 만들 때 순서
 
-1. **계약을 먼저** — `ardp.core.contract` 의 `Status` · `Step` · `PipelineFile` · `FileEvent`.
-2. **전이표** (`stages/table.py`) — 상태 이름은 core, 「누가 잇는가」는 여기.
+1. **계약을 먼저** — `state.py` 의 `Status` · `Step` · `PipelineFile` · `FileEvent`.
+   **이것은 core 가 아니라 여기의 것이다** — 쓰는 것이 오케스트레이터 하나이므로
+   core 에 올리면 여섯이 같이 재배포되는 비용만 생긴다 (drift C-8).
+2. **전이표** (`stages/table.py`) — 상태 이름과 「누가 잇는가」가 한 자리에 있다.
 3. **선점 골격** (`stages/runner.py`) — 커밋 시점이 설계의 전부다.
 4. **컴포넌트 클라이언트** (`adapters/component.py`) — `Transient` 분류를 여기서 정한다.
 5. **상태 기계** (`adapters/transitions.py`) + `schema/` DDL + `migrate` 명령.
@@ -92,8 +94,13 @@
 ## 5. 하면 안 되는 것
 
 - **컴포넌트를 import 한다** — 규칙 4. `httpx` 로만 만난다.
-- **`ardp.core.pipeline` 을 import 한다** — 단계 실행은 담당 컴포넌트의 일이다.
+- **단계를 직접 실행하는 코드를 둔다** — 실행은 담당 컴포넌트의 일이고,
+  여기는 HTTP 로 «요청»만 한다. (`ardp.core.pipeline` 은 ADR 0012 로 사라졌다)
+- **`stages/` 나 `adapters/` 에서 `dagster` 를 import 한다** — 그 순간 규칙 3 이
+  문장으로만 남는다. 엔진을 아는 것은 `definitions.py` 뿐이다.
 - **op 본문이 12줄, 자산이 20줄을 넘는다** — 기능이 여기로 새고 있다.
+- **단계가 다음 단계에 값을 넘긴다** — 전이는 DB `status` 가 바뀌는 것이다.
+  봉투를 되살리면 저장소가 둘이 된다.
 - **연결 거부를 실패로 센다** — 무중단 교체가 즉시 불가능해진다.
 - **`attempt_count` 를 전진 시 안 되돌린다** — 수명 제한이 된다.
 - **진행 상태를 메모리에 둔다** — 재시작 = 유실이다.

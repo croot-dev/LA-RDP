@@ -31,7 +31,13 @@ class ApiSettings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="ARDP_", env_file=".env", extra="ignore")
 
-    web_origin: str = "http://localhost:3000"
+    #: **기본값을 두지 않는다** — 코드에 박힌 주소가 되고, 「교체 = `.env` 한 줄」이
+    #: 거짓이 된다. 더 나쁜 것은 키를 빠뜨려도 조용히 뜨는 것이다 (규칙 2).
+    web_origin: str
+
+    #: 로그 레벨. **여기서 읽어 `ardp.core.log.configure()` 에 넘긴다** —
+    #: core 는 `.env` 를 읽지 않으므로(규칙 2) 넘겨 주는 쪽이 컴포넌트다.
+    log_level: str = "INFO"
 
     def origins(self) -> list[str]:
         return [part.strip() for part in self.web_origin.split(",") if part.strip()]

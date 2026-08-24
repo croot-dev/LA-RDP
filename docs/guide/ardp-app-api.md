@@ -1,7 +1,7 @@
 # `ardp-app-api` (:8000) — 개발 가이드
 
 > 만들기 «전»에 정한 것. 사실은 [`../components/ardp-app-api/`](../components/ardp-app-api/),
-> 차이는 [`drift.md`](../components/ardp-app-api/drift.md).
+> 계획은 [`plan.md`](../components/ardp-app-api/plan.md), 결과와 어긋남은 [`result.md`](../components/ardp-app-api/result.md).
 
 ## 1. 맡는 것
 
@@ -60,7 +60,7 @@
 > 약속과 다른 것이 지나가면 소리를 낸다.
 
 **`extra="forbid"` 는 채택하지 않았다** — 컴포넌트가 필드를 늘리는 순간 502 가 나서
-운영 중 교체가 불가능해지고 규칙 12 와 정면충돌한다.
+운영 중 교체가 불가능해지고 규칙 10(무중단 교체) 과 정면충돌한다.
 
 ### ADR 0011 §4 — 단일 장애점의 요구
 
@@ -112,3 +112,39 @@
 | `python -m ardp.app.api doctor` | 자기 환경에서 선다 |
 
 > **뒤 둘은 아직 없다.** 그것을 만들기 전까지 §3 의 개정은 절반만 집행된다.
+
+---
+
+## 7. 작업지시서 — `ARDP-CN-001-001` (Connection 등록)
+
+> **근거** — [`contracts/interface.md`](../../contracts/interface.md) §3 의 「`ardp-app-api` 중계 경로」 열.
+> 계획은 [`plan.md`](../components/ardp-app-api/plan.md), 결과는
+> [`result.md`](../components/ardp-app-api/result.md).
+
+### 무엇을 하라
+
+| 작업 ID | IF-ID | 무엇 | 완료의 뜻 |
+|---|---|---|---|
+| `ARDP-CN-001-001-API-01` | `CN-IF-001` · `CN-IF-002` · `CN-IF-003` · `CN-IF-004` | 중계 표(`CONNECTOR_ROUTES`)에 네 줄 추가 — `GET /connections` · `GET /connections/{id}` · `POST /connections` · `POST /connections/test` | `/api/v1/data-connector/*` 아래로 열린다. **손으로 라우트를 네 번 적지 않는다** |
+| `ARDP-CN-001-001-API-02` | `CN-IF-001` · `CN-IF-002` · `CN-IF-003` · `CN-IF-004` | 네 경로의 **응답 모델 선언** (`extra="allow"`) | 선언 안 한 필드는 통과, 선언한 필드가 깨지면 **502** |
+| `ARDP-CN-001-001-API-03` | IF 없음 | `make codegen` → `contracts/openapi.json` → `@ardp/api-client` | 프론트가 타입을 생성해 쓴다 |
+
+> **IF-ID 열을 비우지 않는다.** 인터페이스가 없는 작업은 **「IF 없음」**이라고 적는다.
+> 이 열이 [`contracts/interface.md`](../../contracts/interface.md) §3 추적표와 짝을 이룬다.
+
+### 하면 안 되는 것 (이 작업 한정)
+
+| | 왜 |
+|---|---|
+| **`if conn_type == "filesystem"` 류의 분기** | 공급자별 분기는 connector 의 일이다. 여기 들어오면 프록시가 아니라 또 하나의 백엔드다 (규칙 8) |
+| **`config.secret` 을 여기서 지운다** | 「지나가는 것을 줄이지 않는다」. 안 실어 보내는 것은 **connector 의 계약**이다 — 여기서 마스킹하면 진짜 누출은 오케스트레이터 경로로 그대로 샌다 |
+| **`connection` 테이블을 직접 읽는다** | 저장소 직접 접근 금지 (`test_12_api_is_a_proxy`) |
+| **`POST /jobs` · `POST /jobs/status` 를 연다** | 그것은 오케스트레이터가 보내는 자리다 (`interface.md` §3 주석) |
+| **connector 의 `403`·`409` 를 `500` 으로 바꾼다** | 「고객 입력이 틀렸다」가 「우리가 깨졌다」로 보인다 |
+
+### 완료 판정 (이 작업 한정)
+
+- `contracts/openapi.json` 에 네 경로가 **전부** 있다 (지금은 `/api/v1/health` 하나뿐이다).
+- `make codegen-check` 가 초록.
+- connector 가 안 떠 있을 때 네 경로가 **502** 를 내고 `ardp-app-api` 자신은 안 죽는다.
+- connector 가 `409` 를 내면 화면도 `409` 를 받는다.

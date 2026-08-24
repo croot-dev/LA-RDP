@@ -21,7 +21,9 @@
 
 > **`import` 가 보이면 그것은 컴포넌트 경계가 아니다.** 형제가 필요하면 그것은
 > import 대상이 아니라 **HTTP 로 부를 주소**이고, 그 주소는 `.env` 한 줄이다.
-> 유일한 예외는 `ardp.core` — 계약(타입·프로토콜)이므로 전원이 import 한다.
+> 예외는 `ardp.core` 하나뿐이고, **그 예외는 203줄이다** (1장 참고) —
+> 전원이 공유하는 것은 `doctor`/`demo` 뼈대(`ardp.core.cli`)와
+> 로깅 형식(`ardp.core.log`) 둘뿐이다.
 
 교체 단위는 파이썬 모듈이 아니라 **컨테이너**다 (ADR 0004). 「컴포넌트를 교체한다」는
 `.env` 의 URL 한 줄을 바꾸는 것이고, 그래서 우리 코드는 상대가 누구인지 모른다.
@@ -59,43 +61,28 @@ domainAgent 하나뿐**이다. 다른 컴포넌트가 거버넌스에 쓰기 시
 
 | 컴포넌트 | 패키지 | 성격 | 진입점 |
 |---|---|---|---|
-| `ardp-core` | `ardp.core` | **계약 코어** — 컴포넌트 사이를 오가는 값의 모양과 단계 이름의 단일 진실. 공유요소(계약)와 독립요소(각 컴포넌트의 로직)를 가르는 선이 곧 이 패키지의 경계다 | `python -m ardp.core` |
+| `ardp-core` | `ardp.core` | **공용 뼈대** — 실제로 여섯이 공유하는 것만. `doctor`/`demo` 뼈대와 로깅 형식 **둘뿐이고 203줄이다**. 계약은 여기 없다 | `python -m ardp.core` |
 | `ardp-app-api` | `ardp.app.api` | 서비스 — 유일한 문. 중계만 | `uvicorn ardp.app.api.main:app` |
-| `ardp-app-orchestrator` | `ardp.app.orchestrator` | 서비스 — Dagster 배선. `@op`·`@asset`·`@job`·`@sensor` 로 **순서와 트리거만** 정하고, 일은 각 컴포넌트 API 를 불러 시킨다. 오가는 값의 모양은 `ardp.core.contract` 를 import 해서 쓴다 | `dagster dev -m …definitions` |
+| `ardp-app-orchestrator` | `ardp.app.orchestrator` | 서비스 — Dagster 배선. `@op`·`@asset`·`@job`·`@sensor` 로 **순서와 트리거만** 정하고, 일은 각 컴포넌트 API 를 불러 시킨다. 상태 기계(`state.py`)와 호출 계약(`adapters/protocol.py`)을 **자기가** 갖는다 | `dagster dev -m …definitions` |
 | `ardp-connector` | `ardp.connector` | 서비스 — 수집 | `ardp-connector` / `python -m ardp.connector serve` |
 | `ardp-governance` | `ardp.governance` | 서비스(:8103) — 판정. **라이브러리에서 전환해야 한다** | `ardp-governance` / `python -m ardp.governance serve` |
 | `ardp-packager` | `ardp.packager` | 서비스(:8104) — 팩 봉인. **라이브러리에서 전환해야 한다** | `ardp-packager` / `python -m ardp.packager serve` |
 
-> **아직 코드에 없는 것** — governance · packager 의 FastAPI 표면(`/health` · `/jobs` ·
-> `/jobs/status`)과 `[project.scripts]`. 지금은 라이브러리라 프로세스로 뜨지 못한다.
-> **대전제(독립 가동 · API 로만 결합)를 이 둘이 아직 안 지킨다** — 전환이 끝나야 지도가 참이 된다.
+> **대전제(독립 가동 · API 로만 결합)를 예외발생은 오직 ardp.core뿐**
 
-### `ardp-core` 의 역할 — 무엇을 넣고 무엇을 넣지 않는가
+### `ardp-core` 의 역할 — **작을수록 좋다, 최소한의 기능만. 해서 현재 mvp에서는 특별한 기능을 담당하지 않는다.**
+> **「오가는 값」과 「공유하는 객체」는 다른 말이다.**
+| core 에 남는다 |
+| `doctor`/`demo` 뼈대 (`ardp.core.cli`) — **여섯이 실제로 쓴다** | 
+| 로깅 형식 (`ardp.core.log`) — **형식이 갈리면 모아 놓고 못 읽는다** |
 
-**core 는 「컴포넌트끼리 오가는 값의 파이썬 표현」이다.** 여섯 컴포넌트 전부가 이것을
-import 한다 — 그것이 규칙 4 의 유일한 예외인 이유다.
+> **로깅이 그 자리에 새로 들어왔다** — `ardp.core.log`. 여섯이 같은 형식으로 찍고,
+> **레벨은 컴포넌트가 `.env` 에서 읽어 넘긴다** (core 는 설정을 읽지 않는다, 규칙 2).
 
-| 넣는다 | 넣지 않는다 |
-|---|---|
-| 오가는 값의 dataclass (`ArtifactRef` · 요청/응답 · 계보 필드) | 인프라 라이브러리 (`boto3` · `psycopg` · `fastapi`) — 규칙 1 |
-| 단계·상태 이름의 열거형 (`StepName` · `Status`) — **단일 진실** | 그 단계를 «실행하는» 코드. 실행은 담당 컴포넌트의 일 |
-| 직렬화 코덱 한 벌 (`to_dict`/`from_dict`) | 포트 번호 · 주소 — 그것은 설정이고 자리는 `.env` (규칙 2) |
-| 컴포넌트 이름 ↔ 엔드포인트 이름의 대응 | 특정 컴포넌트만 쓰는 타입 — 그 모듈 안에 둔다 |
-| `doctor`/`demo` 뼈대 (`ardp.core.cli`) | 오케스트레이터가 아는 것 (`@op` · `@asset` · Dagster) |
+> **[`contracts/interface.md`](contracts/interface.md) 는 컴포넌트 간 인터페이스 규격의 «정본»이다.**
+> 화면설계서를 근거로 사람이 쓰고, 코드가 그것을 따른다. 어긋나면 문서가 옳다 (ADR 0009 §3 개정).
+> 아직 못 정한 절은 「미정」으로 명시한다 — 빈 칸으로 두지 않는다.
 
-**「공유요소 vs 독립요소」를 가르는 기준은 하나다 — 둘 이상이 같은 값을 주고받는가.**
-주고받으면 core, 아니면 그 컴포넌트 안. 애매하면 **컴포넌트 안에 두고 시작한다.**
-core 는 바뀌면 여섯 컴포넌트를 전부 다시 배포해야 하는 자리라, 잘못 올린 것의
-비용이 잘못 내린 것보다 크다.
-
-> **`contracts/interface.md` 와의 차이** — 같은 계약의 «두 표현»이다.
-> `interface.md` 는 **사람과 외주가 읽는 명세**(엔드포인트 · 필드 · 예시 · 오류표),
-> `ardp.core` 는 **파이썬이 읽는 같은 계약**이다. 외주 컨테이너는 우리 파이썬 패키지를
-> import 할 수 없으므로 그들에게는 `interface.md` 가 유일한 계약이다.
-> **`interface.md` 는 아직 «초안»이다** — 외주와 합의되기 전까지 확정본이 아니다.
-> 그래서 구현이 거기 어긋나 있어도 「구현이 틀렸다」로 단정하지 않는다.
-> 차이는 그 컴포넌트의 `drift.md` 에 적고 회의에서 정한다.
-> 합의가 끝나면 `ardp.core` 가 그것을 따른다.
 
 **모든 컴포넌트는 `__main__.py` 에 `doctor` · `demo` 를 갖는다** (ADR 0010).
 
@@ -118,19 +105,43 @@ core 는 바뀌면 여섯 컴포넌트를 전부 다시 배포해야 하는 자�
 |---|---|---|
 | 1 | `ardp-core` 는 인프라를 모른다 (boto3·psycopg·fastapi 금지) | `test_01_boundary` |
 | 2 | 설정은 루트 `.env` 하나. `os.environ`/`os.getenv` 금지 | `test_02_config` |
-| 3 | 오케스트레이터를 지워도 파이프라인이 선다 | `test_03_orchestrator_free` |
-| 4 | 모듈은 형제를 import 하지 않는다 (`ardp.core` 만 예외) | `test_06_module_independence` |
-| 5 | 프론트는 `ardp-app-api` 외의 주소를 모른다 | `test_05_frontend_boundary` |
-| 6 | 네이티브 아티팩트에서 깨질 코드를 미리 잡는다 | `test_08_native_artifact` |
-| 7 | 오케스트레이터는 얇다 — op ≤ 12줄, 자산 ≤ 20줄 | `test_09_orchestrator_thinness` |
-| 9 | 관측 SDK 는 조립하는 곳에만. core 는 API(계약)만 | `test_11_observability` |
-| 10 | `ardp-app-api` 는 리버스 프록시다 — 분기·저장소 접근 금지 | `test_12_api_is_a_proxy` |
-| 11 | 컴포넌트마다 `doctor` 진입점이 있다 | `test_13_component_entrypoints` |
-| 12 | **교체하는 «동안»에도 제품이 서 있다** | 9개 중 1개만 존재 — [ADR 0011](docs/adr/0011-replaceable-without-downtime.md) |
+<!-- | 3 | 오케스트레이터를 지워도 파이프라인이 선다 | `test_03_orchestrator_free` | -->
+| 3 | 각 컴포넌트는 동등한 레벨의 컴포넌트를 import 하지 않는다 (`ardp.core` 만 예외) | `test_06_module_independence` |
+| 4 | 프론트는 `ardp-app-api` 외의 주소를 모른다 | `test_05_frontend_boundary` |
+| 5 | 네이티브 아티팩트에서 깨질 코드를 미리 잡는다 | `test_08_native_artifact` |
+| 6 | 오케스트레이터는 얇다 — op ≤ 12줄, 자산 ≤ 20줄 | `test_09_orchestrator_thinness` |
+| 7 | 관측 SDK 는 조립하는 곳에만. core 는 API 만 안다 | `test_11_observability` |
+| 8 | `ardp-app-api` 는 리버스 프록시다 — 분기·저장소 접근 금지 | `test_12_api_is_a_proxy` |
+| 9 | 컴포넌트마다 `doctor` 진입점이 있다 | `test_13_component_entrypoints` |
+| 10 | **교체하는 «동안»에도 제품이 서 있다** | 9개 중 1개만 존재 — [ADR 0011](docs/adr/0011-replaceable-without-downtime.md) |
+| 11 | **계약에 있는 기능은 단위 테스트에도 있다** — `tests/unit/test_<컴포넌트>.py` 에 **기능 ID(`CN-IF-003`)를 이름에 담은** 테스트 | `test_18_interface_unit_coverage` |
 
-### 규칙 12 — 교체해도 제품은 서 있다 ([ADR 0011](docs/adr/0011-replaceable-without-downtime.md))
+### 규칙 11 — 계약에 있는 기능은 단위 테스트에도 있다
 
-**대전제가 「독립 가동」이라면 규칙 12 는 「교체하는 «동안»에도」다.** 교체가 가능한 것과
+`contracts/interface.md` 가 인터페이스를 하나 선언하면, 그것을 **제공하는** 컴포넌트의
+`tests/unit/test_<컴포넌트>.py` 에 그 기능 ID 를 이름에 담은 테스트가 있어야 한다.
+
+```
+contracts/interface.md                CN-IF-003
+  → docs/guide/ardp-connector.md      IF-ID 열
+  → docs/components/…/plan.md         ### CN-03 · `…-CONN-02` · `CN-IF-003` — 커넥션 등록
+  → docs/components/…/result.md       같은 제목
+  → tests/unit/test_ardp_connector.py def test_cn_if_003_…
+```
+
+**`grep cn_if_003` 하나로 다섯 문서가 나온다.** 잇는 것이 문자열 하나여야 한다 —
+표를 손으로 맞춰 두면 표가 낡는 순간 조용히 거짓이 되고, 낡았다는 사실은 아무도 모른다.
+
+| | |
+|---|---|
+| **미구현이면 지우지 않고 `xfail(strict=True)`** | `skip` 은 구현이 끝나도 영원히 조용하다 — 조용한 실패다. `xfail(strict)` 은 **구현되는 순간 «예상 밖 통과»로 CI 가 빨개진다.** 그 데코레이터를 지우는 것이 구현의 마지막 한 줄이다 |
+| **「미정」으로 «적힌» 것만 면제** | 빈 칸은 면제가 아니다. 면제되려면 문서에 그렇게 적혀 있어야 한다 |
+| **이 검사는 테스트가 «옳은지»를 안 본다** | 이름이 있는지만 본다. 「계약 하나가 통째로 잊혔다」를 잡는 그물이지 품질 검사가 아니다 |
+| **프론트(`portal`)는 대상이 아니다** | TypeScript 라 pytest 에 자리가 없다. 짝은 규칙 4 와 프론트 테스트가 본다 | 
+
+### 규칙 10 — 교체해도 제품은 서 있다 ([ADR 0011](docs/adr/0011-replaceable-without-downtime.md))
+
+**대전제가 「독립 가동」이라면 규칙 10 는 「교체하는 «동안»에도」다.** 교체가 가능한 것과
 교체 중에 제품이 서 있는 것은 다른 문장이고, 후자가 설계되지 않으면 전자는 이론이다.
 
 **「down 된다」는 두 가지이고 위험한 쪽은 조용한 쪽이다.**
@@ -158,7 +169,7 @@ core 는 바뀌면 여섯 컴포넌트를 전부 다시 배포해야 하는 자�
 | 층 | 규칙 |
 |---|---|
 | **컴포넌트** | 무상태 · 발급한 작업번호가 재시작을 견딘다 · SIGTERM 에 진행 중 응답은 끝낸다 · `/health` 가 「받을 수 있는가」에 답한다 · 같은 `output_uri` 에 두 번 써도 안전하다 |
-| **`ardp-core`** | **여기만 무중단이 «불가능»하다** — 바뀌면 여섯이 전부 재배포된다. 그래서 **앞뒤 호환으로만** 바꾼다: 필드 추가는 optional+기본값, 삭제·의미변경 금지, **모르는 enum 값을 만나도 죽지 않는다**, 모르는 필드를 떨어뜨리지 않는다 |
+| **`ardp-core`** | **여기만 무중단이 «불가능»하다** — 바뀌면 여섯이 전부 재배포된다. 그래서 **첫째 방어는 «작게 유지하는 것»**이다 (1장). 남는 것은 앞뒤 호환으로만 바꾼다: 필드 추가는 optional+기본값, 삭제·의미변경 금지, **모르는 enum 값을 만나도 죽지 않는다** |
 | **오케스트레이터** | 진행 상태는 DB 에 · 선점은 만료로 회수 · **연결 거부는 `attempt_count` 를 올리지 않는다** · **성공하면 `attempt_count` 를 리셋한다** |
 | **`ardp-app-api`** | 유일한 단일 장애점이다. 무상태 · `replicaCount ≥ 2` · 뒤가 죽어도 502 만 내고 자기는 안 죽는다 · 읽기 화면은 뒤가 없어도 빈 채로 뜬다(`apiOr`) |
 | **배포** | `readiness` ≠ `liveness` · `maxUnavailable: 0` · PDB · `terminationGracePeriod` ≥ 최대 요청 시간 |
@@ -167,27 +178,13 @@ core 는 바뀌면 여섯 컴포넌트를 전부 다시 배포해야 하는 자�
 > 롤링 중에는 옛 컴포넌트와 새 컴포넌트가 같이 떠 있다. 어떤 컴포넌트도 자기가 담당하지
 > 않는 단계 이름 때문에 죽을 이유가 없다 — 담당이 아니면 그냥 자기 일이 아닌 것이다.
 
-#### 지금 깨져 있는 곳
 
-**이 규칙은 아직 집행되지 않는다** (테스트 9개 중 1개만 존재, ADR 0011 참고).
-그리고 코드에 실제 결함이 있다:
-
-| 어디 | 무엇 |
-|---|---|
-| `StepName.parse()` | 모르는 단계 이름에 `ValueError`. 새 단계를 추가하면 **옛 컴포넌트가 죽는다** |
-| `deploy/chart/` | **존재하지 않는다.** `make deploy`·`make template` 이 부르는데 없다. 무중단 설정이 놓일 자리 자체가 없다 |
-| `deploy/values/*.yaml` | ADR 0004 로 사라진 `profile` 이 남아 있고, connector·governance·packager 항목이 없다 |
-
-### 자주 걸리는 것
-
+### 한번 더 체크 해야할 것
 - **`os.getenv` 를 썼다** → `pydantic-settings` 의 `BaseSettings` 를 쓴다. 새 키를 추가했으면
   **`.env.example` 에도 적는다.**
-- **모듈 안에 `application.yaml`·`component.yaml` 을 만들었다** → `.env` 로 관리.
-- **오케스트레이터가 `ardp.core.pipeline` 을 import 했다** → 단계 실행은 담당 컴포넌트가 한다.
+- **`stages/` 나 `adapters/` 에서 `dagster` 를 import 했다** → 엔진을 아는 곳은 `definitions.py` 뿐이다 (규칙 6).
 - **`ardp-app-api` 에 `if provider == …` 가 생겼다** → 그 분기는 뒤쪽 컴포넌트의 일이다.
-- **`ardp-app-api` 가 요청/응답을 pydantic 모델로 다시 선언했다** → 계약은 컴포넌트가 소유한다.
-  `ardp-app-api` 가 본문을 열면 필드가 늘 때마다 `ardp-app-api` 도 고쳐야 하고, **안 고치면 조용히 떨어뜨린다.**
-
+- **`ardp-app-api` 가 요청/응답을 pydantic 모델로 선언** 
 ---
 
 ## 3. 컴포넌트 간 계약
@@ -198,29 +195,17 @@ core 는 바뀌면 여섯 컴포넌트를 전부 다시 배포해야 하는 자�
 1분~1시간이고 예측 불가라서, 끝날 때까지 붙잡고 있으면 런이 실행 슬롯을 그만큼 점유한다.
 정본 구현은 `backend/ardp-app-orchestrator/` 의 `stages/` · `adapters/` 다.
 
+**job의 실행(`job_id × component_id × run_id`) 단계 전이는 DB status(작업등록, 작업중, 작업완료) 로만 이어진다.** 다른 component 단계에 값을 넘기지 않는다 — 파일 한 행의 `status` 컬럼이 바뀌는 것이 곧 전이다.
 ```
-제출  POST /jobs         {input_uri, output_uri}        → {job_id}   ← 작업번호만 받는다
-조회  POST /jobs/status  {job_ids: [... 최대 500]}      → {jobs: [{job_id, state, output_uri, component_version, error}]}
-건강  GET  /health                                       → 200
-```
-
 | 규칙 | 왜 |
 |---|---|
 | **조회는 벌크, 제출은 건당** | 건당 조회는 규모를 못 버틴다 (10만 건 × 2분 주기 = 초당 800 요청) |
-| **산출물 위치는 «우리가» 정해 넘긴다** (`output_uri`) | 중복 제출이 생겨도 같은 자리에 같은 결과가 쓰인다 → 외주에 멱등키를 요구하지 않아도 된다 |
-| **429 는 실패가 아니다** | 정상적인 백프레셔다. `Overloaded` 로 구분해 재시도 횟수를 올리지 않는다 — 안 그러면 외주가 잠깐 바빴다는 이유로 3회 만에 FAILED 로 격리된다 |
-| **제출량은 in-flight 예산으로 제한** | `*_SUBMITTED` 상태의 행 수가 곧 「외주가 물고 있는 작업 수」다. 외주에 물어볼 필요가 없다 |
+| **산출물 위치는 «우리가» 정해 넘긴다** (`output_uri`) | 중복 제출이 생겨도 같은 자리에 같은 결과가 쓰인다 → 멱등키를 요구하지 않아도 된다 |
+| **429 는 실패가 아니다** | 정상적인 백프레셔다. `Overloaded` 로 구분해 재시도 횟수를 올리지 않는다 — 안 그러면 잠깐 바빴다는 이유로 3회 만에 FAILED 로 격리된다 |
+| **제출량은 in-flight 예산으로 제한** | `*_SUBMITTED` 상태의 행 수가 곧 「물고 있는 작업 수」다. 물어볼 필요가 없다 |
 | **`component_version` 을 응답에 실을 의무** | 없으면 계보가 「기록」이 아니라 「사후 추정」이 된다. 이것이 협상 조건이다 |
 | **응답에 데이터를 싣지 않는다** | 산출물은 오브젝트 스토리지에 쓰고 주소만 돌려준다 |
-| **부분 성공을 성공으로 보고하지 않는다** | 237건 중 200건만 처리하고 succeeded 를 주면 팩을 열어 봐야 안다 |
 
-**전이는 DB status 로만 이어진다.** 단계가 다음 단계에 값을 넘기지 않는다 —
-파일 한 행의 `status` 컬럼이 바뀌는 것이 곧 전이다.
-
-```
-DISCOVERED → INGESTED → EXTRACT_SUBMITTED → EXTRACTED
-           → ANALYZE_SUBMITTED → ANALYZED → DELIVERED   (실패는 FAILED)
-```
 
 - 대상 선점은 **`FOR UPDATE SKIP LOCKED` + 즉시 커밋**. 잠금을 1초 안에 놓아야 다른 런이 굶지 않는다.
 - 죽은 런이 물고 있던 작업은 `stale_claim_minutes` 만료로 **자동 회수**한다. 별도 청소 작업을 두지 않는다.
@@ -229,10 +214,11 @@ DISCOVERED → INGESTED → EXTRACT_SUBMITTED → EXTRACTED
   **별도 잠금을 만들지 말 것.**
 - 콜백이 유실돼도 백오프가 지나면 폴링이 다시 집는다. **영구 정지는 없다.**
 
-**규칙 3(오케스트레이터를 지워도 파이프라인이 선다)은 이 모델에서도 산다** — 단, 지키는
+**옛 규칙 3(오케스트레이터를 지워도 파이프라인이 선다)은 이 모델에서도 산다** — 규칙표에서는 내려갔지만(위 주석) 설계 원칙으로는 유효하다 — 단, 지키는
 방법이 바뀐다. 전이 로직은 `stages/` 의 평범한 함수에 있고 `dagster/` 는 그것을 부르는
 얇은 배선일 뿐이다. **`dagster` 를 import 하는 곳이 `dagster/` 폴더 하나로 보이는 것**이
-그 규칙의 실체다. 배치는 [ADR 0012](docs/adr/0012-execution-unit-job-file.md) §6 을 따른다.
+그 규칙의 실체다. 배치의 근거는 [ADR 0012 §3](docs/adr/0012-execution-unit-job-file.md)(단계가 값을 넘기지 않는다) 이고,
+폴더 배치 자체를 정한 ADR 은 아직 없다 — **미정**.
 
 ### `ardp-app-api` 중계
 
@@ -265,17 +251,11 @@ DISCOVERED → INGESTED → EXTRACT_SUBMITTED → EXTRACTED
 - 죽은 라우트는 **되살리지 않고 지운다.** 500 을 내는 라우트를 남기면 화면이 그것을 상태로 다룬다.
 
 > **정해진 것 (2026-08-19)** — 위 제출/폴링 방식을 채택한다.
-> **실행 단위는 `job_id × file_id`** 이고, 단계 호출은 **비동기 제출/폴링**이다.
-> 따라서 현행 `run_id × partition` · `StepRequest → StepManifest` 동기 호출
-> (`POST /<component>/step`)은 **대체 대상**이다. 새 코드는 위 계약으로 쓴다.
-> 무엇이 어떻게 갈렸는지는 [ADR 0012](docs/adr/0012-execution-unit-job-file.md) ·
-> [0013](docs/adr/0013-governance-is-a-service.md) · [0014](docs/adr/0014-connection-has-a-direction.md)
-> 가 항목별로 적어 두었다. 아직 안 옮겨진 것은 각 컴포넌트의 `drift.md` 에 있다.
+> **실행 단위는 `job_id × component_id × run_id`** 이고, 단계 호출은 **비동기 제출/폴링**이다.
+> [ADR 0012](docs/adr/0012-execution-unit-job-file.md) · [0013](docs/adr/0013-governance-is-a-service.md) · [0014](docs/adr/0014-connection-has-a-direction.md) 참조
 
 ---
-
 ## 4. 프론트엔드
-
 Next.js 하나(`frontend/apps/portal`)가 **화면만** 담는다. **BFF 는 없다** — Route Handlers ·
 Drizzle · `server/gateways` 를 제거했고, 되살리지 않는다.
 
@@ -301,13 +281,10 @@ Drizzle · `server/gateways` 를 제거했고, 되살리지 않는다.
 - ESLint · Prettier · tsconfig 는 `@ardp/coding-convention` 이 정본이다. 앱에서 다시 선언하지 않는다.
 
 ---
-
 ## 5. 설정 — `.env` 하나
-
 ```
 .env  ─────►  각 컴포넌트가 pydantic-settings 로 «직접» 읽는다
 ```
-
 - 소스는 **루트 `.env` 하나**다. 모듈 안에 설정 파일을 두지 않는다.
 - 키를 추가하면 **`.env.example` 도 같이** 늘린다.
 - 접두사는 `ARDP_`, 프론트 공개 값은 `NEXT_PUBLIC_ARDP_`.
@@ -316,7 +293,8 @@ Drizzle · `server/gateways` 를 제거했고, 되살리지 않는다.
   **이 한 줄이 컴포넌트 교체 지점이다.**
   이름은 **컴포넌트 이름과 같다.** 단계 이름(`PARSER`·`CHUNKER`·`EMBEDDER`·`ANALYZER`)으로
   키를 만들면 컴포넌트 하나가 여러 단계를 맡을 때 주소가 여러 벌이 되고, 어느 것이 실제로
-  쓰이는지 아무도 모르게 된다. 그 넷은 삭제했다.
+  쓰이는지 아무도 모르게 된다. **그 넷은 삭제한다** — `.env.example` 에 아직 남아 있으면
+  같이 지운다 ([docs/architecture.md](docs/architecture.md) §8).
 - `ARDP_CONNECTOR_ALLOWED_ROOTS` 는 **보안 경계**다. 비어 있으면 «전부 허용»이 아니라 **전부 거절**.
 - 모든 설정값은 `.env` 로 관리한다. **코드에 하드코딩된 주소가 있으면 안 된다** —
   「컴포넌트 교체 = `.env` 한 줄」이라는 말이 그 순간 거짓이 된다.
@@ -361,22 +339,18 @@ make codegen          # 응답 모델 → contracts/openapi.json → api-client
 ---
 
 ## 7. 새 컴포넌트를 추가할 때
-0. **계약이 먼저다.** 그 컴포넌트가 무엇을 맡고, 무엇을 남과 공유하고(→ `ardp.core.contract`),
-   무엇이 자기만의 것인지(→ 그 모듈 안)를 먼저 가른다. 여기서 갈리지 않은 것은 나중에
-   양쪽에 복붙되어 조용히 어긋난다.
-   포트 **번호**는 `ardp-core` 에 두지 않는다 — 그것은 설정이고 자리는 `.env` 다 (규칙 2).
-   core 가 갖는 것은 「컴포넌트 이름 ↔ 엔드포인트 이름」뿐이다.
 1. `backend/ardp-<이름>/` — `pyproject.toml` 에 **직접 쓰는 것만** 적는다. 버전은 루트가 고정한다.
 2. 루트 `pyproject.toml` 의 `[tool.uv.workspace] members` · `[tool.uv.sources]` 에 등록.
 3. `Makefile` 의 `MODULES` 에 추가.
 4. `src/ardp/<이름>/__main__.py` 에 **`doctor` · `demo`** 를 만든다 (테이블이 있으면 `migrate` 도).
    서비스면 `[project.scripts]` 도.
-5. 서비스면 **자기 `/health` · `/jobs` · `/jobs/status`** 를 연다 (`contracts/interface.md` §2).
+5. **자기 헬시체크를 `/health` 를 연다 .
 6. **테이블이 있으면 `backend/ardp-<이름>/schema/` 에 DDL** — 아래 「스키마」 참고.
 7. `.env.example` 에 `ARDP_<이름>_URL` (필요하면 `_PORT`) 추가.
 8. 오케스트레이터의 담당표에 등록.
 9. 화면이 부를 것이면 `ardp-app-api` 의 중계 표에 경로를 넣고 `make codegen`.
-10. **`docs/components/ardp-<이름>.md`** 를 쓴다 — 아래 「문서」 참고.
+10. 작업지시서를 **`docs/guide/ardp-<이름>.md`** 에 쓰고, 계획과 결과는
+    **`docs/components/ardp-<이름>/`** 폴더의 `plan.md` · `result.md` 에 쓴다 (8장).
 11. `make install-modules && make doctor && make check`.
 
 ---
@@ -406,49 +380,31 @@ infra/compose/postgres/init/
 | **파일 이름이 소유를 말한다** | `job` 테이블이 오케스트레이터 폴더에 있으면 ADR 0012 §4 의 소유 결정이 코드 배치로 드러난다 |
 | **앞으로만 더한다** | 컬럼 삭제·의미 변경은 파괴적이다. 새 컬럼을 더하고 한동안 둘 다 채운 뒤 지운다 (ADR 0011 §2) |
 
-**소유표** (ADR 0012 §4 · 0014 §3):
-
-| 테이블 | 소유 |
-|---|---|
-| `connection` · `scan` · `spec` · `spec_file` | `ardp-connector` |
-| `job` · `job_file` · `pipeline_file` · `pipeline_file_event` | `ardp-app-orchestrator` |
-| 정책 번들 | `ardp-governance` |
-
 ### 문서 — `docs/components/ardp-<이름>/`
 
 ```
 docs/
-├── adr/              왜 그렇게 정했는가        (결정)
-├── guide/            어떻게 일하는가           (개발 «전» 가이드 · 횡단 규칙)
-└── components/       이 컴포넌트가 무엇인가    (개발 «후» 사실)
-        │
-        └─ drift.md   그 둘의 «차이»           → 회의 안건 → ADR 수정
+├── adr/                        왜 그렇게 정했는가        (아키텍처 결정 사항)
+├── guide/<이름>.md             "무엇을 해야 하는가"      (개발 «전» 작업지시서)
+└── components/<이름>/          이 컴포넌트가 무엇인가
+        ├─ plan.md              작업계획서 — "어떻게 할 것인가"    (작업 ID 별, 코드 «전»)
+        ├─ result.md            작업결과서 — "실제로 어떻게 됐나"  (작업 ID 별, 코드 «후», 이슈·어긋남 포함)
+        └─ README.md            이 컴포넌트가 무엇인가 — 소유 · API 표면(링크) · 의존
+                                · doctor · demo · 실패 모드 · 교체할 때 · 관련 ADR
 ```
 
-**가이드와 컴포넌트 문서의 차이를 기록하는 것이 이 구조의 핵심이다.** 안 적으면
-둘 중 하나가 조용히 이긴다 — 가이드가 이기면 「문서엔 그렇게 적혀 있는데 실제로는
-안 그런」 상태가 되고, 구현이 이기면 「왜 그렇게 정했는지」가 사라진다.
-**어긋남 자체는 잘못이 아니다.** 만들면서 알게 되는 것이 있다. 잘못은 어긋난 채로
-두는 것이다.
+**`plan.md` · `result.md` 는 지우지 않고 쌓는다.** 계획이 바뀌면 고쳐 쓰지 않고
+새 작업 ID(`…-CONN-01-r2`)로 **insert** 한다 — 고쳐 쓰면 「무엇이 바뀌었나」가 diff 로 안 보이고,
+`result.md` 의 「어긋남」 절이 비교할 대상을 잃는다.
 
-**폴더 안에 세 장.** 쪼개는 기준은 «수명»이다 — 아홉 절이 같은 속도로 변하지 않는다.
+**작업지시서와 계획·결과의 차이를 기록하는 것이 이 구조의 핵심이다.**
+지시서엔 그렇게 적혀 있는데 계획이나 결과가 어긋나는 것 — 그 이유가 설계 문제인지
+다른 문제인지를 가려내기 위함이다.
 
-| 파일 | 무엇 | 언제 바뀌나 |
-|---|---|---|
-| `README.md` | ① 한 문장 ② **소유하는 것** ③ API 표면(링크) ④ 의존 ⑨ 관련 ADR | 거의 안 바뀐다 |
-| `operating.md` | ⑤ `doctor` ⑥ `demo` ⑦ 실패 모드 ⑧ 교체할 때 | 코드 따라 바뀐다 |
-| `drift.md` | 가이드와 달라진 것 (열린/닫힌 항목) | 사건마다 늘어난다 |
-
-아홉 절이 각각 무엇에 답하는지는 [`docs/components/README.md`](docs/components/README.md).
-**컴포넌트 문서는 «안쪽»을, `contracts/interface.md` 는 «바깥쪽»을 적는다** —
-요청·응답 모양을 여기 다시 적지 않고 **링크한다.**
-
-**외주 컴포넌트(`ardp-extractor` · `ardp-domainAgent`)도 이 폴더를 갖는다.**
-우리가 만들지 않아도 **우리가 요구하는 것**은 우리가 적는다.
+**어긋남 자체는 잘못이 아니다.** 만들면서 알게 되는 것이 있다. 잘못은 어긋난 채로 두는 것이다.
 
 ### 컴포넌트 안의 `CLAUDE.md` 는 **포인터 전용**이다
-
-`backend/ardp-<이름>/CLAUDE.md` 는 그 폴더에서 작업할 때 자동으로 읽힌다.
+`backend/ardp-<이름>/CLAUDE.md` 는 그 폴더에서 작업할 때 자동으로 읽힌다. 세부 참조 내용이다
 그래서 **어디를 읽어야 하는지**를 놓는 자리로 쓴다.
 
 | 둔다 | 두지 않는다 |
@@ -462,15 +418,39 @@ docs/
 
 > 문서와 코드가 어긋나면 **코드가 옳다.** 단 ②(소유)만 예외다 — 소유는 결정이지
 > 관찰이므로, 어긋났다면 코드가 결정을 어긴 것이다.
-> **가이드와 어긋난 것은 어느 쪽도 즉시 옳지 않다** — `drift.md` 에 적고 회의에서 정한다.
+> **작업지시서와 어긋난 것은 어느 쪽도 즉시 옳지 않다** — `result.md` 에 적고 회의에서 정한다.
+> 「어긋남」은 별도 문서가 아니라 `result.md` 의 이슈 항목이다 — 결과와 어긋남을 떼어 놓으면
+> 「무엇이 됐나」와 「무엇이 안 맞나」의 정본이 둘이 된다.
 
 ---
 
 ## 9. 작업 절차
 
-- **규칙을 바꾸려면 테스트를 먼저 고치고 [ADR](docs/adr/) 을 남긴다.** ADR 없이 테스트만 고치면
-  다음 사람이 「왜 이게 허용되지?」를 코드에서 알아낼 수 없다. ADR 은 넷을 갖춘다 —
-  무엇을 결정했는가 · 무엇을 포기했는가 · **틀렸다면 무엇을 보고 아는가** · 어떤 테스트가 집행하는가.
+- **문서 체인은 한 방향이고, 각 단계는 앞 단계를 근거로만 만들어진다.**
+  경로는 **리포 상대 경로**로 적는다 — 한 사람의 로컬 절대 경로는 「코드에 하드코딩된 주소」와
+  같은 종류의 결함이다 (5장).
+
+  ```
+  docs/ARDP_화면설계서_20260821.pptx      화면 ID · FrontOffice/BackOffice 구획
+        │
+        ▼
+  contracts/interface.md                  FRONT ↔ BACKEND 계약의 «정본»
+        │
+        ▼
+  docs/guide/<컴포넌트>.md                작업지시서(=가이드) — 「무엇을 하라」
+        │
+        ▼
+  docs/components/<컴포넌트>/plan.md      작업계획서 — 「어떻게 할 것인가」 (코드 «전»)
+        │
+        ▼
+  docs/components/<컴포넌트>/result.md    작업결과서 — 「실제로 어떻게 됐나」 (코드 «후»)
+        │
+                                          (어긋난 것은 result.md 의 「어긋남」 절 → 회의 → ADR 수정)
+  ```
+
+  네 문서는 **작업 ID 하나로 가로질러 읽을 수 있어야 한다** (`ARDP-CN-001-001-CONN-01`
+  = 화면 ID + 컴포넌트 + 순번). **delete 는 없고 insert 로 버전을 올린다.**
+  **ADR 문서도 수정될 수 있다 — 다만 최소한이어야 한다.**
 - **빈 집합 위에서 통과하는 검사는 통과가 아니다.** 목록을 순회하는 테스트를 쓰면
   「목록이 비어 있지 않다」를 같이 검사한다. 이 리포에서 실제로 두 번 있었다.
 - **조용한 실패를 만들지 않는다.** 담당이 없으면 멈추고, 부분 성공을 성공이라 하지 않고,
@@ -478,8 +458,7 @@ docs/
 - 커밋 전 **`make check`**. `ardp-app-api` 라우트를 바꿨으면 **`make codegen`** 도.
 - 문서 · 주석 · 커밋 메시지는 **한국어**로 쓴다. 기존 문서의 어조(무엇을 · 왜 · 틀렸다면
   무엇을 보고 아는가)를 따른다.
-- 계약(`ardp.core`)을 바꾸면 **외주가 읽는 명세**
-  ([`contracts/interface.md`](contracts/interface.md))도 같이 본다 — 그쪽이 정본이다.
+- 계약을 바꾸면  ([`contracts/interface.md`](contracts/interface.md))도 같이 본다 — 그쪽이 정본이다.
 
 ---
 
@@ -487,11 +466,13 @@ docs/
 
 | 어디 | 무엇 |
 |---|---|
+| [`docs/architecture.md`](docs/architecture.md) | **전체 그림** — 컴포넌트 지도 · 상태 기계 · 제출/폴링 · 소유 · 교체 (mermaid) |
 | [`docs/guide/`](docs/guide/) | **개발 «전» 가이드** — 컴포넌트별로 만들기 전에 정한 것. 옛 문서는 낡아서 지웠고 새로 채운다 |
-| [`docs/components/`](docs/components/) | **컴포넌트마다 폴더 하나** — 소유 · 운영 · `drift.md`(가이드와의 차이). 프론트(`portal`)도 포함 |
-| [`docs/adr/`](docs/adr/) | 0004 구조 축소 · 0005 단계 디스패치 · 0006 모듈별 환경 · 0009 `ardp-app-api`(§3 개정) · 0010 진입점 · **0011 무중단 교체** · **0012 실행 단위** · **0013 거버넌스** · **0014 connection** |
+| [`docs/components/`](docs/components/) | **컴포넌트마다 폴더 하나** —  프론트(`portal`)도 포함 |
+| [`docs/adr/`](docs/adr/) | 0003 Pipes(보류) · 0004 구조 축소 · ~~0005~~·~~0007~~(0012 로 대체) · 0006 모듈별 환경 · 0008 커넥터(§3·§4 개정) · 0009 `ardp-app-api`(§3 개정) · 0010 진입점 · **0011 무중단 교체**(§2 개정) · **0012 실행 단위**(§1 개정) · **0013 거버넌스**(§1·§4 개정) · **0014 connection** |
 | [`contracts/openapi.json`](contracts/openapi.json) | 프론트/백엔드가 공유하는 유일한 것 (생성물) |
-| [`contracts/interface.md`](contracts/interface.md) | **인터페이스 명세의 정본** — 컴포넌트별 API · 상태 전이 · 외주 의무. `contracts/interface.docx` 는 여기서 `make interface` 로 찍는 배포본이고 **손으로 고치지 않는다** |
+| [`contracts/interface.md`](contracts/interface.md) | **인터페이스 명세** — 컴포넌트별 API. 화면설계서를 근거로 한 계약의 정본 |
+| [`docs/ARDP_화면설계서_20260821.pptx`](docs/ARDP_화면설계서_20260821.pptx) | **화면설계서** — ARDP 기획, UI/UX 설계. 화면 ID 별 FrontOffice/BackOffice 구획이 계약의 근거다 |
 
 **우리 리포에 없는 것** — `store-*` · `llm` · `runner` · `starter` · `autoconfigure` · `app-cli`.
 지웠다 (ADR 0004). 되살리기 전에 그 ADR 을 읽는다.

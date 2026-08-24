@@ -57,7 +57,7 @@
 새 설정 값을 모듈 로컬에 두지 않는다. 설정이 두 곳에 생기는 순간 «어느 쪽이
 이겼는지»를 실행해 봐야 알게 되고, 그것이 원래 지우려던 비용이다.
 
-### 3. `backend/ardp-app-api` = **FastAPI 리버스 프록시, `ardp-app-api`**
+### 3. `backend/ardp-app-api` = **FastAPI 리버스 프록시, 유일한 문**
 
 백엔드로 들어오는 문은 하나다. 프론트엔드는 **오직 여기만** 바라본다.
 
@@ -76,8 +76,10 @@
 - **BFF 를 없앤다.** Next.js Route Handlers(`app/api`) · Drizzle · `ardp_ui`
   스키마 · `server/gateways` 를 제거하고 브라우저가 `ardp-app-api` 를 직접 호출한다.
   `ardp-app-api` 가 이미 그 역할이므로 BFF 는 같은 일을 한 겹 더 하는 것이었다.
-- **경로를 평탄화한다.** `frontend/apps/web/src/**` → `frontend/web/**`.
-  앱이 하나뿐인데 모노레포 3단 중첩(`apps/<app>/src`)을 유지할 이유가 없다.
+- ~~**경로를 평탄화한다.** `frontend/apps/web/src/**` → `frontend/web/**`.~~
+  **(2026-08-20 되돌림)** — 지금은 `frontend/apps/portal` 이다. 독립 배포가 필요한 화면이
+  생기면 `frontend/apps/<새 앱>` 으로 늘린다 (CLAUDE.md 4장). 아래 「무엇을 포기했는가」의
+  「두 번째 앱이 생기면 되돌리면 된다」가 실제로 실행됐다.
 
 ## 결과
 
@@ -85,7 +87,7 @@
 
 ```
 backend/
-├── ardp-core/             계약 · 파이프라인 로직 · 계보
+├── ardp-core/             doctor·demo 뼈대 · 로깅 형식   ← 2026-08-21 축소 (CLAUDE.md 1장)
 ├── ardp-app-api/          FastAPI 리버스 프록시 ← 유일한 문
 ├── ardp-app-orchestrator/ Dagster 자산 (얇음)
 ├── ardp-connector/        수집
@@ -93,9 +95,9 @@ backend/
 └── ardp-packager/         AIReadyDataPack 봉인
 ```
 
-**지키는 것** — 계보(`ArtifactRef.digest` · `StepRequest.inputs` ·
-`OperationManifest`)와 `AIReadyDataPack` 의 봉인 구조는 그대로다. 이것이
-제품 가치이고, 이번 축소는 그 주변의 «조립 기계»만 걷어낸 것이다.
+**지키는 것** — 계보(~~`ArtifactRef.digest`~~ ([ADR 0012 §5(a)](0012-execution-unit-job-file.md) 로 삭제) ·
+`StepRequest.inputs` · `OperationManifest`)와 `AIReadyDataPack` 의 봉인 구조는 그대로다.
+이것이 제품 가치이고, 이번 축소는 그 주변의 «조립 기계»만 걷어낸 것이다.
 
 ## 무엇을 포기했는가
 
@@ -127,7 +129,7 @@ backend/
 |---|---|
 | `ardp-core` 는 인프라를 모른다 | `test_01_boundary` (유지) |
 | 설정을 읽는 경로는 `.env` 뿐이다 — 모듈 로컬 `config`/`application.yaml` 금지 | `test_02_config` (**전면 재작성**) |
-| `ardp-app-orchestrator` 를 지워도 파이프라인이 돈다 | `test_03_orchestrator_free` (유지) |
+| `ardp-app-orchestrator` 를 지워도 파이프라인이 돈다 | `test_03_orchestrator_free` — **현행 규칙표에서 내려감** (CLAUDE.md 2장). 설계 원칙으로는 유지 |
 | 모듈은 형제 모듈을 import 하지 않는다 | `test_06_module_independence` (유지) |
 | 오케스트레이터가 로직을 갖지 않는다 | `test_09_orchestrator_thinness` (유지) |
 | 관측 SDK 는 조립하는 곳에만 | `test_11_observability` (**대상 모듈 교체** — autoconfigure → app-api) |
@@ -169,7 +171,7 @@ make env && make install
 - `deploy/` — 사라진 모듈을 참조하는 values/차트
 - `infra/compose` — 개발 서버를 로컬에서 흉내내는 용도로만 남긴다
 
-### 규칙 3 이 비는 문제
+### 옛 규칙 3 이 비는 문제
 
 `ardp-runner`(`JobRunnerPort`)를 지우면 「오케스트레이터를 지워도 파이프라인이
 돈다」를 **무엇이 보장하는지**가 빈다. 지금 문서는 Dagster 자산이 K8s Job 으로

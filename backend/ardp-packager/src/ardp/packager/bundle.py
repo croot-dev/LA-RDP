@@ -27,7 +27,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from ardp.core.contract import (
+from ardp.packager.codec import to_dict
+from ardp.packager.contract import (
     DataPackManifest,
     ExecutionRecord,
     GovernanceRecord,
@@ -35,7 +36,6 @@ from ardp.core.contract import (
     ProvenanceRecord,
     SemanticRecord,
     digest_of,
-    to_dict,
 )
 
 SEVERITY = {"public": 0, "internal": 1, "confidential": 2, "restricted": 3}
@@ -88,12 +88,11 @@ class BundlePackager:
             product=getattr(product, "name", "ardp"),
             product_version=str(getattr(product, "version", "0")),
             customer=str(getattr(product, "customer", "_default")),
-            run_id=request.run_id,
-            partition=request.partition,
+            run_id=str(getattr(request, "run_id", "") or ""),
+            partition=getattr(request, "partition", None),
             created_at=datetime.now(UTC).isoformat(timespec="seconds"),
             embedding=dict(spec.get("embedding", {})),
             sections={name: _digest(value) for name, value in body_sections.items()},
-            artifacts=tuple(request.inputs),
             provenance=_provenance_of(sections),
             semantic=_semantic_of(sections, product),
             governance=_governance_of(sections, product),

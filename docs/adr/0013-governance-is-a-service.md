@@ -3,6 +3,10 @@
 - 상태: 채택 (Accepted)
 - 날짜: 2026-08-19
 - 전제: ADR 0011 (`ardp-core` 는 무중단 교체가 불가능한 자리) · ADR 0012 (실행 단위)
+- **개정 (2026-08-21)** — §1 의 「계약은 core 로」는 `ardp-core` 가 `cli`·`log` 둘만 남는
+  203줄로 축소되면서 성립하지 않는다 (CLAUDE.md 1장). 계약의 정본은
+  [`contracts/interface.md`](../../contracts/interface.md) 이고, 코드 상의 모델은
+  **각 컴포넌트가 자기 것으로 갖는다.** §4 는 사용자 승인 경로를 반영해 다시 썼다.
 
 ## 맥락
 
@@ -15,14 +19,15 @@
 
 ## 결정
 
-### 1. 계약은 core 로, 판정은 서비스로
+### 1. 계약은 문서로, 판정은 서비스로
 
 | 무엇 | 어디 |
 |---|---|
-| 판정을 **묻는 법** — `GovernanceRequest` · `Decision` · `policy_version` | `ardp.core.contract` |
-| 판정을 **내리는 것** — 정책 번들 · 규칙 엔진 | `ardp-governance` (:8103) |
+| 판정을 **묻는 법** — `GovernanceRequest` · `Decision` · `policy_version` | [`contracts/interface.md`](../../contracts/interface.md) — **문서가 정본**, 모델은 컴포넌트마다 |
+| 판정을 **내리는 것** — 정책 번들 · 규칙 엔진 | `ardp-governance` |
 
-넷이 같은 모양으로 묻고 받는다. 그 «모양»은 계약이고 core 의 자리다.
+넷이 같은 모양으로 묻고 받는다. 그 «모양»은 계약이고 **정본은 문서 한 장**이다
+(개정 전에는 `ardp.core.contract` 였다 — 위 개정 줄 참고).
 그러나 **「무엇이 통과인가」는 계약이 아니라 값**이고, 값은 하나여야 한다.
 
 ### 2. 판정 엔진이 core 에 있으면 안 되는 이유
@@ -54,12 +59,12 @@ core 는 인프라를 모른다.
 컨베이어(ADR 0012 §3)에 `GOVERNED` 상태를 **끼우지 않는다.**
 
 ```
-컨베이어 — 그대로 6단계
+컨베이어 — 그대로 (파일 관점 7상태, ADR 0012 §3)
   DISCOVERED → INGESTED → EXTRACT_SUBMITTED → … → DELIVERED
 
 각 컴포넌트가 자기 일을 하기 «전»에:
-  connector · extractor · domainAgent · packager ──POST /governance/decide──▶ :8103
-                                       domainAgent ──PUT  /governance/bundle──▶ :8103
+  connector · extractor · domainAgent · packager ──POST /governance/decide──▶ governance
+                                       domainAgent ──POST /governance/bundle/candidate──▶ governance
 ```
 
 단계로 만들면 **「판정만 통과하고 아무 일도 안 한」 파일이 생긴다.** 판정은 일이 아니라
@@ -73,7 +78,13 @@ core 는 인프라를 모른다.
 | 방향 | 누가 |
 |---|---|
 | `POST /governance/decide` — 판정을 **받는다** | connector · extractor · domainAgent · packager |
-| `PUT /governance/bundle` — 규칙을 **바꾼다** | **domainAgent 만** |
+| `POST /governance/bundle/candidate` — **후보**를 낸다 | **domainAgent 만** |
+| `PUT /governance/bundle` — 후보를 **승인**해 반영한다 | **사람** (화면 → `ardp-app-api` 중계) |
+
+**규칙을 «제안»하는 것은 domainAgent 하나이고, «반영»하는 것은 사람이다.**
+domainAgent 가 직접 바꾸면 아무도 안 본 규칙이 판정 기준이 된다.
+`ardp-app-api` 가 이 경로에 들어오는 것은 **중계**이지 도메인 로직이 아니다 —
+승인 여부를 `ardp-app-api` 가 «판단»하기 시작하면 그때는 규칙 8 위반이다.
 
 다른 컴포넌트가 규칙에 쓰기 시작하면 판정 기준의 출처가 여럿이 되고,
 「왜 이렇게 판정됐나」가 다시 답할 수 없는 질문이 된다.
@@ -94,7 +105,7 @@ core 는 인프라를 모른다.
 | **판정 엔진을 `ardp-core` 에** | §2 의 넷 |
 | **거버넌스를 컨베이어의 한 단계로** | 「판정만 통과하고 아무 일도 안 한」 파일이 생긴다. 재시도 단위도 흐려진다 |
 | **각 컴포넌트가 자기 규칙을 갖는다** | 판정 기준의 출처가 넷이 된다. 「우리 데이터가 어떤 기준을 통과했나」에 답이 넷이면 답이 없는 것이다 |
-| **`ardp-app-api` 가 판정을 대신 받아 붙인다** | `ardp-app-api` 가 도메인 로직을 갖게 된다 (규칙 10). 그리고 오케스트레이터 경로는 `ardp-app-api` 를 지나지 않는다 |
+| **`ardp-app-api` 가 판정을 대신 받아 붙인다** | `ardp-app-api` 가 도메인 로직을 갖게 된다 (규칙 8 — `ardp-app-api` 는 리버스 프록시다). 그리고 오케스트레이터 경로는 `ardp-app-api` 를 지나지 않는다. **단 §4 의 «승인 중계»는 예외다** — 판단하지 않고 지나 보내기만 한다 |
 
 **잃는 것** — 컴포넌트가 거버넌스 없이는 완전히 독립적으로 못 돈다.
 `/governance` 가 없으면 판정 없이 진행할지 멈출지를 각자 정해야 한다.
@@ -102,17 +113,18 @@ core 는 인프라를 모른다.
 
 ## 이 결정이 틀렸다면 무엇을 보고 아는가
 
-- **`ardp-core` 에 정책 파일이나 규칙 표가 생긴다** — 값이 계약 자리로 올라온 것이다.
+- **`ardp-core` 에 정책 파일이나 규칙 표가 생긴다** — 값이 공용 뼈대로 올라온 것이다.
 - **`policy_version` 이 응답에서 빠진다** — 어느 기준으로 판정됐는지 못 적게 된다.
 - **컨베이어에 `GOVERNED` 상태가 생긴다** — 조건이 단계로 승격된 것이다.
-- **domainAgent 아닌 컴포넌트가 `PUT /governance/bundle` 을 부른다** — 출처가 갈라졌다.
+- **domainAgent 아닌 컴포넌트가 `POST /governance/bundle/candidate` 를 부른다** — 출처가 갈라졌다.
+- **`PUT /governance/bundle` 이 사람의 승인 없이 불린다** — 아무도 안 본 규칙이 기준이 됐다.
 - **거버넌스가 안 떠도 파이프라인이 «그냥 통과»한다** — 판정이 장식이 됐다.
 
 ## 어떤 테스트가 이 결정을 집행하는가
 
 | 규칙 | 테스트 | 상태 |
 |---|---|---|
-| `ardp-core` 에 정책 값·규칙 표가 없다 (계약만) | `tests/architecture/test_01_boundary.py` 확장 | **없다** |
+| `ardp-core` 에 정책 값·규칙 표가 없다 | `tests/architecture/test_01_boundary.py` 확장 | **없다** |
 | 컨베이어 상태 목록에 `GOVERNED` 가 없다 | `tests/unit/test_state_machine.py` | **없다** |
 | 판정 응답에 `policy_version` 이 있다 | `tests/contract/test_governance.py` | **없다** |
 | `PUT /bundle` 은 domainAgent 만 부른다 | 〃 | **없다** |

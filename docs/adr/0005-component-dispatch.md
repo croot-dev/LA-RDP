@@ -1,8 +1,10 @@
 # ADR 0005 — 단계는 «담당 컴포넌트»가 실행한다
 
-- 상태: 채택 (Accepted)
+- 상태: **대체됨 (Superseded by [ADR 0012](0012-execution-unit-job-file.md), 2026-08-19)**
+  — `StepDispatcherPort.submit()` 동기 호출이 HTTP 제출/폴링으로 바뀌었다.
+  「단계는 담당 컴포넌트가 실행한다」는 §1 의 결정 자체는 0012 가 그대로 이어받는다.
 - 날짜: 2026-08-13
-- 메우는 것: ADR 0004 의 「규칙 3 이 비는 문제」
+- 메우는 것: ADR 0004 의 「옛 규칙 3 이 비는 문제」
 - 대체하는 것: `JobRunnerPort` (`backend/ardp-runner`)
 
 ## 맥락
