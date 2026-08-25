@@ -1,39 +1,33 @@
 import { NextResponse } from "next/server";
 
-import { patchConnection, removeConnection, type MockConnectionType } from "../store";
+import { parseConnectionPayload } from "../connection-payload";
+import { patchConnection, removeConnection } from "../store";
 
 export const dynamic = "force-dynamic";
 
 type Context = { params: Promise<{ connection_id: string }> };
 
-const TYPES: readonly MockConnectionType[] = ["postgresql", "oracle", "mysql", "ftp", "s3"];
-
-/** 모르는 값은 «없는 것»으로 다룬다 — 캐스팅으로 밀어 넣으면 목록이 빈 배지를 그린다. */
-function toType(value: unknown): MockConnectionType | undefined {
-  return TYPES.find((type) => type === value);
-}
-
 export async function PUT(request: Request, context: Context) {
   const { connection_id } = await context.params;
-  const body = (await request.json()) as {
-    connection_name?: string;
-    connection_type?: string;
-    host?: string;
-    port?: number | null;
-    username?: string;
-    default_path?: string;
-    config?: Record<string, unknown>;
-  };
+  const raw = await request.json().catch(() => null);
+  const parsed = parseConnectionPayload(raw, { passwordRequired: false });
+  if (!parsed.success)
+    return NextResponse.json({ detail: "접속 정보를 확인해 주세요." }, { status: 400 });
+  const body = parsed.data;
 
-  const next = patchConnection(connection_id, {
-    connection_name: body.connection_name,
-    connection_type: toType(body.connection_type),
-    host: body.host,
-    port: body.port,
-    username: body.username,
-    default_path: body.default_path,
-    config: body.config,
-  });
+  const next = patchConnection(
+    connection_id,
+    {
+      connection_name: body.connection_name,
+      connection_type: body.connection_type,
+      host: body.host,
+      port: body.port,
+      username: body.username,
+      default_path: body.default_path,
+      config: body.config,
+    },
+    body.password,
+  );
 
   if (!next) {
     return NextResponse.json(
