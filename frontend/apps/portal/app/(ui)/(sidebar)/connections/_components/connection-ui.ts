@@ -2,10 +2,7 @@ import { type ConnectionRow, type ConnectionType } from "@/lib/api/connections";
 
 export const TYPE_LABEL: Record<ConnectionType, string> = {
   postgresql: "PostgreSQL",
-  oracle: "Oracle",
-  mysql: "MySQL",
   ftp: "FTP",
-  s3: "S3",
 };
 
 /**
@@ -15,9 +12,8 @@ export const TYPE_LABEL: Record<ConnectionType, string> = {
  * 이 표를 함께 쓴다.
  */
 export const TYPE_GROUPS = [
-  { key: "db", label: "DB", types: ["postgresql", "oracle", "mysql"] },
+  { key: "db", label: "DB", types: ["postgresql"] },
   { key: "ftp", label: "FTP", types: ["ftp"] },
-  { key: "s3", label: "S3", types: ["s3"] },
 ] as const satisfies readonly {
   key: string;
   label: string;
@@ -44,7 +40,6 @@ export function hasDetail(type: ConnectionType) {
 export const GROUP_BADGE: Record<TypeGroupKey, string> = {
   db: "border-status-running-border bg-status-running-subtle text-status-running",
   ftp: "border-status-success-border bg-status-success-subtle text-status-success",
-  s3: "border-status-review-border bg-status-review-subtle text-status-review",
 };
 
 /** 흩어진 접속 컬럼을 표 한 칸에 넣을 한 줄로 합친다. */

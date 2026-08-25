@@ -1,7 +1,6 @@
 "use client";
 
 import { Plus, Search, Trash2 } from "lucide-react";
-import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -32,7 +31,7 @@ import { deleteConnection, listConnections, type ConnectionRow } from "@/lib/api
 import { formatWhen } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-import { ConnectionEditSheet } from "./connection-edit-sheet";
+import { ConnectionSheet } from "./connection-sheet";
 import {
   GROUP_BADGE,
   groupOf,
@@ -54,6 +53,7 @@ export function ConnectionTable() {
   const [rows, setRows] = useState<ConnectionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<ConnectionRow | null>(null);
+  const [creating, setCreating] = useState(false);
   /** 고치거나 지운 뒤 목록을 다시 받는 신호. */
   const [reload, setReload] = useState(0);
 
@@ -133,11 +133,9 @@ export function ConnectionTable() {
               </SelectContent>
             </Select>
 
-            <Button asChild className="ml-auto">
-              <Link href="/connections/new">
-                <Plus />
-                Connection 등록
-              </Link>
+            <Button type="button" className="ml-auto" onClick={() => setCreating(true)}>
+              <Plus />
+              Connection 등록
             </Button>
           </div>
 
@@ -240,9 +238,13 @@ export function ConnectionTable() {
         </CardContent>
       </Card>
 
-      <ConnectionEditSheet
+      <ConnectionSheet
+        open={creating || editing !== null}
         row={editing}
-        onClose={() => setEditing(null)}
+        onClose={() => {
+          setCreating(false);
+          setEditing(null);
+        }}
         onSaved={() => setReload((n) => n + 1)}
       />
     </TooltipProvider>

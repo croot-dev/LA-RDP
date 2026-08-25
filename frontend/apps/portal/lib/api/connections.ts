@@ -2,7 +2,7 @@ import { apiClient } from "@/lib/api/client";
 
 // TODO: 백엔드 연동 시 경로를 /api/mock/ 에서 /api/v1/ 로 변경
 
-export const CONNECTION_TYPES = ["postgresql", "oracle", "mysql", "ftp", "s3"] as const;
+export const CONNECTION_TYPES = ["postgresql", "ftp"] as const;
 export type ConnectionType = (typeof CONNECTION_TYPES)[number];
 
 export type ConnectionRow = {
@@ -13,7 +13,7 @@ export type ConnectionRow = {
   /** 포트를 사용하지 않으면 null */
   port: number | null;
   username: string;
-  /** DB: 데이터베이스명, FTP/S3: 시작 경로 */
+  /** DB: 데이터베이스명, FTP: 시작 경로 */
   default_path: string;
   /** 유형별 접속 옵션 */
   config: Record<string, unknown>;
@@ -29,7 +29,12 @@ export type ConnectionRow = {
 export type ConnectionInput = Pick<
   ConnectionRow,
   "connection_name" | "connection_type" | "host" | "port" | "username" | "default_path" | "config"
->;
+> & {
+  /** 수정에서 비워 보내면 기존 비밀번호를 유지한다. */
+  password?: string;
+};
+
+export type ConnectionTestResult = { ok: boolean; message: string };
 
 export async function listConnections(filter: {
   q?: string;
@@ -51,6 +56,26 @@ export async function updateConnection(id: string, input: ConnectionInput): Prom
   const { data, error } = await apiClient.PUT(path, { body: input });
   if (error) throw new Error(`Connection 수정 실패: ${String(error)}`);
   return data as ConnectionRow;
+}
+
+export async function createConnection(input: ConnectionInput): Promise<ConnectionRow> {
+  const { data, error } = await apiClient.POST("/api/mock/data-connector/connections", {
+    body: input,
+  });
+  if (error) throw new Error(`Connection 등록 실패: ${String(error)}`);
+  return data as ConnectionRow;
+}
+
+/** 저장 전 입력값으로 접속 가능 여부를 확인한다. */
+export async function testConnection(
+  input: ConnectionInput,
+  connectionId?: string,
+): Promise<ConnectionTestResult> {
+  const { data, error } = await apiClient.POST("/api/mock/data-connector/connections/test", {
+    body: { ...input, connection_id: connectionId },
+  });
+  if (error) throw new Error(`연결 테스트 실패: ${String(error)}`);
+  return data as ConnectionTestResult;
 }
 
 export async function deleteConnection(id: string): Promise<void> {
