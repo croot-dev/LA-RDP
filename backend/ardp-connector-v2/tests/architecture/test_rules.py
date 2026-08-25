@@ -1,0 +1,834 @@
+"""`CLAUDE.md` 의 절대 규칙을 «기계»로 집행한다.
+
+사람이 읽는 규칙은 잊힌다. 이 파일은 안 잊는다.
+
+**빈 집합 위에서 통과하는 검사를 만들지 않는다** — 각 검사는 「볼 파일이
+하나 이상 있다」를 같이 확인한다. 소스가 없어서 초록인 것은 초록이 아니다.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from pathlib import Path
+
+import pytest
+
+SRC = Path(__file__).resolve().parents[2] / "src" / "connector"
+MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
+
+
+def python_files() -> list[Path]:
+    return sorted(SRC.rglob("*.py"))
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def code_without_prose(path: Path) -> str:
+    """주석과 독스트링을 걷어낸 소스.
+
+    **산문은 규칙의 대상이 아니다.** 「`scan_items` 의 컬럼 이름이다」라고 «설명»한
+    독스트링은 `scan_items` 를 «쿼리»하지 않는다. 문자열로 훑으면 그 둘이 같아 보이고,
+    그러면 문서를 검사에 맞춰 흐리게 고치게 된다 — 검사가 문서를 갉아먹는다.
+
+    반대 방향의 사고가 더 조용하다: 독스트링이 설정 이름을 «언급»했다는 이유로
+    「그 설정은 읽히고 있다」로 보이는 것. `os.getenv` 검사를 AST 로 옮긴 것과 같은 이유다.
+
+    `ast.unparse` 는 주석을 애초에 안 싣는다 — 독스트링만 떼면 나머지는 따라온다.
+    """
+    tree = ast.parse(read(path))
+    for node in ast.walk(tree):
+        body = getattr(node, "body", None)
+        if not isinstance(body, list) or not body:
+            continue
+        first = body[0]
+        if (
+            isinstance(first, ast.Expr)
+            and isinstance(first.value, ast.Constant)
+            and isinstance(first.value.value, str)
+        ):
+            body.pop(0)
+            if not body:
+                body.append(ast.Pass())
+    return ast.unparse(tree)
+
+
+def test_there_is_something_to_check():
+    """이 파일의 나머지 검사가 «빈 집합 위에서» 통과하지 않게 한다."""
+    assert len(python_files()) >= 3
+
+
+# ── 규칙 2: 설정은 이 폴더의 .env 하나 ────────────────────────────────
+def test_nobody_reads_the_environment_directly():
+    """`os.getenv` 가 흩어지면 어느 값이 실제로 쓰이는지 코드를 다 읽어야 안다.
+
+    **실제 호출·접근만 본다** — AST 로 `os.getenv`/`os.environ` 을 찾는다. 원문을
+    긁으면 이 규칙을 설명하는 주석·독스트링까지 걸린다.
+    """
+    offenders = []
+    for path in python_files():
+        for node in ast.walk(ast.parse(read(path))):
+            if (
+                isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id == "os"
+                and node.attr in {"getenv", "environ"}
+            ):
+                offenders.append(path.name)
+                break
+
+    assert offenders == [], f"pydantic-settings 로만 읽는다: {offenders}"
+
+
+def test_the_env_file_is_this_folder_not_the_repo_root():
+    """루트 `.env` 를 읽으면 그 순간 독립이 아니다."""
+    config = read(SRC / "config.py")
+
+    assert 'env_file=".env"' in config
+    assert "../" not in config
+
+
+# ── 규칙 3: DDL 은 .sql 파일 ──────────────────────────────────────────
+def test_no_ddl_hides_in_python():
+    """스키마 변경이 diff 로 보이려면 DDL 이 파일이어야 한다."""
+    offenders = [
+        path.name
+        for path in python_files()
+        if re.search(
+            r"\bCREATE\s+(?:UNIQUE\s+)?(TABLE|INDEX)\b", code_without_prose(path), re.IGNORECASE
+        )
+        and path.name != "migrate.py"  # 부트스트랩 두 줄만 예외다
+    ]
+
+    assert offenders == [], f"DDL 은 migrations/*.sql 에 둔다: {offenders}"
+
+
+def test_migration_numbers_are_unique_and_gapless():
+    """번호가 겹치면 어느 것이 먼저인지 모른다."""
+    numbers = sorted(int(p.name.split("_", 1)[0]) for p in MIGRATIONS.glob("*.sql"))
+
+    assert numbers, "마이그레이션이 하나도 없다"
+    assert len(numbers) == len(set(numbers)), f"번호가 겹친다: {numbers}"
+    assert numbers == list(range(1, len(numbers) + 1)), f"번호가 비었다: {numbers}"
+
+
+# ── 규칙 4: SQL 은 repositories/ 안에만 ───────────────────────────────
+#: 이 서비스가 «소유»하는 테이블. 마이그레이션이 만드는 것 전부다.
+OUR_TABLES = {"connections", "scans", "scan_items", "schema_migrations"}
+
+
+def our_tables_named_in(source: str) -> set[str]:
+    """소스의 «문자열 리터럴»에서 우리 테이블 이름을 찾습니다.
+
+    **소스 전체를 문자열로 훑지 않습니다.** 그러면 우리 테이블과 이름만 같은
+    파이썬 식별자에 걸립니다. 드라이버는 원천의 스캔 결과를 다루므로 `scans`
+    같은 지역변수가 자연스럽게 생기고, 그때마다 잡히면 사람들은 검사를 끄지
+    이름을 고치지 않습니다.
+
+    쿼리는 언제나 문자열 안에 있습니다. 거기만 봅니다.
+
+    **여전히 싼 tripwire 입니다.** 이름을 조각내 이어 붙이면 못 잡습니다. 구조적인
+    보장은 짝인 `test_drivers_cannot_reach_our_pool` 이 합니다 — 이름을 안 쓰고
+    우리 DB 에 닿는 길 자체를 막습니다.
+    """
+    named: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        text: str | None = None
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            text = node.value
+        elif isinstance(node, ast.JoinedStr):
+            text = "".join(part.value for part in node.values if isinstance(part, ast.Constant))
+        if text is None:
+            continue
+        named |= {table for table in OUR_TABLES if re.search(rf"\b{table}\b", text)}
+    return named
+
+
+def test_sql_lives_only_in_repositories():
+    """흩어지면 어떤 쿼리가 도는지 코드를 다 읽어야 안다.
+
+    `drivers/` 는 예외다 — 거기 SQL 은 «우리» 테이블이 아니라 «원천»의 카탈로그를
+    읽는다 (`postgres.py` 의 `information_schema` 조회). 다른 층이고, 규칙 4 가
+    막으려던 것은 앞엣것이다. 그 예외의 «범위»는 아래 두 검사가 지킨다.
+    """
+    allowed = {"repositories", "migrate.py", "drivers"}
+    pattern = re.compile(r"\b(SELECT|INSERT INTO|UPDATE|DELETE FROM)\b")
+
+    offenders = [
+        str(path.relative_to(SRC))
+        for path in python_files()
+        if path.parent.name not in allowed
+        and path.name not in allowed
+        and pattern.search(code_without_prose(path))
+    ]
+
+    assert offenders == [], f"SQL 은 repositories/ 안 상수로 모은다: {offenders}"
+
+
+#: **위양성 표본** — 잡히면 안 되는 것. 우리 테이블과 «이름만» 같은 파이썬 식별자다.
+#: 드라이버는 원천의 스캔 결과를 다루므로 `scans` 라는 지역변수가 자연스럽게 생긴다.
+_TABLE_NAMES_THAT_ARE_NOT_QUERIES = [
+    """
+scans = []
+for scan in scans:
+    connections = scan.count
+""",
+    """def summarize(self, connections: int) -> str:
+    return f"연결 {connections}개" """,
+]
+
+#: **위음성 표본** — 반드시 잡혀야 하는 것. 문자열 안에 우리 테이블이 있다.
+_QUERIES_AGAINST_OUR_STORE = [
+    """await conn.fetch("SELECT * FROM ardp.connections")""",
+    """_SQL = "DELETE FROM ardp.scan_items WHERE scan_id = $1" """,
+]
+
+
+def test_the_driver_check_ignores_identifiers_that_merely_share_a_name():
+    """**소스를 문자열로 훑으면 지역변수 이름에 걸린다.**
+
+    전에는 코드 전체에서 낱말을 찾았다. 드라이버는 원천의 스캔 결과를 다루므로
+    `scans` 같은 이름이 자연스럽게 생기는데, 그때마다 「우리 테이블을 쿼리한다」로
+    잡혔다. 사람들은 그러면 검사를 끄지 이름을 고치지 않는다.
+    """
+    assert _TABLE_NAMES_THAT_ARE_NOT_QUERIES, "표본이 비어 있다"
+
+    flagged = [
+        sample for sample in _TABLE_NAMES_THAT_ARE_NOT_QUERIES if our_tables_named_in(sample)
+    ]
+
+    assert flagged == [], f"쿼리가 아닌 식별자를 잡았다: {flagged}"
+
+
+def test_the_driver_check_still_catches_a_query_against_our_store():
+    """느슨해지기만 하면 검사가 죽는다. 진짜는 여전히 잡아야 한다."""
+    assert _QUERIES_AGAINST_OUR_STORE, "표본이 비어 있다"
+
+    missed = [sample for sample in _QUERIES_AGAINST_OUR_STORE if not our_tables_named_in(sample)]
+
+    assert missed == [], f"우리 테이블을 부르는 코드를 놓쳤다: {missed}"
+
+
+def test_drivers_never_query_our_own_store():
+    """**드라이버가 SQL 을 써도 되는 것은 「원천의 카탈로그」까지다.**
+
+    폴더로 예외를 주면 「drivers/ 안에서는 무엇이든 허용」이 된다. 그러면 누가
+    거기서 `SELECT ... FROM ardp.connections` 를 써도 아무도 안 잡는다 —
+    그것이야말로 규칙 4 가 잡으려던 바로 그것이다. 예외를 「어느 폴더인가」가 아니라
+    **「무엇을 만지는가」**로 좁힌다.
+    """
+    drivers = sorted((SRC / "drivers").glob("*.py"))
+    assert drivers, "드라이버가 하나도 없다"
+
+    for path in drivers:
+        named = our_tables_named_in(code_without_prose(path))
+        assert not named, (
+            f"{path.name}: 드라이버는 «원천»만 읽는다. 우리 테이블을 부르고 있다: "
+            f"{sorted(named)} — 그 쿼리는 repositories/ 의 일이다"
+        )
+
+
+def test_drivers_cannot_reach_our_pool():
+    """앞 검사의 «구조적» 짝 — 이름을 안 쓰고 우리 DB 에 닿는 길도 막는다.
+
+    우리 저장소에 닿으려면 우리 풀이 필요하고, 우리 풀은 `connector.db` 에서 온다.
+    드라이버가 그것을 import 하지 않으면 이름을 어떻게 쓰든 닿을 수가 없다.
+    드라이버가 받는 것은 «고객이 준 접속정보»뿐이다.
+    """
+    drivers = sorted((SRC / "drivers").glob("*.py"))
+    assert drivers, "드라이버가 하나도 없다"
+
+    forbidden = re.compile(r"^\s*(from|import)\s+connector\.(db|repositories)\b", re.MULTILINE)
+
+    offenders = [path.name for path in drivers if forbidden.search(read(path))]
+
+    assert offenders == [], (
+        f"드라이버는 우리 풀을 모른다 — 받는 것은 고객이 준 접속정보뿐이다: {offenders}"
+    )
+
+
+#: DB 로 문자열을 넘기는 자리. 첫 번째 위치 인자가 곧 실행될 SQL 이다.
+_DATABASE_CALLS = frozenset({"fetch", "fetchrow", "fetchval", "execute", "executemany"})
+
+#: 재귀가 순환 대입에서 안 멈추는 것을 막는다. 실제 깊이는 서너 단계면 충분하다.
+_MAX_DEPTH = 12
+
+
+def _bindings(tree: ast.AST) -> tuple[dict[str, list[ast.expr]], dict[str, list[ast.expr]]]:
+    """이름 -> 대입된 식, 그리고 리스트 이름 -> append 된 식.
+
+    함수 경계를 무시하고 모듈 전체에서 모은다. **의도적으로 넓게 본다** — 같은
+    이름이 여러 곳에서 다르게 대입되면 «전부» 안전해야 통과한다. 좁게 보면
+    검사를 피하는 길이 생긴다.
+    """
+    assigned: dict[str, list[ast.expr]] = {}
+    appended: dict[str, list[ast.expr]] = {}
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    assigned.setdefault(target.id, []).append(node.value)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            if node.value is not None:
+                assigned.setdefault(node.target.id, []).append(node.value)
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "append"
+            and isinstance(node.func.value, ast.Name)
+            and node.args
+        ):
+            appended.setdefault(node.func.value.id, []).append(node.args[0])
+
+    return assigned, appended
+
+
+def _is_placeholder_index(node: ast.expr) -> bool:
+    """`$n` 의 n 을 만드는 식인가. 정수는 SQL 문법을 못 바꾼다."""
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, int) and not isinstance(node.value, bool)
+    if isinstance(node, ast.Call):
+        return isinstance(node.func, ast.Name) and node.func.id == "len"
+    if isinstance(node, ast.BinOp):
+        return _is_placeholder_index(node.left) and _is_placeholder_index(node.right)
+    return False
+
+
+def _is_safe_sql(
+    node: ast.expr,
+    assigned: dict[str, list[ast.expr]],
+    appended: dict[str, list[ast.expr]],
+    depth: int = 0,
+) -> bool:
+    """이 식이 SQL 이 될 때 값이 «문자열로» 섞이지 않는가.
+
+    **모르면 안전하지 않다고 본다.** 반대로 두면 새로운 모양이 생길 때마다
+    검사가 조용히 통과시킨다 — 이전 검사가 정확히 그렇게 죽었다.
+    """
+    if depth > _MAX_DEPTH:
+        return False
+
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, str)
+
+    if isinstance(node, ast.JoinedStr):
+        return all(
+            _is_safe_sql(part.value, assigned, appended, depth + 1)
+            or _is_placeholder_index(part.value)
+            for part in node.values
+            if isinstance(part, ast.FormattedValue)
+        )
+
+    if isinstance(node, ast.IfExp):
+        return _is_safe_sql(node.body, assigned, appended, depth + 1) and _is_safe_sql(
+            node.orelse, assigned, appended, depth + 1
+        )
+
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _is_safe_sql(node.left, assigned, appended, depth + 1) and _is_safe_sql(
+            node.right, assigned, appended, depth + 1
+        )
+
+    if isinstance(node, ast.Name):
+        values = assigned.get(node.id)
+        if not values:
+            # 어디서 왔는지 모르는 이름. 요청에서 왔을 수도 있다.
+            return False
+        return all(_is_safe_sql(value, assigned, appended, depth + 1) for value in values)
+
+    if isinstance(node, ast.Call):
+        # `' AND '.join(clauses)` — 조각을 잇는 것. 조각이 전부 안전해야 안전하다.
+        func = node.func
+        joined_by_literal = (
+            isinstance(func, ast.Attribute)
+            and func.attr == "join"
+            and isinstance(func.value, ast.Constant)
+            and isinstance(func.value.value, str)
+        )
+        if joined_by_literal and node.args:
+            return _is_safe_fragments(node.args[0], assigned, appended, depth + 1)
+        return False
+
+    return False
+
+
+def _is_safe_fragments(
+    node: ast.expr,
+    assigned: dict[str, list[ast.expr]],
+    appended: dict[str, list[ast.expr]],
+    depth: int,
+) -> bool:
+    """join 에 들어가는 «목록»의 원소가 전부 안전한가."""
+    if depth > _MAX_DEPTH:
+        return False
+
+    if isinstance(node, ast.List | ast.Tuple):
+        return all(_is_safe_sql(item, assigned, appended, depth + 1) for item in node.elts)
+
+    if isinstance(node, ast.Name):
+        pieces = [*assigned.get(node.id, []), *appended.get(node.id, [])]
+        if not pieces:
+            return False
+        return all(
+            _is_safe_fragments(piece, assigned, appended, depth + 1)
+            if isinstance(piece, ast.List | ast.Tuple)
+            else _is_safe_sql(piece, assigned, appended, depth + 1)
+            for piece in pieces
+        )
+
+    return False
+
+
+def _database_calls(source: str) -> list[ast.Call]:
+    """DB 로 SQL 을 넘기는 호출."""
+    return [
+        node
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in _DATABASE_CALLS
+        and node.args
+    ]
+
+
+def _database_call_count(source: str) -> int:
+    return len(_database_calls(source))
+
+
+def unsafe_sql_sites(source: str) -> list[str]:
+    """안전하다고 «증명하지 못한» SQL 자리.
+
+    f-string 을 훑는 대신 **DB 로 실제 가는 첫 인자**에서 출발한다. SQL 본문이
+    모듈 상수 안에 있어도 놓치지 않는다 — 이전 검사가 그래서 22개를 전부 놓쳤다.
+    """
+    tree = ast.parse(source)
+    assigned, appended = _bindings(tree)
+
+    return [
+        f"line {call.lineno}: {ast.unparse(call.args[0])}"
+        for call in _database_calls(source)
+        if not _is_safe_sql(call.args[0], assigned, appended)
+    ]
+
+
+#: **거절되지 «않으면» 이 검사는 죽은 것이다.**
+#:
+#: 이전 검사는 f-string 의 «리터럴»에서 SELECT 를 찾았다. 그런데 우리 코드는 SQL 본문을
+#: 모듈 상수에 두고 f-string 으로는 조각만 잇는다. 그래서 검사가 동적 SQL 을 만드는
+#: 자리를 통째로 건너뛰었고, 저장소의 SQL f-string 22개 중 «하나도» 안 봤다.
+#:
+#: 조용히 그렇게 되지 않게, 검사가 무엇을 잡아야 하는지를 여기 «코드로» 적어 둔다.
+_MUST_BE_REJECTED = [
+    # 값이 SQL 문자열에 섞인다 — 고전적인 주입
+    """await conn.fetch(f"SELECT * FROM ardp.scans WHERE name = '{q}'")""",
+    # 지역변수를 한 번 거쳐도 마찬가지다
+    """
+_BASE = "SELECT * FROM ardp.scans"
+sql = f"{_BASE} WHERE name = '{q}'"
+await conn.fetch(sql)
+""",
+    # 정렬 컬럼도 값이다 — 데이터를 직접 빼지는 못해도 안 보여줄 컬럼을 노출한다
+    """
+_BASE = "SELECT * FROM ardp.scans"
+await conn.fetch(f"{_BASE} ORDER BY {order_by}")
+""",
+    # 테이블 이름을 받아 끼우는 것
+    """await conn.execute(f"DELETE FROM {table}")""",
+    # 조각 목록에 값이 섞여 들어가는 경우 — 한 단계 건너뛴다고 안전해지지 않는다
+    """
+_BASE = "SELECT * FROM ardp.scans"
+clauses = []
+clauses.append(f"name = '{q}'")
+await conn.fetch(f"{_BASE} WHERE {' AND '.join(clauses)}")
+""",
+]
+
+#: **전부 거절하는 검사도 죽은 검사다.** 지금 저장소가 실제로 쓰는 모양이며,
+#: 이것들이 걸리기 시작하면 사람들은 검사를 끄지 코드를 고치지 않는다.
+_MUST_BE_ACCEPTED = [
+    # 상수 하나를 그대로
+    """
+_GET = "SELECT * FROM ardp.connections WHERE connection_id = $1"
+await conn.fetchrow(_GET, connection_id)
+""",
+    # 리터럴을 그 자리에서
+    """await conn.fetch("SELECT * FROM ardp.scans WHERE scan_id = $1", scan_id)""",
+    # 상수 + 조건조각 + 자리번호 — list_page 가 쓰는 모양 그대로
+    """
+_BASE = "SELECT * FROM ardp.connections"
+clauses = []
+clauses.append(f"status = ${len(params)}")
+where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+sql = f"{_BASE}{where} OFFSET ${len(params) + 1} LIMIT ${len(params) + 2}"
+await conn.fetch(sql, *params)
+""",
+    # 조건이 하나도 없으면 빈 문자열 — 삼항의 양쪽이 다 안전해야 한다
+    """
+_COUNT = "SELECT count(*) FROM ardp.connections"
+clauses = []
+clauses.append(f"connection_type = ${len(params)}")
+where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+await conn.fetchval(f"{_COUNT}{where}", *params)
+""",
+    # 조각에 들어가는 것이 자리번호뿐이면 안전하다
+    """
+_BASE = "SELECT * FROM ardp.scans"
+clauses = []
+clauses.append(f"status = ${len(params)}")
+await conn.fetch(f"{_BASE} WHERE {' AND '.join(clauses)}", *params)
+""",
+]
+
+
+def test_the_sql_check_rejects_code_that_puts_values_into_sql():
+    """**검사가 무엇을 «잡는지»를 검사한다.**
+
+    이전 검사는 초록이었지만 아무것도 안 잡고 있었다. 그 사실을 아무도 몰랐던 이유는
+    「검사가 통과한다」와 「검사가 일한다」를 확인하는 자리가 없었기 때문이다.
+    """
+    assert _MUST_BE_REJECTED, "표본이 비어 있다"
+
+    survived = [sample for sample in _MUST_BE_REJECTED if not unsafe_sql_sites(sample)]
+
+    assert survived == [], f"주입 가능한 코드가 검사를 통과했다: {survived}"
+
+
+def test_the_sql_check_accepts_the_shapes_we_actually_use():
+    """전부 거절하는 검사는 꺼진다. 지금 쓰는 모양은 통과해야 한다."""
+    assert _MUST_BE_ACCEPTED, "표본이 비어 있다"
+
+    rejected = [(sample, unsafe_sql_sites(sample)) for sample in _MUST_BE_ACCEPTED]
+    rejected = [(sample, found) for sample, found in rejected if found]
+
+    assert rejected == [], f"안전한 모양을 거절했다: {rejected}"
+
+
+def test_no_unsafe_sql_reaches_the_database():
+    """**DB 로 «실제로 가는» 자리에서 출발한다.**
+
+    f-string 을 훑으면 SQL 본문이 상수 안에 있을 때 놓친다. 반대로 conn.fetch·execute 의
+    첫 인자는 데이터베이스에 도달하는 것 그 자체라 놓칠 수가 없다.
+    """
+    repositories = sorted((SRC / "repositories").glob("*.py"))
+    assert repositories, "저장소가 하나도 없다"
+
+    offenders = []
+    checked = 0
+    for path in repositories:
+        source = read(path)
+        checked += _database_call_count(source)
+        offenders += [f"{path.name}: {site}" for site in unsafe_sql_sites(source)]
+
+    assert checked > 0, "DB 를 부르는 자리가 하나도 없다 — 검사가 헛돌고 있다"
+    assert offenders == [], f"SQL 에 값을 문자열로 넣지 않는다 — $n 파라미터로 넘긴다: {offenders}"
+
+
+# ── 규칙 5: 유형별 분기는 drivers/ 안에서 끝난다 ──────────────────────
+def test_no_type_branching_outside_drivers():
+    """서비스 층에 `if connection_type == ...` 나 `match connection_type: case ...` 이
+    생기면 레지스트리를 둔 값이 사라진다.
+
+    **`match` 문도 잡는다** — 3.12 에서 유형 분기의 살아 있는 관용구다.
+    """
+    watched = {"connection_type", "item_type"}
+    equality_pattern = re.compile(r"connection_type\s*==|item_type\s*==")
+
+    def subject_name(node: ast.expr) -> str | None:
+        if isinstance(node, ast.Name):
+            return node.id
+        if isinstance(node, ast.Attribute):
+            return node.attr
+        return None
+
+    offenders = []
+    for path in python_files():
+        if path.parent.name == "drivers":
+            continue
+        text = code_without_prose(path)
+        if equality_pattern.search(text):
+            offenders.append(str(path.relative_to(SRC)))
+            continue
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.Match) and subject_name(node.subject) in watched:
+                offenders.append(str(path.relative_to(SRC)))
+                break
+
+    assert offenders == [], f"유형별 분기는 드라이버 안에서 끝난다: {offenders}"
+
+
+# ── 규칙 6: 자격증명은 응답에 «필드 자체가 없다» ──────────────────────
+def test_no_response_model_declares_a_secret():
+    """마스킹이 아니라 부재다. 마스킹은 「값이 있다」를 알려준다."""
+    tree = ast.parse(read(SRC / "schemas.py"))
+    checked = 0
+
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        if not (node.name.endswith("Out") or node.name.endswith("Page")):
+            continue
+        checked += 1
+        fields = {
+            stmt.target.id
+            for stmt in node.body
+            if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)
+        }
+        assert not fields & {"secret", "password", "encrypted_secret"}, node.name
+
+    assert checked >= 1, "응답 모델이 하나도 없다"
+
+
+# ── 규칙 8: 경로에 버전을 안 붙인다 ───────────────────────────────────
+def test_no_route_carries_a_version_prefix():
+    """게이트웨이가 앞에 무엇을 붙이든 그것은 게이트웨이의 일이다."""
+    api = sorted((SRC / "api").glob("*.py"))
+    assert api, "API 모듈이 하나도 없다"
+
+    offenders = [path.name for path in api if re.search(r'["\']/v\d', read(path))]
+
+    assert offenders == [], f"경로에 버전을 붙이지 않는다: {offenders}"
+
+
+# ── 규칙 1: 완전 독립 ─────────────────────────────────────────────────
+def test_nothing_imports_a_sibling_component():
+    """`ardp-core` 를 import 하면 그 순간 독립 배포가 아니다."""
+    offenders = [
+        str(path.relative_to(SRC))
+        for path in python_files()
+        if re.search(r"^\s*(from|import)\s+ardp\b", read(path), re.MULTILINE)
+    ]
+
+    assert offenders == [], f"형제 컴포넌트를 import 하지 않는다: {offenders}"
+
+
+# ── 규칙 7: 모르는 값을 0 이나 오늘로 안 채운다 ───────────────────────
+@pytest.mark.parametrize("field", ["size_bytes", "modified_at"])
+def test_unknown_values_are_not_filled_in(field: str):
+    """0 바이트와 「모른다」는 다른 사건이고, 채우면 합계가 조용히 틀려진다.
+
+    **«쓰는 자리»만 본다.** `sum(item.size_bytes or 0 for ...)` 같은 합산은 정당하다 —
+    None 을 0 으로 «세는» 것이지 0 을 «저장»하는 것이 아니다.
+    """
+    offenders = [
+        str(path.relative_to(SRC))
+        for path in python_files()
+        if re.search(rf"{field}=0\b", code_without_prose(path))
+        or re.search(rf"{field}=datetime\.(now|today)", code_without_prose(path))
+    ]
+
+    assert offenders == [], f"{field} 를 0 으로 채우지 않는다: {offenders}"
+
+
+# ── 선언만 되고 «아무도 안 읽는» 설정 ─────────────────────────────────
+#: 이제 비어 있다 — 선언된 설정이 전부 실제로 읽힌다는 증거다.
+PENDING_SETTINGS: dict[str, str] = {}
+
+
+def test_no_setting_is_declared_and_then_ignored():
+    """**선언했는데 아무도 안 읽는 설정은 거짓말이다.**
+
+    `.env` 에 적혀 있고 문서에 있고 기본값까지 있는데 바꿔도 아무 일이 안 일어난다.
+    그것을 발견하는 자리는 대개 「왜 안 먹지」로 한 시간을 쓴 뒤다.
+
+    `==` 로 비교하는 이유 — 배선이 끝났는데 목록에서 안 지우면 **여기서 빨개진다.**
+    `<=` 였다면 조용히 낡는다.
+    """
+    config_source = read(SRC / "config.py")
+    declared = set(re.findall(r"^    ([a-z_]+):", config_source, re.MULTILINE))
+    assert declared, "설정이 하나도 없다"
+
+    elsewhere = "".join(
+        code_without_prose(path) for path in python_files() if path.name != "config.py"
+    )
+    unread = {name for name in declared if name not in elsewhere}
+
+    assert unread == set(PENDING_SETTINGS), (
+        f"안 읽히는 설정이 목록과 다르다. 실제={sorted(unread)} "
+        f"목록={sorted(PENDING_SETTINGS)} — 배선했으면 목록에서 지우고, "
+        f"새로 생겼으면 배선하거나 설정을 지운다"
+    )
+
+
+# ── 규칙 6 (둘째 층): 자격증명은 config_model 에도 «필드 자체가 없다» ────
+def test_no_driver_config_model_declares_a_credential():
+    """`GET /connection-types` 는 `config_model.model_json_schema()` 를 «그대로» 내보낸다.
+
+    그래서 config_model 에 자격증명 필드가 하나 생기는 순간 그것이 폼 스키마로,
+    응답으로, 브라우저로 나간다. 막는 코드는 어디에도 없다 — 지금까지 그것을
+    지켜 온 것은 「아무도 안 적는다」는 규율뿐이었다. 규율은 잊히고 이 검사는 안 잊는다.
+
+    자격증명은 `secret` 컬럼에 따로 산다 (spec 8장).
+    """
+    from connector.drivers.registry import REGISTRY
+
+    assert REGISTRY, "드라이버가 하나도 없다"
+
+    forbidden = {
+        "secret",
+        "password",
+        "passwd",
+        "pwd",
+        "token",
+        "api_key",
+        "apikey",
+        "private_key",
+        "credential",
+    }
+    for connection_type, driver in REGISTRY.items():
+        leaked = set(driver.config_model.model_fields) & forbidden
+        assert not leaked, (
+            f"{connection_type}: 자격증명은 config 가 아니라 secret 에 산다. "
+            f"이 필드는 폼 스키마로 그대로 나간다: {sorted(leaked)}"
+        )
+
+
+# ── 설계서가 유형별 config 필드를 안다 ────────────────────────────────
+def test_every_driver_config_field_is_documented_by_type():
+    """`config` 는 유형마다 모양이 다른데, 설계서에 그 내용이 없으면 스키마를
+    보는 사람이 무엇이 들어가는지 알 수 없다.
+
+    타입·설명까지 대조하면 서식 차이로 깨지므로 **필드 이름만** 본다.
+    각 유형의 표를 따로 떼어서 보는 이유는, 통째로 비교하면 다른 유형의
+    표에 우연히 같은 이름이 있어도 통과해 버리기 때문이다.
+    """
+    from connector.drivers.registry import REGISTRY
+
+    assert REGISTRY, "드라이버가 하나도 없다"
+
+    design_text = (
+        Path(__file__).resolve().parents[2] / "docs" / "design" / "0001-connection-management.md"
+    ).read_text(encoding="utf-8")
+
+    for connection_type, driver in REGISTRY.items():
+        heading = re.search(
+            rf"#### `{connection_type}`.*?\n(.*?)(?=\n#### |\n### )", design_text, re.DOTALL
+        )
+        assert heading, f"{connection_type}: 설계서에 유형별 config 표가 없다 (§9)"
+        section = heading.group(1)
+
+        missing = [
+            field for field in driver.config_model.model_fields if f"`{field}`" not in section
+        ]
+        assert not missing, (
+            f"{connection_type}: 설계서 표에 없는 config 필드다: {missing} — "
+            f"§9 「유형별 config 필드」 표에 추가한다"
+        )
+
+
+# ── connection-types 라우트는 저장소를 만지지 않는다 ──────────────────
+def test_the_connection_types_route_never_touches_storage():
+    """**유형 목록은 「지금 이 서버가 무엇을 아는가」다 — 저장소에 물을 것이 없다.**
+
+    레지스트리를 그대로 내보내는 라우트라서, DB 가 죽어도 화면의 등록 폼은 떠야 한다.
+    예전에는 테스트가 `app.state.pool = None` 로 이것을 «런타임에» 증명했는데,
+    그 방식은 운영 코드에 「풀이 None 일 수 있다」는 거짓 전제를 심었다
+    (`create_pool` 은 풀을 주거나 예외를 낸다 — None 을 안 준다).
+
+    **읽어서 아는 것을 실행해서 증명하지 않는다.**
+    """
+    source = code_without_prose(SRC / "api" / "connection_types.py")
+
+    for forbidden in ("pool", "Depends", "repositories", "app.state"):
+        assert forbidden not in source, (
+            f"connection-types 라우트가 {forbidden!r} 을 만진다 — 이 라우트는 레지스트리만 읽는다"
+        )
+
+
+# ── 설계서에 DDL 블록이 «있다» ────────────────────────────────────────
+def test_the_design_document_has_a_ddl_block():
+    """**여기서는 있는지만 봅니다. 맞는지는 통합 테스트가 봅니다.**
+
+    설계서의 DDL 을 실제 스키마와 대조하는 것은
+    `tests/integration/test_migrate.py::test_the_design_document_matches_the_real_schema`
+    입니다. 진짜 Postgres 에 마이그레이션을 돌리고 `information_schema` 를 읽습니다.
+
+    전에는 이 자리에서 마이그레이션 파일의 `CREATE TABLE` 과 글자 그대로 비교했습니다.
+    그래서 `ALTER` 로 바뀐 것을 못 봤습니다. `encrypted_secret` 은 `005` 에서 지워지고
+    `secret` 이 생겼는데, 검사는 지워진 컬럼이 있다고 믿으면서 초록이었습니다.
+
+    그 검사를 옮기면 인프라 없는 환경에서는 skip 됩니다. 그때 **설계서에서 DDL 이
+    통째로 사라져도 아무 소리가 안 납니다.** 비교할 대상이 없으면 대조 검사는 할 일이
+    없어질 뿐 실패하지 않기 때문입니다. 그 구멍을 여기서 막습니다.
+    """
+    design = (
+        Path(__file__).resolve().parents[2] / "docs" / "design" / "0001-connection-management.md"
+    ).read_text(encoding="utf-8")
+
+    tables = re.findall(r"CREATE TABLE (?:IF NOT EXISTS )?ardp\.(\w+)", design)
+
+    assert tables, "설계서에 DDL 블록이 없다 — 통합 테스트가 대조할 대상을 잃는다"
+    assert set(tables) >= {"connections", "scans", "scan_items"}, (
+        f"설계서 DDL 에 핵심 테이블이 빠졌다: {sorted(tables)}"
+    )
+
+
+# ── 문체: 읽는 사람은 한국 개발자다 ──────────────────────────────────
+#: 번역투 강조 기호. 국내 개발 문서에서 쓰지 않는다.
+FOREIGN_QUOTES = "«»「」"
+
+#: 이 검사가 보는 «사용자 대면» 표면. 나머지는 대상이 아니다.
+#:   docs/design  판단의 «기록»이다. 문체를 맞추려고 다시 쓰면 근거가 희석된다
+#:   docs/plan    insert-only 작업기록이다. 과거 항목을 고쳐 쓰지 않는다
+#:   src/ 의 구현 주석  같은 이유
+USER_FACING_DOCS = ("README.md", "docs/contract/api.md")
+
+
+def _route_docstrings() -> list[tuple[str, str, str]]:
+    """`@router.get` 류가 붙은 함수의 docstring 만 모은다.
+
+    FastAPI 가 이것을 OpenAPI `description` 으로 넣는다. 예외 처리기나 의존성
+    함수의 docstring 은 밖으로 안 나가므로 대상이 아니다.
+    """
+    found = []
+    for path in sorted((SRC / "api").glob("*.py")):
+        for node in ast.walk(ast.parse(read(path))):
+            if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                continue
+            on_a_route = any(
+                isinstance(d, ast.Call)
+                and isinstance(d.func, ast.Attribute)
+                and isinstance(d.func.value, ast.Name)
+                and d.func.value.id == "router"
+                for d in node.decorator_list
+            )
+            doc = ast.get_docstring(node)
+            if on_a_route and doc:
+                found.append((path.name, node.name, doc))
+    return found
+
+
+def test_user_facing_prose_reads_like_korean():
+    """**영어 원문을 번역한 듯한 문장을 밖으로 내보내지 않는다.**
+
+    다른 개발자가 봐도 어색하지 않은 문장이어야 한다는 것이 이 저장소의 요구다
+    (`CLAUDE.md` 참고). 문장 구조와 용어는 기계가 못 보지만, 번역투에서 딸려
+    오는 강조 기호는 정확히 잡을 수 있다.
+
+    사람이 매번 기억해야 하는 규칙은 잊힌다. 실제로 이 규칙을 정한 직후에
+    같은 기호가 다시 들어온 적이 있다.
+    """
+    offenders = []
+
+    for name in USER_FACING_DOCS:
+        text = (SRC.parents[1] / name).read_text(encoding="utf-8")
+        hits = sorted({c for c in FOREIGN_QUOTES if c in text})
+        if hits:
+            offenders.append(f"{name}: {hits}")
+
+    for file_name, func_name, doc in _route_docstrings():
+        hits = sorted({c for c in FOREIGN_QUOTES if c in doc})
+        if hits:
+            offenders.append(f"{file_name}::{func_name}: {hits}")
+
+    assert offenders == [], (
+        f"번역투 강조 기호가 사용자 대면 문장에 있다: {offenders} "
+        f"— 백틱이나 평문으로 바꾼다 (CLAUDE.md 「문서와 주석을 쓸 때」)"
+    )
+
+
+def test_there_are_route_docstrings_to_check():
+    """빈 집합 위에서 통과하지 않게 한다. 라우트를 못 찾으면 위 검사는 무의미하다."""
+    assert len(_route_docstrings()) >= 10

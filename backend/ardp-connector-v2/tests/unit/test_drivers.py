@@ -1,0 +1,126 @@
+"""드라이버가 «선언»하는 것 — 폼 스키마와 목록 컬럼 (spec 9장).
+
+화면은 둘 다 서버 선언에서 그린다. 프론트에 폼 9벌 + 표 9벌을 손으로 박으면
+그것이 곧 두 벌 관리이고, 한쪽만 고쳐지는 사고가 난다.
+"""
+
+from __future__ import annotations
+
+import pytest
+from pydantic import BaseModel, ValidationError
+
+from connector.drivers.base import ConnectionInfo, Driver
+from connector.drivers.ftp import FtpConfig, FtpDriver
+from connector.drivers.registry import REGISTRY, get_driver
+from connector.errors import UnknownConnectionType
+
+#: scan_items 가 실제로 갖는 컬럼. 컬럼 선언이 이 밖을 가리키면 화면이 빈 칸을 그린다.
+ITEM_FIELDS = {"source_path", "name", "item_type", "size_bytes", "modified_at", "is_archive"}
+
+
+def test_registry_is_not_empty():
+    """빈 집합 위에서 통과하는 검사를 만들지 않는다."""
+    assert len(REGISTRY) >= 1
+
+
+def test_get_driver_finds_ftp():
+    driver = get_driver("ftp")
+
+    assert driver.connection_type == "ftp"
+    assert driver.label == "FTP"
+
+
+def test_get_driver_refuses_an_unknown_type():
+    """모르는 유형은 «조용히» 넘어가지 않는다."""
+    with pytest.raises(UnknownConnectionType):
+        get_driver("carrier-pigeon")
+
+
+def test_ftp_config_requires_host_and_credentials():
+    with pytest.raises(ValidationError):
+        FtpConfig(port=21)
+
+
+def test_ftp_config_defaults_to_port_21_and_passive():
+    """목업의 FTP 폼이 그렇게 생겼다 — Port 21, Passive Mode 켜짐."""
+    config = FtpConfig(host="ftp.company.internal", base_path="/incoming", username="data_user")
+
+    assert config.port == 21
+    assert config.is_passive is True
+
+
+def test_ftp_summarize_makes_the_two_lines_the_list_shows():
+    """목록의 두 줄을 «서버가» 만든다 — 유형을 아는 곳이 서버뿐이다."""
+    config = FtpConfig(
+        host="ftp.product.local", port=22, base_path="/daily/products", username="data_user"
+    )
+
+    assert FtpDriver().summarize(config) == ConnectionInfo(
+        primary="ftp.product.local:22",
+        secondary="Path: /daily/products",
+    )
+
+
+def test_ftp_list_columns_name_the_file_vocabulary():
+    """FTP 는 「파일명·경로·형식·크기·수정일」로 부른다 (spec 7장)."""
+    columns = FtpDriver().list_columns()
+
+    assert [c.field for c in columns] == [
+        "name",
+        "source_path",
+        "item_type",
+        "size_bytes",
+        "modified_at",
+    ]
+    assert [c.label for c in columns] == ["파일명", "경로", "형식", "크기", "수정일"]
+    assert [c.type for c in columns] == ["text", "text", "text", "bytes", "datetime"]
+
+
+def test_every_declared_column_points_at_a_real_field():
+    """컬럼 선언이 scan_items 에 «없는» 필드를 가리키면 화면이 빈 칸을 그린다."""
+    for driver in REGISTRY.values():
+        for column in driver.list_columns():
+            assert column.field in ITEM_FIELDS, f"{driver.connection_type}: {column.field}"
+
+
+def test_config_model_refuses_a_credential_field():
+    """**자격증명은 이 모델에 «들어올 수조차» 없다.**
+
+    조용히 무시하면 「안 넘어갔다」와 「넘겼는데 사라졌다」를 구분할 수 없다.
+    """
+    with pytest.raises(ValidationError):
+        FtpConfig(host="h", base_path="/p", username="u", password="hunter2")  # noqa: S106 — 거절되는지 보려고 «일부러» 넣는다
+
+
+def test_config_model_refuses_a_typo():
+    """`hostname` 은 `host` 의 오타다. 삼키면 「왜 안 붙지」를 헤매게 된다.
+
+    **필수 필드를 전부 채운 뒤** 오타를 얹는다 — 하나라도 빠뜨리면
+    「필수 필드 없음」으로 실패해서 `extra="forbid"` 를 지워도 통과한다.
+    그러면 이 검사는 아무것도 증명하지 않는다.
+    """
+    with pytest.raises(ValidationError):
+        FtpConfig(host="h", base_path="/p", username="u", hostname="h")
+
+
+def test_a_valid_config_still_dumps_without_any_secret():
+    """정상 경로는 그대로 돈다 — dump 에 자격증명 자리가 «없다»."""
+    dumped = FtpConfig(host="h", base_path="/p", username="u").model_dump()
+
+    assert set(dumped) == {"host", "port", "base_path", "username", "is_passive"}
+
+
+def test_every_registered_driver_satisfies_the_contract():
+    """**새 유형을 더할 때 이 검사가 공짜로 돈다.**
+
+    `runtime_checkable` 은 이름이 «있는지»만 본다 — 메서드든 속성이든.
+    시그니처와 타입은 안 본다 — 그건 mypy 의 몫이다.
+    그래도 `list_columns` 를 `list_column` 으로 오타 내거나,
+    `config_model` 을 빠뜨리는 부류는 여기서 걸린다.
+    """
+    assert REGISTRY, "레지스트리가 비어 있다"
+
+    for connection_type, driver in REGISTRY.items():
+        assert isinstance(driver, Driver), connection_type
+        assert driver.connection_type == connection_type, "레지스트리 키와 드라이버가 어긋난다"
+        assert issubclass(driver.config_model, BaseModel), connection_type
