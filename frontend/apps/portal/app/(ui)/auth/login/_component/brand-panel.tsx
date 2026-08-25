@@ -1,5 +1,5 @@
 import { Box, Database, FileText, GitBranch, Search } from "lucide-react";
-import { BrandLogo } from "@/components/ardp/logo";
+import { BrandLogo } from "@/components/layout/logo";
 const pipeline = [
   { label: "수집", icon: Database },
   { label: "추출", icon: FileText },

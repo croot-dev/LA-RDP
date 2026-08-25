@@ -1,6 +1,6 @@
+import { PageHeader } from "@/components/ardp/page-header";
 import { StepProgress } from "@/components/ardp/step-progress";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { typography } from "@/lib/ui-presets";
 
 import { SourceStep } from "./_components/source-step";
 
@@ -19,7 +19,11 @@ const STEPS = [
 export default function JobsNewPage() {
   return (
     <>
-      <h1 className={typography.pageTitle}>Job 생성</h1>
+      <PageHeader
+        title="Job 생성"
+        description="원천에서 수집할 파일을 확정한다. 확정한 목록이 곧 수집 대상이다."
+        path={[{ label: "Job" }, { label: "Job 생성" }]}
+      />
 
       <Card>
         <CardContent className="px-8 py-7">
