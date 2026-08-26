@@ -4,7 +4,7 @@ import { parseConnectionPayload } from "./connection-payload";
 
 const valid = {
   connection_name: "영업 DW",
-  connection_type: "postgresql",
+  connection_type: "postgres",
   host: "dw.local",
   port: 5432,
   username: "reader",

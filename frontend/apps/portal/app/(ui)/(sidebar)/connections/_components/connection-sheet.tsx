@@ -1,34 +1,31 @@
 "use client";
 
-import { CheckCircle2, Eye, EyeOff, LoaderCircle, XCircle } from "lucide-react";
+import { CheckCircle2, LoaderCircle, XCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { DetailPageContainer } from "@/components/ardp/detail-page-container";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   createConnection,
+  listConnectionTypes,
   testConnection,
+  testSavedConnection,
   updateConnection,
   type ConnectionRow,
-  type ConnectionType,
+  type ConnectionTypeInfo,
 } from "@/lib/api/connections";
 
+import { ConnectionFields } from "./connection-fields";
 import {
+  configFromDraft,
+  connectionChanged,
+  createFromDraft,
   createRequestGuard,
   draftFromRow,
   emptyConnectionDraft,
-  inputFromDraft,
   resetDraftForType,
+  testPlanFor,
+  updateFromDraft,
   validateConnectionDraft,
   type ConnectionDraft,
   type ConnectionDraftErrors,
@@ -55,6 +52,7 @@ export function ConnectionSheet({
   const [testing, setTesting] = useState(false);
   const [testState, setTestState] = useState<TestState>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const [types, setTypes] = useState<ConnectionTypeInfo[]>([]);
   const testGuard = useRef(createRequestGuard());
   const sessionGuard = useRef(createRequestGuard());
 
@@ -71,6 +69,10 @@ export function ConnectionSheet({
     setBusy(false);
   }, [open, row]);
 
+  useEffect(() => {
+    void listConnectionTypes().then(setTypes);
+  }, []);
+
   function setField<K extends keyof ConnectionDraft>(key: K, value: ConnectionDraft[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
     setErrors((current) => ({ ...current, [key]: undefined }));
@@ -80,23 +82,52 @@ export function ConnectionSheet({
     setTesting(false);
   }
 
-  function validInput() {
+  /** 검증을 통과하면 그대로, 아니면 null. 통과 여부만 판단한다 */
+  function validDraft(): ConnectionDraft | null {
     const found = validateConnectionDraft(draft, { passwordRequired: !editing });
     setErrors(found);
-    if (Object.keys(found).length > 0) return null;
-    return inputFromDraft(draft);
+    return Object.keys(found).length > 0 ? null : draft;
   }
 
   async function runTest() {
-    const input = validInput();
-    if (!input) return;
+    const valid = validDraft();
+    if (!valid) return;
+
+    // 접속 정보를 고쳤다면 고친 값으로 시험해야 한다. 커넥터에는 「고친 config +
+    // 저장된 secret」 경로가 없어 비밀번호를 받아야 한다.
+    const plan = testPlanFor(valid, row);
+    if (plan === "needs-password") {
+      setErrors((current) => ({
+        ...current,
+        password: "접속 정보를 바꿨습니다. 수정한 값으로 시험하려면 비밀번호를 입력해 주세요.",
+      }));
+      return;
+    }
+
     setTesting(true);
     setError("");
     setTestState(null);
     const requestGeneration = testGuard.current.begin();
     try {
-      const result = await testConnection(input, row?.connection_id);
-      if (testGuard.current.isCurrent(requestGeneration)) setTestState(result);
+      const result =
+        plan === "saved"
+          ? await testSavedConnection(row!.connection_id)
+          : await testConnection({
+              connection_type: valid.connection_type,
+              config: configFromDraft(valid),
+              ...(valid.password ? { secret: valid.password } : {}),
+            });
+      if (testGuard.current.isCurrent(requestGeneration)) {
+        // `code` 는 ok · unreachable · timeout · auth_failed · path_not_found 등.
+        // `detail` 이 있으면 그것이 사람에게 더 쓸모 있다.
+        setTestState({
+          ok: result.connected,
+          message:
+            plan === "saved"
+              ? `${result.detail ?? result.code} (저장된 접속 정보 기준)`
+              : (result.detail ?? result.code),
+        });
+      }
     } catch (cause) {
       if (testGuard.current.isCurrent(requestGeneration)) {
         setTestState({
@@ -111,14 +142,14 @@ export function ConnectionSheet({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    const input = validInput();
-    if (!input) return;
+    const valid = validDraft();
+    if (!valid) return;
     setBusy(true);
     setError("");
     const requestGeneration = sessionGuard.current.begin();
     try {
-      if (row) await updateConnection(row.connection_id, input);
-      else await createConnection(input);
+      if (row) await updateConnection(row.connection_id, updateFromDraft(valid));
+      else await createConnection(createFromDraft(valid));
       if (sessionGuard.current.isCurrent(requestGeneration)) {
         onSaved();
         closeSheet(true);
@@ -132,6 +163,11 @@ export function ConnectionSheet({
     }
   }
 
+  // 접속 정보를 바꿨다면 연결 테스트를 통과해야 저장할 수 있다. 이름·설명만 고쳤으면
+  // 그대로 저장된다. 값을 다시 건드리면 `setField` 가 `testState` 를 지워 다시 잠긴다.
+  const mustTest = connectionChanged(draft, row);
+  const canSave = !mustTest || Boolean(testState?.ok);
+
   function closeSheet(force = false) {
     if (busy && !force) return;
     testGuard.current.invalidate();
@@ -144,6 +180,7 @@ export function ConnectionSheet({
       open={open}
       onClose={() => closeSheet()}
       busy={busy}
+      closeOnBackdropClick={false}
       onSubmit={(event) => void submit(event)}
       title={editing ? "Connection 수정" : "Connection 등록"}
       description={
@@ -156,153 +193,29 @@ export function ConnectionSheet({
           <Button type="button" variant="outline" disabled={busy} onClick={() => closeSheet()}>
             취소
           </Button>
-          <Button type="submit" disabled={busy || testing || (!editing && !testState?.ok)}>
+          <Button type="submit" disabled={busy || testing || !canSave}>
             {busy ? "저장 중…" : editing ? "변경사항 저장" : "등록"}
           </Button>
         </>
       }
     >
-      <section className="space-y-4">
-        <h3 className="font-semibold">기본 정보</h3>
-        <Field id="connection-name" label="Connection 명" error={errors.connection_name} required>
-          <Input
-            id="connection-name"
-            value={draft.connection_name}
-            onChange={(event) => setField("connection_name", event.target.value)}
-            placeholder="예: 영업 실적 DW"
-            aria-invalid={Boolean(errors.connection_name)}
-            aria-required="true"
-            aria-describedby={errors.connection_name ? "connection-name-error" : undefined}
-          />
-        </Field>
-
-        <Field id="connection-type" label="Connection 유형" required>
-          <Select
-            value={draft.connection_type}
-            onValueChange={(value) => {
-              setDraft((current) => resetDraftForType(current, value as ConnectionType));
-              setErrors({});
-              setTestState(null);
-              setError("");
-              testGuard.current.invalidate();
-              setTesting(false);
-            }}
-          >
-            <SelectTrigger id="connection-type" className="w-full" aria-required="true">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="postgresql">DB (PostgreSQL)</SelectItem>
-              <SelectItem value="ftp">FTP</SelectItem>
-            </SelectContent>
-          </Select>
-        </Field>
-      </section>
-
-      <section className="space-y-4 border-t pt-5">
-        <div>
-          <h3 className="font-semibold">접속 정보</h3>
-          <p className="text-muted-foreground mt-1 text-xs">
-            {draft.connection_type === "postgresql"
-              ? "PostgreSQL 서버와 데이터베이스 인증 정보를 입력합니다."
-              : "FTP 서버 접속 정보를 입력합니다."}
-          </p>
-        </div>
-
-        <div className="grid grid-cols-[1fr_7rem] gap-3">
-          <Field id="connection-host" label="호스트" error={errors.host} required>
-            <Input
-              id="connection-host"
-              value={draft.host}
-              onChange={(e) => setField("host", e.target.value)}
-              placeholder="db.example.com"
-              aria-invalid={Boolean(errors.host)}
-              aria-required="true"
-              aria-describedby={errors.host ? "connection-host-error" : undefined}
-            />
-          </Field>
-          <Field id="connection-port" label="포트" error={errors.port} required>
-            <Input
-              id="connection-port"
-              type="number"
-              min={1}
-              max={65535}
-              value={draft.port}
-              onChange={(e) => setField("port", e.target.value)}
-              aria-invalid={Boolean(errors.port)}
-              aria-required="true"
-              aria-describedby={errors.port ? "connection-port-error" : undefined}
-            />
-          </Field>
-        </div>
-
-        {draft.connection_type === "postgresql" ? (
-          <Field id="connection-path" label="데이터베이스명" error={errors.default_path} required>
-            <Input
-              id="connection-path"
-              value={draft.default_path}
-              onChange={(e) => setField("default_path", e.target.value)}
-              placeholder="예: sales"
-              aria-invalid={Boolean(errors.default_path)}
-              aria-required="true"
-              aria-describedby={errors.default_path ? "connection-path-error" : undefined}
-            />
-          </Field>
-        ) : null}
-
-        <Field id="connection-username" label="사용자명" error={errors.username} required>
-          <Input
-            id="connection-username"
-            value={draft.username}
-            onChange={(e) => setField("username", e.target.value)}
-            placeholder="ardp_reader"
-            aria-invalid={Boolean(errors.username)}
-            aria-required="true"
-            aria-describedby={errors.username ? "connection-username-error" : undefined}
-          />
-        </Field>
-
-        <Field
-          id="connection-password"
-          label={`비밀번호${editing ? " (변경 시에만 입력)" : ""}`}
-          error={errors.password}
-          required={!editing}
-        >
-          <div className="relative">
-            <Input
-              id="connection-password"
-              type={showPassword ? "text" : "password"}
-              value={draft.password}
-              onChange={(e) => setField("password", e.target.value)}
-              className="pr-10 text-xs"
-              aria-invalid={Boolean(errors.password)}
-              aria-required={!editing}
-              aria-describedby={errors.password ? "connection-password-error" : undefined}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              className="absolute right-1 top-1/2 -translate-y-1/2"
-              aria-label={showPassword ? "비밀번호 숨기기" : "비밀번호 보기"}
-              onClick={() => setShowPassword((shown) => !shown)}
-            >
-              {showPassword ? <EyeOff /> : <Eye />}
-            </Button>
-          </div>
-        </Field>
-
-        <label htmlFor="connection-option" className="flex cursor-pointer items-center gap-2">
-          <Checkbox
-            id="connection-option"
-            checked={draft.connection_type === "postgresql" ? draft.ssl : draft.passive}
-            onCheckedChange={(checked) =>
-              setField(draft.connection_type === "postgresql" ? "ssl" : "passive", checked === true)
-            }
-          />
-          {draft.connection_type === "postgresql" ? "SSL 연결 사용" : "Passive 모드 사용"}
-        </label>
-      </section>
+      <ConnectionFields
+        draft={draft}
+        errors={errors}
+        editing={editing}
+        showPassword={showPassword}
+        types={types}
+        onFieldChange={setField}
+        onTypeChange={(type) => {
+          setDraft((current) => resetDraftForType(current, type));
+          setErrors({});
+          setTestState(null);
+          setError("");
+          testGuard.current.invalidate();
+          setTesting(false);
+        }}
+        onTogglePassword={() => setShowPassword((shown) => !shown)}
+      />
 
       <div className="space-y-3 border-t pt-5">
         <div className="flex items-center justify-between gap-4">
@@ -345,34 +258,5 @@ export function ConnectionSheet({
         ) : null}
       </div>
     </DetailPageContainer>
-  );
-}
-
-function Field({
-  id,
-  label,
-  error,
-  required,
-  children,
-}: {
-  id: string;
-  label: string;
-  error?: string;
-  required?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>
-        {label}
-        {required ? <span className="text-destructive ml-1">*</span> : null}
-      </Label>
-      {children}
-      {error ? (
-        <p id={`${id}-error`} className="text-destructive text-xs">
-          {error}
-        </p>
-      ) : null}
-    </div>
   );
 }

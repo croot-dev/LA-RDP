@@ -24,6 +24,8 @@ export interface DetailPageContainerProps {
   description?: ReactNode;
   /** 저장·전송 진행 여부. `true` 면 닫기 차단 및 본문 입력 비활성화. */
   busy?: boolean;
+  /** backdrop 클릭으로 닫을지 여부. 기본값은 `true`. */
+  closeOnBackdropClick?: boolean;
   /** 전달 시 본문을 `form` 으로 렌더링. 읽기 전용 상세는 생략. */
   onSubmit?: (event: FormEvent) => void;
   /** 하단 버튼 영역. 2열 그리드 배치. */
@@ -67,6 +69,7 @@ export function DetailPageContainer({
   title,
   description,
   busy = false,
+  closeOnBackdropClick = true,
   onSubmit,
   footer,
   children,
@@ -96,7 +99,13 @@ export function DetailPageContainer({
         if (!next && !busy) onClose();
       }}
     >
-      <SheetContent className="w-full sm:max-w-lg" showCloseButton={!busy}>
+      <SheetContent
+        className="w-full sm:max-w-lg"
+        showCloseButton={!busy}
+        onPointerDownOutside={(event) => {
+          if (shouldPreventBackdropClose(closeOnBackdropClick, busy)) event.preventDefault();
+        }}
+      >
         {onSubmit ? (
           <form onSubmit={onSubmit} className="flex h-full flex-col">
             {body}
@@ -107,4 +116,8 @@ export function DetailPageContainer({
       </SheetContent>
     </Sheet>
   );
+}
+
+export function shouldPreventBackdropClose(closeOnBackdropClick: boolean, busy: boolean) {
+  return !closeOnBackdropClick || busy;
 }

@@ -10,12 +10,14 @@ export const dynamic = "force-dynamic";
 
 export function GET(request: Request) {
   const params = new URL(request.url).searchParams;
-  const items = queryConnections({
+  const { items, total } = queryConnections({
     q: params.get("q") ?? "",
     type: params.get("type") ?? "",
+    page: Number(params.get("page") ?? 0),
+    size: Number(params.get("size") ?? 0),
   });
 
-  return NextResponse.json({ items, total: items.length });
+  return NextResponse.json({ items, total });
 }
 
 export async function POST(request: Request) {

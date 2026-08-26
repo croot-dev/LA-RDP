@@ -32,6 +32,7 @@ export type UnknownJsonPaths<Path extends string> = Record<
     get: UnknownJsonOperation;
     post: UnknownJsonOperation;
     put: UnknownJsonOperation;
+    patch: UnknownJsonOperation;
     delete: UnknownJsonOperation;
   }
 >;

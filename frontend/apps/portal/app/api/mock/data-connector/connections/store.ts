@@ -7,7 +7,7 @@
 // 상태는 `globalThis` 에 보관. Next.js 개발 서버는 API 라우트를 파일 단위로 컴파일하며,
 // 라우트마다 모듈 인스턴스가 새로 생성되면 모듈 스코프의 `let` 은 초기값으로 복귀.
 
-export type MockConnectionType = "postgresql" | "ftp";
+export type MockConnectionType = "postgres" | "ftp";
 export type MockConnectionStatus = "ok" | "error" | "unchecked";
 
 /** connection 테이블 한 행. 컬럼 이름을 그대로 쓴다. */
@@ -51,7 +51,7 @@ const SEED: MockConnection[] = [
   {
     connection_id: "conn-03",
     connection_name: "영업 실적 DW",
-    connection_type: "postgresql",
+    connection_type: "postgres",
     host: "dw-prod.internal",
     port: 5432,
     username: "ardp_reader",
@@ -81,7 +81,7 @@ const SEED: MockConnection[] = [
   {
     connection_id: "conn-07",
     connection_name: "품질 지표 DB",
-    connection_type: "postgresql",
+    connection_type: "postgres",
     host: "quality.internal",
     port: 5432,
     username: "ardp_reader",
@@ -118,17 +118,27 @@ function setRows(next: MockConnection[]): void {
  * 화면이 아니라 여기서 거르는 이유 — 진짜 API 도 질의 문자열을 받는다. 화면이 전체를
  * 받아 자바스크립트로 거르면, 백엔드가 붙는 날 화면 코드를 다시 써야 한다.
  */
-export function queryConnections(options: { q?: string; type?: string }): MockConnection[] {
+export function queryConnections(options: {
+  q?: string;
+  type?: string;
+  page?: number;
+  size?: number;
+}): { items: MockConnection[]; total: number } {
   const needle = (options.q ?? "").trim().toLowerCase();
   const type = options.type ?? "";
 
-  return getRows().filter((row) => {
+  const matched = getRows().filter((row) => {
     if (type && type !== "all" && row.connection_type !== type) return false;
     if (!needle) return true;
     return [row.connection_name, row.host, row.default_path].some((value) =>
       value.toLowerCase().includes(needle),
     );
   });
+
+  const page = Math.max(0, options.page ?? 0);
+  const size = options.size && options.size > 0 ? options.size : matched.length;
+  const start = page * size;
+  return { items: matched.slice(start, start + size), total: matched.length };
 }
 
 /** 고칠 수 있는 컬럼. `status` 계열과 시각은 서버가 정한다. */
