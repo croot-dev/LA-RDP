@@ -1,7 +1,7 @@
 import { createApiClient, type UnknownJsonPaths } from "@ardp/api-client";
 
 /** 자기 오리진으로 돌릴 접두사. 계약(`openapi.json`)에 아직 없는 경로들이다. */
-const SELF_PREFIXES = ["/api/mock/", "/api/connector/"] as const;
+const SELF_PREFIXES = ["/api/mock/"] as const;
 
 type SelfPrefix = (typeof SELF_PREFIXES)[number];
 type UncontractedPaths = UnknownJsonPaths<`${SelfPrefix}${string}`>;
@@ -12,8 +12,8 @@ const BASE = `http://${process.env.NEXT_PUBLIC_API_HOST}:${process.env.NEXT_PUBL
  * 접두사에 따라 목적지를 가른다.
  *
  * @remarks
- * `/api/connector/` 는 Next 의 rewrite 가 커넥터로 넘긴다. 브라우저가 커넥터를 직접
- * 부르면 교차 출처라 CORS 에 막히므로 같은 오리진으로 받는다.
+ * `/api/mock/` 은 Next 의 Route Handler 라 같은 오리진에 있다. 나머지는 전부
+ * `ardp-app-api` 로 간다 — 화면이 아는 백엔드 주소는 그것 하나다 (규칙 4).
  */
 async function routedFetch(request: Request): Promise<Response> {
   const url = new URL(request.url);

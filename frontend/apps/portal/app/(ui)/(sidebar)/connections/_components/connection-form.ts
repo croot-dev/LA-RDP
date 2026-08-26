@@ -178,6 +178,7 @@ export function createFromDraft(draft: ConnectionDraft): ConnectionCreate {
     name: draft.name.trim(),
     connection_type: draft.connection_type,
     config: configFromDraft(draft),
+    description: "",
     ...(draft.password ? { secret: draft.password } : {}),
   };
 }
