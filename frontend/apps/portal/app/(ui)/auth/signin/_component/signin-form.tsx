@@ -13,7 +13,7 @@ import { verifyCredential, writeSession } from "@/lib/auth";
 
 const FIELD_HEIGHT = "h-[3.375rem]";
 
-export function LoginForm() {
+export function SignInForm() {
   const router = useRouter();
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [error, setError] = useState<string | null>(null);

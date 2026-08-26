@@ -1,19 +1,22 @@
 import Image from "next/image";
-import logo from "./lig_logo_white.svg";
+import logo from "./lairdp_logo-dark.svg";
 
 export const BrandLogo = () => {
   return (
     <header className="relative z-10">
-      <div className="flex gap-3">
-        <span className="-skew-x-24 -mr-0.5 ml-1.5 mt-1.5 block h-6 w-2.5 bg-[#8fb7cb]" />
-        <div className="flex items-center gap-1.5">
-          <Image src={logo} alt="LIG" className="size-10 shrink-0" />
-          <span className="text-lg font-semibold text-[#c3d2dc]">ARDP</span>
+      <div className="flex gap-2">
+        <Image src={logo} alt="LIG" className="size-12 shrink-0" />
+        {/* 사이드바가 접히면 워드마크를 숨긴다. 이 변형은 `data-collapsible="icon"` 조상이
+            있을 때만 걸리므로 로그인 화면에서는 그대로 보인다 */}
+        <div className="group-data-[collapsible=icon]:hidden">
+          <p className="text-xl font-semibold tracking-wide text-white">
+            L<span className="text-[#4AB3F0]">AI</span>RDP
+          </p>
+          <p className="mt-0.5 text-[0.625rem] tracking-[0.04em] text-[#A9BECD]">
+            AI READY DATA PLATFORM
+          </p>
         </div>
       </div>
-      <p className="-mt-1.5 text-[0.625rem] tracking-[0.04em] text-[#8ea5b4]">
-        AI READY DATA PLATFORM
-      </p>
     </header>
   );
 };

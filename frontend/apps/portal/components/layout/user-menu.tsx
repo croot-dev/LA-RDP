@@ -33,7 +33,7 @@ export function UserMenu() {
     if (!agreed) return;
 
     clearSession();
-    router.replace("/auth/login");
+    router.replace("/auth/signin");
   }
 
   if (!session) return null;
