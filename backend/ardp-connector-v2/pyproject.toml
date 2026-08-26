@@ -1,0 +1,78 @@
+[project]
+name = "ardp-connector-v2"
+version = "0.1.0"
+description = "원천에 붙어 무엇이 있는지 목록을 만들어 주는 서비스"
+requires-python = ">=3.12"
+
+# 이 서비스가 «직접» 쓰는 것만 적는다. 형제 컴포넌트도 ardp-core 도 없다.
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "asyncpg>=0.30",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.27",
+    "testcontainers[postgres]>=4.8",
+    "pyftpdlib>=1.5",
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
+
+[project.scripts]
+connector = "connector.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/connector"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+#: 경고는 조용히 쌓인다. 개수를 사람이 눈으로 세는 것은 방법이 아니다 —
+#: 실제로 한 번 그렇게 잡았고, 그때 못 봤으면 SyntaxWarning 이 그대로 남았을 것이다.
+#: 새 경고는 실패다. 지금 못 고치는 것만 «이름을 대고» 예외로 둔다.
+filterwarnings = [
+    "error",
+    # starlette 이 httpx2 로 옮기라고 한다. 우리 코드가 아니고 지금 할 수 있는 것이 없다.
+    # StarletteDeprecationWarning 은 DeprecationWarning 이 아니라 UserWarning 의
+    # 하위다 — 실제 MRO 를 확인하고 카테고리를 맞췄다.
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated:starlette.exceptions.StarletteDeprecationWarning",
+]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.format]
+# **문서는 «기록»이다 — 포매터가 다시 쓰게 두지 않는다.**
+# ruff 는 마크다운 안의 파이썬 블록도 포맷한다. 그러면 설계서와 작업계획서의
+# 코드 예시가 도구의 취향대로 바뀐다 — 설계서에서 «일부러» 맞춰 놓은 주석 정렬이
+# 무너지고, 「무엇이 바뀌었나」를 diff 로 볼 때 진짜 변경이 포맷 잡음에 묻힌다.
+# `ruff check` 는 애초에 마크다운을 안 본다(확인함) — 여기서 잃는 것이 없다.
+exclude = ["*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "W", "B", "S", "ASYNC"]
+# S101: pytest 는 assert 를 쓴다
+ignore = ["S101"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+
+# asyncpg 는 타입 스텁을 배포하지 않는다. 우리 코드의 타입은 계속 엄격하게 보되,
+# 남의 라이브러리가 스텁이 없다는 이유로 검사가 서지 못하게 두지 않는다.
+[[tool.mypy.overrides]]
+module = ["asyncpg.*", "pyftpdlib.*", "testcontainers.*"]
+ignore_missing_imports = true

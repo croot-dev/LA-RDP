@@ -1,0 +1,50 @@
+"""/health 와 /ready 는 «다른» 질문에 답한다 (spec §10).
+
+합치면 DB 가 잠깐 끊길 때 쿠버네티스가 멀쩡한 파드를 죽인다.
+"""
+
+import asyncpg
+from fastapi.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
+
+from connector.api.app import create_app
+from connector.config import Settings
+
+
+def test_health_answers_without_touching_the_database():
+    """liveness — 프로세스가 살아 있는가. 의존물을 «안» 본다."""
+    client = TestClient(create_app())
+
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "service": "ardp-connector-v2"}
+
+
+def test_ready_needs_the_database(settings: Settings, pool: asyncpg.Pool):
+    """readiness 는 **의존물을 본다** — liveness 와 다른 질문이다.
+
+    `pool` 은 스키마를 미리 만들어 둔다 — 앱은 `TestClient` 의 별도
+    이벤트루프에서 «자기 풀»을 새로 연다 (loop-bound 라 그대로 못 건넨다).
+    """
+    app = create_app(settings)
+    with TestClient(app) as client:
+        assert client.get("/ready").json() == {"status": "ready"}
+
+
+async def test_ready_says_503_when_the_database_is_gone(settings: Settings, pool: asyncpg.Pool):
+    """닫힌 풀은 **「아직 못 받는다」(503)**이지 「깨졌다」(5xx)가 아니다.
+
+    **이 테스트가 풀을 닫는다.** `pool` 픽스처는 테스트마다 새로 만들어지고
+    정리 단계가 이미 닫힌 풀을 견디므로(Step 11) 다른 테스트에 영향이 없다.
+
+    **이 테스트는 lifespan 을 «안» 돈다.** `ASGITransport` 는 lifespan 이벤트를
+    보내지 않는다. `/ready` 가 `app.state.pool` 만 보기 때문에 성립하는 것이고,
+    다른 `app.state.*` 를 쓰는 경로를 여기서 시험하면 안 된다.
+    """
+    app = create_app(settings)
+    app.state.pool = pool
+    await pool.close()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.get("/ready")).status_code == 503

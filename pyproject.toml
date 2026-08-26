@@ -74,6 +74,9 @@ members = [
     "backend/ardp-app-api",
     "backend/ardp-app-orchestrator",
 ]
+# 워크스페이스 멤버가 «아니다». backend/ 안에 있다는 이유로 멤버로 읽히지 않게
+# 여기에 적어 둔다 — 안전장치가 아니라 선언이다.
+exclude = ["backend/ardp-connector-v2"]
 
 # ── 버전은 «여기서만» 고정한다 ────────────────────────────────────────
 # 각 모듈의 pyproject 는 «무엇을 쓰는지»만 적고 «몇 버전인지»는 적지 않는다.
