@@ -1,4 +1,4 @@
-// contracts/openapi.json에서 생성한 타입과 framework-agnostic typed client.
+// 컴포넌트 OpenAPI 계약에서 생성한 타입과 framework-agnostic typed client.
 
 export { createApiClient } from "./client";
 export type { ApiClient, UnknownJsonPaths } from "./client";

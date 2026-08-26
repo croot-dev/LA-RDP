@@ -27,12 +27,14 @@
 
 from __future__ import annotations
 
-from ardp.app.api.gateway import build_gateway_router
+from ardp.app.api.gateway.router import GatewaySettings, build_gateway_router, configured_routes
+from ardp.app.api.gateway.spec import ComponentSpecs, merged_schema
 from ardp.app.api.observability import configure as configure_observability
 from ardp.app.api.settings import ApiSettings
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse, Response
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 API_PREFIX = "/api/v1"
@@ -52,11 +54,16 @@ class Health(BaseModel):
 
 def create_app(settings: ApiSettings | None = None) -> FastAPI:
     resolved = settings or ApiSettings()
+    # `openapi_url=None` 은 「계약이 없다」가 아니라 **「그 자리를 우리가 연다」**다.
+    # FastAPI 가 붙여 주는 것은 «자기가 아는 것»뿐이라 중계 접두사가 와일드카드 네 줄로만
+    # 보인다. 아래에서 컴포넌트 스펙을 얹은 것을 같은 주소로 낸다 (`gateway/spec.py`).
+    # `app.openapi()` 는 손대지 않는다 — 계약 파일을 뽑는 도구가 그것을 쓰고, 거기에
+    # 네트워크가 끼면 계약이 «형제가 떠 있을 때만» 만들어진다.
     app = FastAPI(
         title="ARDP Platform API",
         version="1",
         description="AI Ready Data Platform — 프론트가 보는 유일한 문",
-        openapi_url=f"{API_PREFIX}/openapi.json",
+        openapi_url=None,
     )
 
     # ── 브라우저가 들어오는 자리 ─────────────────────────────────
@@ -99,7 +106,26 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         return Health(status="ok", observability=_observability_enabled)
 
     # ── 컴포넌트 중계 ─────────────────────────────────────────────
-    app.include_router(build_gateway_router(), prefix=API_PREFIX)
+    gateway = GatewaySettings()
+    app.include_router(build_gateway_router(gateway), prefix=API_PREFIX)
+
+    # ── 계약 — 중계하는 컴포넌트의 것까지 얹어서 낸다 ─────────────
+    # 접두사 아래가 통째로 지나가므로 `ardp-app-api` 가 «자기 힘으로» 아는 것은
+    # 와일드카드 네 줄뿐이다. 컴포넌트가 내는 `/openapi.json` 을 받아 접두사 아래
+    # 얹으면 그 자리에 진짜 경로가 들어온다. 안 뜬 컴포넌트는 와일드카드로 남는다 —
+    # 형제 하나가 내려갔다고 문서가 안 열리면 그것은 독립 가동이 아니다.
+    specs = ComponentSpecs(gateway.component_spec_timeout_s)
+
+    @app.get(f"{API_PREFIX}/openapi.json", include_in_schema=False)
+    async def openapi_schema() -> JSONResponse:
+        routes = configured_routes(gateway)
+        return JSONResponse(
+            merged_schema(app.openapi(), routes, API_PREFIX, await specs.collect(routes))
+        )
+
+    @app.get("/docs", include_in_schema=False)
+    async def docs() -> HTMLResponse:
+        return get_swagger_ui_html(openapi_url=f"{API_PREFIX}/openapi.json", title=app.title)
 
     # 관측을 켤지는 `.env` 가 정한다. 조립이 아직 안 됐어도 `ardp-app-api` 는 뜨고,
     # 트레이스는 HTTP 부터 이어진다.

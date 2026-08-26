@@ -6,7 +6,7 @@
 contracts/interface.md          ← 계약의 정본 (사람이 쓴다)
         │
         ▼
-ardp-app-api 의 응답 모델  ──[make codegen]──►  contracts/openapi.json
+ardp-app-api 의 응답 모델  ──[make codegen]──► docs/components/ardp-app-api/contracts/openapi.json
                                                       │
                                 frontend/packages/api-client/  (생성물)
 ```

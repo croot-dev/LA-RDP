@@ -15,14 +15,26 @@
 
 from __future__ import annotations
 
+import os
+
 import httpx
 import pytest
 
+os.environ.setdefault("ARDP_CONNECTOR_PREFIX", "/data-connector")
+os.environ.setdefault("ARDP_GOVERNANCE_PREFIX", "/governance")
+os.environ.setdefault("ARDP_PACKAGER_PREFIX", "/packager")
+os.environ.setdefault("ARDP_ORCHESTRATOR_PREFIX", "/jobs/definitions")
+
 pytest.importorskip("fastapi")
 
-from ardp.app.api.gateway import ROUTES  # noqa: E402
+from ardp.app.api.gateway.router import GatewaySettings, configured_routes  # noqa: E402
 from ardp.app.api.main import API_PREFIX, create_app  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+
+
+def routes():
+    """중계 표 — `(접두사, 컴포넌트 주소, 태그)`. 주소는 `.env` 가 정한다."""
+    return configured_routes(GatewaySettings())
 
 
 @pytest.fixture
@@ -32,17 +44,24 @@ def api():
 
 @pytest.fixture
 def component(monkeypatch):
-    """컴포넌트가 «무엇을 받았는지» 기록하고 정해진 답을 돌려준다."""
+    """컴포넌트가 «무엇을 받았는지» 기록하고 정해진 답을 돌려준다.
+
+    진짜 `AsyncClient` 를 **패치 전에** 붙잡는다. install 안에서 읽으면 두 번째
+    호출이 앞서 깐 factory 를 「진짜」로 알고 감싸, `transport` 가 두 번 넘어가
+    TypeError 가 난다. 그러면 요청이 mock 에 닿지 않는데 `seen` 에는 앞 요청의
+    기록이 남아 **검사가 조용히 통과한다.**
+    """
     seen: dict = {}
+    real = httpx.AsyncClient
 
     def install(status: int = 200, payload=None):
+        seen.clear()
+
         def handler(request: httpx.Request) -> httpx.Response:
             seen["url"] = str(request.url)
             seen["method"] = request.method
             seen["body"] = request.content.decode() if request.content else ""
             return httpx.Response(status, json=payload if payload is not None else {"ok": True})
-
-        real = httpx.AsyncClient
 
         def factory(**kwargs):
             return real(transport=httpx.MockTransport(handler), **kwargs)
@@ -70,13 +89,18 @@ def test_every_declared_prefix_bypasses(api, component) -> None:
     컴포넌트가 엔드포인트를 하나 늘릴 때 여기를 고치지 않아도 되는 것이
     bypass 로 바꾼 이유다. 그래서 검사도 「이 경로가 열렸나」가 아니라
     **「이 접두사가 지나가나」**를 묻는다.
+
+    **접두사는 떼고 넘긴다.** 그것은 게이트웨이 쪽 이름이지 컴포넌트의 경로가
+    아니다 — 붙인 채로 넘기면 계약(`/api/v1/data-connector/connections` → 커넥터의
+    `/connections`)과 어긋나 컴포넌트가 404 를 낸다.
     """
-    assert ROUTES, "중계 표가 비었다 — 빈 집합 위에서 통과하는 검사는 통과가 아니다"
-    for prefix, _field, _tag in ROUTES:
+    declared = routes()
+    assert declared, "중계 표가 비었다 — 빈 집합 위에서 통과하는 검사는 통과가 아니다"
+    for prefix, base_url, _tag in declared:
         seen = component()
         deep = f"{API_PREFIX}{prefix}/anything/deep/path"
         assert api.get(deep).status_code != 404, f"접두사가 안 지나간다: {prefix}"
-        assert seen["url"].endswith("/anything/deep/path"), f"경로가 손상됐다: {prefix}"
+        assert seen["url"] == f"{base_url}/anything/deep/path", f"경로가 손상됐다: {prefix}"
 
 
 def test_an_unknown_prefix_is_404(api) -> None:
@@ -90,7 +114,7 @@ def test_the_job_submission_path_is_not_exposed(api) -> None:
     `/jobs` · `/jobs/status` 는 오케스트레이터가 컴포넌트에 «직접» 보내는 자리다.
     화면에 여는 것은 지시서(`/jobs/definitions`)뿐이다.
     """
-    prefixes = {prefix for prefix, _f, _t in ROUTES}
+    prefixes = {prefix for prefix, _url, _tag in routes()}
     assert "/jobs" not in prefixes, "작업 제출 경로가 중계 표에 있다"
     assert "/jobs/definitions" in prefixes, "지시서 경로가 없다"
 
@@ -101,7 +125,7 @@ def test_dead_prefixes_are_gone(api) -> None:
     bypass 는 «있는 접두사»를 전부 통과시키므로, 죽은 접두사가 남으면
     그 아래 무엇을 불러도 502 가 된다 — 「아직 없다」가 「뒤가 죽었다」로 보인다.
     """
-    prefixes = {prefix for prefix, _f, _t in ROUTES}
+    prefixes = {prefix for prefix, _url, _tag in routes()}
     for removed in ("/product", "/sources", "/runs", "/datapacks", "/lineage", "/search"):
         assert removed not in prefixes, f"삭제된 개념의 접두사가 남았다: {removed}"
 
@@ -117,18 +141,24 @@ def test_operator_conveniences_stay_out_of_the_contract(api) -> None:
     assert "/" not in schema["paths"] and "/favicon.ico" not in schema["paths"]
 
 
-def test_bypass_paths_are_not_in_the_schema(api) -> None:
-    """**와일드카드를 계약에 싣지 않는다.**
+def test_every_prefix_shows_something_in_the_schema(api) -> None:
+    """**중계하는 것이 계약에 보인다.**
 
-    `/data-connector/{rest}` 가 스키마에 있으면 프론트는 그것을 «부를 수 있는
-    경로»로 읽고 생성된 클라이언트에 함수가 하나 생긴다. 부를 수 없는 함수다.
+    접두사 아래가 통째로 지나가므로 `ardp-app-api` 가 «자기 힘으로» 실을 수 있는
+    것은 와일드카드 한 줄뿐이다. 그 대가(개별 경로가 안 남는다)는 **컴포넌트가
+    내는 openapi 를 접두사 아래 얹어서** 갚았다 (`gateway/spec.py`).
 
-    ⚠️ 대가 — 개별 경로가 계약에 안 남는다. 프론트가 「무엇을 부를 수 있는가」를
-    타입에서 못 읽는다. 갚는 방법은 각 컴포넌트가 «자기» openapi 를 내고
-    그것을 합치는 것이다. 아직 안 했다.
+    그래서 접두사 아래에 보이는 것은 둘 중 하나다 — 컴포넌트가 떠 있으면 진짜
+    경로, 아니면 와일드카드. **어느 쪽인지로 검사하지 않는다.** 그것은 「지금
+    형제가 떠 있는가」에 달렸고, 그것으로 검사하면 개발 PC 와 CI 의 결과가 갈린다.
     """
-    paths = published_paths(api)
-    assert not any("{rest" in p for p in paths), "와일드카드가 계약에 실렸다"
+    published = published_paths(api)
+    declared = routes()
+    assert declared, "중계 표가 비었다 — 빈 집합 위에서 통과하는 검사는 통과가 아니다"
+
+    for prefix, _url, _tag in declared:
+        under = [path for path in published if path.startswith(f"{API_PREFIX}{prefix}/")]
+        assert under, f"중계 경로가 계약에 없다: {prefix}"
 
 
 def test_health_speaks_only_for_the_api(api) -> None:
@@ -147,13 +177,14 @@ def test_the_body_is_forwarded_untouched(api, component) -> None:
     import json
 
     assert json.loads(seen["body"]) == sent, "`ardp-app-api` 가 본문을 손댔다"
-    assert seen["url"].endswith("/data-connector/connections")
+    # 접두사는 게이트웨이 쪽 이름이라 떼고 넘긴다 — 컴포넌트는 자기 경로를 루트에 연다.
+    assert seen["url"].endswith("/connections")
 
 
 def test_path_parameters_survive(api, component) -> None:
     seen = component()
     api.post(f"{API_PREFIX}/data-connector/scan/scan-abc123/cancel")
-    assert seen["url"].endswith("/data-connector/scan/scan-abc123/cancel")
+    assert seen["url"].endswith("/scan/scan-abc123/cancel")
 
 
 def test_the_response_comes_back_untouched(api, component) -> None:
