@@ -2,12 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ConnectionPanel } from "@/components/ardp/connection-panel";
 import { StatusBadge } from "@/components/ardp/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import type { Connection } from "@/lib/api/connections.schema";
+import type { ConnectionRow } from "@/lib/api/connections";
 import {
   applySpec,
   cancelScan,
@@ -20,6 +19,7 @@ import {
 import type { Scan, Spec, SpecFile } from "@/lib/api/jobs.schema";
 import { formatBytes } from "@/lib/format";
 
+import { ConnectionPanel } from "./connection-panel";
 import { FileTable, PAGE_SIZE } from "./file-table";
 
 //: 스캔 상태를 얼마나 자주 묻는가. 화면의 «파일을 스캔하고 있습니다»가 이 간격으로 갱신된다.
@@ -39,7 +39,7 @@ const POLL_MS = 1000;
  * 「이제 이 목록이다」라고 분명히 말해야 한다.
  */
 export function SourceStep() {
-  const [connection, setConnection] = useState<Connection | null>(null);
+  const [connection, setConnection] = useState<ConnectionRow | null>(null);
   const [jobName, setJobName] = useState("");
   const [includeArchives, setIncludeArchives] = useState(false);
 
@@ -92,7 +92,7 @@ export function SourceStep() {
         spec ??
         (await createSpec({
           name: jobName || "이름 없는 Job",
-          connection_id: connection.id,
+          connection_id: connection.connection_id,
           include_archives: includeArchives,
         }));
       setSpec(created);
@@ -149,7 +149,7 @@ export function SourceStep() {
         </CardContent>
       </Card>
 
-      <ConnectionPanel picked={connection?.id} onPick={setConnection} />
+      <ConnectionPanel picked={connection?.connection_id} onPick={setConnection} />
 
       <Card>
         <CardHeader>
@@ -166,7 +166,7 @@ export function SourceStep() {
             압축 파일 포함
           </label>
           {spec ? (
-            <p className="mt-1.5 text-xs text-muted-foreground">
+            <p className="text-muted-foreground mt-1.5 text-xs">
               정의가 만들어진 뒤에는 바꿀 수 없다 — 새 Job 으로 만든다.
             </p>
           ) : null}
@@ -179,7 +179,7 @@ export function SourceStep() {
         </CardHeader>
         <CardContent className="space-y-4">
           {!connection ? (
-            <p className="text-sm text-muted-foreground">먼저 Connection 을 고른다.</p>
+            <p className="text-muted-foreground text-sm">먼저 Connection 을 고른다.</p>
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-3">
@@ -199,12 +199,12 @@ export function SourceStep() {
                   </>
                 ) : null}
                 {scan?.state === "done" ? (
-                  <span className="text-sm text-muted-foreground">
+                  <span className="text-muted-foreground text-sm">
                     {scan.summary.files}개 파일 ({formatBytes(scan.summary.total_bytes)})
                   </span>
                 ) : null}
                 {scan?.state === "failed" ? (
-                  <span role="alert" className="text-sm text-status-error">
+                  <span role="alert" className="text-status-error text-sm">
                     스캔 실패: {scan.error}
                   </span>
                 ) : null}
@@ -212,7 +212,7 @@ export function SourceStep() {
 
               {/* 비어 있는 것과 못 읽는 것은 다르다 — 삼키면 권한 문제가 «폴더가 비었네»로 보인다 */}
               {scan?.summary.unreadable.length ? (
-                <p role="status" className="text-sm text-status-review">
+                <p role="status" className="text-status-review text-sm">
                   읽지 못한 항목 {scan.summary.unreadable.length}건 — {scan.summary.unreadable[0]}
                 </p>
               ) : null}
@@ -243,7 +243,7 @@ export function SourceStep() {
       </Card>
 
       {error ? (
-        <p role="alert" className="text-sm text-status-error">
+        <p role="alert" className="text-status-error text-sm">
           {error}
         </p>
       ) : null}

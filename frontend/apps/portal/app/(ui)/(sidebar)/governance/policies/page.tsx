@@ -1,4 +1,5 @@
 import { ClassificationBadge } from "@/components/ardp/classification-badge";
+import { ListPageContainer } from "@/components/ardp/list-page-container";
 import { StatusBadge } from "@/components/ardp/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -42,8 +43,11 @@ const POLICIES = [
 
 export default function GovernancePoliciesPage() {
   return (
-    <>
-      <h1 className={typography.pageTitle}>데이터 정책</h1>
+    <ListPageContainer
+      title="데이터 정책"
+      description="컴포넌트가 자기 일을 하기 전에 묻는 판정 기준이다. 규칙을 바꾸는 것은 domainAgent 하나뿐이다."
+      path={[{ label: "Governance" }, { label: "데이터 정책" }]}
+    >
       <Card>
         <CardHeader>
           <CardTitle>정책 목록</CardTitle>
@@ -81,6 +85,6 @@ export default function GovernancePoliciesPage() {
           </div>
         </CardContent>
       </Card>
-    </>
+    </ListPageContainer>
   );
 }

@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@9.15.4",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=9.15.4 <10"
+  },
   "scripts": {
     "dev": "dotenv -e ../.env -- pnpm --filter portal dev",
     "build": "pnpm --filter portal build",

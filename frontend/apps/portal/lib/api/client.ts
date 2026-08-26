@@ -1,20 +1,38 @@
 import { createApiClient, type UnknownJsonPaths } from "@ardp/api-client";
 
-const MOCK_PREFIX = "/api/mock/" as const;
+/** 자기 오리진으로 돌릴 접두사. 계약(`openapi.json`)에 아직 없는 경로들이다. */
+const SELF_PREFIXES = ["/api/mock/", "/api/connector/"] as const;
 
-type UncontractedPaths = UnknownJsonPaths<`${typeof MOCK_PREFIX}${string}`>;
+type SelfPrefix = (typeof SELF_PREFIXES)[number];
+type UncontractedPaths = UnknownJsonPaths<`${SelfPrefix}${string}`>;
 
 const BASE = `http://${process.env.NEXT_PUBLIC_API_HOST}:${process.env.NEXT_PUBLIC_API_PORT}`;
 
+/**
+ * 접두사에 따라 목적지를 가른다.
+ *
+ * @remarks
+ * `/api/connector/` 는 Next 의 rewrite 가 커넥터로 넘긴다. 브라우저가 커넥터를 직접
+ * 부르면 교차 출처라 CORS 에 막히므로 같은 오리진으로 받는다.
+ */
 async function routedFetch(request: Request): Promise<Response> {
   const url = new URL(request.url);
-  const isMocking = url.pathname.startsWith(MOCK_PREFIX);
-  if (isMocking) {
-    const SELF = globalThis.window.location.origin;
-    return fetch(new Request(`${SELF}${url.pathname}${url.search}`, request));
-  }
+  const isSelf = SELF_PREFIXES.some((prefix) => url.pathname.startsWith(prefix));
+  if (!isSelf) return fetch(request);
 
-  return fetch(request);
+  const target = `${globalThis.window.location.origin}${url.pathname}${url.search}`;
+  const hasBody = request.method !== "GET" && request.method !== "HEAD";
+
+  // `new Request(target, request)` 로 넘기면 body 가 스트림으로 실려 브라우저가 `duplex`
+  // 를 요구하며 TypeError 를 던진다. GET 은 body 가 없어 통과하고 POST 만 깨진다.
+  // 그래서 body 를 미리 읽어 바이트로 넘긴다.
+  return fetch(target, {
+    method: request.method,
+    headers: request.headers,
+    body: hasBody ? await request.arrayBuffer() : undefined,
+    credentials: request.credentials,
+    cache: request.cache,
+  });
 }
 
 export const apiClient = createApiClient<UncontractedPaths>({
