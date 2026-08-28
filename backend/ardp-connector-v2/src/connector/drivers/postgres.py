@@ -14,9 +14,17 @@ from collections.abc import AsyncIterator
 import asyncpg
 from pydantic import BaseModel, ConfigDict, Field
 
-from connector.drivers.base import Column, ConnectionInfo, ProbeResult, ScannedItem
-from connector.enums import ProbeCode
-from connector.errors import ScanSourceLost, ScanTargetUnreadable
+from connector.drivers.base import Column, ConnectionInfo, ProbeResult, ScannedItem, Session, Sink
+from connector.enums import CollectErrorCode, ProbeCode
+from connector.errors import CollectFailure, ScanSourceLost, ScanTargetUnreadable
+
+#: `pg_class` 에서 «항목»으로 인정하는 관계 종류. `r`(테이블)·`p`(파티션 부모)·
+#: `v`(뷰)·`m`(matview)·`f`(foreign table).
+#:
+#: **목록(`_LIST_TABLES`)과 존재 확인(`_FIND_RELATION`)이 둘 다 이것을 «$n 으로 받는다».**
+#: 두 곳에 따로 적으면 갈리는 순간 스캔이 내놓은 항목을 수집이 거절하고, 그 항목은
+#: 영구히 source_not_found 로 죽는다 — 아무도 왜인지 모른 채.
+_ITEM_RELKINDS = ["r", "p", "v", "m", "f"]
 
 #: **`information_schema.tables` 대신 `pg_class`·`pg_namespace` 를 본다** —
 #: 그 뷰에는 materialized view 가 없다. matview 를 쓰는 DB 를 스캔하면 목록이
@@ -50,7 +58,7 @@ SELECT n.nspname AS table_schema,
 FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = $1
-  AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+  AND c.relkind = ANY($2::text[])
   AND NOT c.relispartition
   AND has_table_privilege(c.oid, 'SELECT')
 ORDER BY c.relname
@@ -64,6 +72,57 @@ _ITEM_TYPE_BY_RELKIND = {
     "m": "materialized_view",
     "f": "foreign_table",
 }
+
+
+#: 「그 관계가 정말 있는가」와 「그 이름을 SQL 에 어떻게 넣는가」에 한 번에 답한다.
+#:
+#: **`information_schema.tables` 를 안 쓰는 이유는 `_LIST_TABLES` 와 같다** — 거기엔
+#: matview 가 없다. 목록은 pg_class 로 만들고 존재 확인만 그 뷰로 하면, 스캔이 내놓은
+#: matview 를 수집이 「테이블을 찾지 못했다」로 영구히 거절한다.
+#:
+#: **`has_table_privilege` 로 «거르지 않는다».** 목록과 다른 점이다. 권한이 없는 것을
+#: 여기서 지워 버리면 「없다」와 「못 읽는다」가 같아진다 — 앞엣것은 경로 오타이고
+#: 뒤엣것은 계정 권한이라 고칠 곳이 다르다. 권한이 없으면 COPY 가
+#: InsufficientPrivilegeError 를 내고 그것이 source_unreadable 로 나간다.
+#:
+#: **`format('%I.%I')` 로 «인용된» 이름을 돌려준다.** 테이블 이름은 값이 아니라
+#: 식별자라 $n 으로 못 넘기고, SQL 문자열에 넣는 수밖에 없다. 그 문자열이 카탈로그가
+#: 스스로 인용해 돌려준 것이면 우리가 만든 것이 아니다.
+_FIND_RELATION = """
+SELECT format('%I.%I', n.nspname, c.relname)
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = $1
+  AND c.relname = $2
+  AND c.relkind = ANY($3::text[])
+"""
+
+
+def collect_error_of(exc: BaseException) -> CollectErrorCode:
+    """예외를 우리 분류로 옮긴다. **유형별 판별은 여기서 끝난다.**
+
+    `ftp.py` 에 같은 이름의 함수가 있지만 «다른» 모듈의 것이다. 판별이 드라이버
+    밖으로 나가면 서비스 층에 유형별 분기가 생긴다.
+    """
+    if isinstance(exc, TimeoutError):
+        return CollectErrorCode.TIMEOUT
+    # ftp.py 와 같은 이유로 errno 28 을 OSError 검사보다 «먼저» 본다.
+    # 순서가 바뀌면 디스크 부족이 UNREACHABLE 로 분류되어 엉뚱한 안내가 나간다.
+    if isinstance(exc, OSError) and exc.errno == 28:
+        return CollectErrorCode.DISK_FULL
+    if isinstance(exc, asyncpg.InsufficientPrivilegeError):
+        # 권한은 다시 해도 없다 — 재시도 대상이 아니다.
+        return CollectErrorCode.SOURCE_UNREADABLE
+    if isinstance(exc, asyncpg.TooManyConnectionsError):
+        # 다른 전송이 끝나면 자리가 난다 — 재시도 대상이다.
+        return CollectErrorCode.SOURCE_BUSY
+    if isinstance(exc, asyncpg.InvalidAuthorizationSpecificationError):
+        # probe 와 «같은» 판단이다. 여기서 UNKNOWN 으로 두면 화면이 detail 을
+        # 그대로 보여주고, 비밀번호가 틀렸다는 것을 사람이 문장에서 읽어야 한다.
+        return CollectErrorCode.AUTH_FAILED
+    if isinstance(exc, OSError):
+        return CollectErrorCode.UNREACHABLE
+    return CollectErrorCode.UNKNOWN
 
 
 #: 스캔 요청이 `source_path` 를 안 주면 이 스키마를 본다.
@@ -282,7 +341,7 @@ class PostgresDriver:
         try:
             # probe 와 같은 이유로 timeout 을 준다 — 안 주면 락 뒤에 걸린 원천에
             # 이 fetch 가 무한정 매달린다.
-            rows = await conn.fetch(_LIST_TABLES, target, timeout=timeout_seconds)
+            rows = await conn.fetch(_LIST_TABLES, target, _ITEM_RELKINDS, timeout=timeout_seconds)
         except (TimeoutError, OSError, asyncpg.PostgresError) as exc:
             # 붙은 «뒤»에 깨지는 것도 결과다 — 여기서는 「목록을 못 만들었다」이므로
             # 실패가 맞다. 다만 «모양»이 있어야 한다.
@@ -301,3 +360,184 @@ class PostgresDriver:
                 modified_at=None,
                 is_archive=False,
             )
+
+    @contextlib.asynccontextmanager
+    async def open_session(
+        self,
+        config: BaseModel,
+        secret: str | None,
+        *,
+        timeout_seconds: int = 10,
+    ) -> AsyncIterator[Session]:
+        """접속 하나를 열어 두고 테이블 여러 개를 내보내게 한다.
+
+        **`timeout_seconds` 는 여기서만 쓴다** — 접속을 세우는 데까지다.
+        전송에 벽시계를 걸지 않는 이유는 `PostgresSession.copy_to` 에 적었다.
+        """
+        assert isinstance(config, PostgresConfig)
+
+        try:
+            conn = await asyncpg.connect(
+                host=config.host,
+                port=config.port,
+                database=config.database,
+                user=config.username,
+                password=secret,
+                # probe·walk 와 같다 — `None` 은 「되면 쓴다」라서 is_ssl=False 인데도
+                # 조용히 SSL 로 붙을 수 있다.
+                ssl="require" if config.is_ssl else "disable",
+                timeout=timeout_seconds,
+            )
+        except Exception as exc:
+            # **넓게 잡는다.** 분류가 안 붙은 예외가 드라이버를 빠져나가면 워커가
+            # 그것을 unknown 으로도 못 적는다. `collect_error_of` 에 UNKNOWN 이
+            # 있으므로 넓게 잡아도 조용해지지 않는다.
+            raise CollectFailure(collect_error_of(exc), str(exc)) from exc
+
+        try:
+            yield PostgresSession(conn, timeout_seconds)
+        finally:
+            # ftp.py 의 `_close_quietly` 와 같다 — 닫기가 실패했다는 사실로
+            # 이미 올라가던 진짜 예외를 덮지 않는다.
+            with contextlib.suppress(Exception):
+                await conn.close(timeout=timeout_seconds)
+
+
+class PostgresSession:
+    """접속 하나. `PostgresDriver.open_session` 이 만들고 테이블을 차례로 내보낸다.
+
+    **받는 쪽이 죽으면 이 세션은 «끝난다».** 그 사정은 `copy_to` 와
+    `_MarkingSink` 에 적었다. 그 뒤의 호출은 이유가 붙은 실패로 거절한다 —
+    끊긴 접속으로 다음 항목을 시도해 「알 수 없는 이유로 죽었다」를 만들지 않는다.
+    """
+
+    def __init__(self, conn: asyncpg.Connection, timeout_seconds: int) -> None:
+        self._conn = conn
+        self._timeout_seconds = timeout_seconds
+        #: 끊은 «이유». None 이면 살아 있다. 이유를 담는 이유 — 다음 항목의
+        #: 실패 메시지에 「무엇 때문에 이 접속이 없어졌나」가 있어야 한다.
+        self._dead: str | None = None
+
+    async def copy_to(self, source_path: str, sink: Sink) -> None:
+        """테이블 하나를 CSV 로 sink 에 밀어 넣는다.
+
+        **테이블 이름을 문자열로 SQL 에 넣어야 하는 유일한 자리다.** 값이 아니라
+        식별자라서 $1 로 넘길 수 없다. 그래서 넣기 전에 카탈로그에서 실제로
+        존재하는 관계인지 확인하고, 카탈로그가 `format('%I.%I')` 로 인용해
+        돌려준 이름만 넣는다.
+
+        **타임아웃을 «조회에는 걸고 전송에는 안 건다».** 카탈로그 조회는 짧은
+        질문이고, 안 걸면 락 뒤에 걸린 원천에서 이 `fetchval` 이 무한정 매달린다 —
+        `walk` 이 같은 종류의 조회에 같은 이유로 거는 것과 같다. 반대로 COPY 는
+        얼마나 걸릴지 알 수 없다. `copy_from_query` 의 `timeout` 은 전송 «전체»의
+        벽시계라서(실측: 2초 설정에서 52MB 를 2.12초에 옮기다 실패), 기본 10초면
+        10초 넘는 테이블이 전부 실패하고 그것이 재시도 대상이라 같은 실패를 세 번
+        반복하고 끝난다. ftplib 은 같은 인자를 소켓 연산 «하나마다» 써서
+        「멈춰 있으면 끊는다」가 되지만 asyncpg 에는 그에 해당하는 인자가 없다.
+        멈춘 전송은 워커의 클레임 만료가 회수한다.
+
+        **`except` 가 카탈로그 조회와 COPY 를 «둘 다» 덮는다.** 전송이 중간에
+        끊어진 뒤의 `asyncpg.InternalClientError` 는 `PostgresError` 도 `OSError`
+        도 아닌 맨 `Exception` 하위다 — 좁게 잡으면 그것이 분류 없이 빠져나간다.
+
+        **받는 쪽이 실패했으면 그것이 원인이다.** asyncpg 가 그 위에 자기 예외를
+        덧씌워 나올 수 있는데, 그것으로 분류하면 디스크 부족이 `unknown` 이 된다.
+        `_MarkingSink` 가 잡아 둔 것을 먼저 본다.
+        """
+        if self._dead is not None:
+            # **끊긴 접속으로 시도하지 않는다.** 재시도 가능한 코드인 이유 —
+            # 이 항목 자체는 아무 문제가 없다. 새 세션에서 그대로 된다.
+            raise CollectFailure(
+                CollectErrorCode.UNREACHABLE,
+                f"이 접속은 앞 항목에서 끊겼다({self._dead}). {source_path} 는 시도하지 않았다",
+            )
+
+        schema, _, table = source_path.partition(".")
+        if not schema or not table or "." in table:
+            raise CollectFailure(
+                CollectErrorCode.SOURCE_NOT_FOUND,
+                f"스키마.테이블 형태가 아니다: {source_path}",
+            )
+
+        marking = _MarkingSink(sink)
+        try:
+            quoted_name = await self._conn.fetchval(
+                _FIND_RELATION, schema, table, _ITEM_RELKINDS, timeout=self._timeout_seconds
+            )
+            if quoted_name is None:
+                raise CollectFailure(
+                    CollectErrorCode.SOURCE_NOT_FOUND,
+                    f"그런 테이블이 없다: {source_path}",
+                )
+            await self._conn.copy_from_query(
+                # 카탈로그가 인용해 돌려준 이름이다 — 우리가 만든 문자열이 아니다.
+                # 이 자리의 «면제 등록»과 사유는 tests/architecture 의
+                # _SQL_SAFE_BY_REVIEW 에 있다. ruff 는 그 등록부를 모른다.
+                f"SELECT * FROM {quoted_name}",  # noqa: S608
+                output=marking,
+                format="csv",
+                header=True,
+            )
+        except CollectFailure:
+            # 이미 분류가 붙었다. 아래로 흘리면 UNKNOWN 으로 덮인다.
+            raise
+        except Exception as exc:
+            if marking.error is not None:
+                self._kill(str(marking.error))
+                raise CollectFailure(
+                    collect_error_of(marking.error), str(marking.error)
+                ) from marking.error
+            raise CollectFailure(collect_error_of(exc), str(exc)) from exc
+
+    def _kill(self, reason: str) -> None:
+        """받는 쪽이 죽은 접속을 «끊는다». 기다리지 않는다.
+
+        `terminate()` 는 소켓을 그 자리에서 끊고 asyncpg 가 걸어 둔 취소 대기
+        (`cancel_waiter`)를 정리한다. 그것을 안 하면 이 접속은 다음 호출에서도
+        `close()` 에서도 영원히 매달린다 — 실측으로 그랬다.
+        """
+        self._dead = reason
+        with contextlib.suppress(Exception):
+            self._conn.terminate()
+
+
+class _MarkingSink:
+    """받는 쪽의 실패를 «표시만» 하고 그대로 올린다.
+
+    **가두지 않는 이유 — 드레인 비용에 상한이 없다.** 예외를 삼키고 남은
+    바이트를 받아 버리면 COPY 는 깨끗이 끝나지만 그 비용이 테이블 크기에
+    정비례한다. 실측(460MB · 200만 행): 삼키면 7.13초에 `write` 23305회,
+    그대로 올리면 0.00초에 1회다. `DISK_FULL` 은 재시도 대상이라(enums.py)
+    같은 항목을 세 번 시도하면 그 비용도 세 번이고, 전송에 벽시계를 안 걸므로
+    그 드레인에도 상한이 없다.
+
+    그래서 **`ftp.py` 와 같은 선택을 한다** — 거기 `_copy_blocking` 은 sink 가
+    죽으면 데이터 소켓을 즉시 닫고 `voidresp` 만 받는다. 남은 것을 받지 않는다.
+    두 드라이버의 실패 비용이 O(1) 로 같아진다.
+
+    **대가는 접속 하나다.** asyncpg 는 sink 예외를 보면 COPY 취소를 «새 접속»으로
+    보내고(`protocol.pyx` 의 `copy_out` → `_request_cancel`) 그 취소가 끝나기를
+    `cancel_waiter` 로 기다리는데 **거기에 타임아웃이 없다.** 실측으로 그 자리에서
+    접속이 영구히 멈췄고 그다음 `fetchval` 도 `close(timeout=10)` 도 같이 멈췄다.
+    그래서 `PostgresSession._kill` 이 그 접속을 `terminate()` 로 끊고, 세션은
+    그 뒤의 항목을 이유와 함께 거절한다. FTP 는 접속을 살려 두고 우리는 못
+    살리는데, 차이는 「제어 채널이 따로 있는가」다 — ftplib 은 데이터 소켓만
+    닫고 제어 채널로 `voidresp` 를 받아 정리하지만, PostgreSQL 의 COPY 는 그
+    접속 «자체»의 상태라 그런 정리 경로가 없다.
+
+    표시가 필요한 이유 — asyncpg 가 sink 의 예외 위에 자기 예외를 덧씌워 낼 수
+    있고, 그것으로 분류하면 디스크 부족이 `unknown` 이 된다.
+    """
+
+    def __init__(self, inner: Sink) -> None:
+        self._inner = inner
+        #: 첫 실패만 기억한다. 뒤엣것은 앞엣것의 결과다.
+        self.error: Exception | None = None
+
+    def write(self, data: bytes) -> object:
+        try:
+            return self._inner.write(data)
+        except Exception as exc:
+            if self.error is None:
+                self.error = exc
+            raise

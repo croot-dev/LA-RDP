@@ -27,6 +27,11 @@ PROMISED_PATHS = {
     "/scans/{scan_id}/cancel",
     "/scans/{scan_id}/rerun",
     "/scans/{scan_id}/items",
+    "/collections",
+    "/collections/status",
+    "/collections/{collection_id}",
+    "/collections/{collection_id}/items",
+    "/collections/{collection_id}/cancel",
 }
 
 

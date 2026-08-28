@@ -6,6 +6,8 @@ code 는 화면이 분기하는 «안정적인 키»다. 사람이 읽을 문장
 
 from __future__ import annotations
 
+from connector.enums import CollectErrorCode
+
 
 class ConnectorError(Exception):
     """이 서비스가 «의도해서» 내는 실패.
@@ -54,6 +56,44 @@ class InvalidQuery(ConnectorError):
     status = 422
 
 
+class InvalidCollectRequest(ConnectorError):
+    """수집 접수·조회의 «목록»이 규격을 벗어났다 — 개수 상한, 빈 목록, output_uri 형식.
+
+    422 가 아니라 400 인 이유 — 이 셋은 pydantic 스키마로는 통과하는 요청이다.
+    스키마가 잡는 것(`invalid_request`)과 «우리 규칙»이 잡는 것을 같은 코드로
+    두면 부르는 쪽이 「본문 모양을 고쳐라」와 「나눠 보내라」를 구분하지 못한다.
+    """
+
+    code = "invalid_collect_request"
+    status = 400
+
+
+class UnknownConnectionRef(ConnectorError):
+    """`job_connection_ref` 로 커넥션을 찾지 못했다.
+
+    위 `InvalidCollectRequest` 와 «다른 코드»인 이유는 고칠 것이 다르기 때문이다.
+    앞엣것은 요청을 나눠 보내면 되고, 이것은 그 커넥션이 사라졌다는 뜻이라
+    부르는 쪽이 job 자체를 다시 봐야 한다.
+
+    404 가 아니라 400 인 이유 — 없는 것은 «경로»가 아니라 본문 안의 값이다
+    (설계문서 0002 8장).
+    """
+
+    code = "unknown_connection_ref"
+    status = 400
+
+
+class StorageNotConfigured(ConnectorError):
+    """오브젝트 스토리지 설정이 없다 — 옮길 곳이 없으므로 «수집만» 못 한다.
+
+    503 인 이유 — 요청은 옳고 우리가 못 받는 상태다. 서비스는 떠 있고 커넥션
+    관리와 스캔은 정상 동작한다 (설계문서 0002 4장).
+    """
+
+    code = "storage_not_configured"
+    status = 503
+
+
 class ScanAlreadyRunning(ConnectorError):
     code = "scan_already_running"
     status = 409
@@ -83,3 +123,16 @@ class ScanSourceLost(ConnectorError):
 
     code = "scan_source_lost"
     status = 502
+
+
+class CollectFailure(Exception):
+    """전송이 실패했다. **왜 실패했는지가 코드로 붙어 있다.**
+
+    스캔은 예외 클래스 이름이 붙은 문자열만 남겨서, 화면이 사유를 알려면
+    그 문자열을 파싱해야 한다. 수집은 처음부터 코드를 갖는다.
+    """
+
+    def __init__(self, code: CollectErrorCode, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message

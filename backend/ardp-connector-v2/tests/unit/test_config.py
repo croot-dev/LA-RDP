@@ -71,3 +71,57 @@ def test_page_size_max_below_default_is_rejected():
     """기본값으로 부른 요청이 상한을 넘겨 실패하는 상태를 막는다."""
     with pytest.raises(ValidationError):
         Settings(**_BASE, page_size_default=50, page_size_max=10)  # type: ignore[arg-type]
+
+
+def test_per_connection_limit_cannot_exceed_the_global_one(monkeypatch):
+    """커넥션당 상한이 전체보다 크면 그 값이 아무 일도 하지 않습니다.
+
+    선언은 됐는데 바꿔도 변화가 없는 설정이 됩니다. 그런 설정은 운영자가
+    자기가 아무것도 안 바꿨다는 것을 모르게 만듭니다.
+    """
+    monkeypatch.setenv("CONNECTOR_PG_DSN", "postgresql://x:y@127.0.0.1:5432/z")
+    monkeypatch.setenv("CONNECTOR_COLLECT_MAX_CONCURRENT_TRANSFERS", "4")
+    monkeypatch.setenv("CONNECTOR_COLLECT_MAX_TRANSFERS_PER_CONNECTION", "8")
+
+    with pytest.raises(ValidationError, match="MAX_TRANSFERS_PER_CONNECTION"):
+        Settings()
+
+
+def test_claim_refresh_must_be_shorter_than_requeue(monkeypatch):
+    """갱신 주기가 회수 시간보다 길면 살아 있는 워커가 회수됩니다.
+
+    그러면 오래 걸리는 파일이 전부 중복 전송됩니다.
+    """
+    monkeypatch.setenv("CONNECTOR_PG_DSN", "postgresql://x:y@127.0.0.1:5432/z")
+    monkeypatch.setenv("CONNECTOR_COLLECT_CLAIM_REFRESH_SECONDS", "600")
+    monkeypatch.setenv("CONNECTOR_COLLECT_REQUEUE_AFTER_MINUTES", "5")
+
+    with pytest.raises(ValidationError, match="CLAIM_REFRESH_SECONDS"):
+        Settings()
+
+
+def test_report_batch_cannot_exceed_query_limit(monkeypatch):
+    """콜백으로 보낸 것을 폴링으로 되물을 수 없는 상황을 막습니다."""
+    monkeypatch.setenv("CONNECTOR_PG_DSN", "postgresql://x:y@127.0.0.1:5432/z")
+    monkeypatch.setenv("CONNECTOR_COLLECT_REPORT_BATCH_SIZE", "1000")
+    monkeypatch.setenv("CONNECTOR_COLLECT_MAX_TICKETS_PER_QUERY", "500")
+
+    with pytest.raises(ValidationError, match="REPORT_BATCH_SIZE"):
+        Settings()
+
+
+def test_collect_defaults_match_the_design(monkeypatch):
+    """기본값이 설계문서 11장과 같은지 봅니다."""
+    monkeypatch.setenv("CONNECTOR_PG_DSN", "postgresql://x:y@127.0.0.1:5432/z")
+
+    s = Settings()
+
+    assert s.collect_max_items_per_request == 1000
+    assert s.collect_max_concurrent_transfers == 8
+    assert s.collect_max_transfers_per_connection == 2
+    assert s.collect_max_retries == 2
+    assert s.collect_retry_delay_seconds == 5
+    assert s.collect_requeue_after_minutes == 5
+    assert s.collect_claim_refresh_seconds == 60
+    assert s.s3_region == "us-east-1"
+    assert s.orchestrator_pg_dsn is None

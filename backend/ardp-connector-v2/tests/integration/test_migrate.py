@@ -19,7 +19,14 @@ async def test_apply_all_creates_every_table(pool: asyncpg.Pool) -> None:
     )
     tables = {row["table_name"] for row in rows}
 
-    assert tables == {"schema_migrations", "connections", "scans", "scan_items"}
+    assert tables == {
+        "schema_migrations",
+        "connections",
+        "scans",
+        "scan_items",
+        "collections",
+        "collection_items",
+    }
 
 
 async def test_apply_all_is_idempotent(pool: asyncpg.Pool) -> None:
@@ -82,19 +89,19 @@ _CREATE_TABLE = re.compile(
 
 def _documented_columns() -> dict[str, set[str]]:
     """설계서가 «적어 둔» 컬럼."""
-    design = (
-        Path(__file__).resolve().parents[2] / "docs" / "design" / "0001-connection-management.md"
-    ).read_text(encoding="utf-8")
+    design_dir = Path(__file__).resolve().parents[2] / "docs" / "design"
 
     found: dict[str, set[str]] = {}
-    for table, body in _CREATE_TABLE.findall(design):
-        names = set()
-        for line in body.splitlines():
-            line = line.strip()
-            if not line or line.startswith("--") or line.startswith("CONSTRAINT"):
-                continue
-            names.add(line.split()[0])
-        found[table] = names
+    for path in sorted(design_dir.glob("*.md")):
+        design = path.read_text(encoding="utf-8")
+        for table, body in _CREATE_TABLE.findall(design):
+            names = set()
+            for line in body.splitlines():
+                line = line.strip()
+                if not line or line.startswith("--") or line.startswith("CONSTRAINT"):
+                    continue
+                names.add(line.split()[0])
+            found[table] = names
     return found
 
 

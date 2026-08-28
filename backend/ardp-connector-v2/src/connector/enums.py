@@ -55,3 +55,56 @@ def status_from_probe(connected: bool, latency_ms: int, warn_latency_ms: int) ->
     if latency_ms > warn_latency_ms:
         return ConnectionStatus.WARNING
     return ConnectionStatus.OK
+
+
+class CollectionStatus(StrEnum):
+    """수집 요청 하나의 상태입니다. 실패한 항목이 있어도 done 입니다."""
+
+    RUNNING = "running"
+    DONE = "done"
+    CANCELLED = "cancelled"
+
+
+class ItemStatus(StrEnum):
+    """파일 하나의 상태입니다. 오케스트레이터에 보고하는 값과 같습니다."""
+
+    QUEUED = "queued"  # 재시도 대기도 여기다
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+#: 더 이상 바뀌지 않는 상태. 보고 대상이자 요청 완료 판정의 근거다.
+TERMINAL_ITEM_STATUS = frozenset({ItemStatus.SUCCEEDED, ItemStatus.FAILED, ItemStatus.CANCELLED})
+
+
+class CollectErrorCode(StrEnum):
+    """수집이 왜 실패했는가. 화면과 오케스트레이터가 분기하는 안정적인 키다.
+
+    ProbeCode 와 나누는 기준이 같다 — 무엇을 고쳐야 하는가. 다만 이름공간이
+    다르다. ProbeCode 는 연결 테스트의 것이고 이것은 전송의 것이다.
+    """
+
+    SOURCE_BUSY = "source_busy"  # 원천이 접속 수를 초과했다
+    UNREACHABLE = "unreachable"
+    TIMEOUT = "timeout"
+    DISK_FULL = "disk_full"  # 임시 파일을 쓸 공간이 없다
+    AUTH_FAILED = "auth_failed"
+    SOURCE_NOT_FOUND = "source_not_found"
+    SOURCE_UNREADABLE = "source_unreadable"
+    STORAGE_FAILED = "storage_failed"
+    CONNECTION_NOT_FOUND = "connection_not_found"
+    UNKNOWN = "unknown"
+
+
+#: 다시 시도해 볼 만한 것. 나머지는 다시 해도 같은 결과다.
+#: 이 집합이 틀리면 영구 오류를 세 번 반복하거나 일시적 오류를 한 번에 포기한다.
+RETRYABLE_ERROR_CODES = frozenset(
+    {
+        CollectErrorCode.SOURCE_BUSY,
+        CollectErrorCode.UNREACHABLE,
+        CollectErrorCode.TIMEOUT,
+        CollectErrorCode.DISK_FULL,
+    }
+)

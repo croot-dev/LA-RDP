@@ -15,14 +15,52 @@ from datetime import UTC, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from connector.drivers.base import Column, ConnectionInfo, ProbeResult, ScannedItem
-from connector.enums import ProbeCode
-from connector.errors import ScanSourceLost, ScanTargetUnreadable
+from connector.drivers.base import Column, ConnectionInfo, ProbeResult, ScannedItem, Session, Sink
+from connector.enums import CollectErrorCode, ProbeCode
+from connector.errors import CollectFailure, ScanSourceLost, ScanTargetUnreadable
 
 #: 압축은 「한 파일」이 아니라 「담긴 것들」이 대상이다. 스캔은 다 담고 표시만 해 둔다.
 ARCHIVE_SUFFIXES = frozenset({"zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "xz", "jar"})
 
+#: 한 번에 읽는 크기. 너무 작으면 왕복이 늘고, 너무 크면 진행 표시가 뜸해진다.
+_CHUNK = 1 << 20  # 1MB
+
 _log = logging.getLogger("connector.driver.ftp")
+
+
+def collect_error_of(exc: BaseException) -> CollectErrorCode:
+    """예외를 우리 분류로 옮긴다. **유형별 판별은 여기서 끝난다.**
+
+    이 판별이 서비스 층으로 나가면 거기 유형별 분기가 생긴다.
+    """
+    if isinstance(exc, TimeoutError):
+        return CollectErrorCode.TIMEOUT
+    # errno 28(디스크 부족)을 ConnectionRefusedError 검사보다 먼저 본다.
+    # 순서가 바뀌면 디스크 부족이 UNREACHABLE 로 분류되어 엉뚱한 안내가 나간다.
+    if isinstance(exc, OSError) and exc.errno == 28:
+        return CollectErrorCode.DISK_FULL
+    if isinstance(exc, ConnectionRefusedError | ConnectionResetError):
+        return CollectErrorCode.UNREACHABLE
+    if isinstance(exc, ftplib.error_temp | ftplib.error_perm):
+        return _of_reply(str(exc))
+    if isinstance(exc, OSError):
+        return CollectErrorCode.UNREACHABLE
+    return CollectErrorCode.UNKNOWN
+
+
+def _of_reply(raw: str) -> CollectErrorCode:
+    """FTP 응답의 앞 세 자리로 나눈다."""
+    reply_code = raw[:3]
+    if reply_code == "421":
+        return CollectErrorCode.SOURCE_BUSY
+    if reply_code == "530":
+        return CollectErrorCode.AUTH_FAILED
+    if reply_code == "550":
+        lowered = raw.lower()
+        if "permission" in lowered or "denied" in lowered:
+            return CollectErrorCode.SOURCE_UNREADABLE
+        return CollectErrorCode.SOURCE_NOT_FOUND
+    return CollectErrorCode.UNKNOWN
 
 
 # 목업의 FTP 폼 그대로다 (spec 16장). 비밀번호는 **여기 없다** — secret 컬럼에
@@ -199,6 +237,93 @@ class FtpDriver:
                     yield _item_of(child, name, facts)
         finally:
             await asyncio.to_thread(_close_quietly, ftp)
+
+    @contextlib.asynccontextmanager
+    async def open_session(
+        self,
+        config: BaseModel,
+        secret: str | None,
+        *,
+        timeout_seconds: int = 10,
+    ) -> AsyncIterator[Session]:
+        """접속 하나를 열어 두고 여러 파일을 읽게 한다.
+
+        probe·walk 와 같은 이유로 ftplib 호출을 to_thread 로 감싼다.
+        """
+        assert isinstance(config, FtpConfig)
+
+        def connect() -> ftplib.FTP:
+            ftp = ftplib.FTP()  # noqa: S321 — 고객이 지정한 원천이다
+            try:
+                ftp.connect(config.host, config.port, timeout=timeout_seconds)
+                ftp.login(config.username, secret or "")
+                ftp.set_pasv(config.is_passive)
+            except ftplib.all_errors:
+                # connect() 는 됐는데 login() 이 실패하면 열린 소켓을 아무도
+                # 안 닫는다 — 여기서 닫고 다시 던진다. probe() 가 `with
+                # ftplib.FTP()`로 이미 피한 것과 같은 문제다.
+                _close_quietly(ftp)
+                raise
+            return ftp
+
+        try:
+            ftp = await asyncio.to_thread(connect)
+        except ftplib.all_errors as exc:
+            raise CollectFailure(collect_error_of(exc), str(exc)) from exc
+
+        try:
+            yield FtpSession(ftp)
+        finally:
+            await asyncio.to_thread(_close_quietly, ftp)
+
+
+class FtpSession:
+    """FTP 접속 하나. `FtpDriver.open_session` 이 만들고, 여러 파일을 순서대로 옮긴다."""
+
+    def __init__(self, ftp: ftplib.FTP) -> None:
+        self._ftp = ftp
+
+    async def copy_to(self, source_path: str, sink: Sink) -> None:
+        """`transfercmd` 로 소켓을 얻어 청크 단위로 읽어 sink 에 쓴다.
+
+        `recv` 와 `sink.write` 는 둘 다 blocking 이라 스레드 하나 안에서
+        끝낸다 — 청크마다 스레드를 오가면 왕복이 청크 수만큼 늘어난다.
+        **다 쓴 뒤(또는 중간에 실패해도) `voidresp` 로 전송 종료 응답을
+        받아야 한다** — 안 받으면 서버가 보낸 226/426 응답이 소켓에 그대로
+        남아, 같은 접속에서 다음 파일을 요청할 때 그 응답이 먼저 걸려 나와
+        명령이 어긋난다. `sink.write` 가 디스크 부족으로 `OSError(errno=28)`
+        를 내면 `collect_error_of` 가 그것을 일시적 오류(`DISK_FULL`)로
+        분류하고, 워커가 같은 세션으로 다음 항목을 시도할 수 있다 — 그래서
+        실패한 전송 뒤에도 세션을 다음 명령이 걸리지 않는 상태로 남긴다.
+        """
+        try:
+            await asyncio.to_thread(self._copy_blocking, source_path, sink)
+        except Exception as exc:  # noqa: BLE001 — sink.write 가 ftplib 예외가 아닌 것도 낼 수 있다
+            raise CollectFailure(collect_error_of(exc), str(exc)) from exc
+
+    def _copy_blocking(self, source_path: str, sink: Sink) -> None:
+        """스레드에서 도는 부분. `recv` 도 `sink.write` 도 여기서 끝난다.
+
+        **중간에 실패해도 `voidresp` 는 소켓을 닫은 뒤 꼭 한 번 부른다** —
+        안 부르면 서버가 남긴 226/426 응답이 제어 채널에 그대로 남아 다음
+        명령의 응답으로 잘못 읽힌다. `voidresp` 자신이 실패해도 원래
+        예외를 덮지 않고 그대로 올린다 — 원인은 그 예외이지 제어 채널
+        응답이 아니다.
+        """
+        sock = self._ftp.transfercmd(f"RETR {source_path}")
+        try:
+            while True:
+                chunk = sock.recv(_CHUNK)
+                if not chunk:
+                    break
+                sink.write(chunk)
+        except Exception:
+            sock.close()
+            with contextlib.suppress(Exception):
+                self._ftp.voidresp()
+            raise
+        sock.close()
+        self._ftp.voidresp()
 
 
 def _list_dir(ftp: ftplib.FTP, path: str, *, is_root: bool) -> list[tuple[str, dict[str, str]]]:
