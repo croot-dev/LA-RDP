@@ -671,12 +671,12 @@ def test_unknown_values_are_not_filled_in(field: str):
 #: `s3_endpoint` · `s3_access_key` · `s3_secret_key` · `s3_region` 은 여기 없다.
 #: 이름에 숫자(`s3`)가 있어 예전 정규식(`[a-z_]+`)은 이 넷을 «선언」으로도 못
 #: 잡았다 — Task 4 가 `[a-z0-9_]+` 로 넓히고 `storage.py` 에서 실제로 배선했다.
-PENDING_SETTINGS: dict[str, str] = {
-    "orchestrator_pg_dsn": (
-        "이번 마일스톤에서는 배선하지 않는다 — 설계문서 0002 13장, "
-        "오케스트레이터 job 테이블이 확정된 뒤 조회 경로를 바꾼다"
-    ),
-}
+#: **지금은 비어 있다.** 마지막까지 남아 있던 `orchestrator_pg_dsn` 은 Task 11 의
+#: `doctor` 가 읽는다 — 값이 있으면 실제로 붙어 보고, 비어 있으면 「미설정」으로
+#: 표시한다. 커넥션 조회 경로를 바꾸는 «배선»은 여전히 안 했지만(설계문서 0002
+#: 13장), 이 검사가 묻는 것은 「바꾸면 무슨 일이 나는가」이고 이제 doctor 의 한
+#: 줄이 바뀐다. 조회 경로를 옮기는 것은 오케스트레이터 설계가 나온 뒤다.
+PENDING_SETTINGS: dict[str, str] = {}
 
 
 def test_no_setting_is_declared_and_then_ignored():

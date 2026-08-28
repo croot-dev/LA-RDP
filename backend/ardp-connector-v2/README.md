@@ -1,7 +1,15 @@
 # ardp-connector-v2
 
-데이터 원천(FTP · PostgreSQL)에 접속해 **그 안에 무엇이 있는지 목록을 만들어 주는 서비스**입니다.
-파일이나 테이블의 내용을 옮기지는 않고, 이름 · 경로 · 크기 · 수정일 같은 목록 정보만 수집합니다.
+데이터 원천(FTP · PostgreSQL)에 접속해 **그 안에 무엇이 있는지 목록을 만들고, 고른 것을
+오브젝트 스토리지로 옮겨 주는 서비스**입니다.
+
+| 하는 일 | 무엇을 하나 | 필요한 설정 |
+|---|---|---|
+| 스캔 | 이름 · 경로 · 크기 · 수정일 같은 목록 정보만 모읍니다 | `CONNECTOR_PG_DSN` |
+| 수집 | 파일이나 테이블의 내용을 실제로 옮깁니다 | 위에 더해 오브젝트 스토리지 네 개 |
+
+**오브젝트 스토리지를 설정하지 않아도 서비스는 뜹니다.** 그때는 `/collections` 만 503 을
+반환하고 커넥션 관리와 스캔은 그대로 동작합니다.
 
 > **이 폴더는 루트 uv 워크스페이스의 멤버가 아닙니다.**
 > `backend/` 안에 있지만 루트 `pyproject.toml` 의 `[tool.uv.workspace] exclude` 에 등록되어
@@ -62,8 +70,9 @@ Copy-Item .env.example .env
 cp .env.example .env
 ```
 
-그다음 **어떤 DB 를 볼 것인지 한 줄만 정하면 됩니다.** 나머지 14개 설정은 기본값으로 돕니다.
-각 설정이 무엇인지는 [`.env.example`](.env.example) 에 항목마다 적어 두었습니다.
+설정은 33개이고 **반드시 채워야 하는 것은 다섯 개**입니다. `CONNECTOR_PG_DSN` 하나와
+오브젝트 스토리지 네 개이며, 나머지 28개는 기본값으로 돕니다. 각 설정이 무엇인지는
+[`.env.example`](.env.example) 에 항목마다 적어 두었습니다.
 
 #### 개발서버 DB 를 볼 때 (권장)
 
@@ -84,6 +93,35 @@ docker compose up -d postgres
 `.env.example` 의 기본값이 이 컨테이너를 가리키고 있어서 `.env` 를 고칠 것이 없습니다.
 포트는 **55433** 입니다. 5432 · 5433 · 15432 는 이 PC 의 다른 Postgres 가 쓰고 있어서 피했습니다.
 
+#### 수집까지 쓸 때 (오브젝트 스토리지)
+
+수집한 파일이 놓일 곳입니다. 개발서버에 SeaweedFS 가 떠 있습니다.
+
+```ini
+# .env
+CONNECTOR_S3_ENDPOINT=http://10.240.1.10:8333
+CONNECTOR_S3_ACCESS_KEY=ardp
+CONNECTOR_S3_SECRET_KEY=ardp-secret
+CONNECTOR_S3_REGION=us-east-1
+```
+
+**버킷 이름은 설정에 없습니다.** 수집 요청이 주는 `output_uri` 가 `s3://버킷/키` 형태라
+그 안에 이미 들어 있습니다. 설정에 또 두면 둘이 어긋났을 때 어느 쪽이 이기는지 실행해
+봐야 알게 됩니다.
+
+##### 임시 디스크가 얼마나 필요한가
+
+전송 중인 파일은 로컬 임시 파일을 거쳐 스토리지로 올라갑니다. 그래서 필요한 공간은
+이렇게 계산합니다.
+
+```
+필요한 임시 디스크 = CONNECTOR_COLLECT_MAX_CONCURRENT_TRANSFERS × 가장 큰 파일 크기
+```
+
+기본값이 8이므로 원천에 1GB 짜리 파일이 있으면 최악의 경우 8GB 가 필요합니다. 놓이는
+곳은 `CONNECTOR_COLLECT_TEMP_DIR` 이고, 비우면 시스템 임시 디렉터리를 씁니다.
+`python -m connector doctor` 가 그 경로에 쓸 수 있는지와 남은 공간을 알려 줍니다.
+
 ### 3. 스키마를 적용합니다
 
 ```bash
@@ -99,6 +137,46 @@ uv run python -m connector migrate
 이미 적용되어 있으면 `이미 최신입니다. 적용할 마이그레이션이 없습니다.` 가 나옵니다.
 **두 번 돌려도 안전합니다.** 적용한 마이그레이션 이름을 `schema_migrations` 테이블에
 기록해 두고 안 한 것만 실행합니다.
+
+### 4. 제대로 섰는지 확인합니다
+
+```bash
+uv run python -m connector doctor
+```
+
+```
+ardp-connector-v2 doctor
+  [정상] 설정 — 이 폴더의 .env — 포트 8110, 로그 INFO
+  [정상] 데이터베이스 — 10.240.1.10:5500/ardp
+  [미설정] 오브젝트 스토리지 — 수집 API 가 503 을 냅니다. 커넥션 관리와 스캔은 그대로입니다
+  [미설정] 오케스트레이터 DB — 커넥터의 connections 를 읽습니다 (설계문서 0002 13장)
+  [정상] 임시 디렉터리 — /tmp (시스템 임시 디렉터리) — 남은 공간 114.9GB, 동시 전송 8개 × 가장 큰 파일 크기가 필요하다
+```
+
+의존하는 것에 **하나씩** 닿아 보고 항목마다 한 줄을 찍습니다. 한 줄로 뭉쳐서
+`연결 실패` 라고만 하면 다섯 중 무엇이 문제인지 알 수 없어 설정을 여러 번 고치게 됩니다.
+
+**미설정은 실패가 아닙니다.** 그 기능만 안 돌 뿐이고 종료 코드는 0 입니다. 형제
+컴포넌트가 하나도 없어도 혼자 뜬다는 것이 이 저장소의 전제입니다. 실제로 닿아야 하는데
+못 닿은 항목이 있을 때만 `[실패]` 와 함께 종료 코드 1 이 됩니다.
+
+대표 동작을 한 번 보고 싶으면 `demo` 를 씁니다. 우리 DB 를 원천으로 삼아 연결 테스트,
+목록 조회, 수집 한 건까지 실제로 돌려 보여 줍니다. 밖에서 준비할 것이 없습니다.
+
+```bash
+uv run python -m connector demo
+```
+
+```
+3) 수집 한 건
+  옮겼다  s3://ardp/demo/ardp.schema_migrations.csv
+          378바이트 · sha256:b74fb73cd7b4771f4685381e60798822bd28cea5ae8b31e834c048865b92db53
+```
+
+오브젝트 스토리지가 설정되어 있지 않으면 마지막 단계를 건너뛰고 그 이유를 한 줄로
+알려 줍니다. 옮기는 대상은 `ardp.schema_migrations` 로 고정되어 있습니다.
+`ardp.connections` 에는 고객 자격증명이 들어 있어서 demo 가 그것을 스토리지로 내보내면
+안 됩니다.
 
 ---
 
@@ -144,6 +222,8 @@ Swagger UI 에서 순서대로 눌러 보면 됩니다.
 | 4 | `POST /scans` | 스캔을 요청합니다. 즉시 응답하고 수집은 백그라운드에서 돕니다 |
 | 5 | `GET /scans/{scan_id}` | 진행 상태를 조회합니다 |
 | 6 | `GET /scans/{scan_id}/items` | 수집된 항목 목록을 봅니다 |
+| 7 | `POST /collections` | 고른 파일을 옮겨 달라고 요청합니다. 파일마다 티켓이 발행됩니다 |
+| 8 | `POST /collections/status` | 티켓 번호로 진행 상태를 묻습니다. 접수할 때 `callback_url` 을 주면 결과를 보내 줍니다 |
 
 PostgreSQL 커넥션에는 **스키마를 넣지 않습니다.** 어느 스키마를 볼지는 스캔을 요청할 때
 `source_path` 로 정하고, 생략하면 `public` 을 봅니다. FTP 는 `source_path` 를 생략하면
@@ -199,6 +279,8 @@ Make 가 있으면 아래 두 열이 같은 일을 합니다. Windows 에서 Mak
 | 로컬 DB 기동 | `make up` | `docker compose up -d postgres` |
 | 로컬 DB 정지 | `make down` | `docker compose down` |
 | 스키마 적용 | `make migrate` | `uv run python -m connector migrate` |
+| 의존물 점검 | `make doctor` | `uv run python -m connector doctor` |
+| 대표 동작 시연 | `make demo` | `uv run python -m connector demo` |
 | 서비스 실행 | `make run` | `uv run python -m connector serve` |
 | 테스트 | `make test` | `uv run --extra dev pytest -v` |
 | 린트 | `make lint` | `uv run --extra dev ruff check .` |
@@ -234,6 +316,10 @@ docker run --rm --env-file .env -p 8110:8110 ardp-connector-v2
 | 테스트가 `RuntimeError` 로 시작도 안 합니다 | 테스트 DSN 이 로컬이 아닙니다 | `.env.test` 의 주소를 로컬로 되돌립니다. 그 검사가 개발서버 데이터를 지키고 있습니다 |
 | 스캔이 `failed` 로 끝납니다 | 원천이 끊겼거나 항목이 상한을 넘었습니다 | `GET /scans/{scan_id}` 의 `error` 를 봅니다. **상한을 넘으면 조용히 자르지 않고 실패합니다** |
 | 스캔이 `interrupted` 입니다 | 수집 도중 프로세스가 재시작됐습니다 | `POST /scans/{scan_id}/rerun` 으로 다시 실행합니다 |
+| `POST /collections` 가 503 입니다 | 오브젝트 스토리지 설정이 비어 있습니다 | `.env` 에 `CONNECTOR_S3_*` 네 개를 채우고 `doctor` 로 확인합니다. **접수를 막는 것이 맞습니다** — 옮길 곳이 없는데 받아 두면 전부 실패로 기록됩니다 |
+| 접수는 됐는데 아무것도 안 옮겨집니다 | 서비스가 뜰 때 스토리지가 비어 있어서 전송 워커를 안 띄웠습니다 | 설정을 채우고 서비스를 다시 띄웁니다. 로그에 그 사실이 경고로 남아 있습니다 |
+| 항목이 `unknown` 으로 실패합니다 | 임시 디렉터리에 못 씁니다 | `doctor` 의 임시 디렉터리 줄을 봅니다. **`unknown` 은 재시도 대상이 아니라서** 이 실수 하나로 많은 항목이 한 번에 죽습니다 |
+| 항목이 `disk_full` 로 실패합니다 | 임시 디스크가 모자랍니다 | 동시 전송 수 × 가장 큰 파일 크기만큼 필요합니다. `CONNECTOR_COLLECT_MAX_CONCURRENT_TRANSFERS` 를 낮추거나 `CONNECTOR_COLLECT_TEMP_DIR` 을 여유 있는 디스크로 옮깁니다 |
 | 한국어 로그가 깨집니다 | Windows 콘솔이 cp949 입니다 | 서비스는 UTF-8 로 다시 설정하므로 대부분 괜찮습니다. `curl` 출력이 깨지면 `chcp 65001` 을 실행합니다 |
 
 ---
@@ -243,8 +329,9 @@ docker run --rm --env-file .env -p 8110:8110 ardp-connector-v2
 | 알고 싶은 것 | 어디 |
 |---|---|
 | **지금 어디까지 됐나 · 무엇이 정해졌나** | [`docs/STATUS.md`](docs/STATUS.md) |
-| 왜 그렇게 정했나 | [`docs/design/0001-connection-management.md`](docs/design/0001-connection-management.md) |
+| 왜 그렇게 정했나 (커넥션 · 스캔) | [`docs/design/0001-connection-management.md`](docs/design/0001-connection-management.md) |
+| 왜 그렇게 정했나 (수집) | [`docs/design/0002-collection.md`](docs/design/0002-collection.md) |
 | 남이 나를 부르는 법 | [`docs/contract/api.md`](docs/contract/api.md) |
 | 실행 중인 서비스의 API 문서 | <http://localhost:8110/docs> |
-| 무엇을 어떤 순서로 만들었나 | [`docs/plan/0001-connection-and-scan.md`](docs/plan/0001-connection-and-scan.md) |
+| 무엇을 어떤 순서로 만들었나 | [`docs/plan/0001-connection-and-scan.md`](docs/plan/0001-connection-and-scan.md) · [`docs/plan/0002-collection.md`](docs/plan/0002-collection.md) |
 | 여기를 고치기 전에 읽을 규칙 | [`CLAUDE.md`](CLAUDE.md) |
