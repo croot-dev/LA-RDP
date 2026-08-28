@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from connector.enums import ConnectionStatus, ScanStatus
+from connector.enums import CollectionStatus, ConnectionStatus, ItemStatus, ScanStatus
 
 
 @dataclass(frozen=True)
@@ -72,3 +72,56 @@ class Page:
     def total_pages(self) -> int:
         """0 페이지짜리 화면은 없다 — 빈 목록도 1페이지다."""
         return max(1, math.ceil(self.total / self.size))
+
+
+@dataclass(frozen=True, slots=True)
+class NewItem:
+    """접수할 때 받는 파일 하나. 아직 티켓이 없다."""
+
+    file_ref: str
+    source_path: str
+    output_uri: str
+
+
+@dataclass(frozen=True, slots=True)
+class Collection:
+    collection_id: int
+    job_connection_ref: str
+    source_path: str
+    callback_url: str | None
+    status: CollectionStatus
+    item_count: int
+    succeeded_count: int
+    failed_count: int
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class CollectionItem:
+    """워커가 집어 온 항목. 옮기는 데 필요한 것만 담는다."""
+
+    ticket_id: int
+    collection_id: int
+    file_ref: str
+    source_path: str
+    output_uri: str
+    retry_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class ItemReport:
+    """밖으로 나가는 결과 하나. 콜백과 폴링이 같은 것을 쓴다.
+
+    size_bytes 와 source_hash 가 None 인 것은 아직 안 옮겼다는 뜻이다.
+    0 으로 채우면 0 바이트 파일과 구분되지 않는다.
+    """
+
+    ticket_id: int
+    file_ref: str
+    state: ItemStatus
+    output_uri: str | None
+    size_bytes: int | None
+    source_hash: str | None
+    error_code: str | None
+    error: str | None

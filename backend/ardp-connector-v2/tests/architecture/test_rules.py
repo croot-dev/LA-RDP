@@ -623,8 +623,31 @@ def test_unknown_values_are_not_filled_in(field: str):
 
 
 # ── 선언만 되고 «아무도 안 읽는» 설정 ─────────────────────────────────
-#: 이제 비어 있다 — 선언된 설정이 전부 실제로 읽힌다는 증거다.
-PENDING_SETTINGS: dict[str, str] = {}
+#: Task 2 가 수집 설정 18개를 미리 선언했다. 배선은 각 담당 Task 가 한다.
+#: 배선이 끝나는 순간 목록에서 지운다 — 안 지우면 `==` 비교가 빨개진다.
+#:
+#: `s3_endpoint` · `s3_access_key` · `s3_secret_key` · `s3_region` 은 여기 없다.
+#: 이름에 숫자(`s3`)가 있어 예전 정규식(`[a-z_]+`)은 이 넷을 «선언」으로도 못
+#: 잡았다 — Task 4 가 `[a-z0-9_]+` 로 넓히고 `storage.py` 에서 실제로 배선했다.
+PENDING_SETTINGS: dict[str, str] = {
+    "collect_max_items_per_request": "Task 10 (수집 API) 이 배선한다",
+    "collect_max_concurrent_transfers": "Task 8 (워커와 디스패처) 가 배선한다",
+    "collect_max_transfers_per_connection": "Task 8 이 배선한다",
+    "collect_max_retries": "Task 8 이 배선한다",
+    "collect_retry_delay_seconds": "Task 8 이 배선한다",
+    "collect_queue_poll_seconds": "Task 8 이 배선한다",
+    "collect_claim_refresh_seconds": "Task 8 이 배선한다",
+    "collect_requeue_after_minutes": "Task 8 이 배선한다",
+    "collect_temp_dir": "Task 8 이 배선한다",
+    "collect_report_interval_seconds": "Task 9 (완료 보고) 가 배선한다",
+    "collect_report_batch_size": "Task 9 가 배선한다",
+    "collect_max_tickets_per_query": "Task 10 이 배선한다",
+    "collect_shutdown_grace_seconds": "Task 8 이 배선한다",
+    "orchestrator_pg_dsn": (
+        "이번 마일스톤에서는 배선하지 않는다 — 설계문서 0002 13장, "
+        "오케스트레이터 job 테이블이 확정된 뒤 조회 경로를 바꾼다"
+    ),
+}
 
 
 def test_no_setting_is_declared_and_then_ignored():
@@ -637,7 +660,7 @@ def test_no_setting_is_declared_and_then_ignored():
     `<=` 였다면 조용히 낡는다.
     """
     config_source = read(SRC / "config.py")
-    declared = set(re.findall(r"^    ([a-z_]+):", config_source, re.MULTILINE))
+    declared = set(re.findall(r"^    ([a-z0-9_]+):", config_source, re.MULTILINE))
     assert declared, "설정이 하나도 없다"
 
     elsewhere = "".join(
@@ -753,16 +776,21 @@ def test_the_design_document_has_a_ddl_block():
     통째로 사라져도 아무 소리가 안 납니다.** 비교할 대상이 없으면 대조 검사는 할 일이
     없어질 뿐 실패하지 않기 때문입니다. 그 구멍을 여기서 막습니다.
     """
-    design = (
-        Path(__file__).resolve().parents[2] / "docs" / "design" / "0001-connection-management.md"
-    ).read_text(encoding="utf-8")
-
-    tables = re.findall(r"CREATE TABLE (?:IF NOT EXISTS )?ardp\.(\w+)", design)
+    design_dir = Path(__file__).resolve().parents[2] / "docs" / "design"
+    tables: list[str] = []
+    for path in sorted(design_dir.glob("*.md")):
+        tables += re.findall(
+            r"CREATE TABLE (?:IF NOT EXISTS )?ardp\.(\w+)", path.read_text(encoding="utf-8")
+        )
 
     assert tables, "설계서에 DDL 블록이 없다 — 통합 테스트가 대조할 대상을 잃는다"
-    assert set(tables) >= {"connections", "scans", "scan_items"}, (
-        f"설계서 DDL 에 핵심 테이블이 빠졌다: {sorted(tables)}"
-    )
+    assert set(tables) >= {
+        "connections",
+        "scans",
+        "scan_items",
+        "collections",
+        "collection_items",
+    }, f"설계서 DDL 에 핵심 테이블이 빠졌다: {sorted(tables)}"
 
 
 # ── 문체: 읽는 사람은 한국 개발자다 ──────────────────────────────────

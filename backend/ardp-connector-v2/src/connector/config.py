@@ -46,6 +46,60 @@ class Settings(BaseSettings):
     #: 다음 기동 때 mark_orphans_interrupted 가 interrupted 로 회수한다.
     scan_shutdown_grace_seconds: int = Field(default=10, ge=1)
 
+    # ── 수집 ────────────────────────────────────────────────────────
+    #: 한 요청에 받는 파일 수 상한. 넘으면 400 이고 조용히 자르지 않는다.
+    #: 1000 인 근거는 본문이 300KB 내외가 되어 일반 요청과 다르지 않은 크기다.
+    collect_max_items_per_request: int = Field(default=1000, ge=1)
+
+    #: 프로세스 전체의 동시 전송 수. 우리 프로세스를 보호하는 값이다.
+    collect_max_concurrent_transfers: int = Field(default=8, ge=1)
+
+    #: 원천 하나에 대한 동시 전송 수. 고객 원천을 보호하는 값이다.
+    #: 전역만 있으면 10만 건이 한 FTP 로 몰린다.
+    collect_max_transfers_per_connection: int = Field(default=2, ge=1)
+
+    #: 일시적 오류를 몇 «번 더» 시도할지. 2 면 최초 포함 총 3회다.
+    collect_max_retries: int = Field(default=2, ge=0)
+
+    #: 첫 재시도까지의 대기. 이후 3배씩 늘어난다.
+    collect_retry_delay_seconds: int = Field(default=5, ge=1)
+
+    #: 디스패처가 큐를 확인하는 주기.
+    collect_queue_poll_seconds: int = Field(default=1, ge=1)
+
+    #: 진행 중인 항목의 claimed_at 을 갱신하는 주기.
+    collect_claim_refresh_seconds: int = Field(default=60, ge=1)
+
+    #: 갱신이 이 시간 동안 없으면 대기로 되돌린다. 워커가 죽었다는 뜻이다.
+    collect_requeue_after_minutes: int = Field(default=5, ge=1)
+
+    #: 전송 중인 파일이 잠시 놓이는 곳. 비우면 시스템 임시 디렉터리를 쓴다.
+    collect_temp_dir: str = ""
+
+    #: 콜백 보고 주기.
+    collect_report_interval_seconds: int = Field(default=5, ge=1)
+
+    #: 한 번에 보고하는 항목 수. 파일마다 보내면 10만 건에 10만 요청이다.
+    collect_report_batch_size: int = Field(default=200, ge=1)
+
+    #: 상태 조회 한 번에 물을 수 있는 티켓 수.
+    collect_max_tickets_per_query: int = Field(default=500, ge=1)
+
+    #: 종료 신호를 받은 뒤 진행 중인 전송을 기다리는 시간.
+    collect_shutdown_grace_seconds: int = Field(default=30, ge=1)
+
+    # ── 오브젝트 스토리지 ───────────────────────────────────────────
+    #: 비우면 수집 API 가 503 을 낸다. 서비스는 뜨고 스캔은 동작한다.
+    s3_endpoint: str = ""
+    s3_access_key: str = ""
+    s3_secret_key: str = ""
+    s3_region: str = "us-east-1"
+
+    # ── 오케스트레이터 DB ───────────────────────────────────────────
+    #: 커넥션 정보를 조회할 곳. 이번 마일스톤에서는 비워 두고 우리 테이블을
+    #: 읽는다 (설계문서 0002 13장). 비어 있어도 서비스는 뜬다.
+    orchestrator_pg_dsn: str | None = None
+
     #: 0 이면 `math.ceil(total / 0)` 이 되어 모든 목록 요청이 500 이 된다.
     page_size_default: int = Field(default=10, ge=1)
     page_size_max: int = Field(default=200, ge=1)
@@ -68,6 +122,24 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"page_size_max({self.page_size_max}) 는 page_size_default"
                 f"({self.page_size_default}) 보다 작을 수 없다"
+            )
+        if self.collect_max_transfers_per_connection > self.collect_max_concurrent_transfers:
+            raise ValueError(
+                f"MAX_TRANSFERS_PER_CONNECTION({self.collect_max_transfers_per_connection}) 은 "
+                f"MAX_CONCURRENT_TRANSFERS({self.collect_max_concurrent_transfers}) 보다 "
+                "클 수 없다 — 크면 그 값이 아무 일도 하지 않는다"
+            )
+        if self.collect_claim_refresh_seconds >= self.collect_requeue_after_minutes * 60:
+            raise ValueError(
+                f"CLAIM_REFRESH_SECONDS({self.collect_claim_refresh_seconds}) 는 "
+                f"REQUEUE_AFTER_MINUTES({self.collect_requeue_after_minutes}분) 보다 "
+                "짧아야 한다 — 아니면 살아 있는 워커가 회수된다"
+            )
+        if self.collect_report_batch_size > self.collect_max_tickets_per_query:
+            raise ValueError(
+                f"REPORT_BATCH_SIZE({self.collect_report_batch_size}) 는 "
+                f"MAX_TICKETS_PER_QUERY({self.collect_max_tickets_per_query}) 보다 "
+                "클 수 없다 — 보낸 것을 되물을 수 없게 된다"
             )
         return self
 
