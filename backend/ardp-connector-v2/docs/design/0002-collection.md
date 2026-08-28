@@ -362,29 +362,62 @@ class Driver(Protocol):
     def open_session(self, config, secret, *, timeout_seconds) -> AsyncContextManager[Session]: ...
 
 
-class Session(Protocol):
-    """접속 하나입니다. 열려 있는 동안 항목 여러 개를 읽습니다."""
+class Sink(Protocol):
+    """바이트를 받는 곳입니다. 파일 객체가 그대로 맞습니다."""
 
-    def read(self, source_path: str) -> AsyncIterator[bytes]: ...
+    def write(self, data: bytes) -> object: ...
+
+
+class Session(Protocol):
+    """접속 하나입니다. 열려 있는 동안 항목 여러 개를 옮깁니다."""
+
+    async def copy_to(self, source_path: str, sink: Sink) -> None: ...
 ```
 
-| 유형 | 세션의 실체 | `read()` 가 하는 일 |
+| 유형 | 세션의 실체 | `copy_to()` 가 하는 일 |
 |---|---|---|
-| FTP | `ftplib.FTP` 객체 | `RETR` 로 파일을 읽습니다 |
-| PostgreSQL | `asyncpg.Connection` | `COPY (SELECT * FROM 스키마.테이블) TO STDOUT WITH CSV HEADER` 를 스트리밍합니다 |
+| FTP | `ftplib.FTP` 객체 | `RETR` 로 소켓을 열고 받은 청크마다 `sink.write` 를 부릅니다 |
+| PostgreSQL | `asyncpg.Connection` | `copy_from_query(..., output=sink)` 한 줄입니다 |
 
 **드라이버는 바이트만 내놓고 오브젝트 스토리지를 모릅니다.** 드라이버가 스토리지를
-알면 유형이 늘어날 때마다 업로드 코드가 복제됩니다.
+알면 유형이 늘어날 때마다 업로드 코드가 복제됩니다. `Sink` 는 `write` 하나만
+요구하므로 스토리지가 아니라 임시 파일입니다.
+
+#### 왜 끌어오지 않고 밀어내는가
+
+처음에는 `read(source_path) -> AsyncIterator[bytes]` 로 정했습니다. FTP 의
+`recv` 루프가 그 모양이라 자연스러웠는데, PostgreSQL 이 거기 맞지 않습니다.
+`asyncpg` 의 `copy_from_query` 는 `output=` 으로 **밀어내는** API 이고, 그것을
+반복자로 뒤집으려면 큐 하나와 생산자 태스크 하나, 그 태스크에서 난 예외를
+소비자로 옮기는 배관, 소비자가 일찍 끊었을 때의 태스크 정리가 전부 필요합니다.
+실제로 구현했더니 `CancelledError` 로 인한 데드락과 읽기 중단 뒤 세션이 죽는
+문제가 그 이음매에서 나왔습니다.
+
+밀어내는 계약에서는 그 넷이 전부 없어집니다. 반복자가 없으니 중간에 끊을 자리도
+없고, 예외는 그냥 위로 올라갑니다. FTP 쪽은 손해가 없습니다 — 스레드 안 `recv`
+루프가 `yield` 대신 `sink.write` 를 부르면 되고, 스레드에서 읽은 것을 이벤트
+루프로 넘기던 배관이 오히려 사라집니다.
+
+**대신 포기하는 것은 「받는 쪽이 흐름을 조절한다」입니다.** 지금은 받는 쪽이
+임시 파일 하나뿐이라 조절할 것이 없습니다. 원천이 스토리지로 직접 흘러가는
+구조로 바꾸게 되면 그때 다시 봐야 합니다.
 
 ### 바이트가 가는 길
 
 임시 파일을 거칩니다.
 
 ```
-원천 -> 로컬 임시 파일    읽으면서 해시를 계산합니다
+원천 -> 로컬 임시 파일    받으면서 해시를 계산합니다
 임시 파일 -> 스토리지     boto3 의 upload_fileobj 가 멀티파트를 자동으로 처리합니다
 임시 파일 삭제           성공하든 실패하든 지웁니다
 ```
+
+해시는 임시 파일을 **감싸는 sink** 가 계산합니다. `write` 가 불릴 때마다 파일에
+쓰고 같은 바이트를 해시에 넣습니다. 올린 뒤 다시 읽어서 계산하면, 그 사이에
+원천이 바뀐 경우 해시가 올린 것이 아니라 그다음 것을 가리킵니다. 계보의 뿌리가
+되는 값이라 원본을 손에 쥔 이 순간에만 정직하게 계산할 수 있습니다.
+기존 `ardp-connector` 의 `service.py` 에 있는 `_Hashing` 이 같은 방식이고 근거도
+같습니다.
 
 스트리밍으로 바로 올리는 방식보다 디스크를 쓰지만, 구조가 단순하고 어느 단계에서
 실패했는지가 명확합니다. 큰 파일의 멀티파트 업로드도 라이브러리가 처리합니다.

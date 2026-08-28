@@ -250,7 +250,9 @@ def test_drivers_cannot_reach_our_pool():
 
 
 #: DB 로 문자열을 넘기는 자리. 첫 번째 위치 인자가 곧 실행될 SQL 이다.
-_DATABASE_CALLS = frozenset({"fetch", "fetchrow", "fetchval", "execute", "executemany"})
+_DATABASE_CALLS = frozenset(
+    {"fetch", "fetchrow", "fetchval", "execute", "executemany", "copy_from_query"}
+)
 
 #: 재귀가 순환 대입에서 안 멈추는 것을 막는다. 실제 깊이는 서너 단계면 충분하다.
 _MAX_DEPTH = 12
@@ -506,24 +508,64 @@ def test_the_sql_check_accepts_the_shapes_we_actually_use():
     assert rejected == [], f"안전한 모양을 거절했다: {rejected}"
 
 
+#: **검사가 잡는 것이 «옳은데» 그렇게 쓸 수밖에 없는 자리.**
+#:
+#: 자리 하나를 「파일 · 식에 그대로 적힌 모양」으로 등록한다. 폴더나 파일째 면제하면
+#: 그 안에 새로 생기는 조립을 아무도 안 본다 — 그것이야말로 이 검사가 잡으려던 것이다.
+#: `noqa` 로 소스에 덮지 않는 이유도 같다: 소스의 한 줄짜리 표시는 사유가 안 남고,
+#: 여기 있으면 「무엇이 몇 개 면제됐나」를 한눈에 센다.
+#:
+#: **안 쓰이는 면제는 아래 검사가 지운다** — 코드가 바뀌어 더는 안 잡히는 항목이
+#: 남아 있으면 실패한다. 남겨 두면 다음 사람이 그 이름으로 새 조립을 슬쩍 넣는다.
+_SQL_SAFE_BY_REVIEW = {
+    (
+        "drivers/postgres.py",
+        "f'SELECT * FROM {quoted_name}'",
+    ): "테이블 이름은 «값»이 아니라 식별자라 $n 으로 못 넘긴다. 그래서 모든 경로에서 "
+    "pg_class 로 실제 있는 관계인지 «먼저» 확인하고, 카탈로그가 format('%I.%I') 로 "
+    "인용해 돌려준 이름만 넣는다 (PostgresSession.copy_to).",
+    (
+        "migrate.py",
+        "sql",
+    ): "우리 리포의 migrations/*.sql 을 그대로 돌리는 자리다. 바깥에서 오는 값이 아니라 "
+    "커밋된 파일이고, DDL 을 파이썬 문자열에 넣지 않는다는 결정의 뒷면이다.",
+}
+
+
 def test_no_unsafe_sql_reaches_the_database():
     """**DB 로 «실제로 가는» 자리에서 출발한다.**
 
     f-string 을 훑으면 SQL 본문이 상수 안에 있을 때 놓친다. 반대로 conn.fetch·execute 의
     첫 인자는 데이터베이스에 도달하는 것 그 자체라 놓칠 수가 없다.
+
+    **범위는 `src/connector` 전체다.** repositories/ 만 보던 때는 drivers/postgres.py 의
+    COPY 조립을 아예 안 봤다 — 우리 저장소가 아니라고 해서 주입이 안전해지지 않는다.
+    상대는 «고객의» DB 다.
     """
-    repositories = sorted((SRC / "repositories").glob("*.py"))
-    assert repositories, "저장소가 하나도 없다"
+    files = python_files()
+    assert files, "볼 파일이 하나도 없다"
 
     offenders = []
+    exempted = set()
     checked = 0
-    for path in repositories:
+    for path in files:
+        name = path.relative_to(SRC).as_posix()
         source = read(path)
         checked += _database_call_count(source)
-        offenders += [f"{path.name}: {site}" for site in unsafe_sql_sites(source)]
+        for site in unsafe_sql_sites(source):
+            # site 는 "line 12: <식>" 이다. 줄 번호는 코드가 움직일 때마다 바뀌므로
+            # 등록의 열쇠로 쓰지 않는다 — 식이 그 자리를 가리킨다.
+            key = (name, site.split(": ", 1)[1])
+            if key in _SQL_SAFE_BY_REVIEW:
+                exempted.add(key)
+                continue
+            offenders.append(f"{name}: {site}")
 
     assert checked > 0, "DB 를 부르는 자리가 하나도 없다 — 검사가 헛돌고 있다"
     assert offenders == [], f"SQL 에 값을 문자열로 넣지 않는다 — $n 파라미터로 넘긴다: {offenders}"
+
+    stale = sorted(set(_SQL_SAFE_BY_REVIEW) - exempted)
+    assert stale == [], f"검사가 더는 잡지 않는 면제가 남아 있다 — 지운다: {stale}"
 
 
 # ── 규칙 5: 유형별 분기는 drivers/ 안에서 끝난다 ──────────────────────

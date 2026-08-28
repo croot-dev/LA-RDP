@@ -6,6 +6,8 @@ code 는 화면이 분기하는 «안정적인 키»다. 사람이 읽을 문장
 
 from __future__ import annotations
 
+from connector.enums import CollectErrorCode
+
 
 class ConnectorError(Exception):
     """이 서비스가 «의도해서» 내는 실패.
@@ -83,3 +85,16 @@ class ScanSourceLost(ConnectorError):
 
     code = "scan_source_lost"
     status = 502
+
+
+class CollectFailure(Exception):
+    """전송이 실패했다. **왜 실패했는지가 코드로 붙어 있다.**
+
+    스캔은 예외 클래스 이름이 붙은 문자열만 남겨서, 화면이 사유를 알려면
+    그 문자열을 파싱해야 한다. 수집은 처음부터 코드를 갖는다.
+    """
+
+    def __init__(self, code: CollectErrorCode, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message

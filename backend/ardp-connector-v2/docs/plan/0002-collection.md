@@ -1180,7 +1180,8 @@ git commit -m "feat : 오브젝트 스토리지 어댑터 추가
 - Consumes: Task 1 의 `CollectErrorCode`
 - Produces:
   - `class CollectFailure(Exception)` — `code: CollectErrorCode`, `message: str`
-  - `class Session(Protocol)` — `def read(self, source_path: str) -> AsyncIterator[bytes]`
+  - `class Sink(Protocol)` — `def write(self, data: bytes) -> object`
+  - `class Session(Protocol)` — `async def copy_to(self, source_path: str, sink: Sink) -> None`
   - `Driver.open_session(config, secret, *, timeout_seconds) -> AsyncContextManager[Session]`
   - `FtpDriver.open_session` 구현
 
@@ -1269,18 +1270,31 @@ Expected: FAIL. `collect_error_of` 가 없습니다.
 
 ```python
 @runtime_checkable
+class Sink(Protocol):
+    """바이트를 받는 곳. 파일 객체가 그대로 맞는다."""
+
+    def write(self, data: bytes) -> object: ...
+
+
+@runtime_checkable
 class Session(Protocol):
-    """접속 하나. 열려 있는 동안 항목 여러 개를 읽는다.
+    """접속 하나. 열려 있는 동안 항목 여러 개를 옮긴다.
 
     **파일마다 접속을 새로 열지 않기 위해 있다.** 10만 개를 옮길 때
     파일마다 로그인하면 왕복이 10만 번이고, 작은 파일이 많은 원천에서는
     그 시간이 전송 시간보다 커진다.
     """
 
-    def read(self, source_path: str) -> AsyncIterator[bytes]:
-        """항목 하나를 바이트로 내놓는다. **스토리지를 모른다.**
+    async def copy_to(self, source_path: str, sink: Sink) -> None:
+        """항목 하나를 sink 에 밀어 넣는다. **스토리지를 모른다.**
 
-        드라이버가 업로드까지 하면 유형이 늘 때마다 그 코드가 복제된다.
+        `Sink` 가 요구하는 것은 `write` 하나뿐이라 드라이버가 받는 것은
+        임시 파일이지 스토리지가 아니다. 드라이버가 업로드까지 하면
+        유형이 늘 때마다 그 코드가 복제된다.
+
+        **끌어오지 않고 밀어내는 이유는 설계문서 0002 7장에 있다** —
+        `asyncpg` 의 COPY 가 밀어내는 API 라서, 반복자로 뒤집으면 큐와
+        생산자 태스크와 예외 전달 배관이 붙는다.
         """
         ...
 ```
@@ -1304,8 +1318,10 @@ class Session(Protocol):
 `src/connector/drivers/ftp.py` 에 추가합니다. `ftplib` 이 blocking 이므로 기존
 `walk` 과 같이 `asyncio.to_thread` 로 감쌉니다.
 
-`read` 는 `transfercmd("RETR ...")` 로 소켓을 얻어 청크 단위로 읽습니다.
-`retrbinary` 는 콜백 방식이라 제너레이터로 뒤집기 어렵습니다.
+`copy_to` 는 `transfercmd("RETR ...")` 로 소켓을 얻어 청크 단위로 읽고, 받은
+청크마다 `sink.write(chunk)` 를 부릅니다. 소켓이 닫히면 `voidresp()` 로 응답을
+받습니다. `recv` 와 `write` 는 모두 blocking 이므로 `asyncio.to_thread` 로 감싼
+루프 하나 안에서 끝냅니다 — 청크마다 스레드를 오가면 왕복이 청크 수만큼 늘어납니다.
 
 ```python
 #: 한 번에 읽는 크기. 너무 작으면 왕복이 늘고, 너무 크면 진행 표시가 뜸해진다.
@@ -1343,7 +1359,9 @@ def collect_error_of(exc: BaseException) -> CollectErrorCode:
 씁니다.
 
 ```python
-"""FTP 세션. 실제로 파일을 읽어 오는지 봅니다."""
+"""FTP 세션. 실제로 파일을 옮겨 오는지 봅니다."""
+
+import io
 
 import pytest
 
@@ -1354,30 +1372,31 @@ from connector.errors import CollectFailure
 pytestmark = pytest.mark.asyncio
 
 
-async def test_reading_a_file_through_a_session(ftp_server):
+async def test_copying_a_file_through_a_session(ftp_server):
     (ftp_server.root / "a.csv").write_bytes(b"id,name\n1,kim\n")
     driver = FtpDriver()
     config = FtpConfig(host="127.0.0.1", port=ftp_server.port, username=ftp_server.user)
+    sink = io.BytesIO()
 
     async with driver.open_session(config, ftp_server.password) as session:
-        got = b"".join([c async for c in session.read("/a.csv")])
+        await session.copy_to("/a.csv", sink)
 
-    assert got == b"id,name\n1,kim\n"
+    assert sink.getvalue() == b"id,name\n1,kim\n"
 
 
-async def test_one_session_reads_several_files(ftp_server):
-    """접속을 유지한 채 여러 개를 읽습니다. 이것이 세션을 둔 이유입니다."""
+async def test_one_session_copies_several_files(ftp_server):
+    """접속을 유지한 채 여러 개를 옮깁니다. 이것이 세션을 둔 이유입니다."""
     for i in range(3):
         (ftp_server.root / f"{i}.csv").write_bytes(f"{i}".encode())
     driver = FtpDriver()
     config = FtpConfig(host="127.0.0.1", port=ftp_server.port, username=ftp_server.user)
+    sinks = [io.BytesIO() for _ in range(3)]
 
     async with driver.open_session(config, ftp_server.password) as session:
-        got = [
-            b"".join([c async for c in session.read(f"/{i}.csv")]) for i in range(3)
-        ]
+        for i, sink in enumerate(sinks):
+            await session.copy_to(f"/{i}.csv", sink)
 
-    assert got == [b"0", b"1", b"2"]
+    assert [sink.getvalue() for sink in sinks] == [b"0", b"1", b"2"]
 
 
 async def test_a_missing_file_fails_with_a_code(ftp_server):
@@ -1387,8 +1406,33 @@ async def test_a_missing_file_fails_with_a_code(ftp_server):
 
     async with driver.open_session(config, ftp_server.password) as session:
         with pytest.raises(CollectFailure) as caught:
-            [c async for c in session.read("/nope.csv")]
+            await session.copy_to("/nope.csv", io.BytesIO())
 
+    assert caught.value.code is CollectErrorCode.SOURCE_NOT_FOUND
+
+
+async def test_the_session_still_works_after_a_failed_copy(ftp_server):
+    """실패한 뒤에도 같은 접속으로 다음 항목을 옮깁니다.
+
+    워커가 항목마다 CollectFailure 를 잡고 세션을 계속 씁니다. 실패가
+    제어 채널을 어긋나게 하면 그다음 항목이 알 수 없는 이유로 죽습니다.
+    """
+    (ftp_server.root / "b.csv").write_bytes(b"ok")
+    driver = FtpDriver()
+    config = FtpConfig(host="127.0.0.1", port=ftp_server.port, username=ftp_server.user)
+    sink = io.BytesIO()
+
+    async with driver.open_session(config, ftp_server.password) as session:
+        with pytest.raises(CollectFailure):
+            await session.copy_to("/nope.csv", io.BytesIO())
+        await session.copy_to("/b.csv", sink)
+
+    assert sink.getvalue() == b"ok"
+```
+
+마지막 테스트는 Task 5 리뷰가 Task 8 로 넘겼던 걱정을 여기서 닫습니다. 계약이
+push 로 바뀌어 전송을 중간에 끊을 자리가 없어졌으므로, 남는 위험은 실패한 전송
+뒤의 제어 채널뿐이고 그것은 드라이버 안에서 확인할 수 있습니다.
     assert caught.value.code is CollectErrorCode.SOURCE_NOT_FOUND
 ```
 
@@ -1413,9 +1457,9 @@ git add src/connector/drivers/base.py src/connector/drivers/ftp.py \
         tests/integration/test_ftp_session.py
 git commit -m "feat : 드라이버 세션 계약과 FTP 전송 구현
 
-- Session 프로토콜과 Driver.open_session 추가
-- FtpSession 이 transfercmd 로 청크 단위 읽기
-- 접속 하나로 파일 여러 개 읽기
+- Sink 와 Session 프로토콜, Driver.open_session 추가
+- FtpSession.copy_to 가 transfercmd 로 받아 sink 에 기록
+- 접속 하나로 파일 여러 개 전송
 - CollectFailure 예외에 실패 코드 부착
 - FTP 응답 코드를 CollectErrorCode 로 분류"
 ```
@@ -1426,13 +1470,65 @@ git commit -m "feat : 드라이버 세션 계약과 FTP 전송 구현
 
 **Files:**
 - Modify: `src/connector/drivers/postgres.py`
+- Modify: `tests/architecture/test_rules.py`
 - Create: `tests/integration/test_postgres_session.py`
+- Create: `tests/unit/test_postgres_error_mapping.py`
 
 **Interfaces:**
-- Consumes: Task 5 의 `Session` 프로토콜, `CollectFailure`
+- Consumes: Task 5 의 `Sink`·`Session` 프로토콜, `CollectFailure`
 - Produces: `PostgresDriver.open_session` 구현
 
-- [ ] **Step 1: 실패하는 테스트를 쓴다**
+**이 Task 는 한 번 구현했다가 되돌린 자리입니다.** 계약이 pull(`read` 가 반복자를
+내놓는 형태)이던 시절의 구현이 큐와 생산자 태스크를 필요로 했고, 리뷰가 거기서
+결함 넷을 찾았습니다. 계약이 push 로 바뀌어 그중 하나는 없어졌고, 나머지 셋은
+아래 Step 에 들어 있습니다. 되돌린 구현을 참고하지 말고 새로 씁니다.
+
+- [ ] **Step 1: 오류 분류 단위 테스트를 쓴다**
+
+`tests/unit/test_postgres_error_mapping.py` 를 만듭니다. FTP 쪽
+(`test_collect_error_mapping.py`)과 같은 목적이고, PostgreSQL 예외를 봅니다.
+
+```python
+"""asyncpg 예외를 우리 분류로 옮기는 부분입니다.
+
+이것이 틀리면 영구 오류를 세 번 반복하거나 일시적 오류를 한 번에 포기합니다.
+유형별 판별은 드라이버 안에서 끝나야 하므로 테스트도 드라이버 함수를 봅니다.
+"""
+
+import asyncpg
+
+from connector.drivers.postgres import collect_error_of
+from connector.enums import RETRYABLE_ERROR_CODES, CollectErrorCode
+
+
+def test_no_permission_is_permanent():
+    """권한이 없는 것은 다시 해도 없습니다."""
+    code = collect_error_of(asyncpg.InsufficientPrivilegeError("permission denied"))
+    assert code is CollectErrorCode.SOURCE_UNREADABLE
+    assert code not in RETRYABLE_ERROR_CODES
+
+
+def test_too_many_connections_is_temporary():
+    """다른 전송이 끝나면 자리가 납니다."""
+    code = collect_error_of(asyncpg.TooManyConnectionsError("too many clients"))
+    assert code is CollectErrorCode.SOURCE_BUSY
+    assert code in RETRYABLE_ERROR_CODES
+
+
+def test_a_refused_connection_is_temporary():
+    assert collect_error_of(ConnectionRefusedError()) in RETRYABLE_ERROR_CODES
+
+
+def test_an_unclassified_error_is_not_silently_a_success():
+    assert collect_error_of(RuntimeError("뭔가 이상함")) is CollectErrorCode.UNKNOWN
+```
+
+`asyncpg.InsufficientPrivilegeError` 와 `TooManyConnectionsError` 를 인자 하나로
+만들 수 없으면 그 예외 클래스의 실제 생성 방식을 확인해 맞춥니다. **이 두 매핑에
+테스트가 없던 것이 앞선 리뷰의 지적입니다** — 매핑을 지우고 돌려서 실제로
+빨개지는지 확인합니다.
+
+- [ ] **Step 2: 통합 테스트를 쓴다**
 
 `tests/integration/test_postgres_session.py` 를 만듭니다. 기존 Postgres 픽스처를
 원천으로도 씁니다.
@@ -1444,6 +1540,8 @@ git commit -m "feat : 드라이버 세션 계약과 FTP 전송 구현
 테이블 하나를 항목 하나로 조회했고, 분할하면 티켓 수가 요청 시점에
 확정되지 않습니다.
 """
+
+import io
 
 import pytest
 
@@ -1462,10 +1560,12 @@ async def test_exporting_a_table_as_csv_with_a_header(pool, postgres_dsn):
 
     driver = PostgresDriver()
     config = _config_from(postgres_dsn)
+    sink = io.BytesIO()
 
     async with driver.open_session(config, _password_from(postgres_dsn)) as session:
-        got = b"".join([c async for c in session.read("ardp.people")])
+        await session.copy_to("ardp.people", sink)
 
+    got = sink.getvalue()
     assert got.startswith(b"id,name\n")
     assert b"1,kim\n" in got
     assert b"2,lee\n" in got
@@ -1477,34 +1577,106 @@ async def test_a_missing_table_fails_with_a_code(pool, postgres_dsn):
 
     async with driver.open_session(config, _password_from(postgres_dsn)) as session:
         with pytest.raises(CollectFailure) as caught:
-            [c async for c in session.read("ardp.nope")]
+            await session.copy_to("ardp.nope", io.BytesIO())
 
     assert caught.value.code is CollectErrorCode.SOURCE_NOT_FOUND
+
+
+async def test_a_materialized_view_can_be_collected(pool, postgres_dsn):
+    """스캔이 내놓는 것을 수집도 받아야 합니다.
+
+    walk 은 pg_class 를 보므로 구체화 뷰를 항목으로 내놓습니다.
+    존재 확인이 information_schema.tables 를 쓰면 그 항목이 영구히
+    source_not_found 로 죽고, 메시지는 테이블을 찾지 못했다고 말합니다.
+    """
+    async with pool.acquire() as conn:
+        await conn.execute("CREATE TABLE IF NOT EXISTS ardp.people (id int, name text)")
+        await conn.execute("DROP MATERIALIZED VIEW IF EXISTS ardp.people_mv")
+        await conn.execute(
+            "CREATE MATERIALIZED VIEW ardp.people_mv AS SELECT * FROM ardp.people"
+        )
+
+    driver = PostgresDriver()
+    config = _config_from(postgres_dsn)
+    sink = io.BytesIO()
+
+    async with driver.open_session(config, _password_from(postgres_dsn)) as session:
+        await session.copy_to("ardp.people_mv", sink)
+
+    assert sink.getvalue().startswith(b"id,name\n")
+
+
+async def test_a_failing_sink_surfaces_as_a_collect_failure(pool, postgres_dsn):
+    """전송 도중 받는 쪽이 죽어도 CollectFailure 로 나옵니다.
+
+    디스크가 차면 실제로 일어납니다. 여기서 분류가 안 붙은 예외가
+    드라이버를 빠져나가면 워커가 그것을 unknown 으로도 못 적습니다.
+    """
+
+    class _Breaks:
+        def write(self, data: bytes) -> object:
+            raise OSError(28, "No space left on device")
+
+    async with pool.acquire() as conn:
+        await conn.execute("CREATE TABLE IF NOT EXISTS ardp.people (id int, name text)")
+
+    driver = PostgresDriver()
+    config = _config_from(postgres_dsn)
+
+    async with driver.open_session(config, _password_from(postgres_dsn)) as session:
+        with pytest.raises(CollectFailure) as caught:
+            await session.copy_to("ardp.people", _Breaks())
+
+    assert caught.value.code is CollectErrorCode.DISK_FULL
+
+
+async def test_the_session_still_works_after_a_failed_copy(pool, postgres_dsn):
+    """실패한 뒤에도 같은 접속으로 다음 항목을 옮깁니다.
+
+    워커가 항목마다 CollectFailure 를 잡고 세션을 계속 씁니다.
+    """
+    async with pool.acquire() as conn:
+        await conn.execute("CREATE TABLE IF NOT EXISTS ardp.people (id int, name text)")
+
+    driver = PostgresDriver()
+    config = _config_from(postgres_dsn)
+    sink = io.BytesIO()
+
+    async with driver.open_session(config, _password_from(postgres_dsn)) as session:
+        with pytest.raises(CollectFailure):
+            await session.copy_to("ardp.nope", io.BytesIO())
+        await session.copy_to("ardp.people", sink)
+
+    assert sink.getvalue().startswith(b"id,name\n")
 ```
 
 `_config_from` 과 `_password_from` 은 DSN 을 `PostgresConfig` 로 옮기는 도우미입니다.
 같은 파일 안에 씁니다. 기존 `tests/integration/test_postgres_probe.py` 에 같은
 도우미가 있으면 그것을 옮겨 씁니다.
 
-- [ ] **Step 2: 실행해서 실패를 확인한다**
+**마지막 두 테스트는 앞선 구현이 실제로 실패한 자리입니다.** 전송이 중간에
+끊어진 뒤 다음 호출이 `asyncpg.InternalClientError` 를 냈고, 그것이 plain
+`Exception` 하위라 카탈로그 경로의 `except` 가 못 잡아 분류 없는 예외가
+드라이버를 빠져나갔습니다.
 
-Run: `uv run --extra dev pytest tests/integration/test_postgres_session.py -v`
+- [ ] **Step 3: 실행해서 실패를 확인한다**
+
+Run: `uv run --extra dev pytest tests/unit/test_postgres_error_mapping.py tests/integration/test_postgres_session.py -v`
 Expected: FAIL. `PostgresDriver` 에 `open_session` 이 없습니다.
 
-- [ ] **Step 3: `PostgresSession` 을 구현한다**
+- [ ] **Step 4: `PostgresSession` 을 구현한다**
 
-`asyncpg` 의 `copy_from_query` 는 `output` 으로 코루틴 함수를 받습니다. 그것을
-`AsyncIterator` 로 뒤집으려면 `asyncio.Queue` 를 하나 두고 생산자를 태스크로
-띄웁니다.
+`asyncpg` 의 `copy_from_query` 는 `output=` 으로 **밀어냅니다.** 계약이 push 라
+그대로 맞습니다.
 
 ```python
-async def read(self, source_path: str) -> AsyncIterator[bytes]:
-    """테이블 하나를 CSV 로 내놓는다.
+async def copy_to(self, source_path: str, sink: Sink) -> None:
+    """테이블 하나를 CSV 로 sink 에 밀어 넣는다.
 
     **테이블 이름을 문자열로 SQL 에 넣어야 하는 유일한 자리다.**
     값이 아니라 식별자라서 $1 로 넘길 수 없다. 그래서 넣기 전에
-    실제로 존재하는 테이블인지 카탈로그에서 확인하고, 확인된 이름을
-    quote_ident 로 감싼다. 확인을 건너뛰면 여기가 주입 경로가 된다.
+    카탈로그에서 실제로 존재하는 관계인지 확인하고, 확인된 이름을
+    식별자 인용으로 감싼다.
     """
 ```
 
@@ -1512,42 +1684,78 @@ async def read(self, source_path: str) -> AsyncIterator[bytes]:
 
 1. `source_path` 를 `스키마.테이블` 로 나눕니다. 점이 없거나 둘이 넘으면
    `CollectFailure(SOURCE_NOT_FOUND, ...)` 를 냅니다.
-2. `information_schema.tables` 를 `$1`, `$2` 파라미터로 조회해 존재를 확인합니다.
-   없으면 `CollectFailure(SOURCE_NOT_FOUND, ...)` 입니다.
+2. **존재 확인은 `pg_class` 로 합니다.** `information_schema.tables` 는
+   구체화 뷰(`relkind` 가 `m`)를 내놓지 않습니다. 같은 모듈의 `_LIST_TABLES` 가
+   이미 그 이유로 `pg_class` 를 쓰고 docstring 에 근거가 적혀 있는데, 존재
+   확인만 그 경고한 뷰를 쓰면 스캔이 내놓은 항목을 수집이 거절합니다.
+   `_LIST_TABLES` 가 받는 `relkind` 집합과 **같은 집합**을 씁니다. 두 곳이
+   갈리면 스캔과 수집의 대상이 조용히 달라집니다.
 3. 확인된 이름을 `asyncpg` 의 식별자 인용으로 감싸 `COPY (SELECT * FROM ...) TO
    STDOUT WITH (FORMAT csv, HEADER true)` 를 만듭니다.
-4. `copy_from_query` 의 `output` 콜백이 큐에 넣고, 제너레이터가 큐에서 꺼내
-   `yield` 합니다.
+4. `await conn.copy_from_query(query, output=sink)` 한 줄입니다. 큐도 태스크도
+   없습니다.
 5. 예외는 `collect_error_of` 로 분류합니다. `asyncpg.InsufficientPrivilegeError` 는
    `SOURCE_UNREADABLE`, `asyncpg.TooManyConnectionsError` 는 `SOURCE_BUSY` 입니다.
+   **`except` 가 카탈로그 조회와 COPY 를 둘 다 덮어야 합니다.** 앞선 구현은
+   COPY 쪽 예외가 그 밖으로 빠져나갔습니다.
 
 `postgres.py` 에도 `collect_error_of` 를 둡니다. FTP 것과 이름이 같지만 다른
 모듈의 함수이고, 유형별 판별이 각자 드라이버 안에 있어야 하기 때문입니다.
 
-- [ ] **Step 4: SQL 안전 검사를 확인한다**
+**`copy_from_query` 에 `timeout` 을 넘기지 않습니다.** asyncpg 는 그 인자를
+COPY 전체의 벽시계로 씁니다. 실측으로 2초 설정에서 52MB 를 2.12초에 옮기다가
+timeout 으로 실패했고, 기본 10초라면 10초 넘게 걸리는 테이블은 전부 실패합니다.
+그것이 재시도 대상이라 같은 실패를 세 번 반복하고 끝납니다. FTP 는 같은 인자를
+소켓 연산 하나마다 쓰므로 「멈춰 있으면 끊는다」가 되는데, asyncpg 에는 그에
+해당하는 인자가 없습니다. **`timeout_seconds` 는 접속을 세우는 데만 씁니다**
+(`asyncpg.connect(..., timeout=timeout_seconds)`). 이 결정을 코드 주석에 한 줄로
+적습니다. 「전송이 얼마나 걸려도 놔둔다」의 반대편은 워커의 클레임 만료이고,
+그것이 이미 죽은 전송을 회수합니다.
 
-Run: `uv run --extra dev pytest tests/architecture/test_rules.py::test_no_unsafe_sql_reaches_the_database -v`
+- [ ] **Step 5: SQL 안전 검사의 범위를 넓힌다**
 
-이 검사가 `COPY` 문 조립을 잡을 수 있습니다. 잡히면 검사가 옳습니다. 검사가
-드라이버의 원천 카탈로그 조회를 어떻게 예외 처리하는지 보고, 같은 방식으로
-처리하거나 검사에 이 자리를 명시적으로 등록합니다. **검사를 느슨하게 고치지
-않습니다.**
+`tests/architecture/test_rules.py` 의 `test_no_unsafe_sql_reaches_the_database` 가
+지금 두 군데를 못 봅니다.
 
-- [ ] **Step 5: 테스트를 돌린다**
+| 구멍 | 무엇을 놓치나 |
+|---|---|
+| 폴더 범위가 `repositories/` 뿐 | `drivers/postgres.py` 의 SQL 조립을 아예 안 봅니다 |
+| `_DATABASE_CALLS` 에 `copy_from_query` 가 없다 | 폴더를 넓혀도 이 호출은 여전히 안 보입니다 |
 
-Run: `uv run --extra dev pytest tests/integration/test_postgres_session.py tests/architecture -v`
+둘 다 고칩니다. 폴더 범위를 `src/connector` 전체로 넓히고 `_DATABASE_CALLS` 에
+`copy_from_query` 를 더합니다. **검사를 느슨하게 고치지 않습니다.**
+
+넓힌 검사가 `copy_to` 의 조립을 잡습니다. 그것은 검사가 옳게 동작한 것이므로
+`noqa` 로 덮지 말고, **그 자리를 명시적으로 등록하고 등록 사유를 적습니다.**
+검사에 이미 예외 목록이 있으면 그 형태를 따르고, 없으면 자리 이름과 사유를 담은
+목록을 하나 만듭니다. 사유는 「카탈로그 확인이 모든 경로에서 불가피하고, 확인된
+이름을 식별자 인용으로 감싼다」입니다.
+
+- [ ] **Step 6: 테스트를 돌린다**
+
+Run: `uv run --extra dev pytest tests/unit/test_postgres_error_mapping.py tests/integration/test_postgres_session.py tests/architecture -v`
 Expected: PASS
 
-- [ ] **Step 6: 커밋**
+- [ ] **Step 7: 전체 스위트를 돌린다**
+
+Run: `uv run --extra dev pytest`
+Expected: PASS. **커밋 하나가 통과해야 합니다.** Task 5 에서 프로토콜만 먼저
+바꿔 커밋이 빨개진 적이 있습니다.
+
+- [ ] **Step 8: 커밋**
 
 ```bash
-git add src/connector/drivers/postgres.py tests/integration/test_postgres_session.py
+git add src/connector/drivers/postgres.py tests/architecture/test_rules.py \
+        tests/integration/test_postgres_session.py \
+        tests/unit/test_postgres_error_mapping.py
 git commit -m "feat : PostgreSQL 테이블 CSV 내보내기 구현
 
-- PostgresSession 이 COPY TO STDOUT 을 청크로 스트리밍
+- PostgresSession.copy_to 가 COPY TO STDOUT 을 sink 로 직접 출력
 - 헤더 포함, UTF-8, 테이블 하나가 파일 하나
-- 테이블 존재를 카탈로그에서 확인한 뒤 식별자 인용
-- asyncpg 예외를 CollectErrorCode 로 분류"
+- 존재 확인을 pg_class 로 변경, 구체화 뷰 포함
+- 전송에 벽시계 타임아웃 없음, timeout_seconds 는 접속에만 적용
+- asyncpg 예외를 CollectErrorCode 로 분류
+- SQL 안전 검사 범위를 드라이버까지 확대"
 ```
 
 ---
@@ -1561,6 +1769,7 @@ git commit -m "feat : PostgreSQL 테이블 CSV 내보내기 구현
 **Interfaces:**
 - Consumes: Task 3 의 저장소, Task 4 의 `ObjectStore`, Task 5·6 의 세션
 - Produces:
+  - `class _Hashing` — 파일 객체를 감싸 쓰면서 해시와 크기를 함께 세는 sink
   - `async def transfer_one(session: Session, store: ObjectStore, item: CollectionItem, *, temp_dir: Path) -> tuple[int, str]` — `(size_bytes, source_hash)`
 
 - [ ] **Step 1: 실패하는 테스트를 쓴다**
@@ -1568,7 +1777,7 @@ git commit -m "feat : PostgreSQL 테이블 CSV 내보내기 구현
 `tests/integration/test_transfer.py` 를 만듭니다.
 
 ```python
-"""전송 한 건. 원천에서 읽어 임시 파일을 거쳐 스토리지에 올립니다."""
+"""전송 한 건. 원천이 임시 파일로 밀어낸 것을 스토리지에 올립니다."""
 
 from pathlib import Path
 
@@ -1663,19 +1872,44 @@ async def transfer_one(
     실패했는지가 명확하고 큰 파일의 멀티파트 업로드를 라이브러리가 처리한다.
     """
     tmp = temp_dir / f"collect-{item.ticket_id}.tmp"
-    digest = hashlib.sha256()
-    size = 0
     try:
         with tmp.open("wb") as fh:
-            async for chunk in session.read(item.source_path):
-                fh.write(chunk)
-                digest.update(chunk)
-                size += len(chunk)
+            sink = _Hashing(fh)
+            await session.copy_to(item.source_path, sink)
         await store.upload(tmp, item.output_uri)
     finally:
         tmp.unlink(missing_ok=True)
-    return size, f"sha256:{digest.hexdigest()}"
+    return sink.size, f"sha256:{sink.hexdigest()}"
 ```
+
+sink 는 이렇습니다.
+
+```python
+class _Hashing:
+    """파일에 쓰면서 같은 바이트로 해시와 크기를 센다.
+
+    드라이버가 요구하는 것은 `write` 하나뿐이라 여기 끼워 넣을 수 있다.
+    기존 `ardp-connector` 의 `service.py` 에 같은 것이 있고 근거도 같다.
+    """
+
+    def __init__(self, fh: IO[bytes]) -> None:
+        self._fh = fh
+        self._digest = hashlib.sha256()
+        self.size = 0
+
+    def write(self, data: bytes) -> int:
+        self._fh.write(data)
+        self._digest.update(data)
+        self.size += len(data)
+        return len(data)
+
+    def hexdigest(self) -> str:
+        return self._digest.hexdigest()
+```
+
+`write` 가 쓴 바이트 수를 돌려주는 것은 파일 객체의 관례를 따르는 것입니다.
+`asyncpg` 는 반환값을 보지 않지만, 이 객체가 파일처럼 보이는 편이 나중에 다른
+자리에 끼울 때 놀랄 일이 적습니다.
 
 업로드 실패는 `CollectFailure(STORAGE_FAILED, ...)` 로 감쌉니다. 원천 읽기 실패는
 세션이 이미 `CollectFailure` 를 내므로 그대로 올라갑니다.
@@ -1691,7 +1925,7 @@ Expected: PASS
 git add src/connector/services/collections.py tests/integration/test_transfer.py
 git commit -m "feat : 전송 한 건 구현
 
-- 원천에서 임시 파일로 받으며 해시 동시 계산
+- _Hashing sink 가 임시 파일에 쓰면서 해시와 크기를 동시 계산
 - 임시 파일을 스토리지에 업로드
 - 성공·실패 모두 임시 파일 정리
 - 업로드 실패를 storage_failed 로 분류"

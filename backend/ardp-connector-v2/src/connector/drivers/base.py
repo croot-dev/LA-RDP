@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import NamedTuple, Protocol, runtime_checkable
@@ -65,6 +66,36 @@ class ScannedItem:
     size_bytes: int | None
     modified_at: datetime | None
     is_archive: bool = False
+
+
+@runtime_checkable
+class Sink(Protocol):
+    """바이트를 받는 곳. 파일 객체가 그대로 맞는다."""
+
+    def write(self, data: bytes) -> object: ...
+
+
+@runtime_checkable
+class Session(Protocol):
+    """접속 하나. 열려 있는 동안 항목 여러 개를 옮긴다.
+
+    **파일마다 접속을 새로 열지 않기 위해 있다.** 10만 개를 옮길 때
+    파일마다 로그인하면 왕복이 10만 번이고, 작은 파일이 많은 원천에서는
+    그 시간이 전송 시간보다 커진다.
+    """
+
+    async def copy_to(self, source_path: str, sink: Sink) -> None:
+        """항목 하나를 sink 에 밀어 넣는다. **스토리지를 모른다.**
+
+        `Sink` 가 요구하는 것은 `write` 하나뿐이라 드라이버가 받는 것은
+        임시 파일이지 스토리지가 아니다. 드라이버가 업로드까지 하면
+        유형이 늘 때마다 그 코드가 복제된다.
+
+        **끌어오지 않고 밀어내는 이유는 설계문서 0002 7장에 있다** —
+        `asyncpg` 의 COPY 가 밀어내는 API 라서, 반복자로 뒤집으면 큐와
+        생산자 태스크와 예외 전달 배관이 붙는다.
+        """
+        ...
 
 
 @runtime_checkable
@@ -127,5 +158,24 @@ class Driver(Protocol):
 
         `probe` 와 같은 이유로 타임아웃을 «받는다» — 드라이버가 자기 상수를 가지면
         `.env` 가 거짓말이 된다.
+        """
+        ...
+
+    def open_session(
+        self,
+        config: BaseModel,
+        secret: str | None,
+        *,
+        timeout_seconds: int = 10,
+    ) -> AbstractAsyncContextManager[Session]:
+        """접속 하나를 열어 둔다. **파일마다 접속을 새로 열지 않기 위해 있다.**
+
+        `probe` 와 같은 이유로 타임아웃을 «받는다» — 드라이버가 자기 상수를 가지면
+        `.env` 가 거짓말이 된다. 다만 그 값이 «어디까지» 거는가는 유형마다 다르다:
+        FTP 는 소켓 연산 하나마다, PostgreSQL 은 접속을 세우는 데까지다
+        (`drivers/postgres.py` 의 `copy_to` 참고).
+
+        `async` 가 아니라 «컨텍스트 매니저를 돌려주는» 이유 — 접속은 열고 닫는
+        짝이 있고, 그 짝을 부르는 쪽이 손으로 맞추면 언젠가 안 닫힌다.
         """
         ...
