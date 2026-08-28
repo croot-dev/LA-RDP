@@ -672,19 +672,6 @@ def test_unknown_values_are_not_filled_in(field: str):
 #: 이름에 숫자(`s3`)가 있어 예전 정규식(`[a-z_]+`)은 이 넷을 «선언」으로도 못
 #: 잡았다 — Task 4 가 `[a-z0-9_]+` 로 넓히고 `storage.py` 에서 실제로 배선했다.
 PENDING_SETTINGS: dict[str, str] = {
-    "collect_max_items_per_request": "Task 10 (수집 API) 이 배선한다",
-    "collect_max_concurrent_transfers": "Task 8 (워커와 디스패처) 가 배선한다",
-    "collect_max_transfers_per_connection": "Task 8 이 배선한다",
-    "collect_max_retries": "Task 8 이 배선한다",
-    "collect_retry_delay_seconds": "Task 8 이 배선한다",
-    "collect_queue_poll_seconds": "Task 8 이 배선한다",
-    "collect_claim_refresh_seconds": "Task 8 이 배선한다",
-    "collect_requeue_after_minutes": "Task 8 이 배선한다",
-    "collect_temp_dir": "Task 8 이 배선한다",
-    "collect_report_interval_seconds": "Task 9 (완료 보고) 가 배선한다",
-    "collect_report_batch_size": "Task 9 가 배선한다",
-    "collect_max_tickets_per_query": "Task 10 이 배선한다",
-    "collect_shutdown_grace_seconds": "Task 8 이 배선한다",
     "orchestrator_pg_dsn": (
         "이번 마일스톤에서는 배선하지 않는다 — 설계문서 0002 13장, "
         "오케스트레이터 job 테이블이 확정된 뒤 조회 경로를 바꾼다"

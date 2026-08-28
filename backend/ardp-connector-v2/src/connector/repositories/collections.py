@@ -81,6 +81,11 @@ RETURNING ticket_id
 #: 일시적 오류는 실패가 아니라 나중에 다시 하는 것이다. 대기 시간은 부르는
 #: 쪽(디스패처)이 재시도 횟수를 보고 계산해 넘긴다 — 지수 백오프의 정본은
 #: 여기가 아니라 그쪽이다.
+#:
+#: **`status = 'running'` 가드가 mark_succeeded·mark_failed 와 같은 이유로 필요하다.**
+#: 갱신이 늦어 requeue_stale 로 회수된 워커가 사실 살아 있어서 뒤늦게 이 문장을
+#: 부르면, 그 항목을 이미 다시 집은 워커의 선점을 되돌리고 retry_count 를 한 번 더
+#: 올린다. 가드에 걸리면 0행이고 그것이 맞다 — 늦게 온 쪽은 진다.
 _DEFER = """
 UPDATE ardp.collection_items
    SET status = 'queued',
@@ -88,7 +93,20 @@ UPDATE ardp.collection_items
        next_attempt_at = now() + make_interval(secs => $2),
        claimed_at = NULL,
        claimed_by = NULL
- WHERE ticket_id = $1
+ WHERE ticket_id = $1 AND status = 'running'
+"""
+
+#: **커넥션 층 실패는 그 항목을 시도한 적이 «없다».** 접속 자체가 안 섰으면 대기하던
+#: 항목 전부가 같은 이유로 못 간 것이고, 그것들의 재시도 예산을 시도 없이 깎으면
+#: 원천이 20초 안 뜨는 것만으로 10만 건이 통째로 failed 가 된다. 미루기만 하고
+#: retry_count 는 그대로 둔다 — 그것이 「아직」과 「실패」를 가르는 자리다.
+_DEFER_WITHOUT_RETRY = """
+UPDATE ardp.collection_items
+   SET status = 'queued',
+       next_attempt_at = now() + make_interval(secs => $2),
+       claimed_at = NULL,
+       claimed_by = NULL
+ WHERE ticket_id = $1 AND status = 'running'
 """
 
 #: **`status = 'running'` 가드가 없으면 같은 티켓을 두 번 끝낼 수 있다.** 갱신이
@@ -140,6 +158,25 @@ UPDATE ardp.collection_items SET status = 'cancelled'
 RETURNING ticket_id
 """
 
+#: 항목만 바꾸고 요청 행을 그대로 두면 GET /collections/{id} 가 취소된 요청을
+#: 계속 running 으로 보여준다. 같은 트랜잭션이어야 둘이 어긋나지 않는다.
+#: **running 가드**가 있어야 이미 끝났거나 이미 취소된 요청을 되돌리지 않는다.
+_CANCEL_COLLECTION = """
+UPDATE ardp.collections SET status = $2, updated_at = now()
+ WHERE collection_id = $1 AND status = $3
+"""
+
+#: 조회용 목록. 워커가 쓰는 것과 컬럼이 같아 _report_of 를 그대로 쓴다.
+_ITEMS_PAGE = """
+SELECT ticket_id, file_ref, status, output_uri, size_bytes, source_hash, error_code, error
+  FROM ardp.collection_items
+ WHERE collection_id = $1
+ ORDER BY ticket_id
+ OFFSET $2 LIMIT $3
+"""
+
+_ITEMS_TOTAL = "SELECT count(*) FROM ardp.collection_items WHERE collection_id = $1"
+
 _UNREPORTED = """
 SELECT ticket_id, file_ref, status, output_uri, size_bytes, source_hash, error_code, error
   FROM ardp.collection_items
@@ -151,6 +188,24 @@ SELECT ticket_id, file_ref, status, output_uri, size_bytes, source_hash, error_c
 """
 
 _MARK_REPORTED = "UPDATE ardp.collection_items SET reported_at = now() WHERE ticket_id = ANY($1)"
+
+#: `unreported` 는 컬렉션 하나만 본다. 보고 루프는 한 주기에 여러 컬렉션을 돌아야
+#: 하므로, 어떤 컬렉션에 미보고 항목이 있는지 먼저 이 조회로 추린다. `callback_url`
+#: 을 같이 실어 보내는 이유는, 그것이 없는 컬렉션은 보낼 곳이 없어 폴링으로만
+#: 알리기 때문이다 — 그 판단에 또 `get()` 을 부르지 않는다.
+#: `callback_url` 이 없는 컬렉션은 폴링으로만 알린다 — 보고가 없으므로
+#: `reported_at` 이 영원히 비어 있고, 거르지 않으면 그 행들이 매 보고 주기마다
+#: (기본 5초) 계속 훑힌다. 10만 건 시나리오에서 «자라기만 하는» 상시 부하다.
+#: 인덱스(`collection_items_unreported`)의 술어는 `i` 쪽 두 조건 그대로라
+#: 그대로 받쳐 준다 — 더한 조건은 조인 상대인 `c` 쪽이다.
+_COLLECTIONS_WITH_UNREPORTED = """
+SELECT DISTINCT c.collection_id, c.callback_url
+  FROM ardp.collection_items i
+  JOIN ardp.collections c USING (collection_id)
+ WHERE i.reported_at IS NULL
+   AND i.status IN ('succeeded', 'failed', 'cancelled')
+   AND c.callback_url IS NOT NULL
+"""
 
 _REPORTS_BY_FILE_REF = """
 SELECT ticket_id, file_ref, status, output_uri, size_bytes, source_hash, error_code, error
@@ -294,9 +349,17 @@ class CollectionRepository:
             if collection_id is not None:
                 await conn.execute(_BUMP_FAILED_COUNT, collection_id)
 
-    async def defer(self, ticket_id: int, *, delay_seconds: int) -> None:
+    async def defer(self, ticket_id: int, *, delay_seconds: int, count_retry: bool = True) -> None:
+        """다시 하기로 하고 미룬다. `count_retry` 가 거짓이면 재시도 예산을 안 쓴다.
+
+        플래그로 SQL 을 고르는 것은 `ConnectionRepository.update` 의
+        `keep_secret` 과 같은 형태다 — 두 문장이 한 줄만 다르고 부르는 자리가
+        하나뿐이라, 메서드를 둘로 나누면 「어느 쪽이 기본인가」를 부르는 쪽마다
+        다시 정하게 된다.
+        """
+        sql = _DEFER if count_retry else _DEFER_WITHOUT_RETRY
         async with self._pool.acquire() as conn:
-            await conn.execute(_DEFER, ticket_id, delay_seconds)
+            await conn.execute(sql, ticket_id, delay_seconds)
 
     async def refresh_claims(self, ticket_ids: list[int]) -> None:
         if not ticket_ids:
@@ -315,14 +378,46 @@ class CollectionRepository:
         return {row["job_connection_ref"]: row["waiting"] for row in rows}
 
     async def cancel(self, collection_id: int) -> int:
-        async with self._pool.acquire() as conn:
+        """대기 항목을 cancelled 로 바꾸고 요청 자체도 cancelled 로 적는다.
+
+        **한 트랜잭션이어야 한다.** 나뉘면 사이에서 죽었을 때 항목은 취소인데
+        요청은 running 인 상태가 남고, 조회가 그것을 진행 중으로 보여준다.
+
+        이미 running 인 항목은 건드리지 않는다 — 전송 중인 것을 끊으면
+        오브젝트 스토리지에 잘린 파일이 남는다 (설계문서 0002 6장).
+        """
+        async with self._pool.acquire() as conn, conn.transaction():
             rows = await conn.fetch(_CANCEL, collection_id)
+            await conn.execute(
+                _CANCEL_COLLECTION,
+                collection_id,
+                str(CollectionStatus.CANCELLED),
+                str(CollectionStatus.RUNNING),
+            )
         return len(rows)
+
+    async def list_items(
+        self, collection_id: int, *, page: int, size: int
+    ) -> tuple[list[ItemReport], int]:
+        """요청 하나의 항목을 페이지로 돌려준다. (이 페이지, 전체 개수)"""
+        async with self._pool.acquire() as conn:
+            # **total 과 행이 «같은 순간»을 봐야 한다** — ScanRepository.list_items
+            # 와 같은 이유다. read_committed 는 문장마다 스냅샷을 새로 뜬다.
+            async with conn.transaction(isolation="repeatable_read"):
+                total = await conn.fetchval(_ITEMS_TOTAL, collection_id)
+                rows = await conn.fetch(_ITEMS_PAGE, collection_id, (page - 1) * size, size)
+        return [_report_of(row) for row in rows], int(total)
 
     async def unreported(self, collection_id: int, *, limit: int) -> list[ItemReport]:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(_UNREPORTED, collection_id, limit)
         return [_report_of(row) for row in rows]
+
+    async def collections_pending_report(self) -> list[tuple[int, str | None]]:
+        """미보고 종료 항목이 있는 컬렉션과 그 `callback_url`. 보고 루프가 이걸로 돕니다."""
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(_COLLECTIONS_WITH_UNREPORTED)
+        return [(row["collection_id"], row["callback_url"]) for row in rows]
 
     async def mark_reported(self, ticket_ids: list[int]) -> None:
         if not ticket_ids:

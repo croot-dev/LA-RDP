@@ -70,6 +70,9 @@
 | `scan_already_running` | 409 | 이미 `queued` 이거나 `running` 인 스캔을 다시 실행하려 함 |
 | `scan_target_unreadable` | 422 | 스캔이 지목한 경로 자체를 읽지 못함 |
 | `scan_source_lost` | 502 | 스캔 도중 원천과의 연결이 끊김 |
+| `invalid_collect_request` | 400 | 수집 요청의 `items` 가 비었거나 상한 초과, `output_uri` 형식 오류, 상태 조회 개수 초과 |
+| `unknown_connection_ref` | 400 | 수집 요청의 `job_connection_ref` 로 커넥션을 찾지 못함 |
+| `storage_not_configured` | 503 | 오브젝트 스토리지 설정이 없어 수집을 받을 수 없음. 커넥션과 스캔은 정상 동작 |
 | `invalid_request` | 422 | 요청 본문이나 경로 값이 FastAPI 검증을 통과하지 못함 |
 | `internal_error` | 500 | 예상 못 한 서버 내부 예외. 원인은 응답이 아니라 로그에만 남음 |
 | `method_not_allowed` | 405 | 경로는 있으나 그 메서드를 지원하지 않음 |
@@ -1124,3 +1127,329 @@ Content-Type: application/json
   ]
 }
 ```
+
+---
+
+## 수집
+
+수집은 파일 목록을 받아 원천에서 읽고 오브젝트 스토리지에 올리는 작업입니다.
+스캔이 목록만 만드는 것과 달리 실제로 바이트를 옮깁니다.
+
+요청 하나는 커넥션 하나와 소스 위치 하나, 그리고 파일 목록으로 이루어집니다.
+파일마다 티켓이 하나씩 발행되고, 티켓이 곧 처리 단위입니다.
+
+**오브젝트 스토리지 설정이 없으면 이 절의 모든 API 가 503 을 반환합니다.**
+서비스는 정상 기동하며 커넥션 관리와 스캔은 그대로 동작합니다.
+
+**항목 상태**
+
+| 값 | 의미 |
+|---|---|
+| `queued` | 대기 중입니다. 재시도를 기다리는 항목도 여기에 있습니다 |
+| `running` | 워커가 옮기고 있습니다 |
+| `succeeded` | 옮겼습니다. `output_uri`, `size_bytes`, `source_hash` 가 채워집니다 |
+| `failed` | 실패했습니다. `error_code` 와 `error` 가 채워집니다 |
+| `cancelled` | 취소됐습니다 |
+
+원천에 닿지 못하는 동안 항목은 `queued` 로 남습니다. 커넥션 층 실패는 재시도
+횟수를 쓰지 않으므로, 원천이 오래 뜨지 않으면 그 항목들은 종료 상태가 되지
+않고 계속 대기합니다. 조회 응답은 그것을 그대로 보여줍니다.
+
+**실패 코드 (`error_code`)**
+
+이 값은 200 응답 안의 값이며, 오류 응답의 `code` 와는 다른 이름공간입니다.
+요청은 정상이고 그 파일 하나가 실패한 것입니다.
+
+| 값 | 의미 | 다시 시도합니다 |
+|---|---|---|
+| `source_busy` | 원천이 접속 수를 초과했습니다 | 예 |
+| `unreachable` | 원천에 닿지 못했습니다 | 예 |
+| `timeout` | 응답이 없습니다 | 예 |
+| `disk_full` | 임시 파일을 쓸 공간이 없습니다 | 예 |
+| `auth_failed` | 인증에 실패했습니다 | 아니오 |
+| `source_not_found` | 그 경로에 파일이 없습니다 | 아니오 |
+| `source_unreadable` | 읽을 권한이 없습니다 | 아니오 |
+| `storage_failed` | 오브젝트 스토리지에 쓰지 못했습니다 | 아니오 |
+| `connection_not_found` | 커넥션 정보를 찾지 못했습니다 | 아니오 |
+| `unknown` | 분류하지 못했습니다 | 아니오 |
+
+**요청 상태 (`status`)**
+
+`running`, `done`, `cancelled` 셋입니다. 실패한 항목이 있어도 요청 단위로는
+실패가 아닙니다.
+
+**지금은 `done` 으로 바뀌지 않습니다.** 항목이 모두 끝나도 요청 행은
+`running` 으로 남습니다. 완료 판정은 항목 상태나 `item_count`,
+`succeeded_count`, `failed_count` 로 하십시오. 취소하면 `cancelled` 가 됩니다.
+
+### POST /collections — 수집 요청 접수
+
+파일 목록을 받아 파일마다 티켓을 발행하고 큐에 넣습니다. 요청을 접수하면
+즉시 응답하고, 실제 전송은 백그라운드 워커가 진행합니다.
+
+**응답에 티켓 목록을 싣지 않습니다.** 티켓은 콜백과 조회 응답에 `file_ref` 와
+나란히 실려 갑니다. 접수 응답에 전부 실으면 응답이 중간에 끊겼을 때 티켓은
+발행됐는데 부르는 쪽은 그것을 모르는 상태가 됩니다.
+
+**Request Body**
+
+| 필드 | 타입 | 필수 | 기본값 | 설명 |
+|---|---|---|---|---|
+| `job_connection_ref` | string | O | | 어느 커넥션으로 가져올지. 지금은 커넥터의 `connection_id` 로 해석합니다 |
+| `source_path` | string | O | | 이 요청이 바라보는 원천 위치 |
+| `callback_url` | string | X | `null` | 완료를 알릴 주소. 없으면 폴링으로만 알립니다 |
+| `collection_id` | integer | X | `null` | 한 요청을 나눠 보낼 때, 앞서 받은 요청 번호. 주면 그 요청에 이어 붙입니다 |
+| `items` | array | O | | 가져올 파일 목록 |
+
+`items` 의 항목 하나입니다.
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `file_ref` | string | O | 부르는 쪽의 식별자. 해석하지 않고 그대로 돌려줍니다 |
+| `source_path` | string | O | 원천 안에서의 주소. 파일이면 경로, 테이블이면 `schema.table` |
+| `output_uri` | string | O | 적재할 위치. `s3://버킷/키` 형태여야 합니다 |
+
+`output_uri` 를 부르는 쪽이 정해서 넘기므로, 같은 요청이 두 번 처리돼도 같은
+자리에 같은 결과가 쓰입니다. 그래서 멱등키를 따로 요구하지 않습니다.
+
+**응답을 못 받았을 때는 `POST /collections/status` 를 `file_refs` 로 물어
+되짚으십시오.** 접수가 끝났다면 그 파일에는 이미 티켓이 있으므로 거기서 보이고,
+안 끝났다면 아무것도 안 보이므로 그대로 다시 보내면 됩니다. 부르는 쪽은 자기가
+붙인 `file_ref` 로 모든 것을 되짚을 수 있습니다.
+
+`collection_id` 는 **끊긴 응답의 대비책이 아닙니다** — 그 번호가 바로 그 응답
+안에 있었기 때문입니다. 이 값은 부르는 쪽이 **의도적으로** 한 요청을 여러 번에
+나눠 보낼 때 씁니다. 주면 그 요청에 이어 붙이고, 이미 티켓이 있는 `file_ref` 는
+`duplicate_count` 로 세고 티켓을 다시 만들지 않습니다.
+
+이어 붙일 때 `job_connection_ref`, `source_path`, `callback_url` 은 저장된 값과
+같아야 합니다. 다르면 400 입니다. 워커는 커넥션도 콜백 주소도 요청이 아니라
+저장된 요청 행에서 뽑으므로, 다른 값을 받아 무시하면 커넥션 A 에서 파일을
+가져오면서 B 로 접수됐다고 답하게 됩니다.
+
+**요청 예시**
+
+```http
+POST /collections
+Content-Type: application/json
+
+{
+  "job_connection_ref": "8",
+  "source_path": "/data/consulting",
+  "callback_url": "http://orchestrator:3070/collections/callback",
+  "items": [
+    {
+      "file_ref": "f-1001",
+      "source_path": "/data/consulting/customer_2026_07.csv",
+      "output_uri": "s3://ardp/jobs/8/ingest/f-1001/customer_2026_07.csv"
+    }
+  ]
+}
+```
+
+**응답 예시 · 201 Created**
+
+```json
+{
+  "collection_id": 77,
+  "accepted_count": 1,
+  "duplicate_count": 0
+}
+```
+
+**오류**
+
+| 상태 | code | 발생 조건 |
+|---|---|---|
+| 400 | `invalid_collect_request` | `items` 가 비었거나 상한 초과, `output_uri` 가 `s3://버킷/키` 형태가 아님 |
+| 400 | `unknown_connection_ref` | `job_connection_ref` 로 커넥션을 찾지 못함 |
+| 400 | `invalid_collect_request` | `collection_id` 를 주면서 `job_connection_ref` · `source_path` · `callback_url` 을 저장된 값과 다르게 보냄 |
+| 404 | `not_found` | `collection_id` 를 주었는데 그런 요청이 없음 |
+| 422 | `invalid_request` | 요청 본문 형식 오류 |
+| 503 | `storage_not_configured` | 오브젝트 스토리지 설정 없음 |
+
+상한을 넘긴 요청은 조용히 잘리지 않습니다. 하나도 접수되지 않으므로 부르는
+쪽이 나누어 다시 보내야 합니다. 몇 개까지 받는지는 `detail` 에 적힙니다.
+
+### POST /collections/status — 수집 상태 벌크 조회
+
+여러 파일의 상태를 한 번에 조회합니다. `file_refs` 나 `ticket_ids` 중 하나만
+보냅니다. 부르는 쪽은 자기가 붙인 `file_ref` 로 모든 것을 되짚을 수 있으므로
+티켓 대응표를 따로 만들지 않아도 됩니다.
+
+건당 조회 API 를 두지 않은 이유는 규모입니다. 파일 10만 개를 2분마다 물으면
+초당 800 요청이 됩니다.
+
+**이 조회는 콜백을 대신하지 않습니다.** 여기서 읽었다고 그 항목을 보고한
+것으로 치지 않으므로 콜백은 콜백대로 갑니다.
+
+**Request Body**
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `file_refs` | array of string | 둘 중 하나 | 부르는 쪽의 식별자 목록 |
+| `ticket_ids` | array of integer | 둘 중 하나 | 커넥터가 발행한 티켓 번호 목록 |
+
+**응답 예시 · 200 OK**
+
+```json
+{
+  "reports": [
+    {
+      "ticket_id": 90001,
+      "file_ref": "f-1001",
+      "state": "succeeded",
+      "output_uri": "s3://ardp/jobs/8/ingest/f-1001/customer_2026_07.csv",
+      "size_bytes": 260046848,
+      "source_hash": "sha256:9f2b",
+      "error_code": null,
+      "error": null,
+      "component_version": "0.1.0"
+    },
+    {
+      "ticket_id": 90002,
+      "file_ref": "f-1002",
+      "state": "queued",
+      "output_uri": "s3://ardp/jobs/8/ingest/f-1002/orders.csv",
+      "size_bytes": null,
+      "source_hash": null,
+      "error_code": null,
+      "error": null,
+      "component_version": "0.1.0"
+    }
+  ]
+}
+```
+
+`size_bytes` 와 `source_hash` 가 `null` 인 것은 아직 옮기지 않았다는 뜻입니다.
+0 으로 채우면 0 바이트 파일과 구분되지 않습니다. 없는 키는 응답에서 빠집니다.
+
+`component_version` 은 이 결과를 만든 커넥터의 버전입니다. 계보를 사후에
+추정하지 않기 위해 결과마다 함께 나갑니다.
+
+**오류**
+
+| 상태 | code | 발생 조건 |
+|---|---|---|
+| 400 | `invalid_collect_request` | 한 번에 물을 수 있는 개수 초과 |
+| 422 | `invalid_request` | `file_refs` 와 `ticket_ids` 를 함께 보내거나 둘 다 생략 |
+| 503 | `storage_not_configured` | 오브젝트 스토리지 설정 없음 |
+
+### GET /collections/{collection_id} — 수집 요청 단건 조회
+
+수집 요청 하나의 진행 상황과 건수를 조회합니다.
+
+**Path Parameters**
+
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| `collection_id` | integer | 수집 요청 번호 |
+
+**응답 예시 · 200 OK**
+
+```json
+{
+  "collection_id": 77,
+  "job_connection_ref": "8",
+  "source_path": "/data/consulting",
+  "status": "running",
+  "item_count": 1000,
+  "succeeded_count": 412,
+  "failed_count": 3,
+  "created_at": "2026-08-27T02:10:00Z",
+  "updated_at": "2026-08-27T02:31:04Z"
+}
+```
+
+`item_count` 에서 `succeeded_count` 와 `failed_count` 를 빼면 아직 진행 중인
+수가 나옵니다. `callback_url` 은 응답에 싣지 않습니다.
+
+**오류**
+
+| 상태 | code | 발생 조건 |
+|---|---|---|
+| 404 | `not_found` | 존재하지 않는 `collection_id` |
+| 503 | `storage_not_configured` | 오브젝트 스토리지 설정 없음 |
+
+### GET /collections/{collection_id}/items — 수집 항목 목록 조회
+
+수집 요청 하나에 딸린 항목을 페이지 단위로 조회합니다. 항목 하나의 모양은
+`POST /collections/status` 의 결과와 같습니다. 티켓 번호 순서로 정렬합니다.
+
+**Query Parameters**
+
+| 필드 | 타입 | 필수 | 기본값 | 설명 |
+|---|---|---|---|---|
+| `page` | integer | X | 1 | 공통 페이지네이션 참고 |
+| `size` | integer | X | 10 | 공통 페이지네이션 참고 |
+
+**응답 예시 · 200 OK**
+
+```json
+{
+  "items": [
+    {
+      "ticket_id": 90001,
+      "file_ref": "f-1001",
+      "state": "succeeded",
+      "output_uri": "s3://ardp/jobs/8/ingest/f-1001/customer_2026_07.csv",
+      "size_bytes": 260046848,
+      "source_hash": "sha256:9f2b",
+      "error_code": null,
+      "error": null,
+      "component_version": "0.1.0"
+    }
+  ],
+  "page": 1,
+  "size": 10,
+  "total": 1,
+  "total_pages": 1
+}
+```
+
+**오류**
+
+| 상태 | code | 발생 조건 |
+|---|---|---|
+| 404 | `not_found` | 존재하지 않는 `collection_id` |
+| 422 | `invalid_query` | `size` 상한 초과 |
+| 503 | `storage_not_configured` | 오브젝트 스토리지 설정 없음 |
+
+### POST /collections/{collection_id}/cancel — 수집 요청 취소
+
+수집 요청을 취소합니다.
+
+**대기 중인 항목만 바뀝니다.** 이미 전송 중인 항목은 건드리지 않습니다.
+전송을 중간에 끊으면 오브젝트 스토리지에 잘린 파일이 남기 때문입니다. 워커는
+그 파일을 다 옮긴 뒤 다음 항목을 집을 때 멈춥니다. 그래서 취소 반응 시간은
+가장 큰 파일 하나를 옮기는 시간입니다.
+
+**이미 적재한 파일은 지우지 않습니다.** 지우는 것은 되돌릴 수 없고, 같은
+자리에 다른 실행의 결과가 있을 수도 있습니다.
+
+**응답 예시 · 200 OK**
+
+```json
+{
+  "collection_id": 77,
+  "job_connection_ref": "8",
+  "source_path": "/data/consulting",
+  "status": "cancelled",
+  "item_count": 1000,
+  "succeeded_count": 412,
+  "failed_count": 3,
+  "created_at": "2026-08-27T02:10:00Z",
+  "updated_at": "2026-08-27T02:33:11Z",
+  "cancelled_count": 585
+}
+```
+
+`cancelled_count` 는 이번 호출로 `cancelled` 가 된 항목 수입니다. 이미 취소한
+요청에 다시 호출하면 0 입니다.
+
+**오류**
+
+| 상태 | code | 발생 조건 |
+|---|---|---|
+| 404 | `not_found` | 존재하지 않는 `collection_id` |
+| 503 | `storage_not_configured` | 오브젝트 스토리지 설정 없음 |

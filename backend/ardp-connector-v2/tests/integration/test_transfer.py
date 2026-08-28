@@ -1,5 +1,7 @@
 """전송 한 건. 원천이 임시 파일로 밀어낸 것을 스토리지에 올립니다."""
 
+import asyncio
+import errno
 import hashlib
 import os
 from pathlib import Path
@@ -35,12 +37,17 @@ def _store() -> ObjectStore:
     )
 
 
-def _item(output_uri: str = "s3://ardp/jobs/8/a.csv") -> CollectionItem:
+def _item(
+    output_uri: str = "s3://ardp/jobs/8/a.csv",
+    *,
+    source_path: str = "/a.csv",
+    ticket_id: int = 1,
+) -> CollectionItem:
     return CollectionItem(
-        ticket_id=1,
+        ticket_id=ticket_id,
         collection_id=1,
         file_ref="f-1",
-        source_path="/a.csv",
+        source_path=source_path,
         output_uri=output_uri,
         retry_count=0,
     )
@@ -186,3 +193,177 @@ async def test_a_transfer_that_fails_partway_does_not_upload(
             Bucket="ardp", Prefix="jobs/8/a.csv"
         )
         assert listing["KeyCount"] == 0
+
+
+async def test_two_transfers_of_the_same_ticket_do_not_share_a_temp_file(
+    ftp_server, tmp_path: Path
+):
+    """같은 티켓을 «동시에» 두 번 전송해도 서로의 임시 파일을 밟지 않습니다.
+
+    ── 이 상황이 왜 있는가 ────────────────────────────────────────
+    설계문서 0002 6장이 중복 전송을 허용한다 — 같은 `output_uri` 에 다시 써도
+    안전하다는 논증이 그것이다. 그 논증은 S3 객체에서만 참이다. 객체는 원자적이라
+    마지막 writer 가 이기지만 임시 파일은 아니다. 이름이 티켓 번호뿐이면 두
+    워커가 «같은 경로»를 `open("wb")` 로 열고, 각자 자기 오프셋에 쓰면서 한
+    파일을 덮어쓴다. 그러고도 각자는 «자기가 쓴 바이트»로 크기와 해시를 세므로,
+    계보의 뿌리로 쓰는 두 값이 실제 객체와 조용히 어긋난다.
+
+    ── 무엇이 이 테스트를 빨갛게 만드는가 ────────────────────────
+    임시 파일 이름에서 시도별 난수를 빼면 빨개진다. 두 전송이 같은 경로를 쓰면
+    (a) 먼저 끝난 쪽의 `finally: tmp.unlink()` 가 다른 쪽이 올리기 «전»에 그
+    파일을 지워 업로드가 터지거나, (b) 둘 다 살아남아도 한 파일에 두 스트림이
+    섞여 올라간 객체가 크기·해시와 다르다. 그래서 «반환값»만 보지 않고 올라간
+    객체의 바이트를 직접 비교한다.
+
+    ── 두 전송을 실제로 겹치게 만드는 방법 ───────────────────────
+    `FtpDriver.copy_to` 는 `asyncio.to_thread` 안에서 돌고 청크는 1MB 다.
+    수 MB 짜리 두 파일을 접속 둘로 동시에 받으면 청크가 실제로 번갈아 들어온다.
+    내용을 서로 «다르게» 두는 것이 핵심이다 — 같은 바이트면 섞여도 결과가
+    같아서 아무것도 증명하지 못한다.
+    """
+    with mock_aws():
+        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ardp")
+        left = b"L" * (4 * 1024 * 1024)
+        right = b"R" * (3 * 1024 * 1024 + 7)
+        (ftp_server.root / "left.csv").write_bytes(left)
+        (ftp_server.root / "right.csv").write_bytes(right)
+
+        store = _store()
+        driver = FtpDriver()
+        work = _work_dir(tmp_path)
+        seen: set[str] = set()
+
+        async def run(source: str, key: str) -> tuple[int, str]:
+            # 두 전송의 «티켓 번호가 같다» — 그것이 이 테스트의 전제다.
+            item = _item(f"s3://ardp/{key}", source_path=source, ticket_id=1)
+            async with driver.open_session(_ftp_config(ftp_server), ftp_server.password) as session:
+
+                def note() -> None:
+                    # 청크마다 «그 순간 존재하는» 임시 파일 이름을 모은다.
+                    # 두 전송이 정말 겹쳤다면 여기서 두 이름이 같이 보인다.
+                    seen.update(path.name for path in work.iterdir())
+
+                return await transfer_one(session, store, item, temp_dir=work, on_progress=note)
+
+        (left_size, left_hash), (right_size, right_hash) = await asyncio.gather(
+            run("/left.csv", "jobs/8/left.csv"), run("/right.csv", "jobs/8/right.csv")
+        )
+
+        assert len(seen) == 2, f"두 전송이 같은 임시 파일을 썼다: {seen}"
+        assert all(name.startswith("collect-1-") for name in seen), seen
+
+        assert (left_size, left_hash) == (
+            len(left),
+            "sha256:" + hashlib.sha256(left).hexdigest(),
+        )
+        assert (right_size, right_hash) == (
+            len(right),
+            "sha256:" + hashlib.sha256(right).hexdigest(),
+        )
+
+        s3 = boto3.client("s3", region_name="us-east-1")
+        assert s3.get_object(Bucket="ardp", Key="jobs/8/left.csv")["Body"].read() == left
+        assert s3.get_object(Bucket="ardp", Key="jobs/8/right.csv")["Body"].read() == right
+        assert list(work.iterdir()) == []
+
+
+class _FailingOnClose:
+    """`with` 블록을 «나갈 때» 터지는 파일. 버퍼드 쓰기의 마지막 플러시 자리다."""
+
+    def __init__(self, fh, exc: OSError) -> None:
+        self._fh = fh
+        self._exc = exc
+
+    def write(self, data: bytes) -> int:
+        size: int = self._fh.write(data)
+        return size
+
+    def __enter__(self) -> "_FailingOnClose":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._fh.close()
+        raise self._exc
+
+
+def _break_the_close(monkeypatch, exc: OSError) -> None:
+    """`collect-*.tmp` 만 닫을 때 터지게 만든다. 다른 파일 열기는 안 건드린다."""
+    real_open = Path.open
+
+    def fake_open(self: Path, *args, **kwargs):
+        fh = real_open(self, *args, **kwargs)
+        if self.name.startswith("collect-"):
+            return _FailingOnClose(fh, exc)
+        return fh
+
+    monkeypatch.setattr(Path, "open", fake_open)
+
+
+async def test_no_space_at_the_final_flush_is_a_retryable_disk_full(
+    ftp_server, tmp_path: Path, monkeypatch
+):
+    """파일을 «닫을 때» 나는 ENOSPC 도 일시적 오류입니다.
+
+    ── 왜 이 자리인가 ────────────────────────────────────────────
+    드라이버의 `collect_error_of` 가 잡는 것은 `copy_to` 가 도는 «동안» 나는
+    것뿐이다. 파이썬 버퍼드 파일은 마지막 플러시를 `with` 를 나갈 때 하므로,
+    디스크가 그때 차면 그 `OSError` 는 드라이버 밖에서 난다.
+
+    ── 무엇이 이 테스트를 빨갛게 만드는가 ────────────────────────
+    `transfer_one` 의 `except OSError` 를 지우면 맨 `OSError` 가 그대로 올라와
+    `pytest.raises(CollectFailure)` 가 실패한다. 분류만 지우고 `UNKNOWN` 을
+    돌려주면 `code is DISK_FULL` 이 실패한다. `UNKNOWN` 은 재시도 대상이
+    아니라서 워커가 곧바로 `mark_failed` 로 가고, 그것이 이 결함이 「디스크가
+    찬 동안 그 커넥션의 대기 항목 전부가 영구 실패」로 커지는 경로라
+    `RETRYABLE_ERROR_CODES` 도 같이 단언한다.
+    """
+    with mock_aws():
+        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ardp")
+        (ftp_server.root / "a.csv").write_bytes(b"id,name\n1,kim\n")
+        _break_the_close(monkeypatch, OSError(errno.ENOSPC, "No space left on device"))
+
+        store = _store()
+        item = _item()
+        driver = FtpDriver()
+        work = _work_dir(tmp_path)
+
+        async with driver.open_session(_ftp_config(ftp_server), ftp_server.password) as session:
+            with pytest.raises(CollectFailure) as caught:
+                await transfer_one(session, store, item, temp_dir=work)
+
+        assert caught.value.code is CollectErrorCode.DISK_FULL
+        assert CollectErrorCode.DISK_FULL in RETRYABLE_ERROR_CODES
+        # 올리기 «전»에 터졌다 — 잘린 조각이 스토리지에 남으면 안 된다.
+        listing = boto3.client("s3", region_name="us-east-1").list_objects_v2(
+            Bucket="ardp", Prefix="jobs/8/a.csv"
+        )
+        assert listing["KeyCount"] == 0
+        assert list(work.iterdir()) == []
+
+
+async def test_an_errno_less_oserror_at_the_final_flush_stays_unknown(
+    ftp_server, tmp_path: Path, monkeypatch
+):
+    """errno 를 안 채운 맨 `OSError` 는 여전히 `UNKNOWN` 입니다.
+
+    ── 무엇이 이 테스트를 빨갛게 만드는가 ────────────────────────
+    `_of_temp_file_exception` 이 errno 를 안 보고 전부 `DISK_FULL` 로 돌리면
+    빨개진다. 무엇인지 모르는 실패를 재시도 대상으로 올리면 원인 모를 실패가
+    재시도 예산만 태우고, 「디스크가 부족하다」는 사유가 거짓이 된다.
+    """
+    with mock_aws():
+        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ardp")
+        (ftp_server.root / "a.csv").write_bytes(b"id,name\n1,kim\n")
+        _break_the_close(monkeypatch, OSError("무엇인지 모르는 실패"))
+
+        store = _store()
+        item = _item()
+        driver = FtpDriver()
+        work = _work_dir(tmp_path)
+
+        async with driver.open_session(_ftp_config(ftp_server), ftp_server.password) as session:
+            with pytest.raises(CollectFailure) as caught:
+                await transfer_one(session, store, item, temp_dir=work)
+
+        assert caught.value.code is CollectErrorCode.UNKNOWN
+        assert CollectErrorCode.UNKNOWN not in RETRYABLE_ERROR_CODES

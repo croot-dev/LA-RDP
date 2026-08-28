@@ -2,24 +2,30 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from connector.api import connection_types, connections, health, problem, scans
+from connector.api import collections, connection_types, connections, health, problem, scans
 from connector.config import Settings, get_settings
 from connector.db import create_pool
 from connector.logging import configure, request_id_middleware
 from connector.repositories.scans import ScanRepository
+from connector.services.collections import CollectRunner
 from connector.services.scans import ScanRunner
+from connector.storage import ObjectStore
+
+_log = logging.getLogger("connector.api")
 
 #: Swagger 첫 화면에 그대로 뜬다. **이것을 읽는 사람은 화면 개발자다** —
 #: 우리끼리 쓰는 설계 용어가 아니라, 이 API 로 무엇을 할 수 있는지를 적는다.
-_DESCRIPTION = """데이터 원천에 접속해 **그 안에 무엇이 있는지 목록을 만들어 주는 서비스**입니다.
+_DESCRIPTION = """데이터 원천에 접속해 **무엇이 있는지 목록을 만들고,
+고른 것을 옮겨 주는 서비스**입니다.
 
-파일이나 테이블의 내용을 옮기지는 않습니다. 이름 · 경로 · 크기 · 수정일 같은
-**목록 정보만** 수집합니다.
+스캔은 이름 · 경로 · 크기 · 수정일 같은 **목록 정보만** 모읍니다. 파일이나
+테이블의 내용을 실제로 옮기는 것은 수집(`/collections`)입니다.
 
 ### 쓰는 순서
 
@@ -37,6 +43,15 @@ _DESCRIPTION = """데이터 원천에 접속해 **그 안에 무엇이 있는지
   `detail` 문구는 예고 없이 바뀔 수 있습니다.
 - **스캔 실패는 HTTP 응답으로 오지 않습니다.** 백그라운드에서 일어나므로
   `GET /scans/{scan_id}` 의 `status` 와 `error` 로 확인합니다.
+
+### 수집
+
+`POST /collections` 로 파일 목록을 넘기면 파일마다 티켓이 발행되고, 워커가
+원천에서 읽어 오브젝트 스토리지에 올립니다. 결과는 `POST /collections/status`
+로 묻거나 접수할 때 준 `callback_url` 로 받습니다.
+
+**오브젝트 스토리지 설정이 없으면 `/collections` 만 503 입니다.** 커넥션
+관리와 스캔은 그대로 동작합니다.
 """
 
 
@@ -57,12 +72,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.runner = ScanRunner(app.state.pool, resolved)
         # 끊긴 스캔을 running 인 채로 두면 화면이 영원히 「스캔 중」을 보여준다.
         await ScanRepository(app.state.pool).mark_orphans_interrupted()
+        # 수집은 여기서만 돈다 — 이것을 안 띄우면 접수는 되는데 아무도 옮기지
+        # 않고, 항목이 queued 인 채로 영원히 남는다. 끊긴 전송의 회수는
+        # 별도 정리 작업 없이 러너의 requeue_stale 이 첫 주기에 한다.
+        #
+        # **스토리지가 없으면 안 띄운다.** 옮길 곳이 없으니 집어 봐야 전부
+        # storage_failed 가 되고, 그것은 「아직」이 아니라 「실패」로 기록되어
+        # 되돌릴 수 없다. 접수도 같은 판단(require_storage)으로 막혀 있으므로
+        # 큐가 늘지도 않는다 — 기다리는 편이 옳다.
+        app.state.collect_runner = CollectRunner(app.state.pool, resolved)
+        if ObjectStore(resolved).is_configured():
+            await app.state.collect_runner.start()
+        else:
+            _log.warning(
+                "오브젝트 스토리지가 설정되지 않아 수집 워커를 띄우지 않는다 — "
+                "커넥션 관리와 스캔은 그대로 동작한다"
+            )
         try:
             yield
         finally:
             # 풀을 닫기 전에 기다린다 — 먼저 닫으면 돌고 있던 스캔의 다음
             # flush() 가 닫힌 풀에서 실패하고, 그 행은 running 인 채로 남는다.
             await app.state.runner.stop()
+            await app.state.collect_runner.stop()
             if owns_pool:
                 await app.state.pool.close()
 
@@ -79,4 +111,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(connection_types.router)
     app.include_router(connections.router)
     app.include_router(scans.router)
+    app.include_router(collections.router)
     return app

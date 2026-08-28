@@ -57,11 +57,15 @@ async def test_claiming_never_returns_another_connections_item(pool):
     """워커는 자기 커넥션의 항목만 집습니다."""
     repo = CollectionRepository(pool)
     await repo.create(
-        job_connection_ref="jc-1", source_path="/", callback_url=None,
+        job_connection_ref="jc-1",
+        source_path="/",
+        callback_url=None,
         items=[NewItem("f-1", "/a.csv", "s3://b/a.csv")],
     )
     await repo.create(
-        job_connection_ref="jc-2", source_path="/", callback_url=None,
+        job_connection_ref="jc-2",
+        source_path="/",
+        callback_url=None,
         items=[NewItem("f-2", "/b.csv", "s3://b/b.csv")],
     )
 
@@ -78,7 +82,9 @@ async def test_a_stale_claim_goes_back_to_the_queue(pool):
     """
     repo = CollectionRepository(pool)
     await repo.create(
-        job_connection_ref="jc-1", source_path="/", callback_url=None,
+        job_connection_ref="jc-1",
+        source_path="/",
+        callback_url=None,
         items=[NewItem("f-1", "/a.csv", "s3://b/a.csv")],
     )
     item = await repo.claim_one(job_connection_ref="jc-1", worker_id="dead")
@@ -104,7 +110,9 @@ async def test_a_refreshed_claim_is_not_requeued(pool):
     """
     repo = CollectionRepository(pool)
     await repo.create(
-        job_connection_ref="jc-1", source_path="/", callback_url=None,
+        job_connection_ref="jc-1",
+        source_path="/",
+        callback_url=None,
         items=[NewItem("f-1", "/a.csv", "s3://b/a.csv")],
     )
     item = await repo.claim_one(job_connection_ref="jc-1", worker_id="alive")
@@ -125,7 +133,9 @@ async def test_deferring_puts_the_item_back_with_a_delay(pool):
     """일시적 오류는 실패가 아니라 나중에 다시 하는 것입니다."""
     repo = CollectionRepository(pool)
     await repo.create(
-        job_connection_ref="jc-1", source_path="/", callback_url=None,
+        job_connection_ref="jc-1",
+        source_path="/",
+        callback_url=None,
         items=[NewItem("f-1", "/a.csv", "s3://b/a.csv")],
     )
     item = await repo.claim_one(job_connection_ref="jc-1", worker_id="w1")
@@ -140,7 +150,9 @@ async def test_cancel_leaves_running_items_alone(pool):
     """전송 중인 것을 끊으면 스토리지에 잘린 파일이 남습니다."""
     repo = CollectionRepository(pool)
     cid, _, _ = await repo.create(
-        job_connection_ref="jc-1", source_path="/", callback_url=None,
+        job_connection_ref="jc-1",
+        source_path="/",
+        callback_url=None,
         items=[NewItem(f"f-{i}", f"/{i}.csv", f"s3://b/{i}.csv") for i in range(3)],
     )
     running = await repo.claim_one(job_connection_ref="jc-1", worker_id="w1")
@@ -161,7 +173,9 @@ async def test_a_reported_item_is_not_reported_again(pool):
     """같은 완료를 두 번 보내지 않습니다."""
     repo = CollectionRepository(pool)
     cid, _, _ = await repo.create(
-        job_connection_ref="jc-1", source_path="/", callback_url=None,
+        job_connection_ref="jc-1",
+        source_path="/",
+        callback_url=None,
         items=[NewItem("f-1", "/a.csv", "s3://b/a.csv")],
     )
     item = await repo.claim_one(job_connection_ref="jc-1", worker_id="w1")
@@ -187,7 +201,9 @@ async def test_marking_succeeded_twice_does_not_double_count(pool):
     """
     repo = CollectionRepository(pool)
     cid, _, _ = await repo.create(
-        job_connection_ref="jc-1", source_path="/", callback_url=None,
+        job_connection_ref="jc-1",
+        source_path="/",
+        callback_url=None,
         items=[NewItem("f-1", "/a.csv", "s3://b/a.csv")],
     )
     item = await repo.claim_one(job_connection_ref="jc-1", worker_id="w1")
@@ -209,7 +225,9 @@ async def test_marking_failed_twice_does_not_double_count(pool):
     """같은 티켓에 mark_failed 를 두 번 불러도 집계가 한 번만 오릅니다."""
     repo = CollectionRepository(pool)
     cid, _, _ = await repo.create(
-        job_connection_ref="jc-1", source_path="/", callback_url=None,
+        job_connection_ref="jc-1",
+        source_path="/",
+        callback_url=None,
         items=[NewItem("f-1", "/a.csv", "s3://b/a.csv")],
     )
     item = await repo.claim_one(job_connection_ref="jc-1", worker_id="w1")
@@ -221,3 +239,41 @@ async def test_marking_failed_twice_does_not_double_count(pool):
     collection = await repo.get(cid)
     assert collection is not None
     assert (collection.item_count, collection.failed_count) == (1, 1)
+
+
+async def test_deferring_an_item_that_already_finished_does_not_revive_it(pool):
+    """끝난 항목에 늦게 온 defer 가 그것을 큐로 되살리지 않습니다.
+
+    mark_succeeded·mark_failed 와 같은 자리입니다. 갱신이 늦어 회수된 워커가
+    사실 살아 있어서 뒤늦게 defer 를 부르면, 이미 succeeded 인 항목이 queued 로
+    돌아갑니다 — succeeded_count 는 이미 올랐는데 그 파일을 한 번 더 옮기고,
+    끝난 요청이 다시 도는 것으로 보입니다.
+
+    **가드가 막지 «못하는» 것도 여기 적어 둔다** — 회수된 뒤 다른 워커가 이미
+    집어서 status 가 다시 running 인 경우는 이 조건으로 못 가른다. 그것을
+    가르려면 claimed_by 까지 봐야 하고, 그것은 mark_succeeded·mark_failed 도
+    같이 가진 구멍이라 따로 다룬다.
+    """
+    repo = CollectionRepository(pool)
+    cid, _, _ = await repo.create(
+        job_connection_ref="jc-1",
+        source_path="/",
+        callback_url=None,
+        items=[NewItem("f-1", "/a.csv", "s3://b/a.csv")],
+    )
+    item = await repo.claim_one(job_connection_ref="jc-1", worker_id="느린-워커")
+    assert item is not None
+    await repo.mark_succeeded(
+        item.ticket_id, output_uri="s3://b/a.csv", size_bytes=10, source_hash="sha256:x"
+    )
+
+    await repo.defer(item.ticket_id, delay_seconds=300)
+
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT status, retry_count FROM ardp.collection_items WHERE ticket_id = $1",
+            item.ticket_id,
+        )
+    assert (row["status"], row["retry_count"]) == (ItemStatus.SUCCEEDED, 0)
+    collection = await repo.get(cid)
+    assert collection is not None and collection.succeeded_count == 1
