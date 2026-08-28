@@ -17,13 +17,27 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
+from tests.architecture.test_01_boundary import VENDORED
+
 REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "backend"
 
-MODULES = {p.parent.name: p.parent for p in BACKEND.glob("ardp-*/pyproject.toml")}
+#: 벤더링된 것은 뺀다 — 패키지 이름이 `ardp.*` 가 아니라 이 검사의 경로 규칙
+#: (`src/ardp/<이름>/__main__.py`)이 애초에 안 맞는다. 그쪽의 짝은
+#: `python -m pipeline.service doctor` 이고 그 컴포넌트의 계획서가 그것을 정한다.
+MODULES = {
+    p.parent.name: p.parent
+    for p in BACKEND.glob("ardp-*/pyproject.toml")
+    if p.parent.name not in VENDORED
+}
 
 #: 실제로 «프로세스로 뜨는» 컴포넌트. 여기 있는 것만 설치되는 명령을 갖는다.
-SERVICES = {"ardp-connector"}
+#:
+#: `ardp-app-orchestrator` 가 2026-08-25 에 들어왔다 — 콜백을 받는 문(:3071)이
+#: 생겼기 때문이다 (ADR 0015 §5). 배선(dagster)은 `dagster dev` 가 띄우므로
+#: 그쪽은 여전히 명령을 갖지 않는다. **「프로세스로 뜨는가」가 기준이지
+#: 「중요한가」가 아니다** — 라이브러리에 명령을 달면 언젠가 누가 운영에서 그것을 돌린다.
+SERVICES = {"ardp-connector", "ardp-app-orchestrator"}
 
 #: 컴포넌트마다 같은 이름으로 있어야 하는 명령.
 REQUIRED_COMMANDS = ("doctor",)

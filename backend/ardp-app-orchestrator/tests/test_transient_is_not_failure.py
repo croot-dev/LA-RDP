@@ -1,194 +1,158 @@
-"""**교체 중의 연결 거부는 「고장」이 아니라 「지금 없다」다** (ADR 0011).
+"""「나쁜 순간」을 실패로 세지 않음
 
-이 파일이 지키는 것은 하나다 — 컴포넌트를 갈아끼우는 동안 **파일이 죽지 않는 것.**
-
-지키지 않으면 이렇게 된다:
-
-    컨테이너 교체 (~30초 연결 거부)
-      → ComponentUnreachable
-      → 실패로 세면 attempt_count += 1
-      → 센서가 30초마다 재시도 → 3회면 max_attempt_count
-      → status = FAILED. 영구 격리. 파일에는 아무 잘못이 없는데도.
-
-**「연결이 안 된다」와 「연결됐는데 500 을 받았다」는 다른 사건이다.**
-앞엣것은 「지금 없다」, 뒤엣것은 「있는데 깨졌다」. 무중단은 앞엣것에만 걸려 있다.
-그래서 아래 두 테스트는 «짝»이다 — 하나만 있으면 다음 사람이 「전부 재시도」로
-넓혀 버리고, 그러면 진짜 고장도 영원히 재시도된다.
+- 429(바쁘다) · 연결 거부(없다) · health 비정상 = 「지금은 안 된다」이지 「고장」 아님
+- 안 가르면 컴포넌트가 90초만 안 떠도 (센서 30초 × 재시도 한계 3회)
+  그 배치의 run 이 영구 `FAILED` 로 격리. run 에는 아무 잘못 없는데도
+- 행이 `REQUESTED` 그대로 남으므로 **되돌릴 것 없음.** `Transient` 는 선점만 해제
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import sys
+from pathlib import Path
 
-import httpx
 import pytest
-from ardp.app.orchestrator.adapters.component import (
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from ardp.app.orchestrator.adapters.component import (  # noqa: E402
     ComponentUnreachable,
     Overloaded,
-    Transient,
 )
-from ardp.app.orchestrator.stages.runner import Outcome, run_stage
-from ardp.app.orchestrator.stages.table import STAGE_BY_NAME
-from ardp.app.orchestrator.state import PipelineFile, Status
-
-STAGE = STAGE_BY_NAME["ingest"]
-
-
-def make_file(file_id: int) -> PipelineFile:
-    return PipelineFile(
-        file_id=file_id,
-        job_id=7,
-        connection_id=3,
-        source="ftp-dev",
-        source_uri=f"ftp://ftp-dev/data/{file_id}.pdf",
-        status=Status.DISCOVERED,
-    )
+from ardp.app.orchestrator.stages.runner import run_stage  # noqa: E402
+from ardp.app.orchestrator.stages.table import stage_of  # noqa: E402
+from ardp.app.orchestrator.state import (  # noqa: E402
+    PipelineRun,
+    RunStatus,
+    RunType,
+)
 
 
-@dataclass
-class FakeRepo:
-    """호출 순서를 그대로 기록한다. **순서가 곧 프로토콜이다.**"""
+class SpyRepo:
+    """`Transitions` 의 «규약»만 흉내. SQL 은 계약 테스트가 봄."""
 
-    files: list[PipelineFile] = field(default_factory=list)
-    log: list[str] = field(default_factory=list)
+    def __init__(self) -> None:
+        self.released: list[str] = []
+        self.failed: list[tuple[str, str]] = []
+        self.committed = 0
+        self.events: list[str] = []
+        #: `settle_job` 을 부른 Job — run 이 terminal 이 되면 Job 도 닫혀야 함 (`OR-101`).
+        self.settled_jobs: list[int] = []
+        self.permanent: list[bool] = []
 
-    def claim(self, *, status, limit, run_ref, stale_minutes, connection_id=None):
-        self.log.append("claim")
-        self.log.append("commit")  # claim 은 «스스로» 커밋한다
-        return self.files[:limit]
+    def release(self, run_id: str) -> None:
+        self.released.append(run_id)
 
-    def select(self, *, status, limit, connection_id=None):
-        self.log.append("select")
-        return self.files[:limit]
+    def fail(self, run_id: str, *, error: str, max_attempt: int, permanent: bool = False) -> bool:
+        self.failed.append((run_id, error))
+        self.permanent.append(permanent)
+        return True  # 확정됐다고 답한다 — 이벤트가 남는지 보려고
 
-    def complete(self, file_id, *, status, **fields):
-        self.log.append(f"complete:{file_id}")
-
-    def record(self, event):
-        self.log.append(f"record:{event.file_id}:{event.status.value}")
-
-    def fail(self, file_id, *, error, max_attempt_count):
-        self.log.append(f"fail:{file_id}")
+    def settle_job(self, job_id: int) -> bool:
+        self.settled_jobs.append(job_id)
         return True
 
-    def touch(self, file_id, **fields):
-        self.log.append(f"touch:{file_id}")
+    def record(self, event) -> None:
+        self.events.append(event.status.value)
 
-    def release(self, file_id):
-        self.log.append(f"release:{file_id}")
+    def commit(self) -> None:
+        self.committed += 1
 
-    def commit(self):
-        self.log.append("commit")
-
-    def rollback(self):
-        self.log.append("rollback")
+    def rollback(self) -> None:  # pragma: no cover — 여기서는 미사용
+        raise AssertionError("되돌릴 일이 없어야 한다")
 
 
-def run(repo: FakeRepo, outcome):
-    return run_stage(
-        STAGE,
-        repo,
-        lambda batch: [(f, outcome) for f in batch],
-        run_ref="r-test",
-        chunk_size=10,
-        stale_claim_minutes=30,
-        max_attempt_count=3,
+def _run() -> PipelineRun:
+    return PipelineRun(
+        run_id="018f-run",
+        job_id=12,
+        component_id="ardp-extractor",
+        status=RunStatus.REQUESTED,
+        run="main",
+        run_type=RunType.ONE_FILE,
+        input_uri="s3://ardp/job/12/ardp-connector/x/a.pdf",
+        output_uri="s3://ardp/job/12/ardp-extractor/018f-run/",
     )
 
 
-# ── 일시적 — 재시도 횟수를 올리지 않는다 ─────────────────────────────
+def _drive(outcome) -> SpyRepo:
+    repo = SpyRepo()
+    run = _run()
+    run_stage(
+        stage_of("ardp-extractor", "main"),
+        repo,
+        lambda batch: [(run, outcome)],
+        run_ref="manual",
+        limit=10,
+        stale_claim_minutes=30,
+        max_attempt=3,
+        batch=[run],
+    )
+    return repo
 
 
 @pytest.mark.parametrize(
     "transient",
     [
-        ComponentUnreachable("connection refused"),  # ← 교체 중
-        ComponentUnreachable("ReadTimeout"),  # ← 느린 응답
-        Overloaded(retry_after=5.0),  # ← 백프레셔
+        Overloaded(retry_after=5.0),
+        ComponentUnreachable("연결이 거부됐다"),
+        ComponentUnreachable("health 가 503 — 지금은 받을 수 없다"),
     ],
-    ids=["연결거부", "타임아웃", "429"],
+    ids=["429", "연결거부", "health비정상"],
 )
-def test_transient_releases_instead_of_failing(transient: Transient) -> None:
-    """**셋 다 「지금은 안 된다」이지 「고장」이 아니다.**
+def test_a_transient_signal_only_releases_the_claim(transient) -> None:
+    """선점만 해제. 실패로 세지 않고, 되돌릴 것도 없음."""
+    repo = _drive(transient)
 
-    `Overloaded` 만 이 취급을 받던 때가 있었다. 「컴포넌트가 잠깐 바빴을 뿐」과
-    「컴포넌트가 잠깐 재시작 중일 뿐」은 같은 종류의 사건이므로 형제로 묶었다.
+    assert repo.released == ["018f-run"]
+    assert not repo.failed, "일시적 신호를 실패로 셌다 — 90초 순단에 run 이 죽는다"
+    assert not repo.events, "일시적 신호에 계보를 남겼다 — 아무 일도 안 일어났다"
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [RuntimeError("500 Internal Server Error"), ValueError("400 Bad Request")],
+    ids=["5xx", "4xx"],
+)
+def test_a_real_failure_is_still_counted(broken) -> None:
+    """5xx·4xx 는 여전히 실패 — 「있는데 깨졌다」와 「지금 없다」는 다른 사건."""
+    repo = _drive(broken)
+
+    assert not repo.released, "고장을 일시적 신호로 다뤘다"
+    assert len(repo.failed) == 1
+    assert repo.events == ["FAILED"], "확정된 실패인데 계보에 안 남았다"
+    #: 확정된 순간 Job 도 닫힐 수 있어야 함 — 마지막 run 이면 여기가 Job 의 끝 (`OR-101`).
+    assert repo.settled_jobs == [12], "제출 중 확정 실패인데 Job 이 안 닫혔다 (OR-101)"
+
+
+def test_sending_successfully_only_commits() -> None:
+    """보냈으면 끝 — 전진은 콜백의 일."""
+    repo = _drive(None)
+
+    assert not repo.released and not repo.failed
+    assert repo.committed == 1
+    #: `mark_running()` 이 STARTED 를 남기지만 그건 `work` 안에서 일어남.
+    #: 여기 `work` 는 흉내이므로 계보가 비어 있는 것이 맞음.
+    assert not repo.events
+
+
+def test_the_result_line_counts_a_send_as_success() -> None:
+    """성적표가 거짓말하지 않음.
+
+    보낸 것을 `skipped` 로 세면 운영자가 `ok=0` 을 보고 「아무것도 안 됐다」로 읽음.
+    이 리포에서 실제로 있었던 사고.
     """
-    repo = FakeRepo(files=[make_file(1)])
-    result = run(repo, transient)
-
-    assert "release:1" in repo.log, "선점을 놓아야 다음 주기가 집어간다"
-    assert "fail:1" not in repo.log, (
-        "일시적 신호를 실패로 셌다 — attempt_count 가 올라가고 3회면 영구 FAILED 다"
+    repo = SpyRepo()
+    run = _run()
+    result = run_stage(
+        stage_of("ardp-extractor", "main"),
+        repo,
+        lambda batch: [(run, None)],
+        run_ref="manual",
+        limit=10,
+        stale_claim_minutes=30,
+        max_attempt=3,
+        batch=[run],
     )
-    assert result.skipped == 1 and result.failed == 0
 
-
-def test_the_note_says_which_transient_it_was() -> None:
-    """사유를 「과부하」로 고정하면 **컴포넌트가 죽어 있는데 로그에는 바빴던 것으로 남는다.**"""
-    repo = FakeRepo(files=[make_file(1)])
-    result = run(repo, ComponentUnreachable("connection refused"))
-    assert "connection refused" in result.note
-
-
-# ── 진짜 고장 — 여전히 실패다 ────────────────────────────────────────
-
-
-def test_a_component_5xx_is_still_a_failure() -> None:
-    """**짝이 되는 테스트.** 이것이 없으면 다음 사람이 「전부 재시도」로 넓힌다.
-
-    5xx 는 「있는데 깨졌다」다. 재시도 횟수를 안 올리면 진짜 고장이
-    영원히 재시도되고, 그 파일은 끝나지도 실패하지도 않는다.
-    """
-    request = httpx.Request("POST", "http://extractor/jobs")
-    response = httpx.Response(500, request=request)
-    error = httpx.HTTPStatusError("500", request=request, response=response)
-
-    repo = FakeRepo(files=[make_file(1)])
-    result = run(repo, error)
-
-    assert "fail:1" in repo.log
-    assert "release:1" not in repo.log
-    assert result.failed == 1 and result.skipped == 0
-
-
-def test_a_component_4xx_is_still_a_failure() -> None:
-    """요청이 틀렸다. 재시도해도 같다."""
-    request = httpx.Request("POST", "http://extractor/jobs")
-    response = httpx.Response(400, request=request)
-    error = httpx.HTTPStatusError("400", request=request, response=response)
-
-    repo = FakeRepo(files=[make_file(1)])
-    assert run(repo, error).failed == 1
-    assert "fail:1" in repo.log
-
-
-# ── 전진 — 커밋 시점이 설계의 전부다 ─────────────────────────────────
-
-
-def test_advancing_commits_per_file() -> None:
-    """전이와 리니지가 **같은 트랜잭션**이어야 한다.
-
-    나뉘면 상태는 넘어갔는데 리니지에 그 단계가 없는 행이 생긴다.
-    """
-    repo = FakeRepo(files=[make_file(1)])
-    result = run(repo, Outcome())
-
-    assert repo.log == [
-        "claim",
-        "commit",
-        "complete:1",
-        "record:1:SUCCEEDED",
-        "commit",
-    ]
-    assert result.succeeded == 1
-
-
-def test_the_batch_is_not_empty() -> None:
-    """**빈 집합 위에서 통과하는 검사는 통과가 아니다.**
-
-    위 테스트들이 「아무 파일도 안 집었다」로 조용히 통과하지 않는지 본다.
-    이 리포에서 실제로 두 번 있었던 사고다.
-    """
-    repo = FakeRepo(files=[make_file(1), make_file(2)])
-    assert run(repo, Outcome()).claimed == 2
+    assert (result.claimed, result.succeeded, result.skipped) == (1, 1, 0)

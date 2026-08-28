@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<link:linkbase xmlns:link="http://www.xbrl.org/2003/linkbase"
+               xmlns:xlink="http://www.w3.org/1999/xlink"
+               xmlns:ifrs-full="http://xbrl.ifrs.org/taxonomy/2021-03-24/ifrs-full">
+  <link:presentationLink xlink:type="extended"
+      xlink:role="http://dart.fss.or.kr/role/2024-06-30/ifrs/role-D210000">
+    <link:loc xlink:type="locator" xlink:href="sample.xsd#ifrs-full_StatementOfFinancialPositionAbstract" xlink:label="loc_sfp"/>
+    <link:loc xlink:type="locator" xlink:href="sample.xsd#ifrs-full_Assets" xlink:label="loc_assets"/>
+    <link:loc xlink:type="locator" xlink:href="sample.xsd#ifrs-full_CurrentAssets" xlink:label="loc_ca"/>
+    <link:loc xlink:type="locator" xlink:href="sample.xsd#ifrs-full_CashAndCashEquivalents" xlink:label="loc_cash"/>
+    <link:presentationArc xlink:type="arc"
+        xlink:arcrole="http://www.xbrl.org/2003/arcrole/parent-child"
+        xlink:from="loc_sfp" xlink:to="loc_assets" order="1"/>
+    <link:presentationArc xlink:type="arc"
+        xlink:arcrole="http://www.xbrl.org/2003/arcrole/parent-child"
+        xlink:from="loc_assets" xlink:to="loc_ca" order="1"/>
+    <link:presentationArc xlink:type="arc"
+        xlink:arcrole="http://www.xbrl.org/2003/arcrole/parent-child"
+        xlink:from="loc_ca" xlink:to="loc_cash" order="1"/>
+  </link:presentationLink>
+</link:linkbase>

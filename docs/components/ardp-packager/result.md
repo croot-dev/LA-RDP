@@ -1,7 +1,7 @@
 # `ardp-packager` (:8104) — 작업결과서
 
 > **작업지시서** — 아직 없다 · **계획** — 아직 없다
-> **계약** — [`contracts/interface.md`](../../../contracts/interface.md) §6 (미정 — §2 의 공통 계약만 확정)
+> **계약** — [`contracts/interface.md`](../../../contracts/interface.md) §8 (미정 — §2 의 공통 계약만 확정)
 
 **「실제로 어떻게 구현됐나」와 이슈를 적는 자리다.** 작업 ID 는 `plan.md` 와 같은 것을 쓴다.
 지우지 않는다 — 다시 손대면 새 항목으로 **insert** 한다.

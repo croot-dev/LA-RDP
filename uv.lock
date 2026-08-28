@@ -334,18 +334,22 @@ source = { editable = "backend/ardp-app-orchestrator" }
 dependencies = [
     { name = "ardp-core" },
     { name = "dagster" },
+    { name = "fastapi" },
     { name = "httpx" },
     { name = "psycopg", extra = ["binary", "pool"] },
     { name = "pydantic-settings" },
+    { name = "uvicorn" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "ardp-core", editable = "backend/ardp-core" },
     { name = "dagster" },
+    { name = "fastapi" },
     { name = "httpx" },
     { name = "psycopg", extras = ["binary", "pool"] },
     { name = "pydantic-settings" },
+    { name = "uvicorn" },
 ]
 
 [[package]]

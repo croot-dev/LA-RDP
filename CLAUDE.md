@@ -40,23 +40,24 @@ ardp-app-api  `ardp-app-api` :8000 ── FastAPI 리버스 프록시, gateway. 
    │ httpx
    ├─▶ ardp-connector        :8100   수집            (우리 컴포넌트)
    ├─▶ ardp-extractor        :8101   파싱·청크·임베딩  (외주 컨테이너)
-   ├─▶ ardp-domainAgent      :8102   의미·관계 분석    (외주 컨테이너)
+   ├─▶ ardp-domain-agent     :8102   의미·관계 분석    (외주 컨테이너)
    ├─▶ ardp-governance       :8103   판정            (우리 컴포넌트)
    ├─▶ ardp-packager         :8104   팩 봉인         (우리 컴포넌트)
    └─▶ ardp-app-orchestrator :3070   실행 상태 조회    (우리 컴포넌트)
 
-ardp-app-orchestrator ──StepDispatcher(httpx)──▶ 담당 컴포넌트
+ardp-app-orchestrator ──POST /execute (httpx)──▶ 담당 컴포넌트
+                      ◀── POST /callback/{run_id}?t={token} ── 담당 컴포넌트 (:3071 로 받는다)
 ```
 
 **거버넌스의 방향** (위 그림은 `ardp-app-api` 의 중계 대상 목록이지 컴포넌트 간 관계가 아니다):
 
 ```
-connector · extractor · domainAgent · packager  ──판정 요청──▶  governance
-                                    domainAgent  ──신규 후보 규칙 생성(사용자 승인은 UI에서)──▶  governance
+connector · extractor · domain-agent · packager  ──판정 요청──▶  governance
+                                    domain-agent  ──신규 후보 규칙 생성(사용자 승인은 UI에서)──▶  governance
 ```
 
 넷 모두 거버넌스 판정을 **입력으로 받는다.** 거버넌스의 규칙·기준을 **바꾸는 것은
-domainAgent 하나뿐**이다. 다른 컴포넌트가 거버넌스에 쓰기 시작하면 판정 기준의
+domain-agent 하나뿐**이다. 다른 컴포넌트가 거버넌스에 쓰기 시작하면 판정 기준의
 출처가 여럿이 되고, 「왜 이렇게 판정됐나」에 답할 수 없게 된다.
 
 | 컴포넌트 | 패키지 | 성격 | 진입점 |
@@ -168,7 +169,7 @@ contracts/interface.md                CN-IF-003
 
 | 층 | 규칙 |
 |---|---|
-| **컴포넌트** | 무상태 · 발급한 작업번호가 재시작을 견딘다 · SIGTERM 에 진행 중 응답은 끝낸다 · `/health` 가 「받을 수 있는가」에 답한다 · 같은 `output_uri` 에 두 번 써도 안전하다 |
+| **컴포넌트** | 무상태 — **작업번호를 발급하지도, 보관하지도 않는다** (ADR 0015). 죽으면 콜백이 유실될 뿐이고 그것은 우리 스윕이 되돌린다 · SIGTERM 에 진행 중 응답은 끝낸다 · `/health` 가 「받을 수 있는가」에 답한다 · 같은 `output_uri` 에 두 번 써도 안전하다 |
 | **`ardp-core`** | **여기만 무중단이 «불가능»하다** — 바뀌면 여섯이 전부 재배포된다. 그래서 **첫째 방어는 «작게 유지하는 것»**이다 (1장). 남는 것은 앞뒤 호환으로만 바꾼다: 필드 추가는 optional+기본값, 삭제·의미변경 금지, **모르는 enum 값을 만나도 죽지 않는다** |
 | **오케스트레이터** | 진행 상태는 DB 에 · 선점은 만료로 회수 · **연결 거부는 `attempt_count` 를 올리지 않는다** · **성공하면 `attempt_count` 를 리셋한다** |
 | **`ardp-app-api`** | 유일한 단일 장애점이다. 무상태 · `replicaCount ≥ 2` · 뒤가 죽어도 502 만 내고 자기는 안 죽는다 · 읽기 화면은 뒤가 없어도 빈 채로 뜬다(`apiOr`) |
@@ -189,30 +190,52 @@ contracts/interface.md                CN-IF-003
 
 ## 3. 컴포넌트 간 계약
 
-### 파이프라인 단계 — 제출과 폴링은 나뉜다
+### 파이프라인 단계 — **컨테이너는 프로세서다** (ADR 0015)
 
-오케스트레이터가 담당 컴포넌트에 **작업등록을 보내고 기다리지 않는다.** 실제 처리는
+오케스트레이터가 담당 컴포넌트에 **작업을 보내고 기다리지 않는다.** 실제 처리는
 1분~1시간이고 예측 불가라서, 끝날 때까지 붙잡고 있으면 런이 실행 슬롯을 그만큼 점유한다.
 정본 구현은 `backend/ardp-app-orchestrator/` 의 `stages/` · `adapters/` 다.
 
-**job의 실행(`job_id × component_id × run_id`) 단계 전이는 DB status(작업등록, 작업중, 작업완료) 로만 이어진다.** 다른 component 단계에 값을 넘기지 않는다 — 파일 한 행의 `status` 컬럼이 바뀌는 것이 곧 전이다.
+**컨테이너가 아는 것은 둘뿐이다.**
+
 ```
+1. GET  /health   에 응답한다
+2. POST /execute  를 받고 202 를 주고, 끝나면 callback_url 로 결과를 POST 한다
+```
+
+`job_id` · `run_id` · `component_id` · 상태 어휘 · Dagster · asset 은 **본문에 없다.**
+그것은 부르는 쪽의 사정이고, **실행의 «의미»와 계보의 «의미»는 오케스트레이터가 부여한다.**
+
+**관리 ID 는 셋뿐이다 — `job_id` · `component_id` · `run_id`** (ADR 0016).
+`file_id` 는 축이 «아니다» — 파일은 run 의 대상이고 **상태를 갖지 않는다.**
+「이 파일이 지금 어디까지 왔나」는 테이블이 아니라 **질의**다.
+
+**상태를 갖는 것은 `pipeline_run` 하나다.** 다음 단계로 잇는 것은 앞 run 이
+`COMPLETED` 되는 «같은 트랜잭션»에서 다음 step 의 run 을 `REQUESTED` 로 넣는 것이다 —
+호출이 아니라 행 생성이고, 그 행을 누가 언제 집어가는지는 아무도 모른다.
+
 | 규칙 | 왜 |
 |---|---|
-| **조회는 벌크, 제출은 건당** | 건당 조회는 규모를 못 버틴다 (10만 건 × 2분 주기 = 초당 800 요청) |
-| **산출물 위치는 «우리가» 정해 넘긴다** (`output_uri`) | 중복 제출이 생겨도 같은 자리에 같은 결과가 쓰인다 → 멱등키를 요구하지 않아도 된다 |
+| **끝을 «묻지» 않고 «듣는다»** | 벌크 폴링(0.4 계약)도 10만 건 × 2분이면 초당 1.6 요청이다. 알리는 쪽이 한 번 부르면 그 트래픽 자체가 없다 |
+| **신원은 `callback_url` 이 진다** | 우리가 발급한 `run_id` + 난수 토큰이 경로에 들어간다. 컴포넌트가 작업번호를 발급하지 않으므로 **되돌려받을 남의 번호가 없다** |
+| **산출물 위치는 «우리가» 정해 넘긴다** (`output_uri` 프리픽스) | 재실행이 생겨도 같은 자리에 같은 결과가 쓰인다 → 멱등키를 요구하지 않아도 된다 |
 | **429 는 실패가 아니다** | 정상적인 백프레셔다. `Overloaded` 로 구분해 재시도 횟수를 올리지 않는다 — 안 그러면 잠깐 바빴다는 이유로 3회 만에 FAILED 로 격리된다 |
-| **제출량은 in-flight 예산으로 제한** | `*_SUBMITTED` 상태의 행 수가 곧 「물고 있는 작업 수」다. 물어볼 필요가 없다 |
-| **`component_version` 을 응답에 실을 의무** | 없으면 계보가 「기록」이 아니라 「사후 추정」이 된다. 이것이 협상 조건이다 |
+| **`run_id` 는 «계산»한다** | `uuid5(job_id : component_id : step : ordinal)`. 산출물 자리가 `{run_id}` 라 난수면 재시도마다 자리가 달라져 「두 번 써도 안전」이 깨진다. 덤으로 중복 제출 방지가 **PK 자체**가 된다 |
+| **제출량은 in-flight 예산으로 제한** | `RUNNING` 인 run 의 수가 곧 「물고 있는 작업 수」다. 물어볼 필요가 없다 |
+| **`component_version` 을 콜백에 실을 의무** | 없으면 계보가 「기록」이 아니라 「사후 추정」이 된다. 이것이 협상 조건이다 |
 | **응답에 데이터를 싣지 않는다** | 산출물은 오브젝트 스토리지에 쓰고 주소만 돌려준다 |
-
+| **컨테이너에 `s3://` 를 주지 않는다** | HTTP URL 만 준다. `s3://` 를 주는 순간 엔드포인트·키·SDK 를 알아야 하고, 지금 자격증명은 **버킷 전부**를 여는 열쇠다 |
 
 - 대상 선점은 **`FOR UPDATE SKIP LOCKED` + 즉시 커밋**. 잠금을 1초 안에 놓아야 다른 런이 굶지 않는다.
 - 죽은 런이 물고 있던 작업은 `stale_claim_minutes` 만료로 **자동 회수**한다. 별도 청소 작업을 두지 않는다.
-- 콜백과 폴링이 **둘 다** 전이할 수 있다. 갈라지지 않는 이유는 양쪽이 같은 조건부
-  UPDATE(`WHERE status = 제출상태`)를 거치기 때문이다 — 먼저 반영되는 쪽만 이긴다.
+- **run 행이 곧 대기열이다** (`REQUESTED`). 만들어 커밋한 뒤에 보내므로 3초 만에 끝나는
+  콜백이 먼저 와도 자기 행을 찾고, 제출이 실패해도 **되돌릴 것이 없다.**
+- 전이는 **조건부 UPDATE**(`WHERE status = 제출상태`)로 한다. 같은 콜백이 두 번 와도
+  두 번째는 0행이라 아무것도 안 바뀌고 **200 을 준다** — 에러로 만들면 컨테이너가 재시도한다.
   **별도 잠금을 만들지 말 것.**
-- 콜백이 유실돼도 백오프가 지나면 폴링이 다시 집는다. **영구 정지는 없다.**
+- **콜백이 유실되면 타임아웃 스윕이 되돌린다** (`ARDP_EXECUTE_TIMEOUT_MINUTES`, 기본 120분).
+  한계 «안»이면 run 을 `REQUESTED` 로 돌려놓고, **되돌아간 run 이 그 자체로 제출 대기열**이다 —
+  재제출 코드를 따로 쓰지 않는다. **영구 정지는 없다.**
 
 **옛 규칙 3(오케스트레이터를 지워도 파이프라인이 선다)은 이 모델에서도 산다** — 규칙표에서는 내려갔지만(위 주석) 설계 원칙으로는 유효하다 — 단, 지키는
 방법이 바뀐다. 전이 로직은 `stages/` 의 평범한 함수에 있고 `dagster/` 는 그것을 부르는
@@ -245,14 +268,20 @@ contracts/interface.md                CN-IF-003
   둘은 「복제」가 아니라 「같은 것의 두 표현」이고, 어긋나면 문서가 옳다.
 - **오류가 계약이다** — 컴포넌트의 4xx 는 그대로 4xx, 컴포넌트가 안 뜨면 502.
   4xx 를 500 으로 바꾸면 「고객 입력이 틀렸다」가 「우리가 깨졌다」로 보인다.
-- **작업 제출·폴링 경로는 `ardp-app-api` 에 열지 않는다.** 그것은 오케스트레이터가 보내는 자리다.
+- **작업 실행(`/execute`)과 «콜백 수신» 경로는 `ardp-app-api` 에 열지 않는다.** 앞엣것은
+  오케스트레이터가 보내는 자리이고, 뒤엣것은 오케스트레이터가 «자기 포트»(:3071)로 받는다 —
+  콜백은 화면이 부르는 것이 아니고, 핸들러가 DB 를 쓰므로 규칙 8 도 같이 어긴다.
   `ardp-app-api` 가 여는 것은 화면이 부르는 것(연결 등록 · 스캔 · Job 생성 · 상태 조회)뿐이다.
 - `/health` 는 `ardp-app-api` 자신만 말한다. 뒤쪽을 모아 보여주면 `ardp-app-api` 의 건강이 컴포넌트의 건강에 묶인다.
 - 죽은 라우트는 **되살리지 않고 지운다.** 500 을 내는 라우트를 남기면 화면이 그것을 상태로 다룬다.
 
-> **정해진 것 (2026-08-19)** — 위 제출/폴링 방식을 채택한다.
-> **실행 단위는 `job_id × component_id × run_id`** 이고, 단계 호출은 **비동기 제출/폴링**이다.
-> [ADR 0012](docs/adr/0012-execution-unit-job-file.md) · [0013](docs/adr/0013-governance-is-a-service.md) · [0014](docs/adr/0014-connection-has-a-direction.md) 참조
+> **정해진 것 (2026-08-19)** — **실행 단위는 `job_id × component_id × run_id`** 이고,
+> 단계 호출은 **비동기**다.
+> **개정 (2026-08-25)** — 그 비동기를 **제출/폴링이 아니라 `execute` + 콜백**으로 한다.
+> 컨테이너가 작업번호를 발급하고 벌크 조회 API 를 여는 요구는 **없어졌다**.
+> [ADR 0012](docs/adr/0012-execution-unit-job-file.md)(§2 는 0015 로 대체) ·
+> [**0015**](docs/adr/0015-container-is-a-processor.md) ·
+> [0013](docs/adr/0013-governance-is-a-service.md) · [0014](docs/adr/0014-connection-has-a-direction.md) 참조
 
 ---
 ## 4. 프론트엔드
@@ -294,7 +323,7 @@ Drizzle · `server/gateways` 를 제거했고, 되살리지 않는다.
   이름은 **컴포넌트 이름과 같다.** 단계 이름(`PARSER`·`CHUNKER`·`EMBEDDER`·`ANALYZER`)으로
   키를 만들면 컴포넌트 하나가 여러 단계를 맡을 때 주소가 여러 벌이 되고, 어느 것이 실제로
   쓰이는지 아무도 모르게 된다. **그 넷은 삭제한다** — `.env.example` 에 아직 남아 있으면
-  같이 지운다 ([docs/architecture.md](docs/architecture.md) §8).
+  같이 지운다 ([docs/architecture.md](docs/architecture.md) §9).
 - `ARDP_CONNECTOR_ALLOWED_ROOTS` 는 **보안 경계**다. 비어 있으면 «전부 허용»이 아니라 **전부 거절**.
 - 모든 설정값은 `.env` 로 관리한다. **코드에 하드코딩된 주소가 있으면 안 된다** —
   「컴포넌트 교체 = `.env` 한 줄」이라는 말이 그 순간 거짓이 된다.
@@ -431,7 +460,7 @@ docs/
   같은 종류의 결함이다 (5장).
 
   ```
-  docs/ARDP_화면설계서_20260821.pptx      화면 ID · FrontOffice/BackOffice 구획
+  docs/ARDP_화면설계서_20260824.pptx      화면 ID · FrontOffice/BackOffice 구획
         │
         ▼
   contracts/interface.md                  FRONT ↔ BACKEND 계약의 «정본»
@@ -466,19 +495,19 @@ docs/
 
 | 어디 | 무엇 |
 |---|---|
-| [`docs/architecture.md`](docs/architecture.md) | **전체 그림** — 컴포넌트 지도 · 상태 기계 · 제출/폴링 · 소유 · 교체 (mermaid) |
+| [`docs/architecture.md`](docs/architecture.md) | **전체 그림** — 컴포넌트 지도 · 상태 기계 · `execute`/콜백 · 소유 · 교체 (mermaid) |
 | [`docs/guide/`](docs/guide/) | **개발 «전» 가이드** — 컴포넌트별로 만들기 전에 정한 것. 옛 문서는 낡아서 지웠고 새로 채운다 |
 | [`docs/components/`](docs/components/) | **컴포넌트마다 폴더 하나** —  프론트(`portal`)도 포함 |
-| [`docs/adr/`](docs/adr/) | 0003 Pipes(보류) · 0004 구조 축소 · ~~0005~~·~~0007~~(0012 로 대체) · 0006 모듈별 환경 · 0008 커넥터(§3·§4 개정) · 0009 `ardp-app-api`(§3 개정) · 0010 진입점 · **0011 무중단 교체**(§2 개정) · **0012 실행 단위**(§1 개정) · **0013 거버넌스**(§1·§4 개정) · **0014 connection** |
+| [`docs/adr/`](docs/adr/) | 0003 Pipes(보류) · 0004 구조 축소 · ~~0005~~·~~0007~~(0012 로 대체) · 0006 모듈별 환경 · 0008 커넥터(§3·§4 개정) · 0009 `ardp-app-api`(§3 개정) · 0010 진입점 · **0011 무중단 교체**(§2 개정) · **0012 실행 단위**(§1 개정 · §2 는 0015 로 대체) · **0013 거버넌스**(§1·§4 개정) · **0014 connection** · **0015 컨테이너는 프로세서다** |
 | [`contracts/openapi.json`](contracts/openapi.json) | 프론트/백엔드가 공유하는 유일한 것 (생성물) |
 | [`contracts/interface.md`](contracts/interface.md) | **인터페이스 명세** — 컴포넌트별 API. 화면설계서를 근거로 한 계약의 정본 |
-| [`docs/ARDP_화면설계서_20260821.pptx`](docs/ARDP_화면설계서_20260821.pptx) | **화면설계서** — ARDP 기획, UI/UX 설계. 화면 ID 별 FrontOffice/BackOffice 구획이 계약의 근거다 |
+| [`docs/ARDP_화면설계서_20260824.pptx`](docs/ARDP_화면설계서_20260824.pptx) | **화면설계서** — ARDP 기획, UI/UX 설계. 화면 ID 별 FrontOffice/BackOffice 구획이 계약의 근거다 |
 
 **우리 리포에 없는 것** — `store-*` · `llm` · `runner` · `starter` · `autoconfigure` · `app-cli`.
 지웠다 (ADR 0004). 되살리기 전에 그 ADR 을 읽는다.
 `incubator/ardp-app-pipeline` 도 없다 — **`ardp-app-orchestrator` 로 승격하고 지웠다** (2026-08-20).
-제출/폴링 · 선점 · 배리어는 이제 `backend/ardp-app-orchestrator/{stages,adapters}` 에 있다.
+실행 요청 · 선점 · 배리어는 이제 `backend/ardp-app-orchestrator/{stages,adapters}` 에 있다.
 
-**우리가 만들지 않는 것** — `ardp-extractor` · `ardp-domainAgent`. 파이썬 모듈로 있었으나
+**우리가 만들지 않는 것** — `ardp-extractor` · `ardp-domain-agent`. 파이썬 모듈로 있었으나
 (`extractor` · `domain-agent`) ADR 0004 로 지웠고, 지금은 **외주가 만들어 도커 이미지로 준다.**
 우리가 갖는 것은 그것을 부르는 계약뿐이다.

@@ -47,7 +47,7 @@ docs/components/ardp-core/       만들고 «나서»의 사실         ← 실�
 | `ardp-app-orchestrator` (:3070) | 아직 없다 | 아직 없다 |
 | `ardp-connector` (:8100) | [ardp-connector.md](ardp-connector.md) | [../components/ardp-connector/](../components/ardp-connector/) |
 | `ardp-extractor` (:8101) · 외주 | 아직 없다 | 아직 없다 |
-| `ardp-domainAgent` (:8102) · 외주 | 아직 없다 | 아직 없다 |
+| `ardp-domain-agent` (:8102) · 외주 | 아직 없다 | 아직 없다 |
 | `ardp-governance` (:8103) | 아직 없다 | 아직 없다 |
 | `ardp-packager` (:8104) | 아직 없다 | 아직 없다 |
 | **`portal`** (:3000) · 프론트 | [ardp-portal.md](ardp-portal.md) | [../components/ardp-portal/](../components/ardp-portal/) |

@@ -1,6 +1,6 @@
 """거버넌스 계약 — **묻는 법만 여기 있다. 답은 서비스가 낸다** (ADR 0013).
 
-넷(`connector` · `extractor` · `domainAgent` · `packager`)이 같은 모양으로 묻고 받는다.
+넷(`connector` · `extractor` · `domain-agent` · `packager`)이 같은 모양으로 묻고 받는다.
 그 «모양»은 계약이므로 core 의 자리다.
 
 **「무엇이 통과인가」는 계약이 아니라 값이고, 값은 하나여야 한다.**
@@ -119,7 +119,7 @@ class PolicyBundle:
     컴포넌트가 이것을 «캐시»해도 된다 — 갖는 것은 **값**이지 판정 로직이 아니다.
     버전이 다르면 응답에서 즉시 드러나므로 갈린 상태가 조용히 유지되지 않는다.
 
-    `PUT /governance/bundle` 으로 바꾸는 것은 **`domainAgent` 하나뿐**이다.
+    `PUT /governance/bundle` 으로 바꾸는 것은 **`domain-agent` 하나뿐**이다.
     다른 컴포넌트가 쓰기 시작하면 판정 기준의 출처가 여럿이 되고,
     「왜 이렇게 판정됐나」가 다시 답할 수 없는 질문이 된다.
     """

@@ -107,7 +107,7 @@
 
 ## 7. 작업지시서 — `ARDP-CN-001-001` (Connection 등록)
 
-> **근거** — [`docs/ARDP_화면설계서_20260821.pptx`](../ARDP_화면설계서_20260821.pptx) 슬라이드 7 ·
+> **근거** — [`docs/ARDP_화면설계서_20260824.pptx`](../ARDP_화면설계서_20260824.pptx) 슬라이드 7 ·
 > [`contracts/interface.md`](../../contracts/interface.md) §3~§5.
 > 계획은 [`plan.md`](../components/ardp-connector/plan.md), 결과는
 > [`result.md`](../components/ardp-connector/result.md).

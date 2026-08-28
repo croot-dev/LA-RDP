@@ -15,7 +15,7 @@
 |---|---|
 | `skip` | 「안 돈다」 — 구현이 끝나도 **영원히 조용하다.** 조용한 실패다 |
 | 그냥 실패 | `make check` 가 상시 빨갛다. 그러면 아무도 `make check` 를 안 본다 |
-| **`xfail(strict=True)`** | 지금은 「예상된 실패」로 보이고, **구현되는 순간 «예상 밖 통과»로 CI 가 빨개진다.** 그때 이 데코레이터를 지우는 것이 구현의 마지막 한 줄이다 |
+| **`xfail(strict=True)`** | **구현되는 순간 «예상 밖 통과»로 CI 가 빨개진다** |
 
 **그러므로 `xfail` 을 지우지 않고 통과시키는 길은 없다.** 그것이 이 장치의 값이다.
 
@@ -152,9 +152,7 @@ def test_cn_if_003_an_empty_whitelist_refuses_everything(locked_client, tmp_path
     assert r.status_code >= 400, "빈 허용 목록인데 등록이 통과했다 — 보안 경계가 없다"
 
 
-def test_cn_if_003_a_registration_failure_leaves_nothing_behind(
-    locked_client, tmp_path
-):
+def test_cn_if_003_a_registration_failure_leaves_nothing_behind(locked_client, tmp_path):
     """거절된 등록은 **저장되지 않는다.** 목록에 남으면 화면에는 등록된 것으로 보인다."""
     locked_client.post(
         CONNECTIONS,
@@ -171,7 +169,7 @@ def test_cn_if_003_a_registration_failure_leaves_nothing_behind(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="CN-IF-001 미구현 — 지금은 평평한 배열이다. 계약은 items/next_cursor 봉투. plan.md CN-04",
+    reason="CN-IF-001 미구현 — 지금은 평평한 배열. 계약은 items/next_cursor 봉투 (plan.md CN-04)",
 )
 def test_cn_if_001_the_list_is_an_envelope_with_a_cursor(client, root):
     """목록은 **`items` + `next_cursor`** 다. 평평한 배열이면 페이지네이션이 못 붙는다."""
@@ -255,9 +253,7 @@ def test_cn_if_002_outbound_is_tested_for_writing_not_reading(client, root):
     ro.mkdir()
     ro.chmod(0o500)
     try:
-        r = client.post(
-            f"{CONNECTIONS}/test", json=contract_body(ro, direction="outbound")
-        )
+        r = client.post(f"{CONNECTIONS}/test", json=contract_body(ro, direction="outbound"))
         assert r.json()["reachable"] is False
     finally:
         ro.chmod(0o700)
@@ -292,9 +288,7 @@ def test_cn_if_004_a_missing_connection_is_a_404(client):
     빈 집합 위에서 통과하는 검사다 (CLAUDE.md 9장).
     """
     declared = {getattr(r, "path", "") for r in client.app.routes}
-    assert f"{CONNECTIONS}/{{connection_id}}" in declared, (
-        "단건 조회 경로가 선언되지 않았다"
-    )
+    assert f"{CONNECTIONS}/{{connection_id}}" in declared, "단건 조회 경로가 선언되지 않았다"
     assert client.get(f"{CONNECTIONS}/cn_없는것").status_code == 404
 
 
@@ -332,9 +326,7 @@ def test_cn_if_005_health_carries_the_component_version(client):
 
 def test_cn_if_003_currently_registers_with_name_and_root_path(client, root):
     """현행 요청은 `name`·`root_path`·`kind` 다 (계약은 `conn_type`·`direction`·`config`)."""
-    created = client.post(
-        CONNECTIONS, json={"name": "고객상담 NAS", "root_path": str(root)}
-    )
+    created = client.post(CONNECTIONS, json={"name": "고객상담 NAS", "root_path": str(root)})
     assert created.status_code == 201
     assert created.json()["state"] == "ok"
 
@@ -345,9 +337,7 @@ def test_cn_if_003_currently_answers_400_outside_the_whitelist(client, root):
     지금은 `400`(`ConnectorError`), 계약은 `403 path_not_allowed` —
     둘 다 「우리가 깨졌다」가 아니라는 점에서는 같고, 그 성질이 더 중요하다.
     """
-    outside = client.post(
-        CONNECTIONS, json={"name": "허용 밖", "root_path": str(root.parent)}
-    )
+    outside = client.post(CONNECTIONS, json={"name": "허용 밖", "root_path": str(root.parent)})
     assert outside.status_code == 400
     assert outside.json()["detail"]
 
@@ -367,9 +357,7 @@ def test_cn_if_002_currently_tests_by_id_and_404s_when_missing(client):
 
 def test_cn_if_002_currently_rechecks_a_registered_connection(client, root):
     """**등록된 뒤에도 원천은 사라진다.** 화면의 「연결 오류」 배지가 이 경로를 쓴다."""
-    created = client.post(
-        CONNECTIONS, json={"name": "샘플 NAS", "root_path": str(root)}
-    ).json()
+    created = client.post(CONNECTIONS, json={"name": "샘플 NAS", "root_path": str(root)}).json()
     again = client.post(f"{CONNECTIONS}/{created['id']}/test")
     assert again.status_code == 200
     assert again.json()["ok"] is True

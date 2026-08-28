@@ -23,13 +23,19 @@ import re
 import tomllib
 from pathlib import Path
 
-from tests.architecture.test_01_boundary import python_sources
+from tests.architecture.test_01_boundary import VENDORED, python_sources
 
 REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "backend"
 
 #: 모듈의 «단일 진실»은 pyproject.toml 이다. 그것이 없으면 배포 단위가 아니다.
-MODULES = {p.parent.name: p.parent for p in BACKEND.glob("ardp-*/pyproject.toml")}
+#: 벤더링된 것은 뺀다 — 워크스페이스 밖이라 «루트가 버전을 고정한다»가 성립하지
+#: 않는다. 자기 `uv.lock` 이 그 자리를 대신한다 (test_01 의 VENDORED).
+MODULES = {
+    p.parent.name: p.parent
+    for p in BACKEND.glob("ardp-*/pyproject.toml")
+    if p.parent.name not in VENDORED
+}
 
 #: `ardp-app-api` → `ardp.app.api`. 배포 이름과 import 이름의 유일한 규칙.
 PACKAGES = {"ardp." + name.removeprefix("ardp-").replace("-", "."): name for name in MODULES}
