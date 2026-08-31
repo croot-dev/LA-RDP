@@ -127,25 +127,25 @@
   --surface-subtle: oklch(0.9771 0.0035 219.53); /* #F5F8F9 */
 
   /* Workflow status colors */
-  --status-success: oklch(0.5501 0.0694 178.66); /* #3F7F72 */
-  --status-success-subtle: oklch(0.9498 0.0113 176.31); /* #E7F1EE */
-  --status-success-border: oklch(0.861 0.033 177);
+  --status-success: oklch(0.52 0.064 178);
+  --status-success-subtle: oklch(0.96 0.012 178);
+  --status-success-border: oklch(0.87 0.03 178);
 
-  --status-running: oklch(0.5357 0.1786 257.47); /* #1769D2 */
-  --status-running-subtle: oklch(0.9577 0.0148 251.16); /* #EAF2FB */
-  --status-running-border: oklch(0.837 0.061 250);
+  --status-running: oklch(0.5 0.09 242);
+  --status-running-subtle: oklch(0.958 0.012 240);
+  --status-running-border: oklch(0.85 0.04 240);
 
-  --status-review: oklch(0.561 0.1107 75.26); /* #9A6A16 */
-  --status-review-subtle: oklch(0.9415 0.0387 89.1); /* #F6EBCF */
-  --status-review-border: oklch(0.864 0.081 83);
+  --status-review: oklch(0.55 0.085 80);
+  --status-review-subtle: oklch(0.96 0.025 85);
+  --status-review-border: oklch(0.87 0.05 83);
 
-  --status-error: oklch(0.5217 0.1291 24.93); /* #A74642 */
-  --status-error-subtle: oklch(0.9459 0.0208 21.18); /* #FBE8E7 */
-  --status-error-border: oklch(0.833 0.057 23);
+  --status-error: var(--destructive);
+  --status-error-subtle: oklch(0.958 0.018 24);
+  --status-error-border: oklch(0.85 0.05 24);
 
-  --status-waiting: oklch(0.6305 0.0267 238.66); /* #7B8C98 */
-  --status-waiting-subtle: oklch(0.9432 0.0067 233.64); /* #E8EDF0 */
-  --status-waiting-border: oklch(0.862 0.016 236);
+  --status-waiting: var(--muted-foreground);
+  --status-waiting-subtle: var(--muted);
+  --status-waiting-border: var(--border);
 
   /* Charts: relationship graph, heatmap and run summaries */
   --chart-1: oklch(0.4074 0.0837 242.71);
@@ -197,21 +197,21 @@
   --surface-raised: oklch(0.3026 0.0569 244.75);
   --surface-subtle: oklch(0.3281 0.0557 242.35);
 
-  --status-success: oklch(0.7758 0.0594 175.27); /* #8EC3B4 */
-  --status-success-subtle: oklch(0.4186 0.0515 178.71); /* #2A564D */
-  --status-success-border: oklch(0.55 0.055 177);
-  --status-running: oklch(0.7144 0.1162 253.99); /* #6EA6EA */
-  --status-running-subtle: oklch(0.34 0.07 254);
-  --status-running-border: oklch(0.51 0.09 254);
-  --status-review: oklch(0.8067 0.1241 82.66); /* #E7B85A */
-  --status-review-subtle: oklch(0.4325 0.0659 87.13); /* #604E22 */
-  --status-review-border: oklch(0.58 0.09 84);
-  --status-error: oklch(0.7276 0.1123 24.23); /* #E58A84 */
-  --status-error-subtle: oklch(0.3948 0.0559 23.08); /* #613A38 */
-  --status-error-border: oklch(0.54 0.08 24);
-  --status-waiting: oklch(0.7982 0.0244 236.07);
-  --status-waiting-subtle: oklch(0.3281 0.0557 242.35);
-  --status-waiting-border: oklch(0.4367 0.0538 238.12);
+  --status-success: oklch(0.75 0.055 176);
+  --status-success-subtle: oklch(0.35 0.04 178);
+  --status-success-border: oklch(0.5 0.045 177);
+  --status-running: var(--primary);
+  --status-running-subtle: oklch(0.35 0.055 241);
+  --status-running-border: oklch(0.5 0.06 241);
+  --status-review: oklch(0.78 0.09 82);
+  --status-review-subtle: oklch(0.36 0.05 84);
+  --status-review-border: oklch(0.5 0.065 84);
+  --status-error: var(--destructive);
+  --status-error-subtle: oklch(0.35 0.06 25);
+  --status-error-border: oklch(0.5 0.08 24);
+  --status-waiting: var(--muted-foreground);
+  --status-waiting-subtle: var(--muted);
+  --status-waiting-border: var(--input);
 
   --chart-1: oklch(0.7146 0.0691 236.78);
   --chart-2: oklch(0.7758 0.0594 175.27);
@@ -250,15 +250,41 @@
   }
 
   .ardp-section-title {
-    @apply text-lg font-semibold tracking-[-0.01em] text-foreground;
+    @apply text-foreground text-lg font-semibold tracking-[-0.01em];
   }
 
   .ardp-data-label {
-    @apply text-[0.6875rem] font-semibold tracking-[0.04em] text-muted-foreground;
+    @apply text-muted-foreground text-[0.6875rem] font-semibold tracking-[0.04em];
   }
 
   .ardp-focus-ring {
-    @apply focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none;
+    @apply focus-visible:ring-ring focus-visible:ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2;
+  }
+
+  .ardp-scan-sweep {
+    animation: ardp-scan-sweep 1.6s ease-in-out infinite;
+  }
+
+  .ardp-pipe-flow {
+    background-image: repeating-linear-gradient(-45deg, currentColor 0 2px, transparent 2px 6px);
+    background-size: 8.49px 100%;
+    animation: ardp-pipe-flow 0.9s linear infinite;
+  }
+}
+
+@keyframes ardp-scan-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+/* 사선 간격(8.49px = 6px ÷ sin45°)만큼 밀면 무늬가 이어져 끊김 없이 흐른다. */
+@keyframes ardp-pipe-flow {
+  to {
+    background-position-x: 8.49px;
   }
 }
 
