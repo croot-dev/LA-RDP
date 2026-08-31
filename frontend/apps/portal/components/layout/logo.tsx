@@ -10,7 +10,7 @@ export const BrandLogo = () => {
             있을 때만 걸리므로 로그인 화면에서는 그대로 보인다 */}
         <div className="group-data-[collapsible=icon]:hidden">
           <p className="text-xl font-semibold tracking-wide text-white">
-            L<span className="text-[#4AB3F0]">AI</span>RDP
+            L<span className="text-[#4AB3F0]">A</span>-RDP
           </p>
           <p className="mt-0.5 text-[0.625rem] tracking-[0.04em] text-[#A9BECD]">
             AI READY DATA PLATFORM
