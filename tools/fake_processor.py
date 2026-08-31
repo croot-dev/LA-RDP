@@ -100,13 +100,14 @@ class Handler(BaseHTTPRequestHandler):
         time.sleep(self.options.delay)
         prefix = request.get("output_uri", "")
         body = {
-            "success": not self.options.fail,
+            #: §2.2 — 계약의 어휘는 COMPLETED | FAILED 둘이다.
+            "status": "FAILED" if self.options.fail else "COMPLETED",
+            #: 성공이면 계보 단서, 실패면 사유 — run.status_msg 에 그대로 남는다.
+            "status_msg": "일부러 실패했다" if self.options.fail else f"fake run={run}",
             "output_uri": None if self.options.fail else prefix + "document.json",
             "component_version": VERSION,
+            #: 계약 밖 «추가» 필드 — 받는 쪽이 모르는 필드를 통과시키는지 본다.
             "model_version": "fake-model",
-            "error": "일부러 실패했다" if self.options.fail else None,
-            #: §2.2 의 「필요정보 기록」. 부르는 쪽이 계보(extra)에 그대로 넣는지 본다.
-            "note": {"run": run, "fake": True},
         }
         url = request.get("callback_url", "")
         payload = json.dumps(body).encode()

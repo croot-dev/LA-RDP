@@ -1,13 +1,13 @@
 """상태 기계 — 오케스트레이터가 소유하는 상태와 행
 
-- 관리 ID 3개: `job_id` · `component_id` · `run_id` (interface.md §1)
-- 상태를 갖는 것은 `pipeline_run` 하나. 두 곳이면 갈리고, 갈리면 실행해 봐야 판별 가능
+- 관리 ID: `job_id` · `component_id` · `module_id` · `run_id` (interface.md §1)
+- 상태를 갖는 것은 `ardp.run` 하나. **이력도 `run` 하나다** — 재시도가 «새 행»이라
+  「몇 번째 시도가 무엇을 했나」가 별도 테이블 없이 남는다 (schema/001_init.sql)
 - 다음 단계 = 행 INSERT. 앞 run 이 COMPLETED 되는 같은 트랜잭션에서 처리
-- `REQUESTED` 가 곧 대기열. 제출 실패해도 되돌릴 것 없음
-- `file_id` 는 축이 아님. 파일은 run 의 «대상»이고 상태 없음
+- `REQUESTED` 가 곧 대기열. 제출이 실패해도 되돌릴 것 없음
 - `parse_or_none()` 은 모르는 값에 `None`. 롤링 중 구·신 컴포넌트가 같이 뜸
 
-단계 순서·담당은 `stages/table.py`, 근거는 `docs/adr/0003-orchestrator.md`.
+단계 순서·담당은 `stages/table.py`, 행의 정본은 `schema/001_init.sql`.
 """
 
 from __future__ import annotations
@@ -31,14 +31,19 @@ def parse_or_none(enum: type[_E], raw: str | None) -> _E | None:
 
 
 class RunStatus(StrEnum):
-    """`pipeline_run.status` — 상태를 갖는 유일한 축
+    """`run.status` — 상태를 갖는 유일한 축
 
     | interface.md 용어 | 값 | 전이 주체 |
     |---|---|---|
-    | 작업등록 | `REQUESTED` | `plan_job()` · 앞 run 의 콜백(`open_next`) |
+    | 등록 | `REGISTERED` | Job 생성 — 아직 보낼 때가 아니다 |
+    | 작업등록 | `REQUESTED` | Job 시작 · 앞 run 의 콜백(`open_next`) |
     | 작업요청 | `RUNNING` | `run_submit()` — 202 수신 후 |
     | 작업완료 | `COMPLETED` · `FAILED` · `ABORTED` | 콜백 · 타임아웃 스윕 |
     """
+
+    #: 등록만 됨 — Job 이 `DRAFT` 인 동안 1단계 run 이 여기 머문다.
+    #: **이 행들이 곧 대상 목록이다** — 별도 원장 테이블이 없는 이유.
+    REGISTERED = "REGISTERED"
 
     #: 보내기 «전». 이것이 곧 대기열. 제출이 일시 실패해도 되돌릴 것 없음.
     REQUESTED = "REQUESTED"
@@ -59,8 +64,14 @@ class RunStatus(StrEnum):
         return parse_or_none(cls, raw)
 
 
-#: 아직 답 대기 중. 스윕 대상이자 in-flight 예산의 분모.
-RUN_OPEN: frozenset[RunStatus] = frozenset({RunStatus.REQUESTED, RunStatus.RUNNING})
+#: 아직 안 끝난 시도. `run_one_open_attempt_idx` 가 「run 당 최대 1개」를 보장.
+RUN_OPEN: frozenset[RunStatus] = frozenset(
+    {RunStatus.REGISTERED, RunStatus.REQUESTED, RunStatus.RUNNING}
+)
+
+#: 그중 «보낼 수 있거나 보낸» 것 — `fail()`·콜백이 닫을 수 있는 상태.
+#: `REGISTERED` 는 아직 파이프라인에 들어가지 않았으므로 실패할 수도 없다.
+RUN_ACTIVE: frozenset[RunStatus] = frozenset({RunStatus.REQUESTED, RunStatus.RUNNING})
 
 #: 더 안 움직이는 상태.
 RUN_TERMINAL: frozenset[RunStatus] = frozenset(
@@ -69,28 +80,22 @@ RUN_TERMINAL: frozenset[RunStatus] = frozenset(
 
 
 class RunType:
-    """`pipeline_run.run_type` — run 1건의 묶음 단위
+    """`run.run_type` — run 1건의 묶음 단위
 
     - interface.md §1: 「`1-file, n-file, api, block, section` 등 다양한 값」·「key 아님」
-    - enum 아님. 그냥 `str`. 검증 안 함
+    - enum 아님. 그냥 `str`. 늘리는 방법은 `ardp.run_type` 에 INSERT 한 줄
     - 아래 상수는 «지금 쓰는 값»이지 허용 목록 아님
-    - enum 이던 시절 사고: 미등록 값 1개에 `RunLevel(row[...])` 가 터져 프로세스 정지
+    - enum 이던 시절 사고: 미등록 값 1개에 파싱이 터져 프로세스 정지
     """
 
     ONE_FILE = "1-file"  # 파일 1개 — connector/main · extractor/main
     N_FILE = "n-file"  # Job 전체 묶음 — domain-agent · packager · connector/deliver
     API = "api"  # 호출 1건
-    BLOCK = "block"  # 파일 «안»의 블록. 위치는 locator 가 지정
+    BLOCK = "block"  # 파일 «안»의 블록
     SECTION = "section"  # 파일 «안»의 절
 
     #: `demo` 출력용. 검증에 미사용.
     KNOWN: tuple[str, ...] = (ONE_FILE, N_FILE, API, BLOCK, SECTION)
-
-
-class EventStatus(StrEnum):
-    STARTED = "STARTED"
-    SUCCEEDED = "SUCCEEDED"
-    FAILED = "FAILED"
 
 
 class JobStatus(StrEnum):
@@ -104,36 +109,19 @@ class JobStatus(StrEnum):
     #: 등록만 된 상태. 화면의 「저장」이 여기서 멈춤.
     DRAFT = "DRAFT"
 
-    #: 실행 중. `activate_jobs` 센서가 이 상태의 Job 을 집어 첫 단계 run 생성.
+    #: 실행 중. `activate_jobs` 센서가 이 상태의 Job 의 `REGISTERED` run 을
+    #: `REQUESTED` 로 옮긴다 — 그때부터 대기열이다.
     RUNNING = "RUNNING"
-
-    #: 배리어 선점 표시. 지금 코드는 쓰지 않음 — `n-file` 배리어를 run 행의
-    #: `ON CONFLICT` 로 막으므로 Job 을 잠글 이유가 없음 (`OR-204`).
-    FINALIZING = "FINALIZING"
 
     DONE = "DONE"
 
-    #: 열어 둘 이유가 없어 우리가 닫음. 사유는 `job.error`.
+    #: 열어 둘 이유가 없어 우리가 닫음. 사유는 `job.status_msg`.
     FAILED = "FAILED"
 
     CANCELED = "CANCELED"
 
     @classmethod
     def parse(cls, raw: str | None) -> JobStatus | None:
-        return parse_or_none(cls, raw)
-
-
-class Direction(StrEnum):
-    """connection 의 흐름 방향
-
-    source 와 destination 은 같은 드라이버의 두 방향. 다른 건 화살표뿐 (ADR 0014).
-    """
-
-    INBOUND = "inbound"  # 원천 — 옛 source
-    OUTBOUND = "outbound"  # 목적지 — 옛 destination
-
-    @classmethod
-    def parse(cls, raw: str | None) -> Direction | None:
         return parse_or_none(cls, raw)
 
 
@@ -145,18 +133,6 @@ class Direction(StrEnum):
 
 
 @dataclass(slots=True)
-class Connection:
-    """바깥과 맺은 연결. `ardp-connector` 소유, 나머지는 읽기만."""
-
-    connection_id: int
-    name: str
-    connection_type: str  # ftp · sftp · nas · s3 · db · file
-    direction: Direction
-    config: dict = field(default_factory=dict)
-    is_enabled: bool = True
-
-
-@dataclass(slots=True)
 class Job:
     """배포 지시서. `ardp-app-orchestrator` 소유."""
 
@@ -164,16 +140,10 @@ class Job:
     title: str
     status: JobStatus
     #: 우리가 Job 을 닫은 사유. 대상 0건 · 목적지 없음 (`abort_job`).
-    error: str | None = None
+    status_msg: str | None = None
     #: **사용자가 고른 실행 옵션.** 컴포넌트의 `parameters` 로 그대로 넘어감.
     #: 우리는 해석하지 않고 전달만 함 — 안에 든 것은 «남의» 어휘.
     parameters: dict = field(default_factory=dict)
-    #: ── 아래 둘은 «컬럼이 아니라 계산값»이다 ──────────────────────
-    #: 조회 때 질의로 채워짐. `job` 에 복사해 두면 원본이 바뀌는 순간 갈림.
-    #: `file_count`    = `job_file` 을 센 값
-    #: `delivered_uri` = `deliver` run 의 `result_uri`
-    file_count: int = 0
-    delivered_uri: str | None = None
     created_at: datetime | None = None
 
     @property
@@ -184,133 +154,56 @@ class Job:
 
 
 @dataclass(slots=True)
-class JobFile:
-    """Job 의 대상 원장 1줄. 스캔 결과 스냅샷.
+class Run:
+    """시도 1행 — `ardp.run` 의 한 줄. **재시도는 «새 행»이다.**
 
-    - 상태 없음. `status` 가 생기면 원장이 두 번째 상태 축이 됨 → 두 층 부활
-    - `ordinal` 은 `run_id` 재료. job 안에서 고정된 순번이라 같은 대상 → 같은 run_id
-    - **남의 개념을 복사하지 않음** — 크기·수정시각·커넥션은 `ardp-connector` 의
-      scan 결과이고, 여기는 `scan_file_id` 포인터만 갖는다
-    """
-
-    job_file_id: int
-    job_id: int
-    ordinal: int
-    source_uri: str
-    source_version: str
-    scan_file_id: int | None = None
-
-
-@dataclass(slots=True)
-class RunTarget:
-    """run 의 **구성** — 「무엇을 대상으로 하는가」. 상태 없음.
-
-    **대상의 «종류»는 `run_type` 이 정한다** — 물리 모양은 종류를 안 박는다.
-
-    | `run_type` | `target_uri` | `locator` |
-    |---|---|---|
-    | `1-file` · `n-file` | 원천 파일 | `None` (파일 전체) |
-    | `block` · `section` | 그 파일 | 블록·절 위치 |
-    | `api` | 호출 대상 | `None` |
-
-    `pipeline_run_event`(이력)와 **대등하지 않다** — 이쪽은 「무엇을」(명사),
-    저쪽은 「언제 무엇이」(동사). 축이 달라 합치면 곱이 된다.
-    """
-
-    run_id: str
-    #: 묶음 «안»의 자리. `job_file.ordinal`·`pipeline_run.ordinal` 과 다른 값.
-    member_no: int
-    target_uri: str
-    locator: str | None = None
-
-
-@dataclass(slots=True)
-class PipelineRun:
-    """컴포넌트 호출 1건. 파이프라인에서 상태를 갖는 유일한 축.
-
-    - `run_id = uuid5(NS, "{job_id}:{component_id}:{run}:{ordinal}")` — 계산됨
+    - `run_id = uuid5(NS, "{job_id}:{module_id}:{input_uri}")` — 계산됨 (identity.py)
     - 결정론이라 산출물 자리가 재시도마다 같고, 중복 제출 방지가 PK 자체
-    - 신원 검사는 `callback_token`. `run_id` 는 계산 가능하므로 비밀값이 그 자리를 지킴
+    - 신원 검사는 콜백 토큰 — **저장하지 않고 검증할 때 다시 계산** (identity.py)
+    - `component_id` · 이름 둘은 컬럼이 아니라 **조인 결과** — run 은 `module_id` 만 가리킴
     """
 
     run_id: str
     job_id: int
-    #: 컴포넌트 «이름» (`ardp-extractor`). 산출물 경로 한 칸이자 `run_id` 재료.
-    component_id: str
-    #: 컴포넌트가 외부에 여는 모듈 이름 → `POST /{run}/execute` 의 경로 세그먼트.
-    #: `component_id` 와 «짝»으로 단계를 가름 — `ardp-connector` 가 두 번 나오므로.
-    run: str
+    #: **어느 모듈에 시키나** — `component_module` 한 줄. 이 하나로
+    #: 「어느 컴포넌트의, 어느 API 에, 무엇을 줄 수 있나」가 다 정해진다.
+    module_id: int
     status: RunStatus
     #: 묶음 단위. 문자열이고 key 아님 (`RunType`).
     run_type: str
+    #: 이 run 이 읽을 자리. `run_id` 재료 — 「어느 대상인가」가 여기 다 들어 있다.
     input_uri: str
-    #: 프리픽스. 우리가 정해 넘긴 위치. 콜백이 이 밑인지 검사.
-    output_uri: str
-    #: 표시·정렬용 단계 번호. **식별자 아님** — PK·FK·`run_id` 재료 어디에도 안 씀.
-    sequence_no: int = 0
-    #: `job_file.ordinal` 을 그대로 이어받음. `n-file` 은 0.
-    #: 행에 적어 두므로 콜백이 순번을 «조회 없이» 안다 (`OR-104`).
-    ordinal: int = 0
-    #: 콜백 주소의 `?t=` 값. `uuid5(NS, "{secret}:{run_id}")`.
-    callback_token: str = ""
-    #: 콜백이 돌려준 «대표 산출물» 주소. 다음 단계의 `input_uri` 가 됨.
-    result_uri: str | None = None
-    #: 이 run 에 대해 «진짜 시도»한 횟수 — 202 를 받았거나(`mark_running`)
-    #: 보내려다 진짜로 실패한(`fail`) 횟수. **`Transient` 는 세지 않음.**
-    #: 한계(`ARDP_MAX_ATTEMPT_COUNT`) 초과 시 `FAILED` 확정.
-    attempt: int = 0
-    component_version: str | None = None
-    model_version: str | None = None
-    error: str | None = None
+    #: 컨테이너가 **실제로 쓴** 대표 산출물 주소. 콜백이 채움.
+    #: 다음 단계 run 의 `input_uri` 가 됨. 우리가 «준» 프리픽스는 저장 안 함 —
+    #: `run_id` 로부터 계산되므로 (`uri.run_prefix`).
+    output_uri: str | None = None
+    #: 이 시도가 «지금 status» 가 된 사유. 실패 사유만이 아니다 (schema 참고).
+    status_msg: str | None = None
+    #: 몇 번째 시도인가. 1부터. 재시도 한계는 `attempt_seq >= max` 로 잰다.
+    attempt_seq: int = 1
+    #: ── 조인 결과 — `component_module` × `component` ────────────────
+    #: 산출물 경로 한 칸 (`/{job_id}/{component_id}/{run_id}/`).
+    component_id: int = 0
+    component_nm: str = ""
+    module_nm: str = ""
+    #: 한 시계 두 읽기 — REQUESTED+시각 = 「집었다」, RUNNING+시각 = 「보냈다」.
     requested_at: datetime | None = None
     created_at: datetime | None = None
-    settled_at: datetime | None = None
+    completed_at: datetime | None = None
 
     @property
     def is_open(self) -> bool:
         return self.status in RUN_OPEN
 
 
-@dataclass(slots=True)
-class RunEvent:
-    """계보 1행. 계보 정본 = 이 행이 쌓인 `pipeline_run_event` 테이블
-
-    - Dagster asset 그래프는 컴포넌트 단위 «창». 정본 아님
-    - 엔진을 지워도 계보는 남아야 함 — 그게 이 제품이 파는 것
-    - 파일 단위 계보는 `pipeline_run_target` 조인으로 산출
-    """
-
-    run_id: str
-    status: EventStatus
-    attempt: int = 0
-    input_uri: list[str] = field(default_factory=list)
-    output_uri: list[str] = field(default_factory=list)
-    #: 「어떤 코드가 이 결과를 냈나」의 답. 외주 계약의 협상 조건.
-    component_version: str | None = None
-    #: 어떤 기준으로 판정받았나.
-    policy_version: str | None = None
-    #: 어느 «엔진 런»이 이 전이를 했나 — 디버깅 참조. 계보 축 아님.
-    #: 엔진 «제품 이름»을 쓰지 않는다 — Dagster 는 교체 가능한 라이브러리다.
-    engine_run_ref: str | None = None
-    error: str | None = None
-    #: 콜백의 `note` 가 여기 들어감. 계약에 없는 부가 정보 보관소.
-    extra: dict = field(default_factory=dict)
-    occurred_at: datetime | None = None
-
-
 __all__ = [
+    "RUN_ACTIVE",
     "RUN_OPEN",
     "RUN_TERMINAL",
-    "Connection",
-    "Direction",
-    "EventStatus",
     "Job",
-    "JobFile",
     "JobStatus",
-    "PipelineRun",
-    "RunEvent",
+    "Run",
     "RunStatus",
-    "RunTarget",
     "RunType",
     "parse_or_none",
 ]

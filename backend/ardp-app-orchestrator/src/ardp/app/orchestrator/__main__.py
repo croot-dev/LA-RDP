@@ -5,7 +5,7 @@
     status   지금 무엇이 돌고 있나 — 살아 있는 run 수 · 단계별 대기열
     migrate  소유 테이블의 DDL 적용
     seed     샘플 Job 하나 — 모델을 «눈으로» 확인한다 (`--reset` 으로 다시)
-    serve    콜백 받는 문을 엶 (:3071)
+    serve    듣는 문을 엶 (:3071) — 콜백 · Job API
 
 Dagster UI 없이도 「정의가 로드되는가」·「담당이 누구인가」·「지금 몇 건이 떠 있나」를
 알 수 있어야 함. UI 를 띄워야만 알면 그 확인은 배포 뒤로 밀림.
@@ -30,40 +30,29 @@ from ardp.core.cli import line, run
 #: 네이티브 아티팩트에서 그 계산이 깨짐 (규칙 5 · `test_08`).
 SCHEMA_DIR = files("ardp.app.orchestrator") / "schema"
 
-#: `doctor` 가 있는지 확인하는 테이블.
-EXPECTED_TABLES = (
-    "job",
-    "job_file",
-    "pipeline_run",
-    "pipeline_run_target",
-    "pipeline_run_event",
-)
+#: `doctor` 가 있는지 확인하는 테이블 — 카탈로그 셋 · 지시서 · 실행.
+EXPECTED_TABLES = ("component", "component_module", "run_type", "job", "run")
 
 #: 핵심 축 넷 + 그 축이 실제로 서려면 있어야 하는 컬럼.
 #: 마이그레이션이 덜 돌았으면 첫 SQL 에서 죽으므로 미리 확인한다.
 EXPECTED_COLUMNS = (
-    ("pipeline_run", "job_id"),  # 축 ①
-    ("pipeline_run", "component_id"),  # 축 ②
-    ("pipeline_run", "run_id"),  # 축 ③
-    ("pipeline_run", "run_type"),  # 축 ④
-    ("pipeline_run", "run"),
-    ("pipeline_run", "ordinal"),
-    ("pipeline_run", "sequence_no"),
-    ("pipeline_run", "callback_token"),
-    ("job", "error"),
-    ("job", "domain_code"),
+    ("run", "job_id"),  # 축 ①
+    ("component", "component_id"),  # 축 ②
+    ("run", "run_id"),  # 축 ③
+    ("run", "run_type"),  # 축 ④
+    ("run", "module_id"),  # run 이 «가리키는» 것
+    ("run", "attempt_seq"),  # 시도가 행이다
+    ("run", "status_msg"),
+    ("job", "status_msg"),
 )
 
-#: **돌아오면 안 되는 컬럼.** 있는지만 보고 없는지를 안 보면
+#: **돌아오면 안 되는 것.** 있는지만 보고 없는지를 안 보면
 #: 「옛 스키마 위에 새 코드」가 초록으로 보인다.
 #:
-#: - `step` · `run_level` — 단계 신원이 `(component_id, run)` 짝으로 옮겨감
-#: - `job.file_count` — 축이 아닌 것(파일)의 집계를 저장하던 자리 (`OR-D11`)
-DROPPED_COLUMNS = (
-    ("pipeline_run", "step"),
-    ("pipeline_run", "run_level"),
-    ("job", "file_count"),
-)
+#: - 옛 테이블 넷 — 원장·대상·계보가 전부 `run` 하나로 접혔다
+#: - `job.error` — `status_msg` 로 이름을 바꿨다 (run 쪽과 같은 규약)
+DROPPED_TABLES = ("job_file", "pipeline_run", "pipeline_run_target", "pipeline_run_event")
+DROPPED_COLUMNS = (("job", "error"), ("run", "error"))
 
 
 def doctor() -> int:
@@ -135,12 +124,12 @@ def _check_storage(settings: OrchestratorSettings) -> bool:
             )
             if missing:
                 return False
-            stale = _missing_columns(conn) + _leftover_columns(conn)
+            stale = _missing_columns(conn) + _leftovers(conn)
             line(
                 "마이그레이션",
                 "핵심 축 넷 · 기대 컬럼 전부 있음"
                 if not stale
-                else f"어긋난 컬럼: {', '.join(stale)} — `migrate` 를 돌린다",
+                else f"어긋난 것: {', '.join(stale)} — `migrate` 를 돌린다",
                 not stale,
             )
             return not stale
@@ -150,9 +139,9 @@ def _check_storage(settings: OrchestratorSettings) -> bool:
 
 
 def _check_components(settings: OrchestratorSettings) -> bool:
-    """단계마다 담당 컴포넌트에 «개별로» 닿아 봄 (ADR 0003).
+    """단계마다 담당 컴포넌트에 «개별로» 닿아 봄.
 
-    요청 «전» health 를 보는 것이 계약. 그 확인을 배포 전에 한 번 더 한다.
+    요청 «전» health 를 보는 것이 계약 (§2.1). 그 확인을 배포 전에 한 번 더 한다.
 
     ── 무엇이 «빨강»이고 무엇이 아닌가 ────────────────────────────
     | 상황 | 표시 | 왜 |
@@ -167,7 +156,7 @@ def _check_components(settings: OrchestratorSettings) -> bool:
     """
     ok = True
     for stage in PIPELINE:
-        label = f"{stage.sequence_no}. {stage.component_id}/{stage.run}"
+        label = f"{stage.sequence_no}. {stage.component_nm}/{stage.module_nm}"
         url = settings.component_url(stage.component)
         if not url:
             line(label, f"주소 없음 (ARDP_{stage.component.upper()}_URL) — 아직 담당 없음", None)
@@ -180,19 +169,19 @@ def _check_components(settings: OrchestratorSettings) -> bool:
             line(label, f"{url} — 안 닿는다 ({exc}). 뜨면 대기열이 흘러간다", None)
             continue
 
-        opens = report.opens(stage.run)
+        opens = report.opens(stage.module_nm)
         if opens is False:
             #: 여기만 우리 잘못이다 — 표가 없는 모듈을 가리키는 중.
             line(
                 label,
-                f"«{stage.run}» 모듈을 열지 않는다 (여는 것: {list(report.runs)})",
+                f"«{stage.module_nm}» 모듈을 열지 않는다 (여는 것: {list(report.runs)})",
                 False,
             )
             ok = False
         elif opens is None:
             line(label, f"{report.component_version} · runs 미보고 — 모듈 확인 불가", True)
         else:
-            line(label, f"{report.component_version} · «{stage.run}» 연다", True)
+            line(label, f"{report.component_version} · «{stage.module_nm}» 연다", True)
     return ok
 
 
@@ -200,18 +189,19 @@ def demo() -> int:
     """파이프라인 한 장. 어느 컴포넌트의 어느 모듈이 무엇을 하고, 다음은 무엇인가."""
     print("  #  컴포넌트              모듈      묶음       다음")
     for stage in PIPELINE:
-        following = next_stage(stage.component_id, stage.run)
-        nxt = f"{following.component_id}/{following.run}" if following else "(끝)"
+        following = next_stage(stage.component_nm, stage.module_nm)
+        nxt = f"{following.component_nm}/{following.module_nm}" if following else "(끝)"
         print(
-            f"  {stage.sequence_no}  {stage.component_id:<21} "
-            f"{stage.run:<9} {stage.run_type:<10} {nxt}"
+            f"  {stage.sequence_no}  {stage.component_nm:<21} "
+            f"{stage.module_nm:<9} {stage.run_type:<10} {nxt}"
         )
     print()
-    print("  핵심 축 넷 — job_id · component_id · run_id · run_type.")
-    print("  run_id = uuid5(job_id : component_id : run : ordinal)   ← 재료 넷")
+    print("  관리 ID 넷 — job_id · component_id · module_id · run_id.")
+    print("  run_id = uuid5(job_id : module_id : input_uri)   ← 재료 셋, 만들기 «전»에 정해진다")
     print("  run_type 은 축이지만 key 가 아니다 — PK·FK·UK·run_id 재료 어디에도 안 쓴다.")
-    print("  단계 신원은 (component_id, run) 짝 — ardp-connector 가 1번·5번에 두 번 나온다.")
-    print("  상태를 갖는 것은 run 하나: REQUESTED → RUNNING → COMPLETED | FAILED | ABORTED")
+    print("  단계 신원은 (component_nm, module_nm) 짝 — ardp-connector 가 1번·5번에 두 번 나온다.")
+    print("  상태: REGISTERED → REQUESTED → RUNNING → COMPLETED | FAILED | ABORTED")
+    print("  **재시도는 새 행이다** — (run_id, attempt_seq) 가 PK 라 사유가 시도마다 남는다.")
     print()
     print("  실행 요청은 POST /{모듈}/execute, 끝은 POST /callback/{run_id}?t={토큰} 으로 온다.")
     print("  RUNNING → COMPLETED 은 «콜백»이 하고, 그 트랜잭션이 다음 단계 run 을 만든다.")
@@ -235,8 +225,8 @@ def status() -> int:
         return 0
 
     print("  컴포넌트              모듈      상태           건수")
-    for component_id, run_name, run_status, count in rows:
-        print(f"  {component_id:<21} {run_name:<9} {run_status:<14} {count}")
+    for component_nm, module_nm, run_status, count in rows:
+        print(f"  {component_nm:<21} {module_nm:<9} {run_status:<14} {count}")
 
     running = sum(n for _, _, s, n in rows if s == "RUNNING")
     waiting = sum(n for _, _, s, n in rows if s == "REQUESTED")
@@ -279,7 +269,7 @@ def _seed() -> int:
 
 
 def serve() -> int:
-    """콜백 받는 문을 엶 (`OR-IF-001`).
+    """듣는 문을 엶 — 콜백(`OR-IF-001`)과 Job API(`OR-IF-003`~`006`).
 
     Dagster 와 **다른 프로세스** — 콜백 수신은 상시, 배선은 런마다.
 
@@ -324,10 +314,14 @@ def _missing_columns(conn: psycopg.Connection) -> list[str]:
     return [f"{t}.{c} 없음" for t, c in EXPECTED_COLUMNS if (t, c) not in have]
 
 
-def _leftover_columns(conn: psycopg.Connection) -> list[str]:
-    """003 이 지웠어야 할 컬럼이 남아 있나 — 「덜 돈 마이그레이션」을 잡는다."""
+def _leftovers(conn: psycopg.Connection) -> list[str]:
+    """옛 스키마의 흔적이 남아 있나 — 「덜 된 마이그레이션」을 잡는다."""
+    rows = conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'ardp'").fetchall()
+    tables = {r[0] for r in rows}
+    out = [f"{name} 테이블 남음" for name in DROPPED_TABLES if name in tables]
     have = _columns(conn)
-    return [f"{t}.{c} 남음" for t, c in DROPPED_COLUMNS if (t, c) in have]
+    out += [f"{t}.{c} 남음" for t, c in DROPPED_COLUMNS if (t, c) in have]
+    return out
 
 
 if __name__ == "__main__":

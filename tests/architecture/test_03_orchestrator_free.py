@@ -98,16 +98,16 @@ def test_the_transition_logic_is_not_empty() -> None:
 
     #: **사슬이 이어진다.** 마지막을 뺀 모든 단계에 다음이 있어야 한다 —
     #: 중간이 끊기면 그 지점의 대상은 조용히 멈춘다.
-    #: 단계 신원은 `(component_id, run)` 짝이다 (`Step` 폐기 · SDD D-1).
+    #: 단계 신원은 `(component_nm, module_nm)` 짝이다.
     for stage in PIPELINE[:-1]:
-        assert next_stage(stage.component_id, stage.run) is not None, (
-            f"사슬이 끊겼다: {stage.component_id}/{stage.run} 다음이 없다"
+        assert next_stage(stage.component_nm, stage.module_nm) is not None, (
+            f"사슬이 끊겼다: {stage.component_nm}/{stage.module_nm} 다음이 없다"
         )
     last = PIPELINE[-1]
-    assert next_stage(last.component_id, last.run) is None, (
+    assert next_stage(last.component_nm, last.module_nm) is None, (
         "마지막 단계에 다음이 있다 — 파이프라인의 끝은 목적지 전송이다"
     )
 
     #: **담당이 없는 단계를 감추지 않는다.**
     #: 빈 값은 「아직 없다」이고, 그것은 「깨졌다」와 다른 사건이다.
-    assert all(s.component_id and s.run for s in PIPELINE), "담당이나 모듈이 빈 단계가 있다"
+    assert all(s.component_nm and s.module_nm for s in PIPELINE), "담당이나 모듈이 빈 단계가 있다"

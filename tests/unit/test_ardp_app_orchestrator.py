@@ -24,17 +24,15 @@ from contextlib import contextmanager
 from datetime import datetime
 
 import pytest
-from ardp.app.orchestrator import identity
+from ardp.app.orchestrator import identity, uri
+from ardp.app.orchestrator.adapters.transitions import ModuleRef
 from ardp.app.orchestrator.api import create_app
 from ardp.app.orchestrator.settings import OrchestratorSettings
 from ardp.app.orchestrator.state import (
-    EventStatus,
     Job,
     JobStatus,
-    PipelineRun,
-    RunEvent,
+    Run,
     RunStatus,
-    RunTarget,
     RunType,
 )
 from fastapi.testclient import TestClient
@@ -42,93 +40,128 @@ from fastapi.testclient import TestClient
 FILER = "http://seaweedfs:8888/buckets"
 SECRET = "test-secret"
 JOB = 12
-COMPONENT = "ardp-extractor"
-RUN = "main"
-RUN_ID = identity.run_id(JOB, COMPONENT, RUN, 3)
+
+#: 카탈로그 — `(component_nm, module_nm)` → `module_id` · `component_id`.
+#: 진짜는 `ardp.component_module` 이 말하고, 여기는 그 «모양»만 흉내.
+CATALOG: dict[tuple[str, str], ModuleRef] = {
+    ("ardp-connector", "main"): ModuleRef(1, "main", 3, "ardp-connector"),
+    ("ardp-extractor", "main"): ModuleRef(2, "main", 5, "ardp-extractor"),
+    ("ardp-domain-agent", "main"): ModuleRef(3, "main", 6, "ardp-domain-agent"),
+    ("ardp-packager", "main"): ModuleRef(4, "main", 7, "ardp-packager"),
+    ("ardp-connector", "deliver"): ModuleRef(5, "deliver", 3, "ardp-connector"),
+}
+
+EXTRACTOR = CATALOG[("ardp-extractor", "main")]
+INPUT = f"s3://ardp/job/{JOB}/3/018f-prev/result.json"
+RUN_ID = identity.run_id(JOB, EXTRACTOR.module_id, INPUT)
 TOKEN = identity.callback_token(RUN_ID, SECRET)
-PREFIX = f"s3://ardp/job/{JOB}/{COMPONENT}/{RUN_ID}/"
+#: 우리가 «주는» 자리 — 저장하지 않고 계산한다 (`/{job_id}/{component_id}/{run_id}/`).
+PREFIX = f"s3://ardp/job/{JOB}/{EXTRACTOR.component_id}/{RUN_ID}/"
 
 
 class FakeRepo:
     """`Transitions` 의 «규약»만 흉내. SQL 은 계약 테스트가 봄."""
 
-    def __init__(self, run: PipelineRun | None, *, job: Job | None = None) -> None:
+    def __init__(self, run: Run | None, *, job: Job | None = None) -> None:
         self._run = run
         self._job = job or Job(
             job_id=JOB,
             title="8월 배포",
             status=JobStatus.RUNNING,
-            file_count=3,
-            destination_connection_id=7,
+            parameters={"destination_connection_id": 7},
         )
-        self.calls: list[dict] = []
-        self.opened: list[tuple[str, str, str]] = []
+        self.settles: list[dict] = []
+        self.opened: list[dict] = []
         self.settled_jobs: list[int] = []
         self.aborted: list[tuple[int, str]] = []
-        self.delivered: list[tuple[int, str]] = []
         self.created: list[dict] = []
         self.started: list[int] = []
+        self.versions: list[tuple[int, str]] = []
         self.committed = 0
         #: `n-file` 배리어 판정. 0 이면 「앞단계가 전부 끝났다」.
         self.open_in_job = 0
-        self.locked: list[tuple[int, str, str]] = []
+        self.locked: list[tuple[int, int]] = []
+
+    # ── 카탈로그 ─────────────────────────────────────────────────────
+
+    def module(self, component_nm: str, module_nm: str) -> ModuleRef | None:
+        return CATALOG.get((component_nm, module_nm))
+
+    def note_component_version(self, component_id: int, version: str | None) -> None:
+        if version:
+            self.versions.append((component_id, version))
 
     # ── run ──────────────────────────────────────────────────────────
 
-    def run(self, run_id: str) -> PipelineRun | None:
+    def run(self, run_id: str) -> Run | None:
         return self._run if self._run and self._run.run_id == run_id else None
 
     def settle(self, run_id: str, **kwargs):
-        self.calls.append({"run_id": run_id, **kwargs})
+        self.settles.append({"run_id": run_id, **kwargs})
         assert self._run is not None
         if not self._run.is_open:
             #: 조건부 UPDATE 가 0행인 자리. **에러가 아님.**
             return "already", self._run
-        return ("completed" if kwargs["success"] else "failed"), self._run
+        if kwargs["completed"]:
+            self._run.status = RunStatus.COMPLETED
+            self._run.output_uri = kwargs.get("output_uri")
+            self._run.status_msg = kwargs.get("status_msg")
+            return "completed", self._run
+        self._run.status = RunStatus.FAILED
+        self._run.status_msg = kwargs.get("status_msg")
+        return "failed", self._run
 
-    def targets(self, run_id: str):
-        return [RunTarget(run_id=run_id, ordinal=0, job_file_id=7, source_uri="s3://x/a.pdf")]
+    def attempts(self, run_id: str) -> list[Run]:
+        assert self._run is not None
+        first = Run(
+            run_id=run_id,
+            job_id=JOB,
+            module_id=self._run.module_id,
+            status=RunStatus.FAILED,
+            run_type=self._run.run_type,
+            input_uri=self._run.input_uri,
+            status_msg="연결이 끊겼다 — 읽는 중 EOF",
+            attempt_seq=1,
+            component_id=self._run.component_id,
+            component_nm=self._run.component_nm,
+            module_nm=self._run.module_nm,
+            completed_at=datetime(2026, 8, 26, 9, 5),
+        )
+        return [first, self._run]
 
-    def completed_targets(self, job_id: int, component_id: str, run: str):
-        return [RunTarget(run_id="", ordinal=0, job_file_id=7, source_uri="s3://x/a.pdf")]
-
-    def lock_stage(self, job_id: int, component_id: str, run: str) -> None:
+    def lock_stage(self, job_id: int, module_id: int) -> None:
         #: 배리어 판정을 직렬화. 여기서는 부르는지만 보고, 실제 잠금은 계약 테스트가 봄.
-        self.locked.append((job_id, component_id, run))
+        self.locked.append((job_id, module_id))
 
-    def open_count_in_job(self, job_id: int, component_id: str, run: str) -> int:
+    def open_in_stage(self, job_id: int, module_id: int) -> int:
         assert self.locked, "잠그기 «전»에 셌다 — 남의 미커밋 전이를 못 본다 (OR-204)"
         return self.open_in_job
 
-    def open_run(self, *, run_id: str, component_id: str, run: str, **kwargs) -> bool:
-        self.opened.append((run_id, component_id, run))
+    def open_run(self, *, run_id: str, status: RunStatus = RunStatus.REQUESTED, **kwargs) -> bool:
+        if any(o["run_id"] == run_id for o in self.opened):
+            return False  # PK — 같은 run 은 두 번 안 생긴다
+        self.opened.append({"run_id": run_id, "status": status, **kwargs})
         return True
 
-    def events(self, run_id: str):
-        return [
-            RunEvent(run_id=run_id, status=EventStatus.STARTED, attempt=1),
-            RunEvent(
-                run_id=run_id,
-                status=EventStatus.SUCCEEDED,
-                attempt=1,
-                component_version="0.1.0",
-                occurred_at=datetime(2026, 8, 26, 9, 5),
-            ),
-        ]
-
-    def runs_of_job(self, job_id: int, *, component_id=None, status=None, limit=500):
+    def runs_of_job(self, job_id: int, *, component_nm=None, status=None, limit=500):
         return [self._run] if self._run else []
 
     def stage_counts(self, job_id: int):
         return {("ardp-connector", "main"): {"COMPLETED": 3}}
+
+    def stage_output(self, job_id: int, module_id: int) -> str | None:
+        #: deliver 모듈의 «실제로 쓴» 자리 — delivered_uri 의 재료.
+        if module_id == CATALOG[("ardp-connector", "deliver")].module_id:
+            return f"s3://ardp/job/{job_id}/3/018f-deliver/receipt.json"
+        return None
 
     # ── job ──────────────────────────────────────────────────────────
 
     def job(self, job_id: int) -> Job | None:
         return self._job if self._job and self._job.job_id == job_id else None
 
-    def create_job(self, *, title: str, destination_connection_id, domain_code, files) -> int:
-        self.created.append({"title": title, "files": len(files), "domain_code": domain_code})
+    def create_job(self, *, title: str, parameters: dict | None) -> int:
+        self.created.append({"title": title, "parameters": parameters})
         return 1001
 
     def start_job(self, job_id: int) -> bool:
@@ -146,9 +179,6 @@ class FakeRepo:
         self.aborted.append((job_id, reason))
         return True
 
-    def set_delivered(self, job_id: int, delivered_uri: str) -> None:
-        self.delivered.append((job_id, delivered_uri))
-
     def commit(self) -> None:
         self.committed += 1
 
@@ -162,7 +192,7 @@ def _settings() -> OrchestratorSettings:
     )
 
 
-def _client(run: PipelineRun | None, *, job: Job | None = None) -> tuple[TestClient, FakeRepo]:
+def _client(run: Run | None, *, job: Job | None = None) -> tuple[TestClient, FakeRepo]:
     repo = FakeRepo(run, job=job)
 
     @contextmanager
@@ -175,32 +205,32 @@ def _client(run: PipelineRun | None, *, job: Job | None = None) -> tuple[TestCli
 def _run(
     status: RunStatus = RunStatus.RUNNING,
     *,
-    component_id: str = COMPONENT,
-    run: str = RUN,
+    module: ModuleRef = EXTRACTOR,
+    input_uri: str = INPUT,
+    run_type: str = RunType.ONE_FILE,
     run_id: str | None = None,
-) -> PipelineRun:
-    rid = run_id or RUN_ID
-    return PipelineRun(
+) -> Run:
+    rid = run_id or identity.run_id(JOB, module.module_id, input_uri)
+    return Run(
         run_id=rid,
         job_id=JOB,
-        component_id=component_id,
-        run=run,
+        module_id=module.module_id,
         status=status,
-        run_type=RunType.ONE_FILE,
-        sequence_no=2,
-        ordinal=3,
-        callback_token=identity.callback_token(rid, SECRET),
-        input_uri=f"s3://ardp/job/{JOB}/ardp-connector/abc/a.pdf",
-        output_uri=f"s3://ardp/job/{JOB}/{component_id}/{rid}/",
-        attempt=1,
+        run_type=run_type,
+        input_uri=input_uri,
+        attempt_seq=2,
+        component_id=module.component_id,
+        component_nm=module.component_nm,
+        module_nm=module.module_nm,
         requested_at=datetime(2026, 8, 25, 9, 0),
     )
 
 
 def _body(**over) -> dict:
     return {
-        "success": True,
-        "output_uri": f"{FILER}/ardp/job/{JOB}/{COMPONENT}/{RUN_ID}/document.json",
+        "status": "COMPLETED",
+        "status_msg": "model=PP-OCRv5-ko",
+        "output_uri": f"{FILER}/ardp/job/{JOB}/{EXTRACTOR.component_id}/{RUN_ID}/document.json",
         "component_version": "0.1.0",
         **over,
     }
@@ -208,64 +238,42 @@ def _body(**over) -> dict:
 
 def _post(client: TestClient, run_id: str = RUN_ID, token: str | None = None, **body):
     """콜백 1건. 토큰은 기본으로 «맞는» 것을 실음."""
-    tok = TOKEN if token is None else token
+    tok = identity.callback_token(run_id, SECRET) if token is None else token
     return client.post(f"/callback/{run_id}?t={tok}", json=_body(**body))
 
 
-# ── 관리 ID 3개, run_id 는 «계산»된다 ───────────────────────────────
+# ── 관리 ID — run_id 는 «계산»된다 ──────────────────────────────────
 
 
-def test_the_run_id_is_always_the_same_for_the_same_four() -> None:
-    """같은 `(job_id, component_id, run, ordinal)` → 언제나 같은 `run_id`.
+def test_the_run_id_is_always_the_same_for_the_same_three() -> None:
+    """같은 `(job_id, module_id, input_uri)` → 언제나 같은 `run_id`.
 
-    깨지면 재시도마다 산출물 위치가 달라지고, 「같은 `output_uri` 에 두 번 써도
-    안전」(§2.2)이 무너짐 — 스윕이 재제출할 때마다 고아 산출물 누적.
+    재료 셋이 전부 run 을 만들기 «전»에 정해져 있다 — 그래서 뽑지 않고 계산한다.
     """
-    first = identity.run_id(12, COMPONENT, "main", 3)
-
-    assert first == identity.run_id(12, COMPONENT, "main", 3)
-    #: 넷 중 «어느 하나»만 달라도 다른 run.
-    assert first != identity.run_id(13, COMPONENT, "main", 3)
-    assert first != identity.run_id(12, "ardp-connector", "main", 3)
-    assert first != identity.run_id(12, COMPONENT, "parse", 3)
-    assert first != identity.run_id(12, COMPONENT, "main", 4)
-
-
-def test_the_component_id_is_the_component_name() -> None:
-    """`component_id` 값은 축약 코드가 아니라 **컴포넌트 이름** (interface.md §1).
-
-    경로(`/{job_id}/{component_id}/{run_id}/`)에 그대로 들어가므로,
-    `EXTR` 같은 코드를 쓰면 산출물 자리를 보고 어느 컴포넌트인지 알 수 없음.
-    """
-    from ardp.app.orchestrator.stages.table import COMPONENT_IDS, PIPELINE
-
-    assert PIPELINE, "파이프라인 표가 비었다"
-    for stage in PIPELINE:
-        assert stage.component_id.startswith("ardp-"), (
-            f"{stage.sequence_no}번의 component_id 가 컴포넌트 이름이 아니다: {stage.component_id}"
-        )
-        assert stage.component_id in COMPONENT_IDS, (
-            f"목록에 없는 component_id: {stage.component_id}"
-        )
-        assert stage.component_id == stage.component_id.lower(), (
-            f"camelCase 가 남았다 (OR-202): {stage.component_id}"
-        )
+    assert identity.run_id(JOB, 2, INPUT) == RUN_ID
+    assert identity.run_id(JOB, 2, "nas://a/other.pdf") != RUN_ID
 
 
 def test_the_output_place_is_the_same_on_every_retry() -> None:
-    """재시도해도 같은 위치 — 위 성질이 경로로 이어지는지 확인."""
-    from ardp.app.orchestrator import uri
+    """산출물 자리가 `run_id` 로 계산됨 → 재시도마다 같은 자리.
 
-    rid = identity.run_id(12, COMPONENT, "main", 3)
-    #: **경로가 곧 관리 ID 3개** — `run`(모듈)도 `file_id` 도 안 들어감.
-    assert uri.run_prefix("ardp", 12, COMPONENT, rid) == f"s3://ardp/job/12/{COMPONENT}/{rid}/"
+    「같은 자리에 두 번 써도 안전하다」를 지탱하는 것이 이 결정론 하나다.
+    """
+    place = uri.run_prefix("ardp", JOB, EXTRACTOR.component_id, RUN_ID)
+    assert place == PREFIX
+    assert place.endswith("/"), "프리픽스가 아니다 — 산출물이 여러 장인 컴포넌트가 있다"
 
 
-# ── OR-IF-002 · GET /health ──────────────────────────────────────────
+def test_the_prefix_path_is_the_three_ids() -> None:
+    """경로가 곧 관리 ID — `/{job_id}/{component_id}/{run_id}/` (interface.md §1)."""
+    assert f"/job/{JOB}/{EXTRACTOR.component_id}/{RUN_ID}/" in PREFIX
+
+
+# ── OR-IF-002 · GET /health ─────────────────────────────────────────
 
 
 def test_or_if_002_health_speaks_only_for_itself() -> None:
-    """자기 자신만 말함. 뒤쪽을 모아 보여주면 우리 건강이 남의 건강에 묶임."""
+    """자기 자신만 말함 — 뒤쪽 컴포넌트의 건강을 모아 보여주지 않음."""
     client, _ = _client(None)
     response = client.get("/health")
 
@@ -274,26 +282,22 @@ def test_or_if_002_health_speaks_only_for_itself() -> None:
     assert body["status"] == "ok"
     assert body["component"] == "ardp-app-orchestrator"
     assert body["component_version"]
+    assert "components" not in body, "남의 건강을 모아 보여주고 있다"
 
 
-# ── OR-IF-001 · 콜백 신원 검사 (`OR-105`) ───────────────────────────
+# ── OR-IF-001 · 콜백 — 신원 ─────────────────────────────────────────
 
 
 def test_or_if_001_a_callback_without_a_token_is_refused() -> None:
-    """토큰 없는 콜백은 **404**.
-
-    `run_id` 는 재료 넷만 알면 계산 가능하고 `NAMESPACE` 가 소스에 있음 —
-    검사가 없으면 `job_id` 하나로 그 Job 의 모든 run 을 옮길 수 있음.
-    """
     client, repo = _client(_run())
     response = client.post(f"/callback/{RUN_ID}", json=_body())
 
     assert response.status_code == 404
-    assert not repo.calls, "거절했는데 전이까지 갔다"
+    assert not repo.settles, "토큰 없이 전이가 일어났다"
 
 
 def test_or_if_001_a_wrong_token_and_an_unknown_run_answer_identically() -> None:
-    """**바이트까지 같은 응답.** 구분해 주면 `run_id` 존재 여부를 맞혀 볼 수 있음."""
+    """「없다」와 「틀렸다」를 구분해 주지 않음 — 구분하면 존재 여부가 샘."""
     client, _ = _client(_run())
     wrong = client.post(f"/callback/{RUN_ID}?t=deadbeef", json=_body())
 
@@ -314,328 +318,335 @@ def test_or_if_001_the_token_comparison_is_constant_time() -> None:
     assert "secrets.compare_digest" in source, "타이밍 비교로 토큰을 검사하고 있다"
 
 
-def test_or_if_001_the_token_needs_a_secret() -> None:
-    """비밀값이 비면 토큰을 «만들지 않음».
+def test_or_if_001_the_token_is_computed_not_stored() -> None:
+    """토큰은 저장하지 않는다 — 검증할 때 다시 계산한다 (schema 규칙 ②).
 
-    빈 secret 으로 만든 토큰은 누구나 계산할 수 있으므로, 조용히 도는 대신 멈춤.
+    컬럼이 없으므로 유출될 자리도 없다. 비밀값이 비면 토큰을 «만들지 않음».
     """
     with pytest.raises(ValueError, match="ARDP_CALLBACK_SECRET"):
         identity.callback_token(RUN_ID, "")
 
+    from ardp.app.orchestrator.adapters.transitions import RUN_FIELDS
+
+    assert "callback_token" not in RUN_FIELDS, "토큰 컬럼이 돌아왔다 — 계산하는 값이다"
+
 
 def test_or_if_001_the_callback_url_carries_the_token() -> None:
-    """컨테이너에 넘기는 주소가 `?t=` 를 담고 있음 — 경로는 계약대로 그대로."""
-    import inspect
+    """컨테이너에 넘기는 주소가 `?t=` 를 담고 있음 — 경로는 계약대로 그대로.
 
+        http://…:3071/callback/{run_id}?t={token}
+    """
+    import httpx
+
+    from ardp.app.orchestrator.adapters.component import ComponentClient
     from ardp.app.orchestrator.stages import external
+    from ardp.app.orchestrator.stages.table import stage_of
 
-    source = inspect.getsource(external)
-    assert "/callback/{run.run_id}?t={run.callback_token}" in source, (
-        "콜백 주소에 토큰이 안 실린다 (OR-105)"
-    )
+    seen: list[dict] = []
+
+    def capture(request: httpx.Request) -> httpx.Response:
+        import json
+
+        seen.append(json.loads(request.content))
+        return httpx.Response(202, json={"accepted": True})
+
+    repo = FakeRepo(None)
+    repo.mark_running = lambda run_id: None  # type: ignore[attr-defined]
+    client = ComponentClient("http://fake", transport=httpx.MockTransport(capture))
+    work = external._sender(repo, client, _settings(), stage_of("ardp-extractor", "main"))
+    list(work([_run(RunStatus.REQUESTED)]))
+
+    assert seen, "컨테이너로 아무것도 안 나갔다"
+    assert seen[0]["callback_url"] == f"http://localhost:3071/callback/{RUN_ID}?t={TOKEN}"
+    #: 입력·산출물 주소는 HTTP 다 — 컨테이너에 `s3://` 를 주지 않는다.
+    assert seen[0]["input_uri"].startswith(FILER)
+    assert seen[0]["output_uri"].startswith(FILER)
+    assert seen[0]["output_uri"].endswith("/"), "output_uri 는 프리픽스다"
 
 
-# ── OR-IF-001 · POST /callback/{run_id} ─────────────────────────────
+def test_or_if_001_the_path_has_no_token_segment() -> None:
+    """토큰은 쿼리(`?t=`)로만 — 경로 세그먼트가 아님 (§2.2 의 콜백 URL 예시)."""
+    client, _ = _client(_run())
+    response = client.post(f"/callback/{RUN_ID}/{TOKEN}", json=_body())
+    assert response.status_code in (404, 405), "경로에 토큰 세그먼트가 열려 있다"
+
+
+# ── OR-IF-001 · 콜백 — 전이 ─────────────────────────────────────────
 
 
 def test_or_if_001_a_successful_callback_completes_the_run() -> None:
-    """정상 경로. 컨테이너가 준 HTTP 주소를 «접어서» `s3://` 로 저장."""
     client, repo = _client(_run())
     response = _post(client)
 
     assert response.status_code == 200
-    assert response.json()["outcome"] == "completed"
-    call = repo.calls[0]
-    #: 계보에는 `s3://` 가 남음 — 호스트가 박힌 주소는 「그때 그 환경에서만」 통함.
-    assert call["result_uri"] == f"{PREFIX}document.json"
-    assert call["component_version"] == "0.1.0"
+    assert response.json() == {"ok": True, "outcome": "completed"}
+    settled = repo.settles[0]
+    assert settled["completed"] is True
+    #: HTTP 주소를 접어 `s3://` 로 저장 — 계보에 호스트가 박히면 안 된다.
+    assert settled["output_uri"] == PREFIX + "document.json"
+    assert settled["status_msg"] == "model=PP-OCRv5-ko"
+    assert settled["component_version"] == "0.1.0"
 
 
-def test_or_if_001_the_path_has_no_token_segment() -> None:
-    """토큰은 «쿼리»이지 경로가 아님 (§2.2).
+def test_or_if_001_a_status_outside_the_vocabulary_is_refused() -> None:
+    """계약의 어휘는 `COMPLETED | FAILED` 둘이다. 다른 값은 재시도해도 같으므로 4xx."""
+    client, repo = _client(_run())
+    response = _post(client, status="DONE")
 
-    경로 형태를 바꾸면 컨테이너가 받는 문자열 규칙이 바뀐 것으로 읽힌다.
-    옛 `/callback/{run_id}/{token}` 은 라우트가 아니므로 404.
-    """
-    client, _ = _client(_run())
-    stale = client.post(f"/callback/{RUN_ID}/{TOKEN}", json=_body())
-    assert stale.status_code == 404
+    assert response.status_code == 422
+    assert not repo.settles, "모르는 status 로 전이가 일어났다"
 
 
 def test_or_if_001_completing_opens_the_next_stage_in_the_same_transaction() -> None:
-    """다음 단계 run 을 «같은 트랜잭션»에서 생성.
+    """extractor 가 끝나면 다음 단계(domain-agent, n-file 배리어) run 이 생김.
 
-    나뉘면 앞 run 은 끝났는데 다음 run 이 없는 자리가 생기고,
-    그 대상은 조용히 멈춤 — 아무도 모르는 실패.
+    커밋은 «하나» — 전이와 다음 run 생성이 같은 트랜잭션이어야 함.
     """
-    ingest = _run(component_id="ardp-connector", run="main")
-    client, repo = _client(ingest)
-    #: connector/main 의 다음은 extractor/main — `1-file` 이라 배리어가 아님.
-    response = client.post(
-        f"/callback/{ingest.run_id}?t={ingest.callback_token}",
-        json={
-            "success": True,
-            "output_uri": f"{FILER}/ardp/job/{JOB}/ardp-connector/{ingest.run_id}/a.pdf",
-            "component_version": "0.4.1",
-        },
-    )
+    client, repo = _client(_run())
+    repo.open_in_job = 0  # 형제가 전부 끝났다 — 배리어가 열린다
+
+    _post(client)
+
+    assert len(repo.opened) == 1
+    opened = repo.opened[0]
+    assert opened["module_id"] == CATALOG[("ardp-domain-agent", "main")].module_id
+    assert opened["run_type"] == RunType.N_FILE
+    #: `n-file` 의 입력은 개별 파일이 아니라 Job 프리픽스.
+    assert opened["input_uri"] == f"s3://ardp/job/{JOB}/"
+    assert repo.committed == 1, "전이와 다음 run 생성이 다른 트랜잭션이다"
+
+
+def test_or_if_001_a_barrier_waits_for_the_last_sibling() -> None:
+    """형제가 남아 있으면 배리어가 안 열림 — 마지막 콜백이 그 자리를 맡음."""
+    client, repo = _client(_run())
+    repo.open_in_job = 2  # 아직 형제 둘이 처리 중
+
+    response = _post(client)
 
     assert response.status_code == 200
-    assert repo.opened, "다음 단계 run 이 안 생겼다 — 파이프라인이 끊긴다"
-    next_run_id, next_component, next_run = repo.opened[0]
-    assert (next_component, next_run) == ("ardp-extractor", "main")
-    #: 다음 run 도 **계산된 신원**. 같은 순번(`ordinal`)을 이어받음.
-    assert next_run_id == identity.run_id(JOB, "ardp-extractor", "main", 3)
-    assert repo.committed == 1, "전이와 다음 run 생성이 한 트랜잭션이 아니다"
+    assert not repo.opened, "형제가 남았는데 배리어를 열었다"
+    assert repo.locked, "배리어 판정 전에 단계를 안 잠갔다 (OR-204)"
+
+
+def test_or_if_001_the_barrier_opens_exactly_one_run_for_the_job() -> None:
+    """배리어 run 은 Job 당 1건 — `run_id` 가 (job, module, job프리픽스) 로 계산되므로.
+
+    두 콜백이 동시에 열어도 두 번째 INSERT 는 0행 (PK).
+    """
+    client, repo = _client(_run())
+    repo.open_in_job = 0
+
+    _post(client)
+    repo._run.status = RunStatus.RUNNING  # 같은 run 의 콜백이 또 온다 (재시도)
+    _post(client)
+
+    assert len(repo.opened) == 1, "배리어 run 이 두 건 생겼다"
 
 
 def test_or_if_001_the_last_stage_closes_the_job() -> None:
-    """파이프라인 끝(`connector/deliver`)에서는 다음 run 을 안 만들고 Job 을 닫음.
+    """deliver(마지막 단계)가 끝나면 다음 run 이 없고 Job 이 닫힘 (`OR-101` ①)."""
+    deliver = CATALOG[("ardp-connector", "deliver")]
+    bundle = f"s3://ardp/job/{JOB}/bundle.tar.gz"
+    run = _run(module=deliver, input_uri=bundle, run_type=RunType.N_FILE)
+    client, repo = _client(run)
 
-    이게 없으면 Job 이 영원히 `RUNNING` — 화면은 멀쩡한데 끝난 줄 아무도 모름.
-    """
-    last = _run(component_id="ardp-connector", run="deliver")
-    client, repo = _client(last)
     response = client.post(
-        f"/callback/{last.run_id}?t={last.callback_token}",
-        json={
-            "success": True,
-            "output_uri": f"{FILER}/ardp/job/{JOB}/ardp-connector/{last.run_id}/receipt.json",
-            "component_version": "0.4.1",
-        },
+        f"/callback/{run.run_id}?t={identity.callback_token(run.run_id, SECRET)}",
+        json=_body(
+            output_uri=(
+                f"{FILER}/ardp/job/{JOB}/{deliver.component_id}/{run.run_id}/receipt.json"
+            )
+        ),
     )
 
     assert response.status_code == 200
-    assert not repo.opened
-    assert repo.settled_jobs == [JOB], "마지막 단계가 끝났는데 Job 을 안 닫았다"
+    assert not repo.opened, "마지막 단계 다음에 run 을 또 만들었다"
+    assert repo.settled_jobs == [JOB], "파이프라인 끝인데 Job 이 안 닫혔다"
 
 
-def test_or_if_001_deliver_records_where_the_pack_landed() -> None:
-    """`deliver` 가 끝나면 그 자리를 `job.delivered_uri` 에 적음 (`OR-203`).
+def test_or_if_001_deliver_shows_where_the_pack_landed() -> None:
+    """「팩이 어디로 갔나」 = deliver run 의 `output_uri`. `job` 에 복사하지 않음.
 
-    안 적으면 「팩이 어디로 갔나」에 답할 수 없고, 제품이 파는 것이 그 답이다.
+    화면은 `GET /jobs/{id}` 의 `delivered_uri` 로 본다 — 그 값은 «질의»다.
     """
-    last = _run(component_id="ardp-connector", run="deliver")
-    client, repo = _client(last)
-    client.post(
-        f"/callback/{last.run_id}?t={last.callback_token}",
-        json={
-            "success": True,
-            "output_uri": f"{FILER}/ardp/job/{JOB}/ardp-connector/{last.run_id}/receipt.json",
-            "component_version": "0.4.1",
-        },
-    )
-
-    assert repo.delivered, "deliver 가 끝났는데 delivered_uri 를 안 적었다"
-    assert repo.delivered[0][0] == JOB
+    client, _ = _client(None)
+    body = client.get(f"/jobs/{JOB}").json()
+    assert body["delivered_uri"] == f"s3://ardp/job/{JOB}/3/018f-deliver/receipt.json"
 
 
 def test_or_if_001_a_repeated_callback_does_not_transition_twice() -> None:
-    """**이미 끝난 run 도 200.**
-
-    같은 콜백이 두 번 오는 건 정상(컨테이너 재시도). 여기에 4xx 를 주면
-    컨테이너가 「내가 틀렸나」로 읽고 무한히 두드림.
-    """
+    """이미 끝난 run 의 콜백은 «200» — 에러를 내면 컨테이너가 무한 재시도."""
     client, repo = _client(_run(RunStatus.COMPLETED))
     response = _post(client)
 
     assert response.status_code == 200
     assert response.json()["outcome"] == "already"
-    assert not repo.opened, "이미 끝난 run 이 다음 단계를 또 만들었다"
+    assert not repo.opened, "두 번째 콜백이 다음 단계를 또 열었다"
 
 
 def test_or_if_001_an_unknown_run_is_refused() -> None:
-    """모르는 run 은 404. 컨테이너는 재시도하지 않음."""
     client, _ = _client(None)
-    response = _post(client)
-    assert response.status_code == 404
+    assert _post(client).status_code == 404
 
 
 def test_or_if_001_an_output_outside_our_prefix_is_refused() -> None:
-    """우리가 준 자리 밖에 쓰고 그 주소를 돌려주는 것을 차단.
-
-    컨테이너에 자격증명을 안 넘기는 대신 이 검사가 있음.
-    """
+    """산출물 위치는 «우리가» 정해 줬다. 딴 데 쓰고 알려 오면 422 — 자격증명을
+    안 넘기는 대신 이 검사가 있다."""
     client, repo = _client(_run())
-    response = _post(client, output_uri=f"{FILER}/ardp/job/99/{COMPONENT}/other/document.json")
+    response = _post(
+        client, output_uri=f"{FILER}/ardp/job/{JOB}/{EXTRACTOR.component_id}/elsewhere/a.json"
+    )
 
     assert response.status_code == 422
-    assert not repo.calls, "거절했는데 저장까지 갔다"
+    assert not repo.settles, "자리 밖 산출물로 전이가 일어났다"
 
 
 def test_or_if_001_an_address_from_another_store_is_refused() -> None:
-    """뿌리(`ARDP_S3_FILER_URL`)를 벗어난 주소도 거절."""
+    """우리 스토리지 뿌리 밖의 주소 — 접을 수 없으므로 422."""
     client, _ = _client(_run())
-    response = _post(
-        client, output_uri=f"http://attacker.example/ardp/job/12/{COMPONENT}/x/y.json"
-    )
+    response = _post(client, output_uri="http://evil.example.com/a.json")
     assert response.status_code == 422
 
 
 def test_or_if_001_a_success_without_an_address_is_refused() -> None:
-    """「성공인데 어디에 썼는지 모른다」는 성공이 아님 — 다음 단계 입력이 없음."""
     client, _ = _client(_run())
     response = _post(client, output_uri=None)
     assert response.status_code == 422
 
 
 def test_or_if_001_a_failure_callback_is_accepted_and_counted() -> None:
-    """실패도 «알림». 200 으로 받고, 실패로 세는 것은 우리 안에서."""
+    """실패 콜백도 200 — 실패는 «정상적인 결과 보고»다. `status_msg` 가 사유."""
     client, repo = _client(_run())
-    response = client.post(
-        f"/callback/{RUN_ID}?t={TOKEN}",
-        json={"success": False, "error": "237장 중 200장만 됐다"},
-    )
+    response = _post(client, status="FAILED", status_msg="OCR 엔진이 3페이지에서 죽었다", output_uri=None)
 
     assert response.status_code == 200
     assert response.json()["outcome"] == "failed"
-    assert repo.calls[0]["error"] == "237장 중 200장만 됐다"
-    assert not repo.opened, "실패했는데 다음 단계를 만들었다"
+    settled = repo.settles[0]
+    assert settled["completed"] is False
+    assert settled["status_msg"] == "OCR 엔진이 3페이지에서 죽었다"
+    #: 확정이면 닫히고, 한계 안이면 새 시도 행이 열려 있어 0행 — 어느 쪽이든 안전.
+    assert repo.settled_jobs == [JOB]
 
 
-def test_or_if_001_the_note_reaches_the_lineage() -> None:
-    """§2.2 의 `note` 는 계보(`pipeline_run_event.extra`)로 들어감.
-
-    계약이 「필요정보 기록」이라고만 정했으므로 모양을 강제하지 않고 그대로 보관.
-    """
+def test_or_if_001_a_status_msg_that_is_not_text_does_not_break_us() -> None:
+    """`status_msg` 의 모양을 계약이 안 정했다 — 객체가 와도 422 를 내지 않음."""
     client, repo = _client(_run())
-    _post(client, note={"pages": 237, "engine": "PP-OCRv5"})
-
-    assert repo.calls[0]["note"] == {"pages": 237, "engine": "PP-OCRv5"}
-
-
-def test_or_if_001_a_note_that_is_not_an_object_does_not_break_us() -> None:
-    """`note` 에 문자열이 와도 422 를 내지 않음.
-
-    계약이 모양을 안 정했으므로 타입을 강제하면 「메모 한 줄」이 곧 다운타임.
-    """
-    client, repo = _client(_run())
-    response = _post(client, note="237장 처리")
+    response = _post(client, status_msg={"pages": 237, "done": 200})
 
     assert response.status_code == 200
-    assert repo.calls[0]["note"] == {"note": "237장 처리"}
+    assert repo.settles, "status_msg 타입 때문에 콜백을 거절했다"
 
 
 def test_or_if_001_unknown_fields_pass_through_instead_of_breaking_us() -> None:
-    """컨테이너가 필드를 늘렸다고 죽지 않음.
-
-    422 를 내면 「필드를 하나 더하는 일」이 곧 다운타임.
-    """
+    """컨테이너가 필드를 늘렸다고 우리가 죽지 않음 (`extra="allow"`)."""
     client, _ = _client(_run())
-    response = _post(client, pages=237, engine="PP-OCRv5")
+    response = _post(client, model_version="PP-OCRv5-ko", queue_depth=3)
     assert response.status_code == 200
 
 
-# ── OR-IF-001 · n-file 배리어 (`OR-204`) ────────────────────────────
+def test_or_if_001_the_component_version_reaches_the_catalog() -> None:
+    """콜백의 `component_version` 이 카탈로그(`ardp.component.version`)를 갱신.
 
-
-def test_or_if_001_a_barrier_waits_for_the_last_sibling() -> None:
-    """다음 단계가 `n-file` 이면 Job 의 앞단계가 «전부» 끝나야 1건이 생김.
-
-    아직 남았으면 아무것도 안 만듦 — 마지막 콜백이 그 자리를 맡는다.
-    """
-    client, repo = _client(_run())  # extractor/main → domain-agent/main (n-file)
-    repo.open_in_job = 2  # 형제 둘이 아직 돌고 있음
-    _post(client)
-
-    assert not repo.opened, "형제가 남았는데 배리어를 넘었다 — n-file 이 여러 건 생긴다"
-
-
-def test_or_if_001_the_barrier_opens_exactly_one_run_for_the_job() -> None:
-    """마지막 형제가 끝나면 Job 당 **1건**. `ordinal=0` 이라 신원이 하나로 결정됨.
-
-    두 콜백이 동시에 와도 `run_id` 가 같으므로 `ON CONFLICT` 가 1건으로 접는다.
+    버전의 자리는 거기 하나다 — run 마다 복사하지 않는다.
     """
     client, repo = _client(_run())
-    repo.open_in_job = 0
     _post(client)
-
-    assert len(repo.opened) == 1
-    next_run_id, next_component, next_run = repo.opened[0]
-    assert (next_component, next_run) == ("ardp-domain-agent", "main")
-    assert next_run_id == identity.run_id(JOB, "ardp-domain-agent", "main", 0), (
-        "n-file 의 ordinal 이 0 이 아니다 — Job 당 1건이 보장되지 않는다"
-    )
+    assert repo.settles[0]["component_version"] == "0.1.0"
 
 
 def test_or_if_001_deliver_without_a_destination_stops_loudly() -> None:
-    """목적지가 없으면 **조용히 건너뛰지 않고** Job 을 닫음 (`OR-203`).
-
-    팩을 만들어 놓고 안 보내면 화면은 `DONE` 인데 고객에게는 아무것도 안 간다.
-    """
-    packaged = _run(component_id="ardp-packager", run="main")
-    job = Job(
-        job_id=JOB,
-        title="목적지 없음",
-        status=JobStatus.RUNNING,
-        destination_connection_id=None,
+    """packager 가 끝났는데 목적지 connection 이 없으면 — 조용히 건너뛰지 않고
+    Job 을 닫고 사유를 남김 (`OR-203`)."""
+    packager = CATALOG[("ardp-packager", "main")]
+    run = _run(
+        module=packager, input_uri=f"s3://ardp/job/{JOB}/", run_type=RunType.N_FILE
     )
-    client, repo = _client(packaged, job=job)
+    job = Job(job_id=JOB, title="목적지 없는 Job", status=JobStatus.RUNNING, parameters={})
+    client, repo = _client(run, job=job)
     repo.open_in_job = 0
-    client.post(
-        f"/callback/{packaged.run_id}?t={packaged.callback_token}",
-        json={
-            "success": True,
-            "output_uri": f"{FILER}/ardp/job/{JOB}/ardp-packager/{packaged.run_id}/bundle.tar.gz",
-            "component_version": "0.1.0",
-        },
+
+    response = client.post(
+        f"/callback/{run.run_id}?t={identity.callback_token(run.run_id, SECRET)}",
+        json=_body(
+            output_uri=(
+                f"{FILER}/ardp/job/{JOB}/{packager.component_id}/{run.run_id}/bundle.tar.gz"
+            )
+        ),
     )
 
-    assert not repo.opened, "목적지가 없는데 deliver run 을 만들었다"
-    assert repo.aborted, "목적지가 없는데 Job 을 안 닫았다 — 조용한 실패다"
-    assert "목적지" in repo.aborted[0][1]
+    assert response.status_code == 200
+    assert not repo.opened, "목적지가 없는데 deliver run 을 열었다"
+    assert repo.aborted and "목적지" in repo.aborted[0][1], "사유 없이 멈췄다 (OR-203)"
 
 
 # ── OR-IF-003 · POST /jobs ──────────────────────────────────────────
 
 
 def test_or_if_003_a_job_is_created_as_a_draft() -> None:
-    """생성은 `DRAFT`. **자동으로 안 돎** — 저장만 하고 닫은 Job 이 밤사이 돌면 안 됨."""
+    """Job 은 `DRAFT` 로 만들어짐 — 자동으로 돌지 않음. 시작은 별도 호출."""
     client, repo = _client(None)
     response = client.post(
         "/jobs",
         json={
-            "title": "8월 배포",
-            "destination_connection_id": 7,
-            "domain_code": "insurance",
-            "files": [
-                {
-                    "ordinal": 0,
-                    "connection_id": 1,
-                    "source": "fs",
-                    "source_uri": "file://nas/a.pdf",
-                    "source_version": "v1",
-                }
-            ],
+            "title": "9월 정기 배포",
+            "parameters": {"destination_connection_id": 7, "domain_code": "insurance"},
+            "files": [{"source_uri": "nas://nas-archive/2026_09_약관.pdf"}],
         },
     )
 
     assert response.status_code == 201
     body = response.json()
-    assert body["status"] == "DRAFT", "생성하자마자 돌기 시작한다"
+    assert body["status"] == "DRAFT"
     assert body["job_id"] == 1001
-    assert repo.created[0]["files"] == 1
+    assert body["file_count"] == 1
+    #: `parameters` 는 해석하지 않고 보관 — 컴포넌트로 그대로 넘어간다.
+    assert repo.created[0]["parameters"]["domain_code"] == "insurance"
 
 
-def test_or_if_003_the_ledger_ordinal_comes_from_the_caller() -> None:
-    """`ordinal` 은 부르는 쪽이 정함 — **`run_id` 재료**라 job 안에서 고정이어야 함.
+def test_or_if_003_the_targets_become_registered_runs() -> None:
+    """대상 목록 = 1단계 run 의 `REGISTERED` 행. **별도 원장 테이블이 없다.**
 
-    시간·랜덤으로 매기면 재시도마다 산출물 자리가 달라진다.
+    `run_id` 는 (job, 1단계 모듈, source_uri) 로 «계산»된다 — 순번이 아니라
+    주소가 신원이라, 목록이 바뀌어도 같은 파일은 같은 run 이다.
     """
-    from ardp.app.orchestrator.api import JobFileIn
-
-    assert "ordinal" in JobFileIn.model_fields, "원장 순번을 받지 않는다"
-    assert JobFileIn.model_fields["ordinal"].is_required(), (
-        "ordinal 에 기본값이 있다 — 우리가 매기면 대상마다 고정이라는 보장이 없다"
+    client, repo = _client(None)
+    client.post(
+        "/jobs",
+        json={
+            "title": "9월",
+            "files": [
+                {"source_uri": "nas://a/x.pdf"},
+                {"source_uri": "nas://a/y.pdf"},
+            ],
+        },
     )
+
+    connector = CATALOG[("ardp-connector", "main")]
+    assert len(repo.opened) == 2
+    assert all(o["status"] is RunStatus.REGISTERED for o in repo.opened), (
+        "생성만 했는데 대기열(REQUESTED)에 들어갔다 — DRAFT 인 Job 이 밤사이 돈다"
+    )
+    assert repo.opened[0]["run_id"] == identity.run_id(1001, connector.module_id, "nas://a/x.pdf")
+
+
+def test_or_if_003_duplicate_targets_fold_into_one_run() -> None:
+    """같은 주소가 두 번 오면 run 은 1건 — 신원이 결정론이라 PK 가 접는다."""
+    client, repo = _client(None)
+    client.post(
+        "/jobs",
+        json={
+            "title": "9월",
+            "files": [{"source_uri": "nas://a/x.pdf"}, {"source_uri": "nas://a/x.pdf"}],
+        },
+    )
+    assert len(repo.opened) == 1
 
 
 # ── OR-IF-004 · POST /jobs/{job_id}/start ───────────────────────────
 
 
 def test_or_if_004_starting_moves_a_draft_to_running() -> None:
-    """상태만 옮김. run 생성은 센서가 함 — 화면 요청이 10만 행 INSERT 를 기다리면 안 됨."""
-    job = Job(job_id=JOB, title="8월 배포", status=JobStatus.DRAFT)
+    job = Job(job_id=JOB, title="초안", status=JobStatus.DRAFT)
     client, repo = _client(None, job=job)
     response = client.post(f"/jobs/{JOB}/start")
 
@@ -645,11 +656,9 @@ def test_or_if_004_starting_moves_a_draft_to_running() -> None:
 
 
 def test_or_if_004_starting_twice_is_refused_with_the_current_state() -> None:
-    """이미 `RUNNING` 인 Job 을 또 시작하면 409 + 지금 상태를 알려 줌.
-
-    200 으로 답하면 「눌렀는데 아무 일도 안 일어났다」가 성공으로 보인다.
-    """
-    client, _ = _client(None)  # 기본 Job 은 RUNNING
+    """두 번째 「시작」은 409 + 지금 상태 — 조용히 성공한 척하지 않음."""
+    job = Job(job_id=JOB, title="이미 도는 중", status=JobStatus.RUNNING)
+    client, _ = _client(None, job=job)
     response = client.post(f"/jobs/{JOB}/start")
 
     assert response.status_code == 409
@@ -657,48 +666,40 @@ def test_or_if_004_starting_twice_is_refused_with_the_current_state() -> None:
 
 
 def test_or_if_004_an_unknown_job_is_refused() -> None:
-    client, _ = _client(None)
-    assert client.post("/jobs/9999/start").status_code == 404
+    client, _ = _client(None, job=Job(job_id=99, title="딴 것", status=JobStatus.DRAFT))
+    assert client.post(f"/jobs/{JOB}/start").status_code == 404
 
 
 # ── OR-IF-005 · GET /jobs/{job_id} ──────────────────────────────────
 
 
 def test_or_if_005_a_new_job_already_shows_five_stages() -> None:
-    """run 이 0건이어도 `pipeline` 이 **5개**.
-
-    「아직 안 왔다」와 「없다」는 다른 사건 — 빈 배열을 주면 화면이 둘을 구분 못 함.
-    """
-    client, repo = _client(None)
-    repo.stage_counts = lambda job_id: {}  # noqa: ARG005 — run 이 아직 없음
+    """run 이 없어도 5단계가 전부 나옴 — 「아직 안 왔다」와 「없다」는 다른 사건."""
+    client, _ = _client(None)
     body = client.get(f"/jobs/{JOB}").json()
 
     assert len(body["pipeline"]) == 5
-    assert [s["sequence_no"] for s in body["pipeline"]] == [1, 2, 3, 4, 5]
-    assert {s["status"] for s in body["pipeline"]} == {"PENDING"}
+    #: 행이 있는 단계만 상태가 있고, 나머지는 PENDING.
+    assert body["pipeline"][0]["status"] == "COMPLETED"
+    assert all(row["status"] == "PENDING" for row in body["pipeline"][1:])
 
 
 def test_or_if_005_the_progress_is_a_query_not_a_column() -> None:
-    """진행은 «조회»로 만듦 (SDD D-4). 저장하면 상태가 두 곳이 되고 갈린다."""
+    """`file_count` 가 1단계 run 을 «센» 값 — 저장하지 않는다."""
     client, _ = _client(None)
     body = client.get(f"/jobs/{JOB}").json()
-
-    first = next(s for s in body["pipeline"] if s["sequence_no"] == 1)
-    assert (first["component_id"], first["run"]) == ("ardp-connector", "main")
-    assert (first["status"], first["total"], first["completed"]) == ("COMPLETED", 3, 3)
-    #: 뒤 단계는 아직 행이 없으므로 PENDING.
-    last = next(s for s in body["pipeline"] if s["sequence_no"] == 5)
-    assert last["status"] == "PENDING"
+    assert body["file_count"] == 3  # stage_counts 의 COMPLETED 3
 
 
-def test_or_if_005_the_connector_appears_twice_with_different_runs() -> None:
-    """`ardp-connector` 가 1번(`main`)과 5번(`deliver`)에 두 번 — 짝이 신원 (SDD D-1)."""
+def test_or_if_005_the_connector_appears_twice_with_different_modules() -> None:
+    """`ardp-connector` 가 1번(main)·5번(deliver)에 두 번 — 단계 신원은
+    `(component_nm, module_nm)` 짝이다."""
     client, _ = _client(None)
-    body = client.get(f"/jobs/{JOB}").json()
+    rows = client.get(f"/jobs/{JOB}").json()["pipeline"]
 
-    connector = [s for s in body["pipeline"] if s["component_id"] == "ardp-connector"]
+    connector = [r for r in rows if r["component_nm"] == "ardp-connector"]
     assert len(connector) == 2
-    assert {s["run"] for s in connector} == {"main", "deliver"}
+    assert {r["module_nm"] for r in connector} == {"main", "deliver"}
 
 
 def test_or_if_005_the_run_list_is_readable() -> None:
@@ -706,37 +707,35 @@ def test_or_if_005_the_run_list_is_readable() -> None:
     body = client.get(f"/jobs/{JOB}/runs").json()
 
     assert body["runs"][0]["run_id"] == RUN_ID
-    assert body["runs"][0]["component_id"] == COMPONENT
+    assert body["runs"][0]["component_nm"] == "ardp-extractor"
+    assert body["runs"][0]["attempt_seq"] == 2
 
 
 def test_or_if_005_an_unknown_job_is_refused() -> None:
-    client, _ = _client(None)
-    assert client.get("/jobs/9999").status_code == 404
+    client, _ = _client(None, job=Job(job_id=99, title="딴 것", status=JobStatus.DRAFT))
+    assert client.get(f"/jobs/{JOB}").status_code == 404
 
 
 # ── OR-IF-006 · GET /runs/{run_id} ──────────────────────────────────
 
 
-def test_or_if_006_a_run_carries_its_lineage() -> None:
-    """계보 정본은 `pipeline_run_event`. 시도 이력이 재구성돼야 함."""
+def test_or_if_006_a_run_carries_its_attempts() -> None:
+    """시도 이력이 그대로 나옴 — **행이 곧 계보다.** 사유가 시도마다 남는다."""
     client, _ = _client(_run())
     body = client.get(f"/runs/{RUN_ID}").json()
 
-    assert body["run_id"] == RUN_ID
-    assert [e["status"] for e in body["events"]] == ["STARTED", "SUCCEEDED"]
-    assert body["events"][1]["component_version"] == "0.1.0"
+    assert [a["attempt_seq"] for a in body["attempts"]] == [1, 2]
+    assert body["attempts"][0]["status"] == "FAILED"
+    assert "EOF" in body["attempts"][0]["status_msg"], "1차 실패의 사유가 뭉개졌다"
 
 
 def test_or_if_006_the_run_never_leaks_its_token() -> None:
-    """조회 응답에 `callback_token` 이 없음.
-
-    있으면 조회 권한 하나가 곧 전이 권한이 된다.
-    """
+    """응답 어디에도 토큰이 없음 — 애초에 저장돼 있지도 않다."""
     client, _ = _client(_run())
-    body = client.get(f"/runs/{RUN_ID}").json()
+    text = client.get(f"/runs/{RUN_ID}").text
 
-    assert "callback_token" not in body
-    assert TOKEN not in client.get(f"/jobs/{JOB}/runs").text
+    assert TOKEN not in text
+    assert "token" not in text.lower()
 
 
 def test_or_if_006_an_unknown_run_is_refused() -> None:

@@ -267,10 +267,10 @@ def test_transitions_are_carried_by_rows_not_by_return_values() -> None:
     names = {f.name for f in fields(Stage)}
 
     #: 순서와 담당 — 이 표가 갖는 전부다.
-    #: 단계 신원은 `(component_id, run)` 짝이고, `sequence_no` 는 표시·정렬용이다
-    #: (`Step` 폐기 · SDD D-1). 짝이어야 하는 이유는 `ardp-connector` 가
+    #: 단계 신원은 `(component_nm, module_nm)` 짝이고, `sequence_no` 는 표시·정렬용이다.
+    #: 짝이어야 하는 이유는 `ardp-connector` 가
     #: 수집(`main`)과 전송(`deliver`)으로 표에 두 번 나오기 때문이다.
-    assert {"sequence_no", "component_id", "run"} <= names, (
+    assert {"sequence_no", "component_nm", "module_nm"} <= names, (
         "단계가 순서·담당으로 정의되지 않았다"
     )
 
@@ -285,28 +285,26 @@ def test_transitions_are_carried_by_rows_not_by_return_values() -> None:
     )
 
 
-def test_the_management_ids_are_three() -> None:
-    """**관리 ID 는 `job_id` · `component_id` · `run_id` 셋뿐이다** (ADR 0016 §1).
+def test_the_management_ids_are_four() -> None:
+    """**관리 ID 는 `job_id` · `component_id` · `module_id` · `run_id` 넷이다**
+    (interface.md §1).
 
     `file_id` 가 축으로 돌아오면 「파일이 상태를 갖는」 두 번째 층이 같이 돌아온다.
-    실제로 그렇게 됐던 적이 있다 — `pipeline_run.file_id NOT NULL` 이 `run_level`
-    을 말없이 `1-file` 로 못 박았다.
+    실제로 그렇게 됐던 적이 있다 — 옛 `pipeline_run.file_id NOT NULL` 이
+    `run_level` 을 말없이 `1-file` 로 못 박았다. 대상이 무엇인지는 `input_uri`
+    하나가 말하고, 읽는 법은 `run_type` 이 정한다 (schema 규칙 ①).
     """
     from dataclasses import fields
 
-    from ardp.app.orchestrator.state import PipelineRun, RunTarget
+    from ardp.app.orchestrator.state import Run
 
-    run_fields = {f.name for f in fields(PipelineRun)}
-    assert {"job_id", "component_id", "run_id"} <= run_fields
-    assert "file_id" not in run_fields, (
-        "run 이 파일에 묶였다 — 그 순간 run_type 이 1-file 로 못 박힌다 (ADR 0003)"
-    )
-
-    #: 대상은 상태를 갖지 않는다. 여기 `status` 가 생기면 두 층이 돌아온다.
-    target_fields = {f.name for f in fields(RunTarget)}
-    assert "status" not in target_fields, (
-        "대상 목록에 상태가 생겼다 — 상태를 갖는 것은 run 하나다 (ADR 0003)"
-    )
+    run_fields = {f.name for f in fields(Run)}
+    #: run 행이 «가리키는» 것은 module_id 하나 — component 는 조인 결과다.
+    assert {"job_id", "module_id", "run_id", "run_type"} <= run_fields
+    for gone in ("file_id", "ordinal", "sequence_no"):
+        assert gone not in run_fields, (
+            f"`{gone}` 가 돌아왔다 — 대상의 신원은 input_uri 다 (schema 규칙 ①)"
+        )
 
 
 def test_the_run_id_is_computed_not_drawn() -> None:
@@ -318,23 +316,21 @@ def test_the_run_id_is_computed_not_drawn() -> None:
     """
     from ardp.app.orchestrator import identity
 
-    #: 재료 넷 — job_id · component_id · run(모듈) · ordinal (`Step` 폐기 · SDD D-3).
-    first = identity.run_id(1, "ardp-extractor", "main", 0)
-    assert first == identity.run_id(1, "ardp-extractor", "main", 0)
-    assert first != identity.run_id(1, "ardp-extractor", "main", 1)
-    #: 같은 컴포넌트의 «다른 모듈»은 다른 run 이다 (interface.md §2.2).
-    #: 이것이 `ardp-connector` 를 1번(`main`)과 5번(`deliver`)에 두 번 두는 근거다.
-    assert first != identity.run_id(1, "ardp-extractor", "parse", 0)
-    assert identity.run_id(1, "ardp-connector", "main", 0) != identity.run_id(
-        1, "ardp-connector", "deliver", 0
-    )
+    #: 재료 셋 — job_id · module_id · input_uri. 전부 run 을 만들기 «전»에 정해져 있다.
+    first = identity.run_id(1, 2, "nas://a/x.pdf")
+    assert first == identity.run_id(1, 2, "nas://a/x.pdf")
+    assert first != identity.run_id(1, 2, "nas://a/y.pdf")
+    #: 같은 컴포넌트의 «다른 모듈»은 다른 run 이다 (interface.md §2.2) —
+    #: 모듈이 다르면 `module_id` 가 다르다. 이것이 `ardp-connector` 를
+    #: 1번(`main`)과 5번(`deliver`)에 두 번 두는 근거다.
+    assert first != identity.run_id(1, 5, "nas://a/x.pdf")
 
     source = (MODULE / "stages" / "external.py").read_text(encoding="utf-8")
     assert "uuid4" not in source, "run_id 를 뽑고 있다 — 경로 멱등이 깨진다"
 
 
 def test_the_component_id_is_a_component_name() -> None:
-    """`component_id` 값은 **컴포넌트 이름**이다 (interface.md §1).
+    """`component_nm` 값은 **컴포넌트 이름**이다 (interface.md §1).
 
     산출물 경로가 `/{job_id}/{component_id}/{run_id}/` 라, 축약 코드(`EXTR`)를
     쓰면 스토리지를 열어 보고 어느 컴포넌트가 쓴 것인지 알 수 없다.
@@ -342,20 +338,20 @@ def test_the_component_id_is_a_component_name() -> None:
     **kebab-case 로 통일** (`OR-202`) — 표기가 갈리면 같은 컴포넌트의 산출물이
     두 자리에 쌓인다.
     """
-    from ardp.app.orchestrator.stages.table import COMPONENT_IDS, PIPELINE
+    from ardp.app.orchestrator.stages.table import COMPONENT_NAMES, PIPELINE
 
     assert PIPELINE, "파이프라인 표가 비었다 — 빈 집합 위에서 통과하는 검사다"
-    assert COMPONENT_IDS, "component_id 목록이 비었다"
+    assert COMPONENT_NAMES, "component_nm 목록이 비었다"
     for stage in PIPELINE:
-        assert stage.component_id in COMPONENT_IDS, (
-            f"{stage.sequence_no}번 단계의 component_id 가 목록에 없다: {stage.component_id}"
+        assert stage.component_nm in COMPONENT_NAMES, (
+            f"{stage.sequence_no}번 단계의 component_nm 이 목록에 없다: {stage.component_nm}"
         )
-    camel = [c for c in COMPONENT_IDS if c != c.lower()]
-    assert not camel, f"component_id 에 camelCase 가 남았다 (OR-202): {camel}"
+    camel = [c for c in COMPONENT_NAMES if c != c.lower()]
+    assert not camel, f"component_nm 에 camelCase 가 남았다 (OR-202): {camel}"
 
 
 def test_the_pipeline_stage_is_a_pair() -> None:
-    """**단계 신원은 `(component_id, run)` 짝이다** (SDD D-1).
+    """**단계 신원은 `(component_nm, module_nm)` 짝이다.**
 
     `ardp-connector` 가 수집(`main`)과 목적지 전송(`deliver`)으로 표에 두 번 나온다.
     `component_id` 하나로 단계를 찾으면 그 둘이 섞이고, 섞이면 수집 대기열이
@@ -363,17 +359,17 @@ def test_the_pipeline_stage_is_a_pair() -> None:
     """
     from ardp.app.orchestrator.stages.table import PIPELINE, next_stage, stage_of
 
-    keys = [(s.component_id, s.run) for s in PIPELINE]
+    keys = [(s.component_nm, s.module_nm) for s in PIPELINE]
     assert len(keys) == len(set(keys)), f"짝이 겹친다 — 신원이 안 갈린다: {keys}"
     assert len({c for c, _ in keys}) < len(keys), (
         "컴포넌트가 한 번씩만 나온다 — 그러면 짝일 필요가 없다. 표가 줄었는지 확인한다"
     )
 
     for stage in PIPELINE:
-        assert stage_of(stage.component_id, stage.run) is stage
+        assert stage_of(stage.component_nm, stage.module_nm) is stage
 
     #: 마지막 단계만 다음이 없다. 중간이 끊기면 그 대상은 조용히 멈춘다.
-    endings = [s for s in PIPELINE if next_stage(s.component_id, s.run) is None]
+    endings = [s for s in PIPELINE if next_stage(s.component_nm, s.module_nm) is None]
     assert endings == [PIPELINE[-1]], f"파이프라인이 중간에서 끊긴다: {endings}"
 
 

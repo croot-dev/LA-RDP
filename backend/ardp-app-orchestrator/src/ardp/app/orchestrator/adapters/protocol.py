@@ -1,9 +1,9 @@
 """컴포넌트 호출 계약 — 컨테이너가 아는 것은 둘뿐
 
-    보내기  POST /{run}/execute   ExecuteRequest → ExecuteAccepted (202)
-    알리기  POST {callback_url}   ← CallbackResult (컨테이너가 «부른다»)
+    보내기  POST /{module_nm}/execute   ExecuteRequest → ExecuteAccepted (202)
+    알리기  POST {callback_url}         ← CallbackResult (컨테이너가 «부른다»)
 
-- `job_id` · `run_id` · `component_id` · `run_type` · 상태 어휘가 **없음**.
+- `job_id` · `run_id` · `component_id` · Dagster 어휘가 **없음**.
   그것은 부르는 쪽 사정이고, 신원은 `callback_url` 이 짐
 - 정본은 `contracts/interface.md` §2.2. 이 파일은 «부르는 쪽»의 파이썬 표현
 - 받는 쪽은 우리 파이썬 import 불가 → core 가 아니라 여기 위치. 어긋나면 명세가 옳음
@@ -13,10 +13,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+#: 콜백의 `status` 어휘 — 계약이 정한 둘 (interface.md §2.2).
+CALLBACK_COMPLETED = "COMPLETED"
+CALLBACK_FAILED = "FAILED"
+
 
 @dataclass(frozen=True, slots=True)
 class ExecuteRequest:
-    """`POST /{run}/execute` 본문.
+    """`POST /{module_nm}/execute` 본문.
 
     - **`output_uri` 를 부르는 쪽이 정해서 넘김.** 재실행해도 같은 위치에 같은 결과
       → 멱등키 요구 불필요. **타임아웃 스윕이 재제출해도 안전한 근거**
@@ -31,7 +35,7 @@ class ExecuteRequest:
     #: 프리픽스. 슬래시로 끝남 — 산출물이 여러 장인 컴포넌트가 있으므로.
     output_uri: str
     callback_url: str
-    #: run 실행 시 필요한 옵션. 모듈이 해석. 우리는 표에 적은 값을 그대로 전달.
+    #: run 실행 시 필요한 옵션. 모듈이 해석. 우리는 job 의 값을 그대로 전달.
     parameters: dict = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -56,7 +60,7 @@ class ExecuteRequest:
 
 @dataclass(frozen=True, slots=True)
 class ExecuteAccepted:
-    """`POST /{run}/execute` 응답. 「받았다」이지 「됐다」 아님.
+    """`POST /{module_nm}/execute` 응답. 「받았다」이지 「됐다」 아님.
 
     - 202 확인은 `ComponentClient` 담당. 200 을 주는 컴포넌트는 「기다렸다」는 뜻
     - `accepted: false` 를 실어 보내면서 202 를 주는 것도 계약 위반
@@ -76,7 +80,11 @@ class ExecuteAccepted:
 
 @dataclass(frozen=True, slots=True)
 class CallbackResult:
-    """컨테이너가 `callback_url` 로 보내오는 것.
+    """컨테이너가 `callback_url` 로 보내오는 것 (interface.md §2.2).
+
+        { "status": COMPLETED | FAILED,
+          "status_msg": LINEAGE_INFO | FAILED_MSG,
+          "output_uri": …, "component_version": … }
 
     - `component_version` 은 **협상 조건**. 없으면 「어떤 코드가 이 결과를 냈나」에
       답할 수 없고, 그 답이 이 제품이 파는 것
@@ -84,16 +92,19 @@ class CallbackResult:
       대용량이 오케스트레이터 메모리를 지나가면 제출/콜백을 나눈 이유가 사라짐
     """
 
-    success: bool
+    #: `COMPLETED` | `FAILED`. 그 밖의 값은 요청이 틀린 것 — 받는 쪽이 422 로 거절.
+    status: str
+    #: 지금 status 의 사유 — 성공이면 계보 단서, 실패면 실패 사유.
+    #: `run.status_msg` 에 그대로 남는다.
+    status_msg: str | None = None
     #: 대표 산출물 «1개»의 주소. 나머지는 우리가 준 프리픽스 밑에 있고
     #: 그 위치는 우리가 정했으므로 목록을 받을 이유 없음.
     output_uri: str | None = None
     component_version: str | None = None
-    model_version: str | None = None
-    error: str | None = None
-    #: interface.md §2.2 의 `note` — 「필요정보 기록」.
-    #: 계약이 모양을 안 정했으므로 그대로 `pipeline_run_event.extra` 에 보관.
-    note: dict = field(default_factory=dict)
+
+    @property
+    def completed(self) -> bool:
+        return self.status == CALLBACK_COMPLETED
 
     @classmethod
     def from_payload(cls, payload: dict) -> CallbackResult:
@@ -102,29 +113,27 @@ class CallbackResult:
         컨테이너가 필드를 늘렸다고 우리가 죽을 이유 없음.
         """
         return cls(
-            success=bool(payload.get("success")),
+            status=str(payload.get("status") or ""),
+            status_msg=_as_text(payload.get("status_msg")),
             output_uri=payload.get("output_uri"),
             component_version=payload.get("component_version"),
-            model_version=payload.get("model_version"),
-            error=payload.get("error"),
-            note=_as_dict(payload.get("note")),
         )
 
 
-def _as_dict(value: object) -> dict:
-    """`note` 가 dict 가 아니면 감싼다.
+def _as_text(value: object) -> str | None:
+    """`status_msg` 가 문자열이 아니어도 받는다.
 
-    계약이 `{필요정보 기록}` 이라고만 적어 둠 → 문자열이 올 수도 있음.
+    계약이 `{LINEAGE_INFO, FAILED_MSG}` 라고만 적어 둠 → 객체가 올 수도 있음.
     타입이 다르다고 422 를 내면 「메모 한 줄」이 곧 다운타임이 됨.
     """
-    if isinstance(value, dict):
-        return value
     if value is None:
-        return {}
-    return {"note": value}
+        return None
+    return value if isinstance(value, str) else repr(value)
 
 
 __all__ = [
+    "CALLBACK_COMPLETED",
+    "CALLBACK_FAILED",
     "CallbackResult",
     "ExecuteAccepted",
     "ExecuteRequest",

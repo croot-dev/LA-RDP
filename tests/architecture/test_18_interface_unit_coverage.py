@@ -48,16 +48,22 @@ def _interface_rows() -> list[tuple[str, str, str]]:
 
     표 모양은 §3 이 정한다:
 
-        | IF-ID | IF-NM | Component | Purpose | Protocol | Method | DESC |
+        | ModuleID | ModuleNM | ComponentNM | Purpose | Protocol | Method | DESC |
 
-    - **`Component` 열이 담당을 말한다.** 절 제목이 아니다 —
+    - **`ComponentNM` 열이 담당을 말한다.** 절 제목이 아니다 —
       2026-08-26 에 컴포넌트별 절이 목록 표 하나로 합쳐졌다
+    - `ModuleID` 칸에 기능 ID(`CN-IF-001`)가 들어간다 (2026-08-31 개정) —
+      열 이름은 바뀌었지만 잇는 문자열은 그대로다 (`grep cn_if_001` 이 여전히 낸다)
     - 열 순서가 바뀌어도 따라가도록 헤더에서 위치를 «읽는다».
       고정 인덱스로 박으면 열이 하나 늘어난 날 조용히 엉뚱한 칸을 본다
+    - 옛 표기(`IF-ID`/`Component`)도 같이 받는다 — 문서가 되돌아가도 검사는 산다
     """
     text = INTERFACE.read_text(encoding="utf-8")
     rows: list[tuple[str, str, str]] = []
     where: dict[str, int] | None = None
+
+    #: (ID 열 이름, 담당 열 이름) — 신·구 두 표기.
+    headings = (("ModuleID", "ComponentNM"), ("IF-ID", "Component"))
 
     for line in text.split("\n"):
         if not line.startswith("|"):
@@ -69,22 +75,30 @@ def _interface_rows() -> list[tuple[str, str, str]]:
         if not cells:
             continue
 
-        if cells[0] == "IF-ID":
+        pair = next((h for h in headings if cells[0] == h[0]), None)
+        if pair is not None:
             #: 헤더. 필요한 열이 다 있을 때만 표를 연다 — 다른 표를
-            #: 잘못 읽으면 IF-ID 가 두 번 잡혀 실패 하나가 둘로 보인다.
+            #: 잘못 읽으면 ID 가 두 번 잡혀 실패 하나가 둘로 보인다.
             names = {name: i for i, name in enumerate(cells)}
-            where = names if {"IF-ID", "Component"} <= names.keys() else None
+            if pair[1] in names:
+                where = {
+                    "id": names[pair[0]],
+                    "component": names[pair[1]],
+                    "note": names.get("DESC", len(cells) - 1),
+                }
+            else:
+                where = None
             continue
 
         if where is None:
             continue
-        if not re.fullmatch(r"[A-Z]{2}-IF-\d{3}", cells[where["IF-ID"]]):
+        if not re.fullmatch(r"[A-Z]{2}-IF-\d{3}", cells[where["id"]]):
             #: 「### <작업 ID> · <IF-ID> — …」 같은 예시 줄. 목록 행이 아니다.
             continue
 
-        component = cells[where["Component"]]
-        note = cells[where["DESC"]] if "DESC" in where else cells[-1]
-        rows.append((component, cells[where["IF-ID"]], note))
+        component = cells[where["component"]]
+        note = cells[where["note"]] if where["note"] < len(cells) else cells[-1]
+        rows.append((component, cells[where["id"]], note))
     return rows
 
 

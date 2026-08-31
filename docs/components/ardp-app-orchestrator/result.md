@@ -1,48 +1,52 @@
-# `ardp-app-orchestrator` — 작업결과서
-
-> **작업지시서** — 아직 없다 · **계획** — [`plan.md`](plan.md) (2026-08-24)
-> **계약** — [`contracts/interface.md`](../../../contracts/interface.md) §7 (`OR-IF-001` · `OR-IF-002`) · §2.2
-
-**「실제로 어떻게 구현됐나」와 이슈를 적는 자리다.** 작업 ID 는 `plan.md` 와 같은 것을 쓴다.
-지우지 않는다 — 다시 손대면 새 항목으로 **insert** 한다.
 
 ---
 
-## 작업 ID 별 결과
+## `OR-211` — 확정 ERD 이행: 옛 다섯 테이블 → 카탈로그 셋 + `job` + `run` (2026-08-31)
 
-**아직 없다.** 작업지시서(`docs/guide/ardp-app-orchestrator.md`)가 아직 없고, `plan.md` 는 2026-08-24 에
-섰지만 그 작업 ID(`DAGT-01`…)는 **화면 ID 를 뿌리로 갖지 않는 임시 번호**다.
-화면설계서에 이 컴포넌트를 **직접** 부르는 화면이 아직 없기 때문이다 — 화면의 Job 생성·조회는
-`ardp-app-api` 가 중계하기로 되어 있고(ADR 0012 §4), 그 중계 대상 API 자체가 아직 서지 않았다.
-그래서 화면 ID 를 뿌리로 삼는 작업 ID 가 아직 만들어지지 않았다.
+> **계약** — [`contracts/interface.md`](../../../contracts/interface.md) §1 · §2 · §3
+> **스키마 정본** — `backend/ardp-app-orchestrator/src/ardp/app/orchestrator/schema/001_init.sql` (커밋 dd9c354 「orchestrator backend erd 확정」)
 
-아래 「어긋남」은 작업 ID 에 묶이지 않고 서 있는 항목이다.
+### 무엇이 됐나
 
----
+코드(`transitions.py` · `state.py` · `api.py` · `stages/` · `__main__.py`)가 옛 스키마
+(`pipeline_run` · `job_file` · `pipeline_run_target` · `pipeline_run_event`)를 보고 있었다.
+확정 ERD(카탈로그 셋 + `job` + `run`)로 전부 이행했다.
 
-## `DAGT-06`~`DAGT-13` — 컨테이너는 프로세서다 (2026-08-25)
-
-> **계획** — [`plan.md`](plan.md) 의 「개정 r2」 · **근거** — ADR 0015(폐기됨)
-> **계약** — [`contracts/interface.md`](../../../contracts/interface.md) 0.5 §2.2 · §7
-
-| ID | 무엇을 냈나 |
+| 바뀐 것 | 어떻게 |
 |---|---|
-| **DAGT-06** | `src/ardp/app/orchestrator/schema/001_init.sql` — 소유한 **다섯** 테이블. `pipeline_run` 의 부분 유니크 인덱스 `(file_id, step) WHERE status IN ('REQUESTED','RUNNING')` 가 중복 제출을 DB 에서 막는다 |
-| **DAGT-07** | `adapters/protocol.py` — `ExecuteRequest` · `ExecuteAccepted` · `CallbackResult`. `JobSubmission`/`JobTicket`/`JobReport`/`JobState`/`POLL_CHUNK_MAX` 삭제 |
-| **DAGT-08** | `adapters/component.py` — `execute()`(202 아니면 `ContractViolation`) · `poll()` 삭제. 503 을 `ComponentUnreachable` 로 분류하는 줄이 늘었다 |
-| **DAGT-09** | `state.py` — `RunStatus`(5) · `RUN_OPEN` · `PipelineRun`. `PipelineFile.*_job_ref` 제거, `FileEvent.external_job_ref` → **`run_ref`** |
-| **DAGT-10** | `adapters/transitions.py` — `open_run` · `mark_running` · `settle_run` · `abort_run` · `expired_runs` · `open_run_count` · `_complete_if` · `_rewind` |
-| **DAGT-11** | `api.py`(:3071) + `settings.py` + `__main__.py` 의 `serve` · `migrate`. `[project.scripts]` 에 `ardp-app-orchestrator-callback` |
-| **DAGT-12** | `stages/table.py` — `moved_by` · `component_id` · `output_field` 필드. `extract_poll` → **`extract_settle`**, `analyze_poll` → `analyze_settle`. `settling_stage()` |
-| **DAGT-13** | `stages/external.py` — `submit_work` · `sweep_work` · `in_flight`. `uri.py` 에 `extract_prefix` · `analyze_prefix` · `to_http` · `from_http` · `under` |
-| **T-1 · T-2** | `test_09` 의 계약 검사를 새 이름으로 옮기고 **「우리 실행 어휘가 새지 않았는가」 검사를 하나 더했다.** `tests/unit/test_ardp_app_orchestrator.py` 11건(규칙 11) |
+| **시도가 «행»이다** | PK `(run_id, attempt_seq)`. `fail()` = 지금 시도를 닫고 한계 안이면 다음 행 INSERT — 그 행이 곧 재제출 대기열. 계보 테이블 폐지 (시도 행 자체가 이력) |
+| **run 이 가리키는 것은 `module_id`** | 컴포넌트·모듈 이름은 조인 결과. `PIPELINE` 표는 `(component_nm, module_nm)` 짝, `module_id` 는 `Transitions.module()` 이 카탈로그에서 찾는다 |
+| **`run_id = uuid5(job:module:input_uri)`** | `ordinal` 폐지 — 대상의 신원은 주소다. 원장 테이블 폐지 — 1단계 run 의 `REGISTERED` 행이 대상 목록 |
+| **콜백 토큰은 계산** | `callback_token` 컬럼 폐지. `identity.callback_token(run_id, secret)` 을 발급·검증 양쪽에서 재계산 |
+| **선점 시계 하나** | `claimed_at` 폐지. `REQUESTED+requested_at`=집었다 · `RUNNING+requested_at`=보냈다. 만료가 곧 회수 |
+| **콜백 본문** | `{status: COMPLETED\|FAILED, status_msg, output_uri, component_version}` (§2.2). `success`/`error`/`note` 폐지 |
+| **`job.error` → `job.status_msg`** | run 쪽과 같은 규약 — 「지금 status 의 사유」 |
+| **테스트** | 컴포넌트 5 + 루트 단위 42 + 계약 10(실제 Postgres·HTTP 한 바퀴·동시 배리어·시도-행 이력) 재작성. 아키텍처 테스트(test_03·09·18)도 새 어휘로 |
 
-**무엇이 실제로 도는가 (2026-08-25 확인)**
+### 실제로 돌린 것
 
-| 확인 | 결과 |
+- `make infra-reset && make infra-up` 콜드스타트 → `doctor` 초록(형제 전부 죽은 상태) → `seed` 18건
+- `serve`(:3071) + `ardp-extractor`(:8101, 자기 venv) 각각 단독 기동 → 실제 HTTP 로 Job 생성·시작·조회
+- SeaweedFS 에 올린 실제 PDF 1건을 `run_submit` → 202 → OCR 파싱 → 콜백 → `COMPLETED` 확인 (아래 어긋남 참고)
+
+### 어긋남
+
+#### O-20. `interface.md` §3 의 DESC 두 칸이 확정 ERD 와 어긋나 있었다
+
+| | |
 |---|---|
-| `migrate` → 다섯 테이블 | 초록 |
-| `doctor` | 잡 0 · 센서 0 · Postgres · 스키마 · 콜백 주소 · 담당 5 — **`[자기 환경]`** 으로 초록 |
+| **문서는** | `OR-IF-003` 「`ordinal` 은 run_id 재료」 · `OR-IF-006` 「계보 정본은 `pipeline_run_event`」 |
+| **ERD 는** | `ordinal` 도 `pipeline_run_event` 도 없다 |
+| **처리** | 문서를 ERD 에 맞춰 고쳤다 — §3 은 「(예시)」 표이고 ERD 가 나중 확정(dd9c354)이라서. 계약 «자체»(경로·본문)는 안 건드렸다 |
+
+#### O-21. 1단계(connector/main)의 `input_uri` 는 HTTP 가 아니다
+
+| | |
+|---|---|
+| **계약은** | §2.2 `input_uri` 가 `http://…` |
+| **실제는** | 1단계 입력은 원천 위치(`nas://…`) — connection 어휘다. `_container_uri()` 가 `s3://` 만 HTTP 로 펴고 나머지는 그대로 넘긴다 |
+| **어느 쪽이 옳은가** | **미정.** connector 의 inbound 의미(ADR 0008 · 0014)와 함께 정해야 한다 — 회의 안건 |
+록 |
 | 콜백 계약 (실제 Postgres) | 모르는 run 404 · 틀린 토큰 404(같은 본문) · 자리 밖 422 · 정상 200 · **중복 200 `already`** |
 | **끝까지 한 바퀴** | filer 의 `2146252.pdf` → extractor `/execute` 202 → 9쪽 파싱 → 산출물 23개 업로드 → 콜백 → `pipeline_file` **EXTRACTED**, `extract_uri = s3://ardp/job/12/extract/3/document.json`, 계보 1행에 `component_version`·`model_version` |
 

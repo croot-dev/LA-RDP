@@ -29,7 +29,7 @@ from ardp.app.orchestrator.stages.runner import run_stage  # noqa: E402
 from ardp.app.orchestrator.stages.table import stage_of  # noqa: E402
 from ardp.app.orchestrator.state import (  # noqa: E402
     JobStatus,
-    PipelineRun,
+    Run,
     RunStatus,
     RunType,
 )
@@ -47,9 +47,8 @@ class JobRepo:
 
     def __init__(self, *, open_runs: int = 0, status: JobStatus = JobStatus.RUNNING) -> None:
         self.job_status = status
-        self.job_error: str | None = None
+        self.job_status_msg: str | None = None
         self.open_runs = open_runs
-        self.events: list[str] = []
         self.settle_calls = 0
 
     # ── run ──────────────────────────────────────────────────────────
@@ -57,14 +56,13 @@ class JobRepo:
     def release(self, run_id: str) -> None:
         pass
 
-    def fail(self, run_id: str, *, error: str, max_attempt: int, permanent: bool = False) -> bool:
+    def fail(
+        self, run_id: str, *, status_msg: str, max_attempt: int, permanent: bool = False
+    ) -> bool:
         confirmed = permanent or max_attempt <= 1
         if confirmed:
             self.open_runs = max(0, self.open_runs - 1)
         return confirmed
-
-    def record(self, event) -> None:
-        self.events.append(event.status.value)
 
     # ── job ──────────────────────────────────────────────────────────
 
@@ -79,7 +77,7 @@ class JobRepo:
         if self.job_status is not JobStatus.RUNNING:
             return False
         self.job_status = JobStatus.FAILED
-        self.job_error = reason
+        self.job_status_msg = reason
         return True
 
     def commit(self) -> None:
@@ -89,16 +87,17 @@ class JobRepo:
         raise AssertionError("되돌릴 일이 없어야 한다")
 
 
-def _run(status: RunStatus = RunStatus.REQUESTED) -> PipelineRun:
-    return PipelineRun(
+def _run(status: RunStatus = RunStatus.REQUESTED) -> Run:
+    return Run(
         run_id="018f-run",
         job_id=JOB,
-        component_id="ardp-extractor",
-        run="main",
+        module_id=3,
         status=status,
         run_type=RunType.ONE_FILE,
-        input_uri="s3://ardp/job/12/ardp-connector/x/a.pdf",
-        output_uri="s3://ardp/job/12/ardp-extractor/018f-run/",
+        input_uri="s3://ardp/job/12/3/x/result.json",
+        component_id=5,
+        component_nm="ardp-extractor",
+        module_nm="main",
     )
 
 
@@ -109,7 +108,6 @@ def _submit(repo: JobRepo, outcome, *, max_attempt: int = 1) -> None:
         stage_of("ardp-extractor", "main"),
         repo,
         lambda batch: [(run, outcome)],
-        run_ref="manual",
         limit=10,
         stale_claim_minutes=30,
         max_attempt=max_attempt,
@@ -126,7 +124,6 @@ def test_a_permanent_failure_while_submitting_closes_the_job() -> None:
     _submit(repo, Permanent("404 — 모르는 모듈"))
 
     assert repo.job_status is JobStatus.DONE, "제출 중 확정 실패인데 Job 이 안 닫혔다 (OR-101)"
-    assert repo.events == ["FAILED"]
 
 
 def test_the_last_open_run_is_what_closes_the_job() -> None:
@@ -142,7 +139,7 @@ def test_the_last_open_run_is_what_closes_the_job() -> None:
 
 
 def test_an_unconfirmed_failure_does_not_close_the_job() -> None:
-    """한계 «안»의 실패는 `REQUESTED` 로 돌아감 — Job 은 아직 안 끝났다."""
+    """한계 «안»의 실패는 다음 시도 행이 열림 — Job 은 아직 안 끝났다."""
     repo = JobRepo(open_runs=1)
     _submit(repo, RuntimeError("500 Internal Server Error"), max_attempt=3)
 
@@ -215,57 +212,26 @@ def test_every_terminal_path_reaches_settle_job() -> None:
 # ── 다섯째 — 대상 0건 Job (`OR-103`) ────────────────────────────────
 
 
-class EmptyJobRepo(JobRepo):
-    """`job_file` 이 0건인 Job. `plan_job()` 이 run 을 하나도 안 만듦."""
+def test_start_jobs_aborts_the_job_with_no_runs() -> None:
+    """`start_jobs()` 본문이 실제로 `abort_job` 을 부르는가.
 
-    def __init__(self) -> None:
-        super().__init__(open_runs=0)
-        self.planned = 0
-
-    def jobs_to_plan(self, *, limit: int) -> list[int]:
-        #: 조건이 「RUNNING + run 0건」이라, 닫히지 않으면 영구 후보로 남음.
-        return [JOB] if self.job_status is JobStatus.RUNNING else []
-
-    def job_files(self, job_id: int) -> list:
-        return []
-
-
-def test_a_job_with_no_targets_is_closed_loudly() -> None:
-    """대상이 0건이면 `FAILED` 로 닫고 사유를 남김.
-
-    재현된 결함 — 안 닫으면 센서가 30초마다 빈 런을 띄움:
-
-        1회차: run 0건 생성 · 센서가 또 뜨나 = True
-        3회차: run 0건 생성 · 센서가 또 뜨나 = True
+    새 모델에서 「대상 0건」= **RUNNING 인데 run 행이 하나도 없는 Job** —
+    Job 생성이 1단계 run 을 `REGISTERED` 로 같이 등록하므로, 행이 없다는 것은
+    파일 없이 만들어 시작까지 누른 것이다. 닫지 않으면 영구 후보로 남는다.
     """
-    repo = EmptyJobRepo()
-
-    #: `start_jobs()` 는 설정과 연결을 스스로 열므로, 그 안의 판정만 그대로 재현.
-    made = external.plan_job(repo, _settings(), JOB)
-    if made == 0:
-        repo.abort_job(JOB, "대상 파일이 없음 — job_file 이 0건")
-
-    assert repo.job_status is JobStatus.FAILED, "대상 0건 Job 이 안 닫혔다 (OR-103)"
-    assert repo.job_error and "대상 파일이 없" in repo.job_error, "사유가 안 남았다"
-    assert repo.jobs_to_plan(limit=1) == [], "닫혔는데 아직 시작 후보로 남아 있다"
-
-
-def test_start_jobs_aborts_the_empty_job() -> None:
-    """`start_jobs()` 본문이 실제로 `abort_job` 을 부르는가 — 판정만 흉내내면
-    「테스트는 닫는데 코드는 안 닫는」 상태가 초록으로 보인다."""
     import inspect
 
     source = inspect.getsource(external.start_jobs)
     assert "abort_job(" in source, "start_jobs() 가 빈 Job 을 안 닫는다 (OR-103)"
+    assert "jobs_without_runs(" in source, "빈 Job 을 찾는 질의가 없다"
 
 
-def _settings():
-    """`plan_job()` 이 읽는 값만 담은 최소 설정. `.env` 없이 도는 것이 목적."""
-    from ardp.app.orchestrator.settings import OrchestratorSettings
+def test_the_empty_job_leaves_a_reason() -> None:
+    """닫을 때 사유(`status_msg`)가 남는가 — 없으면 사용자는 다시 누른다."""
+    repo = JobRepo(open_runs=0)
+    repo.abort_job(JOB, "대상 파일이 없음 — 등록된 run 이 0건")
 
-    return OrchestratorSettings(
-        pg_dsn="postgresql://x/x",
-        orchestrator_callback_url="http://orchestrator:3071",
-        callback_secret="test-secret",
-        s3_filer_url="http://seaweedfs:8888/buckets",
-    )
+    assert repo.job_status is JobStatus.FAILED
+    assert repo.job_status_msg and "대상 파일이 없" in repo.job_status_msg
+    #: 조건부 UPDATE — 이미 닫힌 Job 을 또 닫지 않는다.
+    assert repo.abort_job(JOB, "또") is False

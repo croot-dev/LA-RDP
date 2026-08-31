@@ -38,6 +38,17 @@ docs/components/ardp-core/       만들고 «나서»의 사실         ← 실�
   「합의된 것」으로 읽는다.
 - **횡단 규칙은 베끼지 않고 링크한다.** 두 곳에 적으면 한쪽만 고쳐진다.
 
+## 컴포넌트를 «가로지르는» 가이드
+
+컴포넌트 하나에 매이지 않는 것. 아래 목록보다 **먼저** 읽는다.
+
+| 무엇 | 누가 읽나 |
+|---|---|
+| [component-integration.md](component-integration.md) — **오케스트레이터가 당신을 부르는 법** | 백엔드 컴포넌트를 만드는 사람 «전부». 외주 포함. `/health` · `/{module}/execute` · 콜백 셋이 어떻게 도는지와 **왜 그런지** |
+| [ardp-app-orchestrator-sdd.md](ardp-app-orchestrator-sdd.md) | 오케스트레이터를 고칠 사람 |
+
+---
+
 ## 목록
 
 | 컴포넌트 | 가이드 (전) | 사실 (후) |

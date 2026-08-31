@@ -49,7 +49,7 @@ class OrchestratorSettings(BaseSettings):
     #: 이 단계에서 «연속으로» 몇 번 실패하면 격리하나.
     max_attempt_count: int = 3
 
-    #: 런 1회가 집어가는 건수. `plan_jobs` 가 한 번에 훑는 Job 수이기도 함.
+    #: 런 1회가 집어가는 건수. `start_jobs` 가 한 번에 훑는 Job 수이기도 함.
     chunk_size: int = 200
 
     #: 한 컴포넌트에 동시에 맡겨 둘 수 있는 최대 건수 — **전역 기본값**.

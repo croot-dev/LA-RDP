@@ -1,21 +1,14 @@
-"""재시도 한계가 «수명 제한»으로 작동하지 않음
+"""재시도 한계가 «수명 제한»으로 작동하지 않음 — 그리고 **시도는 «행»이다**
 
-옛 모델은 `pipeline_file.attempt_count` 하나로 파일의 «평생»을 셌고, 그래서
-전진할 때마다 0 으로 되돌려야 했다. 안 되돌리면 이렇게 된다.
+옛 모델은 카운터 하나(`attempt`)를 올리고 사유(`error`)를 덮어썼다. 그러면
+「1차는 연결이 끊겨서, 3차는 타임아웃으로 죽었다」가 마지막 한 줄로 뭉개진다.
 
-    3월  ingest 중 NAS 가 잠깐 응답 없음        attempt_count = 1
-    5월  extract 중 컴포넌트 교체                attempt_count = 2
-    7월  analyze 중 네트워크 순단 «한 번»        attempt_count = 3 → FAILED
+새 모델 — PK 가 `(run_id, attempt_seq)` 다.
 
-7월의 그 한 번은 평범한 순단인데, 3월과 5월의 빚 때문에 파일이 죽었다.
-
-── 새 모델에서는 되돌릴 일 자체가 없음 ─────────────────────────────
-- `attempt` 가 **run 의 컬럼**이고 run 은 단계 1개짜리
-- 3월 ingest run 과 7월 analyze run 은 **다른 행** → 빚이 안 넘어감
-- 「이 단계에서 연속 몇 번」이라는 뜻이 **구조로** 보장
-
-그래서 이 파일이 보는 것도 「0 으로 되돌리는가」가 아니라
-**「누가 올리고, 누가 안 올리는가」**.
+- `fail()` = 지금 시도 행을 `FAILED` 로 «닫고», 한계 안이면 다음 시도 행을 INSERT
+- 그 새 행이 곧 재제출 대기열 — 재제출 코드가 따로 없다
+- 사유·시각이 시도마다 자기 행에 남는다 → **계보 테이블이 필요 없어진다**
+- 한계는 `attempt_seq >= max` — run 은 단계 1개짜리라 앞 단계의 빚이 안 넘어온다
 
 ── 두 층으로 검사하는 이유 ─────────────────────────────────────────
 - 고쳐야 하는 것이 **SQL** 이라 파이썬 목으로는 못 잡음
@@ -23,9 +16,6 @@
 
   · **구조 검사** — DB 없이 돎. 이 파일
   · **계약 검사** — 실제 Postgres. 값이 정말 그렇게 되는가 (`tests/contract/`)
-
-구조 검사만 두면 컬럼 이름이 틀려도 통과. 계약 검사만 두면 인프라 없는
-개발자에게는 아무 검사도 없는 것과 같음.
 """
 
 from __future__ import annotations
@@ -62,83 +52,85 @@ def _sql_of(method) -> str:
     return ast.unparse(fn)
 
 
-def test_sending_is_what_counts() -> None:
-    """`attempt` = 「실제로 보낸 횟수」. 그래서 보내는 자리에서 +1."""
-    sql = _sql_of(transitions.Transitions.mark_running)
-    assert "attempt = attempt + 1" in sql, "보냈는데 세지 않는다 — 재시도 한계가 영원히 안 걸린다"
-    assert RunStatus.RUNNING.value in sql
+def test_failing_closes_the_attempt_row() -> None:
+    """`fail()` 이 지금 시도를 «닫는다» — 덮어쓰기가 아니라 종결."""
+    sql = _sql_of(transitions.Transitions.fail)
+    assert RunStatus.FAILED.value in sql, "실패인데 FAILED 로 안 닫는다"
+    assert "completed_at = now()" in sql, "닫힌 시각이 없다 — 시도에 걸린 시간을 못 잰다"
+    assert "status_msg" in sql, "사유가 안 남는다 — 시도마다 행인 이유가 사라진다"
 
 
-def test_releasing_does_not_count() -> None:
-    """일시 신호(429 · 연결 거부 · health 비정상)는 **보낸 적 없음.** 안 셈."""
-    sql = _sql_of(transitions.Transitions.release)
-    assert "attempt" not in sql
-    assert "status" not in sql, "release() 는 상태를 바꾸지 않는다 — 선점만 놓는다"
+def test_failing_under_the_limit_opens_the_next_attempt() -> None:
+    """한계 안이면 **다음 시도 행을 INSERT** — 그 행이 곧 재제출 대기열.
 
-
-def test_failing_under_the_limit_goes_back_to_the_queue() -> None:
-    """한계 안이면 대기열로 복귀. 그게 곧 재제출.
-
-    재제출 «경로»를 따로 안 만드는 것이 여기서 보임 — `REQUESTED` 로
-    되돌리면 평소 제출 스테이지가 집어감.
+    재제출 «경로»를 따로 안 만드는 것이 여기서 보임 — `REQUESTED` 행을
+    평소 제출 스테이지가 집어감.
     """
     sql = _sql_of(transitions.Transitions.fail)
-    assert RunStatus.REQUESTED.value in sql, "한계 안인데 대기열로 안 돌아간다 — 조용히 멈춘다"
-    assert RunStatus.FAILED.value in sql, "한계를 넘어도 확정되지 않는다"
-    #: 한계를 «세고 난 값»으로 잰다 — `REQUESTED` 에서 온 실패는 이 UPDATE 가
-    #: 세는 시도이므로, 세기 «전» 값으로 재면 마지막 한 번이 더 나간다 (`OR-102`).
-    assert ">= %(limit)s" in sql, "한계를 attempt 로 재지 않는다"
-
-
-def test_failing_does_not_double_count() -> None:
-    """`fail()` 은 «REQUESTED 에서 온 것만» 셈 (`OR-102`).
-
-    - `RUNNING` 에서 왔으면 `mark_running()` 이 이미 셌으므로 +0
-    - `REQUESTED` 에서 왔으면 202 를 못 받은 것 = 아직 안 센 시도이므로 +1
-    - 둘 다 무조건 올리면 1번 보내고 1번 실패했을 뿐인데 2가 되고,
-      한계 3이 「2번 만에 죽는다」로 바뀜
-    - 반대로 아무것도 안 세면 제출 중 실패가 `attempt=0` 인 채 **영원히** 재시도됨
-    """
-    sql = _sql_of(transitions.Transitions.fail)
-    assert "attempt = attempt + 1" not in sql, "무조건 세면 콜백 실패가 두 번 세어진다"
-    assert "CASE WHEN status = %(requested)s THEN 1 ELSE 0 END" in sql, (
-        "REQUESTED 에서 온 실패를 안 센다 — 제출 중 실패가 영원히 재시도된다 (OR-102)"
+    assert "INSERT INTO ardp.run" in sql, "다음 시도 행을 안 연다 — 재시도가 조용히 사라진다"
+    assert "attempt_seq'] + 1" in sql or 'attempt_seq"] + 1' in sql, (
+        "다음 시도의 순번이 +1 이 아니다"
     )
+    assert RunStatus.REQUESTED.value in sql, "새 시도가 대기열(REQUESTED)로 안 들어간다"
 
 
-def test_only_open_runs_can_fail() -> None:
-    """이미 끝난 run 을 다시 실패시키지 않음 — 늦게 온 신호가 결과를 덮으면 안 됨."""
+def test_the_limit_is_measured_on_the_attempt_seq() -> None:
+    """한계는 `attempt_seq >= max`. 카운터가 아니라 **행의 순번**으로 잰다."""
+    sql = _sql_of(transitions.Transitions.fail)
+    assert "attempt_seq'] >= max_attempt" in sql or 'attempt_seq"] >= max_attempt' in sql, (
+        "한계를 attempt_seq 로 재지 않는다 — 무한 재시도가 된다"
+    )
+    assert "attempt = attempt + 1" not in sql, "카운터 모델이 돌아왔다 — 시도는 행이다"
+
+
+def test_releasing_does_not_touch_the_attempt() -> None:
+    """일시 신호(429 · 연결 거부 · health 비정상)는 **시도한 적 없음.**
+
+    선점 표시(`requested_at`)만 놓는다 — 행도 상태도 그대로.
+    """
+    sql = _sql_of(transitions.Transitions.release)
+    assert "requested_at = NULL" in sql
+    assert "INSERT" not in sql, "release() 가 행을 만든다 — 시도한 적이 없는데"
+    assert "FAILED" not in sql, "release() 가 상태를 바꾼다 — 선점만 놓아야 한다"
+
+
+def test_only_open_attempts_can_fail() -> None:
+    """이미 끝난 시도를 다시 실패시키지 않음 — 늦게 온 신호가 결과를 덮으면 안 됨."""
     sql = _sql_of(transitions.Transitions.fail)
     assert "status = ANY" in sql, "조건 없이 UPDATE 한다 — COMPLETED 를 덮을 수 있다"
+
+
+def test_the_claim_mark_is_the_same_clock_as_the_send_mark() -> None:
+    """선점과 발송이 **한 시계**(`requested_at`)를 두 상태에서 달리 읽는다.
+
+    - `REQUESTED + 시각` = 「집었다」 — 만료되면 `claim` 조건이 다시 집는다
+    - `RUNNING + 시각` = 「보냈다」 — 만료되면 스윕이 되돌린다
+    - 별도 `claimed_at` 컬럼이 되살아나면 두 시계가 갈리기 시작한 신호
+    """
+    claim = _sql_of(transitions.Transitions.claim)
+    assert "requested_at = now()" in claim, "선점 표시가 없다 — 만료 회수가 안 된다"
+    assert "SKIP LOCKED" in claim, "잠금 경합이 런을 세운다"
+    assert "claimed_at" not in claim, "claimed_at 이 돌아왔다 — 한 시계다 (schema 규칙 ②)"
+
+    running = _sql_of(transitions.Transitions.mark_running)
+    assert "requested_at = now()" in running, "발송 시각을 안 찍는다 — 스윕이 기준을 잃는다"
+    assert RunStatus.RUNNING.value in running
 
 
 def test_the_run_columns_are_declared() -> None:
     """단계가 «읽는» 컬럼 목록. 빈 집합 위에서 통과하지 않는지 같이 확인."""
     assert transitions.RUN_FIELDS, "읽는 컬럼 목록이 비었다 — 검사가 공회전한다"
-    assert "attempt" in transitions.RUN_FIELDS
-    assert "result_uri" in transitions.RUN_FIELDS, (
+    assert "attempt_seq" in transitions.RUN_FIELDS, "시도 순번이 없다 — 한계를 못 잰다"
+    assert "output_uri" in transitions.RUN_FIELDS, (
         "다음 단계의 입력이 될 값이 목록에 없다 — 체인이 끊긴다"
     )
-    assert "file_id" not in transitions.RUN_FIELDS, (
-        "`file_id` 가 돌아왔다 — 관리 ID 는 3개뿐이다 (ADR 0003)"
-    )
-    #: 002 · 003 이 지운 것들. 되살아나면 여기서 걸린다.
-    assert "run_level" not in transitions.RUN_FIELDS, (
-        "`run_level` 이 돌아왔다 — `run_type` 이 대체했다 (002)"
-    )
-    assert "step" not in transitions.RUN_FIELDS, (
-        "`step` 이 돌아왔다 — 단계 신원은 (component_id, run) 짝이다 (003 · OR-201)"
-    )
-    #: 002 가 더한 것들. 빠지면 실행 요청이 어느 모듈로 갈지 알 수 없다.
-    assert "run" in transitions.RUN_FIELDS, (
-        "`run` 이 없다 — POST /{run}/execute 의 모듈 이름을 못 읽는다"
+    assert "status_msg" in transitions.RUN_FIELDS, "사유 컬럼이 없다"
+    assert "module_id" in transitions.RUN_FIELDS, (
+        "`module_id` 가 없다 — 실행 요청이 어느 모듈로 갈지 모른다"
     )
     assert "run_type" in transitions.RUN_FIELDS
-    #: 003 이 되살린 것. 없으면 콜백 신원 검사가 통째로 사라진다 (OR-105).
-    assert "callback_token" in transitions.RUN_FIELDS, (
-        "`callback_token` 이 없다 — 콜백에 인증이 없는 상태로 돌아간다"
-    )
-    #: 003 이 더한 것. 없으면 콜백이 순번을 원장 조회로 구한다 (OR-104).
-    assert "ordinal" in transitions.RUN_FIELDS, (
-        "`ordinal` 이 없다 — 콜백마다 job_file 원장 전체를 읽게 된다"
-    )
+    #: 옛 모델의 잔재가 되살아나면 여기서 걸린다.
+    for gone in ("file_id", "step", "run_level", "attempt", "callback_token", "ordinal", "error"):
+        assert gone not in transitions.RUN_FIELDS, (
+            f"`{gone}` 가 돌아왔다 — schema/001_init.sql 규칙 ②가 지운 것이다"
+        )

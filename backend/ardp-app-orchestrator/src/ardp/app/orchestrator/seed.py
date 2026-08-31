@@ -126,11 +126,9 @@ def _running_job(conn, stage) -> int:
 
     extract = stage[1]
     for i, source in enumerate(extracted):
-        #: 마지막 1건은 세 번 시도하고 확정 실패. run 행은 하나이고
-        #: `attempt` 가 그 횟수를, `error` 가 마지막 사유를 갖는다.
         if i == 2:
             #: 세 번 시도하고 확정 실패 — **행이 셋이다.** 사유가 각자 남는다.
-            #: 옛 모양(카운터 + error 하나)이면 마지막 한 줄로 뭉개졌을 것이다.
+            #: 옛 모양(`attempt` 카운터 + 사유 한 칸)이면 마지막 한 줄로 뭉개졌을 것이다.
             for seq, (why, mins) in enumerate(
                 (
                     ("연결이 끊겼다 — 읽는 중 EOF", 70),
@@ -147,7 +145,7 @@ def _running_job(conn, stage) -> int:
                     status="FAILED",
                     minutes=mins,
                     attempt_seq=seq,
-                    error=why,
+                    status_msg=why,
                 )
                 made += 1
             continue
@@ -214,7 +212,7 @@ def _run(
     status: str,
     minutes: int = 0,
     attempt_seq: int = 1,
-    error: str | None = None,
+    status_msg: str | None = None,
 ) -> str:
     """run 1행. `run_id` 는 «계산»한다 — 뽑지 않는다."""
     run_id = identity.run_id(job_id, stage["module_id"], input_uri)
@@ -223,7 +221,7 @@ def _run(
     conn.execute(
         """
         INSERT INTO ardp.run (run_id, job_id, module_id, run_type, status,
-                              input_uri, output_uri, attempt_seq, error,
+                              input_uri, output_uri, attempt_seq, status_msg,
                               created_at, requested_at, completed_at)
              VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (run_id, attempt_seq) DO NOTHING
@@ -237,7 +235,7 @@ def _run(
             input_uri,
             _result(job_id, stage, run_id) if status == "COMPLETED" else None,
             attempt_seq,
-            error,
+            status_msg,
             now - timedelta(minutes=minutes + 5),
             None if registered else now - timedelta(minutes=minutes),
             now - timedelta(minutes=max(0, minutes - 5)) if status in _TERMINAL else None,
@@ -282,14 +280,14 @@ def _report(settings: OrchestratorSettings) -> None:
         print("  시도 이력 — 재시도가 «새 행»이라 사유가 각자 남는다")
         for r in conn.execute(
             """
-            SELECT r.attempt_seq, r.status, r.error
+            SELECT r.attempt_seq, r.status, r.status_msg
               FROM ardp.run r
              WHERE r.run_id = (SELECT run_id FROM ardp.run
                                 WHERE status = 'FAILED' ORDER BY attempt_seq DESC LIMIT 1)
              ORDER BY r.attempt_seq
             """
         ).fetchall():
-            print(f"   {r['attempt_seq']}차  {r['status']:<10} {r['error']}")
+            print(f"   {r['attempt_seq']}차  {r['status']:<10} {r['status_msg']}")
 
         print()
         print("  단계별 run — component_nm · module_nm 은 «조인»해서 얻는다")

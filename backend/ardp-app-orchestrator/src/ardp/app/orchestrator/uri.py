@@ -114,7 +114,7 @@ def filename_of(source_uri: str) -> str:
 # 산출물이 쌓인다. 내용 해시는 계산하지 않는다 (interface.md §2.2).
 
 
-def run_prefix(bucket: str, job_id: int, component_id: str, run_id: str) -> str:
+def run_prefix(bucket: str, job_id: int, component_id: int, run_id: str) -> str:
     """`s3://ardp/job/{job_id}/{component_id}/{run_id}/` — **프리픽스**.
 
     슬래시로 끝난다. 컨테이너에 넘기는 `output_uri` 가 이 모양인 이유는 산출물이

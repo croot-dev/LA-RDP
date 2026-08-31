@@ -21,11 +21,7 @@ from ardp.app.orchestrator.adapters.component import (  # noqa: E402
 )
 from ardp.app.orchestrator.stages.runner import run_stage  # noqa: E402
 from ardp.app.orchestrator.stages.table import stage_of  # noqa: E402
-from ardp.app.orchestrator.state import (  # noqa: E402
-    PipelineRun,
-    RunStatus,
-    RunType,
-)
+from ardp.app.orchestrator.state import Run, RunStatus, RunType  # noqa: E402
 
 
 class SpyRepo:
@@ -35,7 +31,6 @@ class SpyRepo:
         self.released: list[str] = []
         self.failed: list[tuple[str, str]] = []
         self.committed = 0
-        self.events: list[str] = []
         #: `settle_job` 을 부른 Job — run 이 terminal 이 되면 Job 도 닫혀야 함 (`OR-101`).
         self.settled_jobs: list[int] = []
         self.permanent: list[bool] = []
@@ -43,17 +38,16 @@ class SpyRepo:
     def release(self, run_id: str) -> None:
         self.released.append(run_id)
 
-    def fail(self, run_id: str, *, error: str, max_attempt: int, permanent: bool = False) -> bool:
-        self.failed.append((run_id, error))
+    def fail(
+        self, run_id: str, *, status_msg: str, max_attempt: int, permanent: bool = False
+    ) -> bool:
+        self.failed.append((run_id, status_msg))
         self.permanent.append(permanent)
-        return True  # 확정됐다고 답한다 — 이벤트가 남는지 보려고
+        return True  # 확정됐다고 답한다 — settle_job 이 불리는지 보려고
 
     def settle_job(self, job_id: int) -> bool:
         self.settled_jobs.append(job_id)
         return True
-
-    def record(self, event) -> None:
-        self.events.append(event.status.value)
 
     def commit(self) -> None:
         self.committed += 1
@@ -62,16 +56,17 @@ class SpyRepo:
         raise AssertionError("되돌릴 일이 없어야 한다")
 
 
-def _run() -> PipelineRun:
-    return PipelineRun(
+def _run() -> Run:
+    return Run(
         run_id="018f-run",
         job_id=12,
-        component_id="ardp-extractor",
+        module_id=3,
         status=RunStatus.REQUESTED,
-        run="main",
         run_type=RunType.ONE_FILE,
-        input_uri="s3://ardp/job/12/ardp-connector/x/a.pdf",
-        output_uri="s3://ardp/job/12/ardp-extractor/018f-run/",
+        input_uri="s3://ardp/job/12/3/x/result.json",
+        component_id=5,
+        component_nm="ardp-extractor",
+        module_nm="main",
     )
 
 
@@ -82,7 +77,6 @@ def _drive(outcome) -> SpyRepo:
         stage_of("ardp-extractor", "main"),
         repo,
         lambda batch: [(run, outcome)],
-        run_ref="manual",
         limit=10,
         stale_claim_minutes=30,
         max_attempt=3,
@@ -106,7 +100,7 @@ def test_a_transient_signal_only_releases_the_claim(transient) -> None:
 
     assert repo.released == ["018f-run"]
     assert not repo.failed, "일시적 신호를 실패로 셌다 — 90초 순단에 run 이 죽는다"
-    assert not repo.events, "일시적 신호에 계보를 남겼다 — 아무 일도 안 일어났다"
+    assert not repo.settled_jobs, "일시적 신호에 Job 을 닫았다 — 아무 일도 안 일어났다"
 
 
 @pytest.mark.parametrize(
@@ -120,7 +114,8 @@ def test_a_real_failure_is_still_counted(broken) -> None:
 
     assert not repo.released, "고장을 일시적 신호로 다뤘다"
     assert len(repo.failed) == 1
-    assert repo.events == ["FAILED"], "확정된 실패인데 계보에 안 남았다"
+    #: 사유가 시도 «행»에 남는다 — 별도 계보 기록이 없는 이유.
+    assert "500" in repo.failed[0][1] or "400" in repo.failed[0][1]
     #: 확정된 순간 Job 도 닫힐 수 있어야 함 — 마지막 run 이면 여기가 Job 의 끝 (`OR-101`).
     assert repo.settled_jobs == [12], "제출 중 확정 실패인데 Job 이 안 닫혔다 (OR-101)"
 
@@ -131,9 +126,6 @@ def test_sending_successfully_only_commits() -> None:
 
     assert not repo.released and not repo.failed
     assert repo.committed == 1
-    #: `mark_running()` 이 STARTED 를 남기지만 그건 `work` 안에서 일어남.
-    #: 여기 `work` 는 흉내이므로 계보가 비어 있는 것이 맞음.
-    assert not repo.events
 
 
 def test_the_result_line_counts_a_send_as_success() -> None:
@@ -148,7 +140,6 @@ def test_the_result_line_counts_a_send_as_success() -> None:
         stage_of("ardp-extractor", "main"),
         repo,
         lambda batch: [(run, None)],
-        run_ref="manual",
         limit=10,
         stale_claim_minutes=30,
         max_attempt=3,

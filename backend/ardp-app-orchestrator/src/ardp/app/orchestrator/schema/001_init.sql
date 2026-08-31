@@ -241,7 +241,9 @@ CREATE TABLE IF NOT EXISTS ardp.job (
     status             text        NOT NULL DEFAULT 'DRAFT',
 
     -- 우리가 이 Job 을 왜 닫았는지. 사유가 없으면 사용자는 다시 누른다.
-    error              text,
+    -- 이름이 run 쪽과 같은 `status_msg` 인 이유 — 같은 것(지금 status 의 사유)을
+    -- 두 테이블이 다른 이름으로 부르면 읽는 쪽이 두 규약을 외워야 한다.
+    status_msg         text,
 
     -- **사용자가 고른 실행 옵션.** 컴포넌트의 `parameters` 로 그대로 넘어간다
     -- (interface.md §2.2). 지금 담기는 것: `destination_connection_id` · `domain_code`.
@@ -298,16 +300,6 @@ CREATE TABLE IF NOT EXISTS ardp.run (
     -- 핵심 축 ④. **기본값이 없다** — 「무엇을 묶었나」를 안 적고 넘어갈 수 없다.
     run_type           text        NOT NULL REFERENCES ardp.run_type(run_type),
 
-    -- REGISTERED · REQUESTED · RUNNING · COMPLETED · FAILED · ABORTED
-    --
-    -- **REGISTERED = 「등록됐지만 아직 보낼 때가 아니다」.** Job 이 DRAFT 인 동안
-    -- 1단계 run 이 여기 머문다 — 저장만 하고 닫은 Job 이 밤사이 도는 것을 막는다.
-    -- 대상 목록이 사는 자리이기도 하다 (위 「대상 원장 테이블이 없는 이유」).
-    --
-    -- **REQUESTED 가 곧 대기열이다.** 제출이 일시적으로 실패해도(429 · 연결 거부)
-    -- 되돌릴 것이 없다 — 행이 이미 여기 있기 때문이다.
-    status             text        NOT NULL DEFAULT 'REGISTERED',
-
     -- 이 run 이 읽을 자리. 1단계는 원천 파일, 그 뒤는 앞 단계가 «실제로 쓴» 위치.
     -- **`run_id` 재료이기도 하다** — 그래서 「어느 대상인가」가 여기 다 들어 있다.
     -- 옛 `job_file.source_uri` 가 하던 일을 이 컬럼이 그대로 한다.
@@ -322,8 +314,31 @@ CREATE TABLE IF NOT EXISTS ardp.run (
     --    검사하고 나서 이 컬럼에 담는다.
     output_uri         text,
 
-    -- **이 시도가** 왜 실패했나. 시도마다 행이므로 덮이지 않는다.
-    error              text,
+    -- REGISTERED · REQUESTED · RUNNING · COMPLETED · FAILED · ABORTED
+    --
+    -- **REGISTERED = 「등록됐지만 아직 보낼 때가 아니다」.** Job 이 DRAFT 인 동안
+    -- 1단계 run 이 여기 머문다 — 저장만 하고 닫은 Job 이 밤사이 도는 것을 막는다.
+    -- 대상 목록이 사는 자리이기도 하다 (위 「대상 원장 테이블이 없는 이유」).
+    --
+    -- **REQUESTED 가 곧 대기열이다.** 제출이 일시적으로 실패해도(429 · 연결 거부)
+    -- 되돌릴 것이 없다 — 행이 이미 여기 있기 때문이다.
+    --
+    -- 자리가 input_uri · output_uri «다음»인 이유 — 한 행을 왼쪽에서 오른쪽으로
+    -- 읽으면 「무엇을 받아(input) 무엇을 냈고(output) 그래서 어떻게 됐나(status),
+    -- 왜 그런가(status_msg)」가 된다. 결과 넷이 붙어 있어야 눈이 한 번에 잡는다.
+    status             text        NOT NULL DEFAULT 'REGISTERED',
+
+    -- **이 시도가 «지금 status» 가 된 사유.** 시도마다 행이므로 덮이지 않는다.
+    --
+    -- 옛 이름은 `error` 였다. 그때는 실패한 행에만 값이 있었는데, 실제로 적을 것이
+    -- 생기는 자리는 실패만이 아니다 — ABORTED 는 「누가 왜 중단시켰나」이고,
+    -- COMPLETED 도 「0건이지만 정상」 같은 단서를 남길 데가 필요하다.
+    -- 이름이 `error` 인 동안에는 그것을 적으면 읽는 쪽이 실패로 오해한다.
+    --
+    -- **읽는 법은 `status` 가 정한다** — 위 짝과 같은 규약이다.
+    -- 실패 사유만 뽑으려면 `WHERE status = 'FAILED'` 로 «상태를» 거른다.
+    -- NULL 은 「할 말이 없다」이지 「성공」이 아니다.
+    status_msg         text,
 
     -- 행이 «생긴» 시각. 대기열 순서가 이것으로 정해진다 (ORDER BY created_at).
     created_at         timestamptz NOT NULL DEFAULT now(),
@@ -461,7 +476,7 @@ COMMENT ON COLUMN ardp.job.title IS
     '사용자가 붙인 이름. 화면이 보여주는 값';
 COMMENT ON COLUMN ardp.job.status IS
     'DRAFT | RUNNING | DONE | FAILED | CANCELED. DRAFT 가 기본 — 저장만 하고 닫은 Job 이 밤사이 혼자 돌면 안 된다. FAILED 는 «우리가» 닫은 것(대상 0건 · deliver 목적지 없음)';
-COMMENT ON COLUMN ardp.job.error IS
+COMMENT ON COLUMN ardp.job.status_msg IS
     '우리가 이 Job 을 왜 닫았는지. 사유가 없으면 화면이 「실패」만 보여주고 사용자는 다시 누른다';
 COMMENT ON COLUMN ardp.job.parameters IS
     '사용자가 고른 실행 옵션. 컴포넌트의 parameters 로 그대로 넘어간다(destination_connection_id · domain_code 등). 타입을 안 박는 이유 — 그 값들은 «남의» 어휘라 해석하지 않고 전달만 한다';
@@ -481,14 +496,14 @@ COMMENT ON COLUMN ardp.run.module_id IS
     '어느 모듈에 시키나. 컴포넌트 이름·모듈 이름·파라미터 명세는 여기서 «조인»해 얻는다 — 복사해 두면 갈린다. 정의되지 않은 모듈에는 run 이 아예 안 만들어진다';
 COMMENT ON COLUMN ardp.run.run_type IS
     '핵심 축 ④. 무엇을 묶었나. 기본값이 없다 — 안 적고 넘어갈 수 없게 한다';
-COMMENT ON COLUMN ardp.run.status IS
-    'REGISTERED | REQUESTED | RUNNING | COMPLETED | FAILED | ABORTED. REGISTERED = 등록만 됨(Job 이 DRAFT). REQUESTED 가 곧 대기열 — 제출이 일시 실패해도 되돌릴 것이 없다';
 COMMENT ON COLUMN ardp.run.input_uri IS
     '이 run 이 읽을 자리. 1단계는 원천 파일, 그 뒤는 앞 단계가 «실제로 쓴» 위치. run_id 재료이기도 하다 — 「어느 대상인가」가 여기 다 들어 있다';
 COMMENT ON COLUMN ardp.run.output_uri IS
     '컨테이너가 «실제로 쓴» 산출물 주소. 콜백이 채운다. 다음 단계의 input_uri 가 되고, deliver 의 이 값이 「팩이 어디로 갔나」의 답이다. 우리가 준 프리픽스는 run_id 로 계산되므로 저장하지 않는다';
-COMMENT ON COLUMN ardp.run.error IS
-    '«이 시도가» 왜 실패했나. 시도마다 행이므로 덮이지 않는다';
+COMMENT ON COLUMN ardp.run.status IS
+    'REGISTERED | REQUESTED | RUNNING | COMPLETED | FAILED | ABORTED. REGISTERED = 등록만 됨(Job 이 DRAFT). REQUESTED 가 곧 대기열 — 제출이 일시 실패해도 되돌릴 것이 없다';
+COMMENT ON COLUMN ardp.run.status_msg IS
+    '«이 시도가» 지금 status 가 된 사유. 실패 사유만이 아니다 — ABORTED 의 중단 사유, COMPLETED 의 단서도 여기. 읽는 법은 status 가 정한다. NULL 은 「할 말 없음」이지 「성공」이 아니다. 시도마다 행이므로 덮이지 않는다';
 COMMENT ON COLUMN ardp.run.created_at IS
     '행이 «생긴» 시각. 대기열 순서가 이것으로 정해진다 (ORDER BY created_at)';
 COMMENT ON COLUMN ardp.run.requested_at IS
