@@ -1,106 +1,140 @@
-"""컴포넌트 호출 계약 — **제출과 폴링은 나뉜다** (ADR 0012 §2).
+"""컴포넌트 호출 계약 — 컨테이너가 아는 것은 둘뿐
 
-    제출  POST /jobs         JobSubmission  → JobTicket   ← 작업번호만 받는다
-    조회  POST /jobs/status  {job_ids: […]} → [JobReport] ← 벌크
+    보내기  POST /{module_nm}/execute   ExecuteRequest → ExecuteAccepted (202)
+    알리기  POST {callback_url}         ← CallbackResult (컨테이너가 «부른다»)
 
-제출이 완료를 기다리지 않는 이유는 **처리 시간이 1분~1시간이고 예측 불가**해서다.
-끝날 때까지 붙잡고 있으면 부르는 쪽의 실행 슬롯이 그만큼 묶인다.
-
-조회가 벌크인 이유는 규모다 — 10만 건을 2분 주기로 «건당» 물으면 초당 800 요청이다.
-
-정본 명세는 `contracts/interface.md` §2 이고, 이 파일은 **부르는 쪽의** 파이썬
-표현이다. 받는 쪽(외주 컨테이너)은 우리 파이썬을 import 할 수 없으므로
-이것을 공유하지 않는다 — 그래서 core 가 아니라 여기 있다. 어긋나면 명세가 옳다.
+- `job_id` · `run_id` · `component_id` · Dagster 어휘가 **없음**.
+  그것은 부르는 쪽 사정이고, 신원은 `callback_url` 이 짐
+- 정본은 `contracts/interface.md` §2.2. 이 파일은 «부르는 쪽»의 파이썬 표현
+- 받는 쪽은 우리 파이썬 import 불가 → core 가 아니라 여기 위치. 어긋나면 명세가 옳음
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import StrEnum
 
-from ardp.app.orchestrator.state import parse_or_none
-
-#: 벌크 조회 한 번의 상한. 이보다 크게 물으면 컴포넌트가 거절해도 된다.
-POLL_CHUNK_MAX = 500
-
-
-class JobState(StrEnum):
-    """컴포넌트가 답하는 작업의 상태. **셋뿐이다.**"""
-
-    RUNNING = "running"
-    SUCCEEDED = "succeeded"
-    FAILED = "failed"
-
-    @classmethod
-    def parse(cls, raw: str | None) -> JobState | None:
-        return parse_or_none(cls, raw)
+#: 콜백의 `status` 어휘 — 계약이 정한 둘 (interface.md §2.2).
+CALLBACK_COMPLETED = "COMPLETED"
+CALLBACK_FAILED = "FAILED"
 
 
 @dataclass(frozen=True, slots=True)
-class JobSubmission:
-    """`POST /jobs` 의 본문.
+class ExecuteRequest:
+    """`POST /{module_nm}/execute` 본문.
 
-    **`output_uri` 를 부르는 쪽이 정해서 넘긴다.** 중복 제출이 생겨도 같은 자리에
-    같은 결과가 쓰이므로, 컴포넌트에 멱등키를 요구하지 않아도 스토리지에
-    쓰레기가 남지 않는다.
-
-    **`input_uri` 에 적힌 것만 읽는다.** 저장소를 뒤져 「그럴듯한 이전 결과」를
-    찾으면 같은 파일을 두 번 처리했을 때 어느 산출물이 어느 실행의 것인지
-    말할 수 없고, 계보가 사후 추정이 된다.
+    - **`output_uri` 를 부르는 쪽이 정해서 넘김.** 재실행해도 같은 위치에 같은 결과
+      → 멱등키 요구 불필요. **타임아웃 스윕이 재제출해도 안전한 근거**
+    - **`input_uri` 에 적힌 것만 읽게 함.** 저장소를 뒤져 「그럴듯한 이전 결과」를
+      찾으면 계보가 사후 추정이 됨
+    - **스킴은 `http`/`https`.** `s3://` 를 넘기는 순간 컨테이너가 엔드포인트·
+      액세스키·리전·SDK 를 알아야 함. 지금 자격증명은 버킷 전체를 여는 열쇠.
+      `s3://` 는 우리 DB 안에서만 사용 (`uri.to_http`)
     """
 
-    job_id: int
-    file_id: int
     input_uri: str
+    #: 프리픽스. 슬래시로 끝남 — 산출물이 여러 장인 컴포넌트가 있으므로.
     output_uri: str
+    callback_url: str
+    #: run 실행 시 필요한 옵션. 모듈이 해석. 우리는 job 의 값을 그대로 전달.
     parameters: dict = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.input_uri:
-            raise ValueError("input_uri 가 없다 — 앞 단계가 채우지 않았다")
+            raise ValueError("input_uri 없음 — 앞 단계가 안 채웠다")
         if not self.output_uri:
-            raise ValueError("output_uri 가 없다 — 산출물을 어디에 쓸지 우리가 정해야 한다")
+            raise ValueError("output_uri 없음 — 산출물 위치는 우리가 정한다")
+        if not self.output_uri.endswith("/"):
+            raise ValueError(f"output_uri 는 프리픽스 — 슬래시로 끝나야 함: {self.output_uri!r}")
+        if not self.callback_url:
+            raise ValueError("callback_url 없음 — 없으면 끝을 알 길이 없다")
+
+    def as_payload(self) -> dict:
+        """HTTP 로 나가는 모양. 필드 이름이 곧 계약."""
+        return {
+            "input_uri": self.input_uri,
+            "output_uri": self.output_uri,
+            "callback_url": self.callback_url,
+            "parameters": self.parameters,
+        }
 
 
 @dataclass(frozen=True, slots=True)
-class JobTicket:
-    """`POST /jobs` 의 응답. **작업번호 하나뿐이다.**
+class ExecuteAccepted:
+    """`POST /{module_nm}/execute` 응답. 「받았다」이지 「됐다」 아님.
 
-    이것이 없으면 폴링할 수 없으므로, 응답에 없으면 「제출됐다」로 넘어가지 않는다.
+    - 202 확인은 `ComponentClient` 담당. 200 을 주는 컴포넌트는 「기다렸다」는 뜻
+    - `accepted: false` 를 실어 보내면서 202 를 주는 것도 계약 위반
     """
 
-    job_ref: str
+    accepted: bool = True
+    component_version: str | None = None
 
-    def __post_init__(self) -> None:
-        if not self.job_ref:
-            raise ValueError("작업번호가 없다 — 그것이 없으면 폴링할 수 없다")
+    @classmethod
+    def from_payload(cls, payload: dict) -> ExecuteAccepted:
+        #: `accepted` 가 아예 없으면 202 자체를 수락 신호로 본다 — 구 버전 호환.
+        return cls(
+            accepted=bool(payload.get("accepted", True)),
+            component_version=payload.get("component_version"),
+        )
 
 
 @dataclass(frozen=True, slots=True)
-class JobReport:
-    """`POST /jobs/status` 의 항목 하나.
+class CallbackResult:
+    """컨테이너가 `callback_url` 로 보내오는 것 (interface.md §2.2).
 
-    `component_version` 은 **협상 조건**이다. 없으면 「어떤 코드가 이 결과를
-    만들었나」에 답할 수 없고, 그 답이 이 제품이 파는 것이다.
+        { "status": COMPLETED | FAILED,
+          "status_msg": LINEAGE_INFO | FAILED_MSG,
+          "output_uri": …, "component_version": … }
+
+    - `component_version` 은 **협상 조건**. 없으면 「어떤 코드가 이 결과를 냈나」에
+      답할 수 없고, 그 답이 이 제품이 파는 것
+    - **데이터를 싣지 않음.** 산출물은 스토리지에 쓰고 주소만 반환.
+      대용량이 오케스트레이터 메모리를 지나가면 제출/콜백을 나눈 이유가 사라짐
     """
 
-    job_ref: str
-    state: JobState
+    #: `COMPLETED` | `FAILED`. 그 밖의 값은 요청이 틀린 것 — 받는 쪽이 422 로 거절.
+    status: str
+    #: 지금 status 의 사유 — 성공이면 계보 단서, 실패면 실패 사유.
+    #: `run.status_msg` 에 그대로 남는다.
+    status_msg: str | None = None
+    #: 대표 산출물 «1개»의 주소. 나머지는 우리가 준 프리픽스 밑에 있고
+    #: 그 위치는 우리가 정했으므로 목록을 받을 이유 없음.
     output_uri: str | None = None
     component_version: str | None = None
-    model_version: str | None = None
-    prompt_version: str | None = None
-    error: str | None = None
 
     @property
-    def is_done(self) -> bool:
-        return self.state is not JobState.RUNNING
+    def completed(self) -> bool:
+        return self.status == CALLBACK_COMPLETED
+
+    @classmethod
+    def from_payload(cls, payload: dict) -> CallbackResult:
+        """받은 JSON 해석. 모르는 필드는 무시.
+
+        컨테이너가 필드를 늘렸다고 우리가 죽을 이유 없음.
+        """
+        return cls(
+            status=str(payload.get("status") or ""),
+            status_msg=_as_text(payload.get("status_msg")),
+            output_uri=payload.get("output_uri"),
+            component_version=payload.get("component_version"),
+        )
+
+
+def _as_text(value: object) -> str | None:
+    """`status_msg` 가 문자열이 아니어도 받는다.
+
+    계약이 `{LINEAGE_INFO, FAILED_MSG}` 라고만 적어 둠 → 객체가 올 수도 있음.
+    타입이 다르다고 422 를 내면 「메모 한 줄」이 곧 다운타임이 됨.
+    """
+    if value is None:
+        return None
+    return value if isinstance(value, str) else repr(value)
 
 
 __all__ = [
-    "POLL_CHUNK_MAX",
-    "JobReport",
-    "JobState",
-    "JobSubmission",
-    "JobTicket",
+    "CALLBACK_COMPLETED",
+    "CALLBACK_FAILED",
+    "CallbackResult",
+    "ExecuteAccepted",
+    "ExecuteRequest",
 ]

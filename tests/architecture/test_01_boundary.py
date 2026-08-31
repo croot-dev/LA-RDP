@@ -18,11 +18,26 @@ CORE = REPO / "backend" / "ardp-core"
 #: 우리 규칙이 깨진다 — 규칙이 «남의 사정»으로 흔들리면 아무도 믿지 않게 된다.
 EXCLUDED_DIRS = {".venv", "site-packages", "__pycache__", "node_modules", ".next"}
 
+#: **벤더링된 컴포넌트** — 리포 안에 있지만 «우리가 쓴 코드»가 아니다.
+#:
+#: `backend/ardp-extractor/src/pipeline/**` 는 받은 것이고 한 줄도 고치지 않는다
+#: (ADR 0015 · `docs/guide/ardp-extractor.md`). 워크스페이스 members 에도,
+#: `Makefile` 의 `MODULES` 에도 없고 자기 `uv.lock` 을 갖는다.
+#:
+#: **그러면 무엇이 그 폴더를 지키나** — 우리가 얹는 어댑터(`pipeline/service/`)는
+#: 그 컴포넌트 «자기» `tests/` 가 본다. 거기 의존성(onnxruntime · opencv)이
+#: 루트 `.venv` 에 없어서 여기서는 import 조차 못 한다.
+#:
+#: 여기 이름을 더하는 것은 **결정**이다. 「우리 규칙 밖에 두겠다」는 선언이므로,
+#: 우리가 만드는 컴포넌트를 이 목록에 넣기 시작하면 규칙이 장식이 된다.
+VENDORED = {"ardp-extractor"}
+
 
 def python_sources(root: Path):
     """`root` 아래 **우리가 쓴** 파이썬 파일만."""
     for path in root.rglob("*.py"):
-        if not (EXCLUDED_DIRS & set(path.parts)):
+        parts = set(path.parts)
+        if not (EXCLUDED_DIRS & parts) and not (VENDORED & parts):
             yield path
 
 

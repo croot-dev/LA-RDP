@@ -1,7 +1,7 @@
 # `ardp-governance` (:8103) — 작업결과서
 
 > **작업지시서** — 아직 없다 · **계획** — 아직 없다
-> **계약** — [`contracts/interface.md`](../../../contracts/interface.md) §6 (미정 — 세 경로만 확정)
+> **계약** — [`contracts/interface.md`](../../../contracts/interface.md) §8 (미정 — 세 경로만 확정)
 
 **「실제로 어떻게 구현됐나」와 이슈를 적는 자리다.** 작업 ID 는 `plan.md` 와 같은 것을 쓴다.
 지우지 않는다 — 다시 손대면 새 항목으로 **insert** 한다.
@@ -57,7 +57,7 @@
 
 | | |
 |---|---|
-| **가이드는** | ADR 0013 §4 — `PUT /governance/bundle` 은 **`ardp-domainAgent` 하나뿐** |
+| **가이드는** | ADR 0013 §4 — `PUT /governance/bundle` 은 **`ardp-domain-agent` 하나뿐** |
 | **실제는** | 그 엔드포인트가 없으므로 강제도 없다. `load_bundle()` 이 파일을 읽을 뿐이다 |
 | **왜 갈렸나** | G-1 |
 | **어느 쪽이 옳은가** | **가이드.** 출처가 여럿이 되면 「왜 이렇게 판정됐나」가 답할 수 없는 질문이 된다 |

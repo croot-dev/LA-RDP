@@ -3,9 +3,24 @@ name = "ardp-app-orchestrator"
 version = "0.1.0"
 requires-python = ">=3.11"
 # 워크플로우 엔진 어댑터. 지워도 CLI 가 돈다.
-# httpx  — 담당 컴포넌트를 «HTTP 로» 부른다. 이것이 JobRunnerPort 를 대체한다.
-# psycopg — 봉투를 `dagster` DB 에 둔다. 오브젝트 스토리지는 알지 않는다.
-dependencies = ["ardp-core", "dagster", "httpx", "psycopg[binary,pool]", "pydantic-settings"]
+# httpx    — 담당 컴포넌트에 `POST /execute` 를 «HTTP 로» 낸다.
+# psycopg  — 우리가 소유한 다섯 테이블. 오브젝트 스토리지는 알지 않는다.
+# fastapi  — **콜백을 받는 문**(:3071). 컨테이너가 끝을 알리는 자리다 (ADR 0015 §5).
+#            엔진과 «다른 프로세스»라 dagster 를 모른다.
+dependencies = [
+    "ardp-core",
+    "dagster",
+    "fastapi",
+    "httpx",
+    "psycopg[binary,pool]",
+    "pydantic-settings",
+    "uvicorn",
+]
+
+[project.scripts]
+# 실제로 프로세스로 «뜨는 것»에만 준다 (CLAUDE.md 1장).
+# 배선(dagster)은 `dagster dev -m …definitions` 로 뜨므로 여기 없다.
+ardp-app-orchestrator-callback = "ardp.app.orchestrator.__main__:serve"
 
 [tool.uv.sources]
 ardp-core = { workspace = true }
@@ -19,3 +34,6 @@ packages = ["src/ardp"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "src/ardp/app/orchestrator/workspace.yaml" = "ardp/app/orchestrator/workspace.yaml"
+# DDL 은 이미지에 «같이» 실린다 — 컴포넌트를 교체하면 스키마 변경도 같이 와야
+# 한다 (ADR 0011). 배포 전에 이 이미지로 `migrate` 를 돌린다.
+"src/ardp/app/orchestrator/schema" = "ardp/app/orchestrator/schema"

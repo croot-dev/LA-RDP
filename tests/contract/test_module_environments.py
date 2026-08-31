@@ -21,6 +21,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.architecture.test_01_boundary import VENDORED
+
 REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "backend"
 
@@ -47,7 +49,13 @@ print(f"ok {package.__name__}")
 
 
 def module_dirs() -> list[Path]:
-    return sorted(p for p in BACKEND.glob("ardp-*") if (p / "pyproject.toml").is_file())
+    #: 벤더링된 것은 뺀다 — 워크스페이스 밖이고 패키지 이름이 `ardp.*` 가 아니라
+    #: 아래 `import_name()` 의 규칙이 애초에 안 맞는다 (test_01 의 VENDORED).
+    return sorted(
+        p
+        for p in BACKEND.glob("ardp-*")
+        if (p / "pyproject.toml").is_file() and p.name not in VENDORED
+    )
 
 
 def import_name(module_dir: Path) -> str:
@@ -90,7 +98,15 @@ def test_the_workspace_keeps_a_single_lockfile() -> None:
     모듈마다 다른 버전으로 고정된다. 그 어긋남은 두 모듈이 같은 객체를 주고받을 때
     («직렬화는 됐는데 필드가 없다») 드러난다. 버전 고정은 루트 한 곳이다.
     """
-    strays = [str(p.relative_to(REPO)) for p in BACKEND.glob("ardp-*/uv.lock")]
+    #: 벤더링된 컴포넌트는 «워크스페이스 밖»이라 루트 락이 그 버전을 고정할 수
+    #: 없다. 자기 락파일이 그 자리를 대신하는 것이 의도이고, 그것이 없으면
+    #: onnxruntime · opencv 같은 무거운 네이티브 의존성이 루트 환경으로 샌다.
+    #: **의도적이라는 사실을 여기 적어 둔다** — 안 적으면 다음 사람이 사고로 읽는다.
+    strays = [
+        str(p.relative_to(REPO))
+        for p in BACKEND.glob("ardp-*/uv.lock")
+        if p.parent.name not in VENDORED
+    ]
     assert not strays, "모듈에 락파일이 생겼다 — 버전 고정은 루트 uv.lock 하나다:\n" + "\n".join(
         strays
     )

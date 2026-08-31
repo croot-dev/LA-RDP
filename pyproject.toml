@@ -107,6 +107,22 @@ ardp-app-orchestrator = { workspace = true }
 line-length = 100
 target-version = "py311"
 
+# **남의 코드를 우리 규칙으로 검사하지 않는다** (`tests/architecture/test_01_boundary.py`
+# 의 `VENDORED` 와 같은 결정이다). `backend/ardp-extractor` 의 파이프라인 본체는
+# 받은 것이고 한 줄도 고치지 않는다 — 여기서 검사하면 우리가 고칠 수 없는 지적이
+# 166건 나오고, 그 순간 `make lint` 는 아무도 안 보는 검사가 된다.
+#
+# **`src/pipeline/service/` 는 «빠지지 않는다»** — 그것은 우리가 얹은 어댑터다.
+# 벤더가 새 하위 폴더를 더하면 여기 한 줄을 더한다. 그 한 줄이 「이것도 남의
+# 코드다」라는 «결정»이고, 자동으로 빠지면 우리 코드가 조용히 섞여 든다.
+extend-exclude = [
+    "backend/ardp-extractor/src/pipeline/*.py",
+    "backend/ardp-extractor/src/pipeline/ocr",
+    "backend/ardp-extractor/src/pipeline/docs",
+    "backend/ardp-extractor/src/pipeline/convert",
+    "backend/ardp-extractor/tests",
+]
+
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 

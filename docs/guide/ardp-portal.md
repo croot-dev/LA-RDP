@@ -168,7 +168,7 @@ BFF 를 남기면 인증 · 에러 형식 · 관측이 `ardp-app-api` 와 BFF �
 
 ## 7. 작업지시서 — `ARDP-CN-001-001` (Connection 등록)
 
-> **근거** — [`docs/ARDP_화면설계서_20260821.pptx`](../ARDP_화면설계서_20260821.pptx) 슬라이드 6·7.
+> **근거** — [`docs/ARDP_화면설계서_20260824.pptx`](../ARDP_화면설계서_20260824.pptx) 슬라이드 6·7.
 > 계획은 [`plan.md`](../components/ardp-portal/plan.md), 결과는
 > [`result.md`](../components/ardp-portal/result.md).
 

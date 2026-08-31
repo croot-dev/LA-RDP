@@ -4,7 +4,7 @@
 실제로 무엇이 됐는가」에 답하는 자리다.
 
 ```
-docs/ARDP_화면설계서_20260821.pptx   화면 ID 별 기획          (기획)
+docs/ARDP_화면설계서_20260824.pptx   화면 ID 별 기획          (기획)
       │
       ▼
 contracts/interface.md               FRONT ↔ BACKEND 계약     (정본)
@@ -115,7 +115,7 @@ ARDP-CN-001-001 - CONN - 01
 | `ardp-app-api` (:8000) | 우리 | 아직 없다 | [✅](ardp-app-api/plan.md) | [✅](ardp-app-api/result.md) |
 | **`portal`** (:3000) · 프론트 | 우리 | 아직 없다 | [✅](ardp-portal/plan.md) | [✅](ardp-portal/result.md) |
 | `ardp-extractor` (:8101) | **외주** | 아직 없다 | 아직 없다 | [어긋남만](ardp-extractor/result.md) |
-| `ardp-domainAgent` (:8102) | **외주** | 아직 없다 | 아직 없다 | [어긋남만](ardp-domainAgent/result.md) |
+| `ardp-domain-agent` (:8102) | **외주** | 아직 없다 | 아직 없다 | [어긋남만](ardp-domain-agent/result.md) |
 | `ardp-governance` (:8103) | 우리 | 아직 없다 | 아직 없다 | [어긋남만](ardp-governance/result.md) |
 | `ardp-packager` (:8104) | 우리 | 아직 없다 | 아직 없다 | [어긋남만](ardp-packager/result.md) |
 | `ardp-app-orchestrator` (:3070) | 우리 | 아직 없다 | 아직 없다 | [어긋남만](ardp-app-orchestrator/result.md) |

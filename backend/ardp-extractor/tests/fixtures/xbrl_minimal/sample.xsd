@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+            xmlns:link="http://www.xbrl.org/2003/linkbase"
+            xmlns:ifrs-full="http://xbrl.ifrs.org/taxonomy/2021-03-24/ifrs-full"
+            targetNamespace="http://dart.fss.or.kr/taxonomy/2024-06-30/ifrs/sample">
+  <xsd:annotation>
+    <xsd:appinfo>
+      <link:roleType roleURI="http://dart.fss.or.kr/role/2024-06-30/ifrs/role-D210000"
+                     id="role-D210000">
+        <link:definition>[D210000] 재무상태표, 유동/비유동법 - 연결 | Statement of financial position - Consolidated</link:definition>
+        <link:usedOn>link:presentationLink</link:usedOn>
+      </link:roleType>
+    </xsd:appinfo>
+  </xsd:annotation>
+</xsd:schema>

@@ -171,5 +171,3 @@ def test_every_declared_route_exists(client) -> None:
         f"{PREFIX}/spec-files/exclude",
     ):
         assert declared in paths, f"정의서의 URI 가 열려 있지 않다: {declared}"
-
-

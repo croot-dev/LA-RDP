@@ -63,7 +63,7 @@ infra-reset: ## 볼륨까지 지운다 — 콜드스타트 측정용
 	$(COMPOSE) down -v
 
 # ── 검사 — 커밋 전에 이것부터 ────────────────────────────────────
-check: lint test-architecture test-unit test-contract test-e2e codegen-check  ## 구조·계약 전체 검사
+check: lint test-architecture test-unit test-orchestrator test-contract test-e2e codegen-check  ## 구조·계약 전체 검사
 
 test-architecture:  ## 규칙 1~9 (경계 · .env 단일 소스 · ardp-app-api · 프론트)
 	uv run pytest tests/architecture -q
@@ -77,7 +77,9 @@ test-contract:  ## 포트 구현이 «실제» 인프라에서 약속을 지키�
 test-e2e:  ## 수직 슬라이스 — 원천에서 DataPack 까지
 	uv run pytest tests/e2e -q
 
-test-orchestrator:  ## 자산이 «요청만» 하는지 (워크플로우 엔진 없이)
+# check 에 «들어 있다». 여기 있는 것은 Job 이 안 닫히는 경로·무한 재시도처럼
+# 조용한 결함을 막는 테스트다 — check 밖에 두면 커밋 전 검사가 그것을 안 본다.
+test-orchestrator:  ## 실패 분류 · Job 종료 경로 (워크플로우 엔진 없이)
 	uv run pytest backend/ardp-app-orchestrator/tests -q
 
 lint:

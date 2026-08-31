@@ -86,15 +86,28 @@ def test_the_transition_logic_is_not_empty() -> None:
     위 검사는 `stages/` 가 통째로 비어도 초록이다. 그래서 「무엇이 엔진 없이
     도는가」를 여기서 같이 못 박는다.
     """
+    from ardp.app.orchestrator.stages.external import open_next, run_submit, run_sweep
     from ardp.app.orchestrator.stages.runner import run_stage
-    from ardp.app.orchestrator.stages.table import STAGES, conveyor
+    from ardp.app.orchestrator.stages.table import PIPELINE, next_stage
 
+    #: 엔진 없이 부를 수 있어야 하는 셋 — 보내기 · 잇기 · 만료 회수.
     assert callable(run_stage)
-    assert STAGES, "전이표가 비었다"
-    chain = conveyor()
-    assert chain, "전이 사슬이 비었다"
-    for before, after in zip(chain, chain[1:], strict=False):
-        assert before.produces is after.consumes, (
-            f"사슬이 끊겼다: {before.name} 이 {before.produces.value} 를 내는데 "
-            f"{after.name} 은 {after.consumes.value} 를 기다린다"
+    assert callable(run_submit) and callable(open_next) and callable(run_sweep)
+
+    assert PIPELINE, "파이프라인 표가 비었다"
+
+    #: **사슬이 이어진다.** 마지막을 뺀 모든 단계에 다음이 있어야 한다 —
+    #: 중간이 끊기면 그 지점의 대상은 조용히 멈춘다.
+    #: 단계 신원은 `(component_nm, module_nm)` 짝이다.
+    for stage in PIPELINE[:-1]:
+        assert next_stage(stage.component_nm, stage.module_nm) is not None, (
+            f"사슬이 끊겼다: {stage.component_nm}/{stage.module_nm} 다음이 없다"
         )
+    last = PIPELINE[-1]
+    assert next_stage(last.component_nm, last.module_nm) is None, (
+        "마지막 단계에 다음이 있다 — 파이프라인의 끝은 목적지 전송이다"
+    )
+
+    #: **담당이 없는 단계를 감추지 않는다.**
+    #: 빈 값은 「아직 없다」이고, 그것은 「깨졌다」와 다른 사건이다.
+    assert all(s.component_nm and s.module_nm for s in PIPELINE), "담당이나 모듈이 빈 단계가 있다"
