@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { Plus, Search, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -27,16 +28,11 @@ import {
 } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAlert, useConfirm } from "@/hooks/use-confirm";
-import {
-  deleteConnection,
-  listConnections,
-  listConnectionTypes,
-  type ConnectionRow,
-  type ConnectionTypeInfo,
-} from "@/lib/api/connections";
+import { deleteConnection, listConnections, type ConnectionRow } from "@/lib/api/connections";
 import { connectionUriOf } from "@/lib/connection-uri";
 import { formatWhen } from "@/lib/format";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
+import { connectionTypesQueryOptions } from "@/lib/queries/connection-types";
 import { cn } from "@/lib/utils";
 
 import { ConnectionSheet } from "./connection-sheet";
@@ -53,7 +49,7 @@ export function ConnectionTable() {
   const [keyword, setKeyword] = useState("");
   const [type, setType] = useState<string>(ALL_TYPES);
   const [rows, setRows] = useState<ConnectionRow[]>([]);
-  const [types, setTypes] = useState<ConnectionTypeInfo[]>([]);
+  const { data: types = [] } = useQuery(connectionTypesQueryOptions);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<ConnectionRow | null>(null);
@@ -87,10 +83,6 @@ export function ConnectionTable() {
       clearTimeout(timer);
     };
   }, [keyword, type, page, pageSize, reload]);
-
-  useEffect(() => {
-    void listConnectionTypes().then(setTypes);
-  }, []);
 
   async function remove(row: ConnectionRow) {
     const answered = await confirm({

@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, LoaderCircle, XCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -7,13 +8,12 @@ import { DetailPageContainer } from "@/components/ardp/detail-page-container";
 import { Button } from "@/components/ui/button";
 import {
   createConnection,
-  listConnectionTypes,
   testConnection,
   testSavedConnection,
   updateConnection,
   type ConnectionRow,
-  type ConnectionTypeInfo,
 } from "@/lib/api/connections";
+import { connectionTypesQueryOptions } from "@/lib/queries/connection-types";
 
 import { ConnectionFields } from "./connection-fields";
 import {
@@ -52,7 +52,7 @@ export function ConnectionSheet({
   const [testing, setTesting] = useState(false);
   const [testState, setTestState] = useState<TestState>(null);
   const [showPassword, setShowPassword] = useState(false);
-  const [types, setTypes] = useState<ConnectionTypeInfo[]>([]);
+  const { data: types = [] } = useQuery(connectionTypesQueryOptions);
   const testGuard = useRef(createRequestGuard());
   const sessionGuard = useRef(createRequestGuard());
 
@@ -68,10 +68,6 @@ export function ConnectionSheet({
     setTesting(false);
     setBusy(false);
   }, [open, row]);
-
-  useEffect(() => {
-    void listConnectionTypes().then(setTypes);
-  }, []);
 
   function setField<K extends keyof ConnectionDraft>(key: K, value: ConnectionDraft[K]) {
     setDraft((current) => ({ ...current, [key]: value }));

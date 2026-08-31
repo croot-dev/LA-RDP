@@ -98,7 +98,7 @@ BFF 를 남기면 인증 · 에러 형식 · 관측이 `ardp-app-api` 와 BFF �
 ### ADR 0009 §3 개정 — **zod 를 쓰지 않는다**
 
 `ardp-app-api` 가 API 서버로서 응답 스키마를 관리하고 그것이
-`contracts/openapi.json` 으로 나온다. 프론트가 스키마를 한 벌 더 적을 이유가 없다.
+`docs/components/ardp-app-api/contracts/openapi.json` 으로 나온다. 프론트가 스키마를 한 벌 더 적을 이유가 없다.
 
 **스키마가 두 곳이면 `ardp-app-api` 가 필드를 늘릴 때마다 프론트도 고쳐야 하고,
 안 고치면 프론트가 조용히 필드를 떨어뜨린다** — 화면에서만 보이는 버그다.

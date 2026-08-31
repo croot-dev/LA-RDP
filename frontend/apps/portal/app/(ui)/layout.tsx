@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { ConfirmProvider } from "@/components/ardp/confirm-dialog";
+import { QueryProvider } from "@/components/ardp/query-provider";
 
 import "./globals.css";
 
@@ -11,7 +12,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="ko">
       <body>
-        <ConfirmProvider>{children}</ConfirmProvider>
+        <QueryProvider>
+          <ConfirmProvider>{children}</ConfirmProvider>
+        </QueryProvider>
       </body>
     </html>
   );
