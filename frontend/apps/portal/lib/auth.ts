@@ -4,10 +4,13 @@
 
 const STORAGE_KEY = "ardp.session";
 
-const DEMO_CREDENTIAL = { userId: "admin", password: "Ardp1!@" } as const;
+const DEMO_CREDENTIAL = { userId: "ardp", password: "ArdpAdmin1@" } as const;
+
+const DEMO_ROLE = "Operator";
 
 export type Session = {
   userId: string;
+  role: string;
   signedInAt: string;
 };
 
@@ -32,7 +35,9 @@ export function readSession(): Session | null {
 
   try {
     const parsed: unknown = JSON.parse(raw);
-    return isSession(parsed) ? parsed : null;
+    if (!isSession(parsed)) return null;
+    // role 이 없던 시절에 저장된 세션도 로그아웃시키지 않는다.
+    return { ...parsed, role: parsed.role || DEMO_ROLE };
   } catch {
     // 손으로 고쳐졌거나 옛 형식이다. 없는 것으로 본다.
     return null;
@@ -40,7 +45,7 @@ export function readSession(): Session | null {
 }
 
 export function writeSession(userId: string): Session {
-  const session: Session = { userId, signedInAt: new Date().toISOString() };
+  const session: Session = { userId, role: DEMO_ROLE, signedInAt: new Date().toISOString() };
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
   return session;
 }

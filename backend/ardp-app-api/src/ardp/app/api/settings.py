@@ -1,7 +1,7 @@
 """`ardp-app-api` 가 «직접» 읽는 설정. 소스는 루트 `.env` 하나다 (ADR 0004).
 
-중계 대상의 주소는 `gateway.GatewaySettings`, 관측은 `observability.ObservabilitySettings`
-가 갖는다. 여기 있는 것은 **`ardp-app-api` 자신에 대한 값** —
+중계 대상의 주소는 `gateway.router.GatewaySettings`, 관측은
+`observability.ObservabilitySettings`가 갖는다. 여기 있는 것은 **`ardp-app-api` 자신에 대한 값** —
 누가 그것을 부를 수 있는가다.
 
 `main` 이 아니라 이 파일에 두는 이유: `main` 에는 응답 모델(`Health`)이 산다.

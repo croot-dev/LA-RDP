@@ -81,10 +81,10 @@
 
 **순서가 중요하다.** 반대로 하면 검증이 «없는» 구간이 생긴다.
 
-1. 중계할 경로를 **표로** 선언한다 (`<컴포넌트>_ROUTES`).
+1. `.env`에 컴포넌트 URL과 Prefix를 선언한다.
 2. 주소 설정을 `GatewaySettings` 에 더한다 — `.env.example` 도 같이.
 3. **응답 모델을 선언한다.** `model_config = ConfigDict(extra="allow")` 를 **먼저** 확인한다.
-4. `make codegen` — `contracts/openapi.json` → `@ardp/api-client`.
+4. `make codegen` — `docs/components/ardp-app-api/contracts/openapi.json` → `@ardp/api-client`.
 5. **그다음에** 프론트의 zod 를 지운다. 반대로 하면 아무도 검증하지 않는 구간이 생긴다.
 6. e2e — 본문 그대로, 경로 파라미터 생존, 4xx 그대로, 안 뜨면 502, 모르는 필드 통과.
 7. `make check`.
@@ -127,7 +127,7 @@
 |---|---|---|---|
 | `ARDP-CN-001-001-API-01` | `CN-IF-001` · `CN-IF-002` · `CN-IF-003` · `CN-IF-004` | 중계 표(`CONNECTOR_ROUTES`)에 네 줄 추가 — `GET /connections` · `GET /connections/{id}` · `POST /connections` · `POST /connections/test` | `/api/v1/data-connector/*` 아래로 열린다. **손으로 라우트를 네 번 적지 않는다** |
 | `ARDP-CN-001-001-API-02` | `CN-IF-001` · `CN-IF-002` · `CN-IF-003` · `CN-IF-004` | 네 경로의 **응답 모델 선언** (`extra="allow"`) | 선언 안 한 필드는 통과, 선언한 필드가 깨지면 **502** |
-| `ARDP-CN-001-001-API-03` | IF 없음 | `make codegen` → `contracts/openapi.json` → `@ardp/api-client` | 프론트가 타입을 생성해 쓴다 |
+| `ARDP-CN-001-001-API-03` | IF 없음 | `make codegen` → `docs/components/ardp-app-api/contracts/openapi.json` → `@ardp/api-client` | 프론트가 타입을 생성해 쓴다 |
 
 > **IF-ID 열을 비우지 않는다.** 인터페이스가 없는 작업은 **「IF 없음」**이라고 적는다.
 > 이 열이 [`contracts/interface.md`](../../contracts/interface.md) §3 추적표와 짝을 이룬다.
@@ -144,7 +144,7 @@
 
 ### 완료 판정 (이 작업 한정)
 
-- `contracts/openapi.json` 에 네 경로가 **전부** 있다 (지금은 `/api/v1/health` 하나뿐이다).
+- `docs/components/ardp-app-api/contracts/openapi.json` 에 네 경로가 **전부** 있다 (지금은 `/api/v1/health` 하나뿐이다).
 - `make codegen-check` 가 초록.
 - connector 가 안 떠 있을 때 네 경로가 **502** 를 내고 `ardp-app-api` 자신은 안 죽는다.
 - connector 가 `409` 를 내면 화면도 `409` 를 받는다.

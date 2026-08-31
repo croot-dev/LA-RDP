@@ -87,11 +87,12 @@ lint:
 	cd frontend && pnpm lint && pnpm typecheck
 
 # ── 생성 — 손으로 두 번 적지 않는다 ─────────────────────────────
-codegen:  ## 응답 모델 → contracts/openapi.json → frontend api-client
+codegen:  ## app-api 응답 모델 → frontend API 계약 → typed client
 	uv run python tools/export_openapi.py
 	cd frontend && pnpm codegen
 codegen-check:
 	uv run python tools/export_openapi.py --check
+	cd frontend && pnpm codegen:check
 
 # ── 개발 서버 ────────────────────────────────────────────────────
 # 포트가 막혀 있으면 «멈추고 알려준다». Next 가 3001 로 슬쩍 옮겨 뜨면

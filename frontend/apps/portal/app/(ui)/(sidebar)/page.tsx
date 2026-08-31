@@ -1,20 +1,15 @@
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { typography } from "@/lib/ui-presets";
+import { Badge } from "@/components/ui/badge";
 
-export const dynamic = "force-dynamic";
+import { DashboardWidgets } from "./_components/dashboard-widgets";
 
-export default async function OverviewPage() {
+export default function DashboardPage() {
   return (
     <>
-      <h1 className={typography.pageTitle}>데이터팩 개요</h1>
-      <Card>
-        <CardHeader>
-          <CardTitle>산출물</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p>HI!s</p>
-        </CardContent>
-      </Card>
+      <div className="flex items-center justify-end gap-2 -mt-4">
+        <Badge variant="secondary">오늘</Badge>
+        <span className="text-muted-foreground text-sm">08월 28일 09:30 기준</span>
+      </div>
+      <DashboardWidgets />
     </>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import type { LucideIcon } from "lucide-react";
-import { Database, FilePlus2, Gauge, GitBranch, Package, UserRound } from "lucide-react";
+import { Database, FilePlus2, Gauge, Package } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -18,7 +18,7 @@ import {
   SidebarMenuSubItem,
   SidebarRail,
 } from "@/components/ui/sidebar";
-import { BrandLogo } from "../ardp/logo";
+import { BrandLogo } from "./logo";
 
 // href 가 없는 항목은 갈 곳이 없는 «묶음»이다 — 링크를 걸지 않고 하위만 펼친다.
 type NavItem = {

@@ -253,7 +253,7 @@ contracts/interface.md                CN-IF-003
 - 중계 경로는 **표로 선언**한다 (`CONNECTOR_ROUTES` 형태). 손으로 열두 번 적지 않는다.
 - **응답 스키마는 `ardp-app-api` 가 «선언»한다** ([ADR 0009 §3 개정](docs/adr/0009-api-as-gateway.md)).
   프론트에서 zod 를 없앴으므로 런타임에 응답 모양을 확인하는 곳이 `ardp-app-api` 밖에 없다.
-  `ardp-app-api` 의 응답 모델이 `contracts/openapi.json` 으로 나가고 프론트는 거기서 타입을 생성한다.
+  `ardp-app-api` 의 응답 모델이 `frontend/packages/api-client/openapi.json` 으로 나가고 프론트는 거기서 타입을 생성한다.
   **`ardp-app-api` 는 「검열하는 문」이 아니라 「선언하고 감시하는 문」이다** — 지나가는 것을 줄이지
   않고, 약속과 다른 것이 지나가면 소리를 낸다:
 
@@ -295,10 +295,10 @@ Drizzle · `server/gateways` 를 제거했고, 되살리지 않는다.
 - 브라우저 번들에 들어가는 설정은 `NEXT_PUBLIC_ARDP_` 접두사를 쓰고 **`.env.example` 에 적는다** (규칙 2).
 - **자격증명을 번들에 넣지 않는다.** 인증은 `ardp-app-api` 의 일이고, 화면은 세션을 표시하고
   라우팅할 뿐이다.
-- 백엔드 타입은 **손으로 쓰지 않는다.** `@ardp/api-client` 가 `contracts/openapi.json` 에서
+- 백엔드 타입은 **손으로 쓰지 않는다.** `@ardp/api-client` 가 `frontend/packages/api-client/openapi.json` 에서
   생성된다.
 - **zod 를 쓰지 않는다.** `ardp-app-api` 가 API 서버로서 응답 스키마를 관리하고 그것이
-  `contracts/openapi.json` 으로 나오므로, 프론트가 스키마를 한 벌 더 적을 이유가 없다.
+  `frontend/packages/api-client/openapi.json` 으로 나오므로, 프론트가 스키마를 한 벌 더 적을 이유가 없다.
   스키마가 두 곳이면 `ardp-app-api` 가 필드를 늘릴 때마다 프론트도 고쳐야 하고, 안 고치면
   **프론트가 조용히 필드를 떨어뜨린다.**
   → 그 대신 **`ardp-app-api` 가 뒤쪽 응답을 검증할 책임을 진다** (3장 `ardp-app-api` 중계 참고).
@@ -356,7 +356,7 @@ make doctor           # 여섯 컴포넌트가 «자기 환경에서» 서는가
 make check            # lint → architecture → unit → contract → e2e → codegen-check
 make dev              # `ardp-app-api`(:8000) + 화면(:3000)
 make ui               # Dagster UI (:3070)
-make codegen          # 응답 모델 → contracts/openapi.json → api-client
+make codegen          # app-api 응답 모델 → frontend API 계약 → api-client
 ```
 
 - `doctor` 출력의 **`[자기 환경]`** 표시를 확인한다. `[공유 환경]` 에서 나온 초록은
@@ -499,7 +499,7 @@ docs/
 | [`docs/guide/`](docs/guide/) | **개발 «전» 가이드** — 컴포넌트별로 만들기 전에 정한 것. 옛 문서는 낡아서 지웠고 새로 채운다 |
 | [`docs/components/`](docs/components/) | **컴포넌트마다 폴더 하나** —  프론트(`portal`)도 포함 |
 | [`docs/adr/`](docs/adr/) | 0003 Pipes(보류) · 0004 구조 축소 · ~~0005~~·~~0007~~(0012 로 대체) · 0006 모듈별 환경 · 0008 커넥터(§3·§4 개정) · 0009 `ardp-app-api`(§3 개정) · 0010 진입점 · **0011 무중단 교체**(§2 개정) · **0012 실행 단위**(§1 개정 · §2 는 0015 로 대체) · **0013 거버넌스**(§1·§4 개정) · **0014 connection** · **0015 컨테이너는 프로세서다** |
-| [`contracts/openapi.json`](contracts/openapi.json) | 프론트/백엔드가 공유하는 유일한 것 (생성물) |
+| [`docs/components/ardp-app-api/contracts/openapi.json`](docs/components/ardp-app-api/contracts/openapi.json) | app-api와 프론트가 공유하는 계약 (생성물) |
 | [`contracts/interface.md`](contracts/interface.md) | **인터페이스 명세** — 컴포넌트별 API. 화면설계서를 근거로 한 계약의 정본 |
 | [`docs/ARDP_화면설계서_20260824.pptx`](docs/ARDP_화면설계서_20260824.pptx) | **화면설계서** — ARDP 기획, UI/UX 설계. 화면 ID 별 FrontOffice/BackOffice 구획이 계약의 근거다 |
 

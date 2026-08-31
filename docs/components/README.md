@@ -111,6 +111,7 @@ ARDP-CN-001-001 - CONN - 01
 | 컴포넌트 | 소유 | README | plan | result |
 |---|---|---|---|---|
 | `ardp-connector` (:8100) | 우리 | [✅](ardp-connector/README.md) | [✅](ardp-connector/plan.md) | [✅](ardp-connector/result.md) |
+| `ardp-connector-v2` (:8110) | 우리 | [✅](ardp-connector-v2/README.md) | [✅](ardp-connector-v2/plan.md) | [✅](ardp-connector-v2/result.md) |
 | `ardp-app-api` (:8000) | 우리 | 아직 없다 | [✅](ardp-app-api/plan.md) | [✅](ardp-app-api/result.md) |
 | **`portal`** (:3000) · 프론트 | 우리 | 아직 없다 | [✅](ardp-portal/plan.md) | [✅](ardp-portal/result.md) |
 | `ardp-extractor` (:8101) | **외주** | 아직 없다 | 아직 없다 | [어긋남만](ardp-extractor/result.md) |
@@ -122,6 +123,11 @@ ARDP-CN-001-001 - CONN - 01
 
 **「어긋남만」** = `result.md` 는 있으나 그 안의 「작업 ID 별 결과」가 비어 있다는 뜻이다.
 작업지시서와 `plan.md` 가 아직 없어서 결과를 걸 작업 ID 자체가 없다 — 「어긋남」 절만 채워져 있다.
+
+**`ardp-connector-v2` 의 작업 ID 는 화면 ID 로 시작하지 않는다.** `contracts/interface.md` 에
+그 컴포넌트의 항목이 아직 없어서 화면 ID 와 IF-ID 를 붙일 수가 없다 — 임시로
+`CV2-0002-T05` 형태를 쓰고, 등록되면 화면 ID 를 앞에 붙인 ID 로 insert 한다
+([그 폴더의 `result.md` D-7](ardp-connector-v2/result.md)).
 
 **지금 체인이 끝까지 선 것은 세 컴포넌트다** — `ardp-connector` · `ardp-app-api` · `portal`.
 그 셋이 화면 ID **`ARDP-CN-001-001`(Connection 등록)** 하나를 브라우저에서 DB 까지

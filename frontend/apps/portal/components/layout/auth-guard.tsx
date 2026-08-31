@@ -15,7 +15,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
       return;
     }
 
-    router.replace("/auth/login");
+    router.replace("/auth/signin");
   }, [router]);
 
   if (!allowed) return null;
