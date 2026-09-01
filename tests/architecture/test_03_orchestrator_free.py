@@ -86,9 +86,9 @@ def test_the_transition_logic_is_not_empty() -> None:
     위 검사는 `stages/` 가 통째로 비어도 초록이다. 그래서 「무엇이 엔진 없이
     도는가」를 여기서 같이 못 박는다.
     """
-    from ardp.app.orchestrator.stages.external import open_next, run_submit, run_sweep
-    from ardp.app.orchestrator.stages.runner import run_stage
-    from ardp.app.orchestrator.stages.table import PIPELINE, next_stage
+    from orchestrator.stages.external import open_next, run_submit, run_sweep
+    from orchestrator.stages.runner import run_stage
+    from orchestrator.stages.table import PIPELINE, next_stage
 
     #: 엔진 없이 부를 수 있어야 하는 셋 — 보내기 · 잇기 · 만료 회수.
     assert callable(run_stage)

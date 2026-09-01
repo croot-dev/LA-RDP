@@ -8,7 +8,6 @@ requires-python = ">=3.11"
 # fastapi  — **콜백을 받는 문**(:3071). 컨테이너가 끝을 알리는 자리다 (ADR 0015 §5).
 #            엔진과 «다른 프로세스»라 dagster 를 모른다.
 dependencies = [
-    "ardp-core",
     "dagster",
     "fastapi",
     "httpx",
@@ -20,20 +19,17 @@ dependencies = [
 [project.scripts]
 # 실제로 프로세스로 «뜨는 것»에만 준다 (CLAUDE.md 1장).
 # 배선(dagster)은 `dagster dev -m …definitions` 로 뜨므로 여기 없다.
-ardp-app-orchestrator-callback = "ardp.app.orchestrator.__main__:serve"
-
-[tool.uv.sources]
-ardp-core = { workspace = true }
+ardp-app-orchestrator-callback = "orchestrator.__main__:serve"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/ardp"]
+packages = ["src/orchestrator"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"src/ardp/app/orchestrator/workspace.yaml" = "ardp/app/orchestrator/workspace.yaml"
+"src/orchestrator/workspace.yaml" = "orchestrator/workspace.yaml"
 # DDL 은 이미지에 «같이» 실린다 — 컴포넌트를 교체하면 스키마 변경도 같이 와야
 # 한다 (ADR 0011). 배포 전에 이 이미지로 `migrate` 를 돌린다.
-"src/ardp/app/orchestrator/schema" = "ardp/app/orchestrator/schema"
+"src/orchestrator/schema" = "orchestrator/schema"

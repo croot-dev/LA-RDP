@@ -43,11 +43,12 @@ from tests.architecture.test_01_boundary import python_sources
 REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "backend"
 ORCHESTRATOR = BACKEND / "ardp-app-orchestrator"
-MODULE = ORCHESTRATOR / "src" / "ardp" / "app" / "orchestrator"
+MODULE = ORCHESTRATOR / "src" / "orchestrator"
 
 #: 오케스트레이터 이미지에 들어오면 «안 되는» 것. 셋 다 ADR 0012 로 사라졌지만
 #: 이름은 남긴다 — 되살아나면 여기서 걸린다.
-FORBIDDEN_PREFIXES = ("ardp.core.pipeline", "ardp.core.contract", "ardp.core.domain")
+#: 오케스트레이터가 «남의 구현»을 끌어오는 것을 막는다. 부르는 방법은 HTTP 뿐이다.
+FORBIDDEN_PREFIXES = ("governance", "packager", "connector")
 
 #: 컴포넌트 목록의 출처는 `pyproject.toml` 이다. 예전에는 `component.yaml` 이었는데
 #: ADR 0004 로 그 파일들이 전부 사라져 **이 집합이 빈 채로 통과하고 있었다** —
@@ -56,7 +57,7 @@ COMPONENT_PACKAGES = {
     f"ardp.{p.parent.name.removeprefix('ardp-').replace('-', '.')}"
     for p in BACKEND.glob("ardp-*/pyproject.toml")
     #: core 는 공용 뼈대이므로 누구나 의존한다. 오케스트레이터 자신도 뺀다.
-    if p.parent.name not in ("ardp-core", "ardp-app-orchestrator")
+    if p.parent.name != "ardp-app-orchestrator"
 }
 
 #: 자산 하나의 본문 상한. 넘으면 로직이 새고 있다는 신호다.
@@ -218,7 +219,7 @@ def test_the_component_protocol_carries_pointers_not_payloads() -> None:
     """
     from dataclasses import fields
 
-    from ardp.app.orchestrator.adapters.protocol import CallbackResult, ExecuteRequest
+    from orchestrator.adapters.protocol import CallbackResult, ExecuteRequest
 
     #: 산출물 위치를 우리가 정해 넘긴다 — 재실행이 같은 자리에 쓰이게 하는 장치다.
     #: **타임아웃 스윕이 되돌려 다시 보내도 안전한 근거가 이것이다** (ADR 0015 §4).
@@ -261,7 +262,7 @@ def test_transitions_are_carried_by_rows_not_by_return_values() -> None:
     """
     from dataclasses import fields
 
-    from ardp.app.orchestrator.stages.table import PIPELINE, Stage
+    from orchestrator.stages.table import PIPELINE, Stage
 
     assert PIPELINE, "파이프라인 표가 비었다"
     names = {f.name for f in fields(Stage)}
@@ -296,7 +297,7 @@ def test_the_management_ids_are_four() -> None:
     """
     from dataclasses import fields
 
-    from ardp.app.orchestrator.state import Run
+    from orchestrator.state import Run
 
     run_fields = {f.name for f in fields(Run)}
     #: run 행이 «가리키는» 것은 module_id 하나 — component 는 조인 결과다.
@@ -314,7 +315,7 @@ def test_the_run_id_is_computed_not_drawn() -> None:
     두 번 써도 안전하다」가 깨진다 — 스윕이 되돌려 다시 보낼 때마다 스토리지에
     고아 산출물이 하나씩 쌓인다.
     """
-    from ardp.app.orchestrator import identity
+    from orchestrator import identity
 
     #: 재료 셋 — job_id · module_id · input_uri. 전부 run 을 만들기 «전»에 정해져 있다.
     first = identity.run_id(1, 2, "nas://a/x.pdf")
@@ -338,7 +339,7 @@ def test_the_component_id_is_a_component_name() -> None:
     **kebab-case 로 통일** (`OR-202`) — 표기가 갈리면 같은 컴포넌트의 산출물이
     두 자리에 쌓인다.
     """
-    from ardp.app.orchestrator.stages.table import COMPONENT_NAMES, PIPELINE
+    from orchestrator.stages.table import COMPONENT_NAMES, PIPELINE
 
     assert PIPELINE, "파이프라인 표가 비었다 — 빈 집합 위에서 통과하는 검사다"
     assert COMPONENT_NAMES, "component_nm 목록이 비었다"
@@ -357,7 +358,7 @@ def test_the_pipeline_stage_is_a_pair() -> None:
     `component_id` 하나로 단계를 찾으면 그 둘이 섞이고, 섞이면 수집 대기열이
     전송 대기열을 집어간다.
     """
-    from ardp.app.orchestrator.stages.table import PIPELINE, next_stage, stage_of
+    from orchestrator.stages.table import PIPELINE, next_stage, stage_of
 
     keys = [(s.component_nm, s.module_nm) for s in PIPELINE]
     assert len(keys) == len(set(keys)), f"짝이 겹친다 — 신원이 안 갈린다: {keys}"

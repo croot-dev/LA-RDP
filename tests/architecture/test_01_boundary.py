@@ -1,15 +1,29 @@
-"""규칙 1 — ardp-core 는 인프라를 모른다.
+"""컴포넌트 목록 — 다른 구조 검사들이 «무엇을 검사할지»를 여기서 얻는다.
 
-의존 방향:  app → core → ports ← 구현 모듈   (`.env` 를 읽는 곳이 연결)
+── 규칙 1 은 `ardp-core` 와 함께 끝났다 ────────────────────────────
+전에 이 파일은 「`ardp-core` 는 인프라를 모른다」를 집행했다. 그 컴포넌트가
+지워졌으므로(2026-09-01) 그 검사는 **빈 폴더를 훑고 초록**이 됐다 — 이 리포가
+경계하는 「빈 집합 위에서 통과하는 검사」 그 자체다. 그래서 지웠다.
+
+그 규칙이 지키던 것은 없어지지 않았다. **자리가 옮겨졌을 뿐이다** — core 가
+없으니 「공용 계층이 인프라를 물면 여섯이 같이 물린다」는 사고가 애초에
+성립하지 않고, 각 컴포넌트가 무엇을 물든 그것은 자기 `pyproject.toml` 에
+적히고 자기 이미지에만 실린다 (CLAUDE.md 0장 · ADR 0011).
+
+── 이 파일이 지금 하는 일 ──────────────────────────────────────────
+`VENDORED` · `python_sources` · `MODULES` · `package_name` 을 다른 검사들이
+가져다 쓴다. 목록의 출처가 한 곳이어야 「어떤 검사는 새 컴포넌트를 보고
+어떤 검사는 못 본다」가 안 생긴다.
 """
 
 from __future__ import annotations
 
 import ast
+import tomllib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-CORE = REPO / "backend" / "ardp-core"
+BACKEND = REPO / "backend"
 
 #: 스캔에서 빼는 디렉터리. **남의 코드를 우리 규칙으로 검사하지 않는다.**
 #:
@@ -41,30 +55,8 @@ def python_sources(root: Path):
             yield path
 
 
-FORBIDDEN = {
-    "fastapi",
-    "starlette",
-    "uvicorn",
-    "psycopg",
-    "sqlalchemy",
-    "asyncpg",
-    "pgvector",
-    "pymilvus",
-    "qdrant_client",
-    "boto3",
-    "botocore",
-    "minio",
-    "seaweedfs",
-    "kubernetes",
-    "dagster",
-    "dagster_graphql",
-    "onnxruntime",
-    "tokenizers",
-    "yaml",
-}
-
-
 def top_level_imports(path: Path) -> set[str]:
+    """그 파일이 «무엇을» import 하는지 — 최상위 이름만. 다른 검사들이 쓴다."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
     names: set[str] = set()
     for node in ast.walk(tree):
@@ -75,10 +67,84 @@ def top_level_imports(path: Path) -> set[str]:
     return names
 
 
-def test_core_does_not_import_infrastructure() -> None:
-    offenders = [
-        f"{p.relative_to(REPO)} → {sorted(top_level_imports(p) & FORBIDDEN)}"
-        for p in python_sources(CORE)
-        if top_level_imports(p) & FORBIDDEN
-    ]
-    assert not offenders, "ardp-core 가 인프라를 직접 import 한다:\n" + "\n".join(offenders)
+#: **워크스페이스 «안»의 모듈** — 루트가 버전을 고정하고 락을 한 벌로 유지하는 대상.
+#:
+#: 목록을 여기서 «다시» 적지 않고 루트 `pyproject.toml` 의 `members` 를 읽는다.
+#: uv 가 보는 것과 검사가 보는 것이 같은 선언이어야 어긋날 수가 없다 — 두 벌이면
+#: 새 컴포넌트를 워크스페이스에 넣고 검사에 안 넣는 일이 조용히 생긴다.
+#:
+#: 밖에 있는 것(`ardp-connector-v2` · `ardp-extractor`)은 **자기 락파일과 자기
+#: `tests/` 를 갖는다.** 그것이 「독립 빌드」의 뜻이고, 루트 규칙으로 그쪽을
+#: 검사하면 「루트가 버전을 고정한다」가 성립하지 않는 것을 위반으로 읽게 된다.
+WORKSPACE_MEMBERS = {
+    Path(member).name
+    for member in tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["tool"][
+        "uv"
+    ]["workspace"]["members"]
+}
+
+#: 모듈의 «단일 진실»은 pyproject.toml 이다. 그것이 없으면 배포 단위가 아니다.
+MODULES = {
+    p.parent.name: p.parent
+    for p in BACKEND.glob("ardp-*/pyproject.toml")
+    if p.parent.name in WORKSPACE_MEMBERS and p.parent.name not in VENDORED
+}
+
+
+def package_name(module_dir: Path) -> str:
+    """배포 이름 → import 이름. **공식이 아니라 그 컴포넌트가 «선언한» 값이다.**
+
+    전에는 `ardp-app-api` → `ardp.app.api` 처럼 이름을 계산했다. `ardp-core` 가
+    사라지면서 공유 네임스페이스(`ardp.`)도 같이 사라졌고, 이제 컴포넌트는
+    자기 패키지 이름을 자기가 정한다 — `connector-v2` 는 `connector`,
+    `extractor` 는 `pipeline` 이다.
+
+    **계산하면 곧 거짓이 된다.** 그래서 pyproject 의 `packages` 를 읽는다 —
+    빌드가 쓰는 값과 검사가 보는 값이 같아야 어긋날 수가 없다.
+    """
+    data = tomllib.loads((module_dir / "pyproject.toml").read_text(encoding="utf-8"))
+    packages = (
+        data.get("tool", {})
+        .get("hatch", {})
+        .get("build", {})
+        .get("targets", {})
+        .get("wheel", {})
+        .get("packages", [])
+    )
+    if not packages:
+        raise AssertionError(
+            f"{module_dir.name}/pyproject.toml 에 "
+            "[tool.hatch.build.targets.wheel] packages 가 없다 — "
+            "import 이름을 알 방법이 없다"
+        )
+    return Path(packages[0]).name
+
+
+def package_dir(module_dir: Path) -> Path:
+    """그 컴포넌트의 패키지가 «실제로 놓인 자리».
+
+    `packages = ["src/orchestrator"]` 면 `…/src/orchestrator`,
+    `packages = ["src"]` 면 `…/src` — 자리를 계산하지 않고 선언을 그대로 쓴다.
+    """
+    data = tomllib.loads((module_dir / "pyproject.toml").read_text(encoding="utf-8"))
+    packages = data["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]
+    return module_dir / packages[0]
+
+
+def test_the_module_inventory_is_not_empty() -> None:
+    """**빈 목록 위에서 통과하는 검사는 통과가 아니다.**
+
+    이 목록이 비면 이 폴더의 검사 대부분이 «아무것도 안 보고» 초록이 된다.
+    이 리포에서 실제로 두 번 있었던 사고라 여기에 그물을 둔다.
+    """
+    assert len(MODULES) >= 2, f"컴포넌트를 찾지 못했다 — 목록의 출처를 확인한다: {sorted(MODULES)}"
+
+
+def test_every_module_declares_its_package_name() -> None:
+    """`package_name()` 이 모든 컴포넌트에서 답을 낸다 — 하나라도 못 내면 다른 검사가 눈이 먼다."""
+    named = {name: package_name(path) for name, path in MODULES.items()}
+    assert all(named.values()), f"import 이름을 못 읽은 컴포넌트가 있다: {named}"
+    duplicated = [p for p in named.values() if list(named.values()).count(p) > 1]
+    assert not duplicated, (
+        f"두 컴포넌트가 같은 최상위 패키지 이름을 쓴다 — 루트 venv 에서 서로를 덮어쓴다:\n  {named}"
+    )

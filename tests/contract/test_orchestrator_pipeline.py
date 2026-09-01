@@ -33,13 +33,13 @@ FAKE = REPO / "tools" / "fake_processor.py"
 
 psycopg = pytest.importorskip("psycopg", reason="psycopg 가 없다 — make install")
 
-from ardp.app.orchestrator import identity, uri  # noqa: E402
-from ardp.app.orchestrator.adapters.transitions import Transitions, connect  # noqa: E402
-from ardp.app.orchestrator.api import create_app  # noqa: E402
-from ardp.app.orchestrator.settings import OrchestratorSettings  # noqa: E402
-from ardp.app.orchestrator.stages import external  # noqa: E402
-from ardp.app.orchestrator.stages.table import PIPELINE, first_stage  # noqa: E402
-from ardp.app.orchestrator.state import JobStatus, RunStatus  # noqa: E402
+from orchestrator import identity, uri  # noqa: E402
+from orchestrator.adapters.transitions import Transitions, connect  # noqa: E402
+from orchestrator.api import create_app  # noqa: E402
+from orchestrator.settings import OrchestratorSettings  # noqa: E402
+from orchestrator.stages import external  # noqa: E402
+from orchestrator.stages.table import PIPELINE, first_stage  # noqa: E402
+from orchestrator.state import JobStatus, RunStatus  # noqa: E402
 
 SECRET = "contract-secret"
 FILER = "http://seaweedfs-unused:8888/buckets"
@@ -78,7 +78,7 @@ def dsn() -> str:
         pytest.skip(f"Postgres 에 닿지 못했다 ({type(exc).__name__}) — make infra-up")
 
     if "run" not in have:
-        pytest.skip("ardp.run 이 없다 — python -m ardp.app.orchestrator migrate")
+        pytest.skip("ardp.run 이 없다 — python -m orchestrator migrate")
     return settings.pg_dsn
 
 
@@ -244,9 +244,7 @@ def job(settings: OrchestratorSettings):
 
 def _dispatch(settings: OrchestratorSettings, monkeypatch, component_nm: str, module_nm: str):
     """`run_submit` 은 설정을 스스로 읽으므로 이 픽스처 값으로 바꿔 끼운다."""
-    monkeypatch.setattr(
-        "ardp.app.orchestrator.stages.external.OrchestratorSettings", lambda: settings
-    )
+    monkeypatch.setattr("orchestrator.stages.external.OrchestratorSettings", lambda: settings)
     return external.run_submit(component_nm, module_nm, run_ref=f"contract-{uuid.uuid4().hex[:6]}")
 
 
@@ -299,12 +297,14 @@ def test_the_pipeline_runs_end_to_end(settings, listening, job, monkeypatch) -> 
         _dispatch(settings, monkeypatch, stage.component_nm, stage.module_nm)
         key = (stage.component_nm, stage.module_nm)
         done = _wait_until(
-            lambda k=key: sum(
-                1
-                for r in _runs(settings, job)
-                if (r.component_nm, r.module_nm) == k and r.status is RunStatus.COMPLETED
+            lambda k=key: (
+                sum(
+                    1
+                    for r in _runs(settings, job)
+                    if (r.component_nm, r.module_nm) == k and r.status is RunStatus.COMPLETED
+                )
+                == expected[k]
             )
-            == expected[k]
         )
         assert done, f"{key} 가 {expected[key]}건 완료되지 않았다: {_summary(settings, job)}"
 
@@ -378,12 +378,14 @@ def test_simultaneous_sibling_callbacks_still_open_the_barrier(
     """
     _dispatch(settings, monkeypatch, "ardp-connector", "main")
     assert _wait_until(
-        lambda: sum(
-            1
-            for r in _runs(settings, job)
-            if r.component_nm == "ardp-extractor" and r.status is RunStatus.REQUESTED
+        lambda: (
+            sum(
+                1
+                for r in _runs(settings, job)
+                if r.component_nm == "ardp-extractor" and r.status is RunStatus.REQUESTED
+            )
+            == 3
         )
-        == 3
     ), f"추출 3건이 안 생겼다: {_summary(settings, job)}"
 
     #: 3건을 «한 번에» 보낸다 — 가짜가 delay 0 이라 콜백이 몰려서 돌아온다.
@@ -614,10 +616,12 @@ def test_the_attempt_history_is_rows(settings, listening, job, monkeypatch) -> N
             _dispatch(failing, monkeypatch, "ardp-connector", "main")
             #: 실패 콜백이 «다른 스레드»로 온다 — 시도 행이 닫힐 때까지 기다린다.
             assert _wait_until(
-                lambda: not any(
-                    r.status is RunStatus.RUNNING
-                    for r in _runs(settings, job)
-                    if r.component_nm == "ardp-connector"
+                lambda: (
+                    not any(
+                        r.status is RunStatus.RUNNING
+                        for r in _runs(settings, job)
+                        if r.component_nm == "ardp-connector"
+                    )
                 )
             ), f"실패 콜백이 안 왔다: {_summary(settings, job)}"
     finally:

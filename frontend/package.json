@@ -15,7 +15,7 @@
     "format:check": "pnpm --filter portal format:check",
     "test": "pnpm --filter portal test",
     "typecheck": "pnpm -r typecheck",
-    "codegen": "openapi-typescript ../docs/components/ardp-app-api/contracts/openapi.json -o packages/api-client/schema.d.ts"
+    "codegen": "openapi-typescript ../contracts/openapi.json -o packages/api-client/schema.d.ts"
   },
   "devDependencies": {
     "dotenv-cli": "^11.0.0",

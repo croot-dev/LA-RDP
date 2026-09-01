@@ -5,14 +5,17 @@ requires-python = ">=3.11"
 
 # 이 모듈이 «직접» 쓰는 것만 적는다. 버전은 부모가 관리한다 (dependencyManagement).
 # 구현 조합 extra 와 entry point 조립은 ADR 0004 로 사라졌다 — 설정은 `.env` 하나다.
-dependencies = ["ardp-core"]
-
-[tool.uv.sources]
-ardp-core = { workspace = true }
+#
+# psycopg          — 우리가 소유한 열 테이블(표준용어 · 기준 · 제안). `migrate`·`seed` 가 쓴다
+# pydantic-settings — 루트 `.env` 를 읽는 유일한 길 (규칙 2)
+#
+# fastapi·uvicorn 은 아직 없다 — 이 컴포넌트는 **서비스로 승격되기 전**이다
+# (`docs/components/ardp-governance/result.md` G-1).
+dependencies = ["psycopg[binary]", "pydantic-settings"]
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/ardp"]
+packages = ["src/governance"]

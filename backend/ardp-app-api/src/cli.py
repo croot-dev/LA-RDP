@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import httpx
-from ardp.core.cli import line, run
 
+from .console import line, run
 from .gateway.config import GatewaySettings, configured_components
 from .main import API_PREFIX, create_app
 from .observability import ObservabilitySettings

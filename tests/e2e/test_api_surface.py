@@ -15,7 +15,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+from pathlib import Path
 
 import httpx
 import pytest
@@ -27,60 +29,82 @@ os.environ.setdefault("ARDP_ORCHESTRATOR_PREFIX", "/jobs/definitions")
 
 pytest.importorskip("fastapi")
 
-from ardp.app.api.gateway.router import GatewaySettings, configured_routes  # noqa: E402
-from ardp.app.api.main import API_PREFIX, create_app  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from src.gateway.config import GatewaySettings, configured_components  # noqa: E402
+from src.main import API_PREFIX, create_app  # noqa: E402
+
+REPO = Path(__file__).resolve().parents[2]
 
 
 def routes():
-    """중계 표 — `(접두사, 컴포넌트 주소, 태그)`. 주소는 `.env` 가 정한다."""
-    return configured_routes(GatewaySettings())
+    """중계 표 — `(접두사, 컴포넌트 주소, 이름)`. 주소는 `.env` 가 정한다."""
+    return tuple(
+        (component.gateway_prefix, component.base_url, component.name)
+        for component in configured_components(GatewaySettings())
+    )
 
 
 @pytest.fixture
-def api():
-    return TestClient(create_app(), raise_server_exceptions=False)
+def app():
+    return create_app()
 
 
 @pytest.fixture
-def component(monkeypatch):
+def api(app):
+    """**컨텍스트로 들어간다** — `app.state.http_client` 는 lifespan 에서 생긴다.
+
+    안 들어가면 중계 핸들러가 없는 속성을 읽어 전부 500 이 된다. 그러면 「뒤가
+    죽었다」와 「테스트가 앱을 안 띄웠다」가 같은 코드로 보인다.
+    """
+    with TestClient(app, raise_server_exceptions=False) as client:
+        yield client
+
+
+@pytest.fixture
+def component(app):
     """컴포넌트가 «무엇을 받았는지» 기록하고 정해진 답을 돌려준다.
 
-    진짜 `AsyncClient` 를 **패치 전에** 붙잡는다. install 안에서 읽으면 두 번째
-    호출이 앞서 깐 factory 를 「진짜」로 알고 감싸, `transport` 가 두 번 넘어가
-    TypeError 가 난다. 그러면 요청이 mock 에 닿지 않는데 `seen` 에는 앞 요청의
-    기록이 남아 **검사가 조용히 통과한다.**
+    ── 왜 `httpx.AsyncClient` 를 패치하지 않나 (PR #20) ─────────────
+    전에는 클래스를 통째로 갈아 끼웠다. 지금 `ardp-app-api` 는 클라이언트를
+    lifespan 에서 한 번 만들어 `app.state.http_client` 에 둔다. 클래스를 패치해도
+    이미 만들어진 그 객체는 안 바뀌므로 요청이 대역에 닿지 않고, **`seen` 에는
+    앞 요청의 기록이 남아 검사가 조용히 통과한다.**
+
+    그래서 «앱이 실제로 쓰는 그 자리»를 갈아 끼운다.
     """
     seen: dict = {}
-    real = httpx.AsyncClient
 
-    def install(status: int = 200, payload=None):
+    def install(status: int = 200, payload=None, fail: Exception | None = None):
         seen.clear()
 
         def handler(request: httpx.Request) -> httpx.Response:
             seen["url"] = str(request.url)
             seen["method"] = request.method
             seen["body"] = request.content.decode() if request.content else ""
+            if fail is not None:
+                raise fail
             return httpx.Response(status, json=payload if payload is not None else {"ok": True})
 
-        def factory(**kwargs):
-            return real(transport=httpx.MockTransport(handler), **kwargs)
-
-        monkeypatch.setattr(httpx, "AsyncClient", factory)
+        app.state.http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
         return seen
 
     return install
 
 
 # ── (a) 표면 ─────────────────────────────────────────────────────────
-def published_paths(api) -> set[str]:
+def published_paths() -> set[str]:
     """**«열려 있는가»는 계약이 답한다.**
 
     앱의 라우트 목록을 훑지 않는다 — 라우터를 include 하면 프레임워크 버전마다
     내부 모양이 달라서, 검사가 우리 설계가 아니라 프레임워크 내부에 묶인다.
-    프론트가 보는 것은 어차피 `openapi.json` 이다.
+
+    PR #20 이후 `ardp-app-api` 는 `openapi_url=None` 으로 뜬다 (런타임 문서는
+    `swagger.py` 가 컴포넌트별로 따로 보여준다). 합쳐진 계약은 빌드 시점에
+    `tools/export_openapi.py` 가 만들고, **프론트가 타입을 뽑는 것이 그 파일**이다.
     """
-    return set(api.get(f"{API_PREFIX}/openapi.json").json()["paths"])
+    contract = REPO / "contracts" / "openapi.json"
+    assert contract.exists(), f"계약이 없다: {contract} — make codegen 을 돌린다"
+    return set(json.loads(contract.read_text(encoding="utf-8"))["paths"])
 
 
 def test_every_declared_prefix_bypasses(api, component) -> None:
@@ -136,29 +160,50 @@ def test_root_sends_a_human_to_the_docs(api) -> None:
     assert response.status_code == 307 and response.headers["location"] == "/docs"
 
 
-def test_operator_conveniences_stay_out_of_the_contract(api) -> None:
-    schema = api.get(f"{API_PREFIX}/openapi.json").json()
-    assert "/" not in schema["paths"] and "/favicon.ico" not in schema["paths"]
+def test_operator_conveniences_stay_out_of_the_contract() -> None:
+    """`/` 리다이렉트·파비콘은 «사람 편의»지 계약이 아니다."""
+    paths = published_paths()
+    assert "/" not in paths and "/favicon.ico" not in paths
 
 
-def test_every_prefix_shows_something_in_the_schema(api) -> None:
+def test_every_prefix_shows_something_in_the_contract() -> None:
     """**중계하는 것이 계약에 보인다.**
 
-    접두사 아래가 통째로 지나가므로 `ardp-app-api` 가 «자기 힘으로» 실을 수 있는
-    것은 와일드카드 한 줄뿐이다. 그 대가(개별 경로가 안 남는다)는 **컴포넌트가
-    내는 openapi 를 접두사 아래 얹어서** 갚았다 (`gateway/spec.py`).
+    ── 어디를 보는가가 바뀌었다 (PR #20) ───────────────────────────
+    전에는 «떠 있는 앱»의 `openapi.json` 을 봤다. 그때는 중계 라우트가 스키마에
+    와일드카드로 남았고, 컴포넌트가 떠 있으면 런타임에 진짜 경로가 얹혔다.
 
-    그래서 접두사 아래에 보이는 것은 둘 중 하나다 — 컴포넌트가 떠 있으면 진짜
-    경로, 아니면 와일드카드. **어느 쪽인지로 검사하지 않는다.** 그것은 「지금
-    형제가 떠 있는가」에 달렸고, 그것으로 검사하면 개발 PC 와 CI 의 결과가 갈린다.
+    지금 `gateway/router.py` 는 중계 라우트를 `include_in_schema=False` 로 단다.
+    런타임에 여러 스펙을 «따로» 보여주는 것이 `swagger.py` 의 일이 됐기 때문이다.
+    그래서 앱의 스키마에는 `/health` 하나뿐이고, **합쳐진 계약은 빌드 시점에**
+    `tools/export_openapi.py` 가 만든다.
+
+    프론트가 타입을 뽑는 것은 그 «파일»이다. 그러니 검사도 그 파일을 봐야 한다 —
+    떠 있는 앱을 보면 「프론트가 실제로 받는 것」과 다른 것을 검사하게 된다.
+
+    **컴포넌트가 지금 떠 있는지로 검사하지 않는다.** 계약은 리포에 받아 둔
+    스펙에서 나오므로 개발 PC 와 CI 의 결과가 갈리지 않는다.
     """
-    published = published_paths(api)
+    contract = REPO / "contracts" / "openapi.json"
+    assert contract.exists(), f"계약이 없다: {contract} — make codegen 을 돌린다"
+    published = set(json.loads(contract.read_text(encoding="utf-8"))["paths"])
+
     declared = routes()
     assert declared, "중계 표가 비었다 — 빈 집합 위에서 통과하는 검사는 통과가 아니다"
 
-    for prefix, _url, _tag in declared:
+    #: 스펙을 아직 못 받아 둔 컴포넌트는 계약에 자리가 없다. 그것은 「없다」이지
+    #: 「깨졌다」가 아니다 — `--pull` 로 받아 두면 그때 들어온다.
+    received = {
+        path.stem.removesuffix(".openapi")
+        for path in (REPO / "contracts" / "components").glob("*.openapi.json")
+    }
+    assert received, "받아 둔 컴포넌트 스펙이 하나도 없다 — 계약이 /health 하나로 줄어든다"
+
+    for prefix, _url, name in declared:
+        if name not in received:
+            continue
         under = [path for path in published if path.startswith(f"{API_PREFIX}{prefix}/")]
-        assert under, f"중계 경로가 계약에 없다: {prefix}"
+        assert under, f"받아 둔 스펙이 있는데 계약에 안 얹혔다: {name} ({prefix})"
 
 
 def test_health_speaks_only_for_the_api(api) -> None:
@@ -207,20 +252,17 @@ def test_a_component_404_stays_404(api, component) -> None:
     assert api.post(f"{API_PREFIX}/data-connector/apply", json={"spec_id": "x"}).status_code == 404
 
 
-def test_an_unreachable_component_is_a_502(api, monkeypatch) -> None:
+def test_an_unreachable_component_is_a_502(api, component) -> None:
     """**「내가 잘못 눌렀나」와 「뒤가 죽었나」는 다른 코드다.**"""
-
-    def handler(_request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("connection refused")
-
-    real = httpx.AsyncClient
-    monkeypatch.setattr(
-        httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw)
-    )
+    component(fail=httpx.ConnectError("connection refused"))
 
     response = api.get(f"{API_PREFIX}/data-connector/connections")
     assert response.status_code == 502
-    #: 어느 «접두사»가 안 닿았는지가 메시지에 있어야 한다 — 컴포넌트가 넷이면
+    #: **어느 컴포넌트가** 안 닿았는지가 메시지에 있어야 한다 — 넷이 중계되므로
     #: 「닿지 못했다」만으로는 넷 중 무엇인지 몰라 넷을 다 확인하게 된다.
+    #:
+    #: PR #20 이 형식을 바꿨다: 전에는 접두사와 주소를 실었고 지금은 컴포넌트
+    #: 이름을 싣는다. **주소를 빼는 편이 낫다** — 502 본문은 브라우저까지 가고,
+    #: 내부 주소는 화면이 알 필요가 없다 (규칙 4).
     detail = response.json()["detail"]
-    assert "/data-connector" in detail and "http://" in detail
+    assert "connector" in detail, f"어느 컴포넌트가 안 닿았는지 알 수 없다: {detail!r}"
