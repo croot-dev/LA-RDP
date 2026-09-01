@@ -99,6 +99,27 @@ class ScanAlreadyRunning(ConnectorError):
     status = 409
 
 
+class ScanNotCancellable(ConnectorError):
+    """**이미 끝난 스캔이라 취소할 것이 없다** — done · failed · interrupted.
+
+    200 으로 「끝난 상태 그대로」를 돌려주면 화면이 「취소됐다」와 「너무 늦어서
+    취소 못 했다」를 구분하지 못한다. 항목이 적은 원천은 스캔이 0.3초에 끝나므로
+    이 경우는 «드문 경합»이 아니라 «흔한 결과»다 — 사용자가 버튼을 누르는 시간보다
+    스캔이 짧다. 그때 화면이 아무 말 없이 「Done」을 그리면 사용자는 취소가
+    반영된 줄 안다.
+
+    **이미 `cancelled` 인 것은 여기로 오지 않는다.** 그쪽은 부탁한 상태가 이미
+    된 것이라 200 이고, 두 번 눌러도 같은 답이 나온다 (spec §12). 여기는 부탁한
+    것을 «못 한다»는 뜻이라 사용자에게 할 말 자체가 다르다.
+
+    409 인 이유 — 요청도 경로도 옳고, 대상의 «상태»가 그 동작을 받지 못한다.
+    같은 이유로 `ScanAlreadyRunning` 도 409 다.
+    """
+
+    code = "scan_not_cancellable"
+    status = 409
+
+
 class ScanTargetUnreadable(ConnectorError):
     """**고객이 지목한 경로 자체를 못 읽었다.**
 

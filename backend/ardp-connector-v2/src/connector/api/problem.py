@@ -25,6 +25,7 @@ _TITLES = {
     "not_found": "Not found",
     "invalid_query": "Invalid query parameter",
     "scan_already_running": "Scan already running",
+    "scan_not_cancellable": "Scan is not cancellable",
     "scan_target_unreadable": "Scan target unreadable",
     "scan_source_lost": "Scan source lost",
     "invalid_collect_request": "Invalid collection request",
