@@ -1,6 +1,6 @@
 "use client";
 
-import { Database, RotateCw, X } from "lucide-react";
+import { Database, RotateCw, Trash2 } from "lucide-react";
 
 import { StatusBadge } from "@/components/ardp/status-badge";
 import { Button } from "@/components/ui/button";
@@ -31,7 +31,7 @@ const TONES: Record<SourceState, "success" | "error" | "running" | "waiting" | "
   cancelled: "review",
 };
 
-/** 담은 Source 목록. 행을 고르면 아래 File 선택이 그 Source 를 표시한다. */
+/** 추가된 Source 목록. 행 선택 시 하단 File 선택이 해당 Source 를 표시. */
 export function SourceTable({
   sources,
   activeKey,
@@ -117,11 +117,12 @@ export function SourceTable({
                       type="button"
                       variant="ghost"
                       size="icon"
+                      className="hover:text-destructive"
                       aria-label={`${source.connection.name} 제거`}
                       disabled={state === "scanning"}
                       onClick={() => onRemove(source.key)}
                     >
-                      <X className="size-4" />
+                      <Trash2 className="size-4" />
                     </Button>
                   </div>
                 </TableCell>

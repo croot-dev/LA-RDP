@@ -38,10 +38,10 @@ import { SourceTable } from "./source-table";
 /** Scan 상태 폴링 간격. */
 const POLL_MS = 5000;
 
-/** 검색어 입력이 멈춘 뒤 질의를 보내기까지의 대기 시간. */
+/** 검색어 입력 정지 후 질의 전송까지의 대기 시간. */
 const TYPING_PAUSE_MS = 500;
 
-/** Job 생성 1단계. Source 를 담고 스캔한 뒤 항목을 고른다. */
+/** Job 생성 1단계. Source 추가·스캔·항목 선택. */
 export function SourceStep() {
   const router = useRouter();
   const { toast } = useToast();
@@ -54,9 +54,9 @@ export function SourceStep() {
   const [total, setTotal] = useState(0);
   const [selectedCount, setSelectedCount] = useState(0);
   const [page, setPage] = useState(1);
-  /** 입력창에 보이는 값. 매 글자마다 바뀐다. */
+  /** 입력창 표시값. 매 입력마다 갱신. */
   const [query, setQuery] = useState("");
-  /** 질의에 실리는 값. 입력이 멈춘 뒤 따라온다. */
+  /** 질의 전송값. 입력 정지 후 반영. */
   const [settled, setSettled] = useState("");
   const [loadingItems, setLoadingItems] = useState(false);
   const nextKey = useRef(0);
@@ -64,7 +64,7 @@ export function SourceStep() {
   const { submitting: busy, handleSubmit } = useFormSubmit(
     async () => {
       if (!canProceed(sources, jobName, selectedCount)) return;
-      // Job 등록 API 가 아직 없다. 스캔과 선택은 이미 서버에 남아 있다.
+      // Job 등록 API 미구현. 스캔과 선택은 서버에 보관된 상태.
       toast({
         type: "info",
         title: "다음 단계는 준비 중입니다.",
@@ -80,7 +80,7 @@ export function SourceStep() {
   const active = sources.find((source) => source.key === activeKey) ?? null;
   const scanning = active ? sourceState(active) === "scanning" : false;
 
-  // 의존성에 두면 폴링이 scan 을 갱신할 때마다 effect 가 다시 돈다.
+  // 의존성 포함 시 폴링의 scan 갱신마다 effect 재실행.
   const activeKeyRef = useRef(activeKey);
   activeKeyRef.current = activeKey;
   const activeScanIdRef = useRef<number | undefined>(undefined);
@@ -106,7 +106,7 @@ export function SourceStep() {
     }
   }, []);
 
-  // 도는 스캔을 한 번에 묻는다.
+  // 진행 중인 스캔을 일괄 조회.
   useEffect(() => {
     const running = sources.filter(
       (source): source is JobSource & { scan: Scan } => source.scan !== null && !isSettled(source),
@@ -124,7 +124,7 @@ export function SourceStep() {
           }),
         );
 
-        // 보고 있는 Source 가 끝났으면 목록을 받는다. 검색 중이었다면 그 조건으로.
+        // 표시 중인 Source 완료 시 목록 조회. 검색 중이면 해당 조건 유지.
         const active = running.find((source) => source.key === activeKeyRef.current);
         const next = active ? byId.get(active.scan.scan_id) : undefined;
         if (next && isSettled({ ...active!, scan: next })) {
@@ -136,13 +136,13 @@ export function SourceStep() {
     return () => clearTimeout(timer);
   }, [sources, loadItems]);
 
-  // 글자마다 부르면 요청이 그만큼 쌓인다.
+  // 입력마다 호출 시 요청 누적.
   useEffect(() => {
     const timer = setTimeout(() => setSettled(query), TYPING_PAUSE_MS);
     return () => clearTimeout(timer);
   }, [query]);
 
-  // 행을 옮길 때는 selectSource 가 따로 받는다.
+  // 행 이동 시에는 selectSource 가 별도 조회.
   useEffect(() => {
     const scanId = activeScanIdRef.current;
     if (scanId === undefined) return;
@@ -150,7 +150,7 @@ export function SourceStep() {
     void loadItems(scanId, 1, settled);
   }, [settled, loadItems]);
 
-  // 스캔이 도는 동안 페이지를 벗어나면 결과를 잃는다.
+  // 스캔 중 페이지 이탈 시 결과 유실.
   useEffect(() => {
     if (!isScanning(sources) && !busy) return;
     function warn(event: BeforeUnloadEvent) {
@@ -226,7 +226,7 @@ export function SourceStep() {
     }
   }
 
-  /** 항목 하나의 선택을 바꾼다. */
+  /** 항목 하나의 선택 변경. */
   async function toggle(item: ScanItem, selected: boolean) {
     const scanId = active?.scan?.scan_id;
     if (scanId === undefined) return;
@@ -242,7 +242,7 @@ export function SourceStep() {
         is_selected: selected,
         all: false,
         include_archives: false,
-        // item_ids 를 줄 때는 무시되지만 계약이 요구한다.
+        // item_ids 지정 시 미사용. 계약상 필수.
         q: "",
       });
       setSelectedCount(result.selected_count);
@@ -252,7 +252,7 @@ export function SourceStep() {
     }
   }
 
-  /** 지금 검색 조건에 해당하는 항목 전체의 선택을 바꾼다. */
+  /** 현재 검색 조건에 해당하는 항목 전체의 선택 변경. */
   async function toggleVisible(selected: boolean) {
     const scanId = active?.scan?.scan_id;
     if (scanId === undefined) return;
@@ -328,7 +328,7 @@ export function SourceStep() {
                   page={page}
                   query={query}
                   scanning={scanning}
-                  // 입력이 반영되기 전에도 대기 중임을 보인다.
+                  // 입력 반영 전에도 대기 상태 표시.
                   busy={loadingItems || query !== settled}
                   onQuery={setQuery}
                   onPage={(value) => {
@@ -382,7 +382,7 @@ export function SourceStep() {
   );
 }
 
-/** 예외에서 토스트에 실을 문구를 꺼낸다. */
+/** 예외에서 토스트 표시용 문구 추출. */
 function message(cause: unknown) {
   return cause instanceof Error ? cause.message : String(cause);
 }

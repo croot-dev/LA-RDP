@@ -33,8 +33,8 @@ import { listConnections, testSavedConnection, type ConnectionRow } from "@/lib/
 
 import { defaultPathFor, joinPath, pathPrefixOf, usesSchemaPath } from "./job-source";
 
-/** 마지막 연결 테스트가 실패한 Connection 인지. */
-function isUnreachable(connection: ConnectionRow) {
+/** 마지막 연결 테스트 실패 여부. 현재 연결 가능 여부와 상이. */
+function lastAttemptFailed(connection: ConnectionRow) {
   return Boolean(connection.last_error);
 }
 
@@ -42,7 +42,7 @@ function isUnreachable(connection: ConnectionRow) {
  * 연결 테스트 `code` 별 안내 문구.
  *
  * @remarks
- * 값은 앞으로 늘어날 수 있으므로 모르는 코드는 `unknown` 과 동일하게 처리.
+ * 값 추가 가능. 모르는 코드는 `unknown` 과 동일 처리.
  */
 const PROBE_MESSAGES: Record<string, string> = {
   unreachable: "원천에 연결할 수 없습니다. 호스트와 포트를 확인해 주세요.",
@@ -53,7 +53,7 @@ const PROBE_MESSAGES: Record<string, string> = {
   unknown: "연결을 확인하지 못했습니다.",
 };
 
-/** Source 하나를 고르는 대화상자. Connection 과 경로를 받는다. */
+/** Source 선택 대화상자. Connection 과 경로 입력. */
 export function SourceAddDialog({
   open,
   onOpenChange,
@@ -67,7 +67,7 @@ export function SourceAddDialog({
 }) {
   const [connectionId, setConnectionId] = useState("");
   const [path, setPath] = useState("");
-  /** 연결 테스트가 실패로 끝났을 때의 사유. 예외와 구분해 따로 담는다. */
+  /** 연결 테스트 실패 사유. 요청 예외와 구분해 별도 보관. */
   const [probeFailure, setProbeFailure] = useState("");
 
   const { data, isPending } = useQuery({
@@ -78,22 +78,22 @@ export function SourceAddDialog({
   const connections = data?.items ?? [];
   const picked = connections.find((row) => String(row.connection_id) === connectionId) ?? null;
 
-  const unreachable = picked ? isUnreachable(picked) : false;
+  /** 과거 실패 기록. 복구되었을 수 있어 선택 미차단. */
+  const lastFailed = picked ? lastAttemptFailed(picked) : false;
   const isSchema = picked ? usesSchemaPath(picked.connection_type) : false;
-  /** 커넥션에 적힌 `base_path`. 있으면 입력 앞에 붙박이로 보인다. */
+  /** 커넥션의 `base_path`. 존재 시 입력 앞에 고정 표시. */
   const prefix = picked ? pathPrefixOf(picked) : "";
-  /** 서버로 가는 값. 사용자가 적은 것은 접두사 아래 경로다. */
+  /** 서버 전송값. 입력값은 접두사 하위 경로. */
   const fullPath = joinPath(prefix, path);
 
   const isDuplicate = picked ? duplicate(connectionId, fullPath) : false;
-  const canAdd = Boolean(picked) && !unreachable && !isDuplicate;
+  const canAdd = Boolean(picked) && !isDuplicate;
 
   /**
-   * 연결을 확인한 뒤 Source 추가.
+   * 연결 확인 후 Source 추가. 실패 시 대화상자 유지.
    *
    * @remarks
-   * 스캔은 접수만 하고 결과를 나중에 확인하므로, 연결 불가는 스캔 실패로만 드러남.
-   * 대화상자를 닫기 전에 확인해 원인을 이 자리에서 표시.
+   * 스캔은 접수만 하므로 연결 불가가 스캔 실패로만 드러남. 여기서 확인해 원인을 표시.
    */
   const { submitting, error, handleSubmit, clearError } = useFormSubmit(async () => {
     if (!picked || !canAdd) return;
@@ -117,27 +117,27 @@ export function SourceAddDialog({
     clearError();
   }, [open, clearError]);
 
-  /** Connection 을 고르면 그 유형이 쓰는 경로를 채워 준다. */
+  /** Connection 선택 시 유형별 기본 경로 자동 입력. */
   function pick(id: string) {
     setConnectionId(id);
     setProbeFailure("");
     clearError();
     const found = connections.find((row) => String(row.connection_id) === id);
-    // 접두사가 있으면 그 아래를 적는 자리다.
+    // 접두사가 있으면 하위 경로를 적는 자리.
     setPath(found && !pathPrefixOf(found) ? defaultPathFor(found.connection_type) : "");
   }
 
-  /** 경로를 고치면 직전 연결 테스트 결과는 무효. */
+  /** 경로 변경 시 직전 연결 테스트 결과 무효. */
   function changePath(value: string) {
     setPath(value);
     setProbeFailure("");
     clearError();
   }
 
-  /** 연결 실패 사유와 요청 자체의 예외를 한 자리에 표시. */
+  /** 연결 실패 사유와 요청 예외를 한 자리에 표시. */
   const failure = probeFailure || error;
 
-  // 검증 중에는 닫지 않음. 결과를 표시할 자리 필요.
+  // 검증 중 닫기 미허용. 결과 표시 자리 필요.
   const handleOpenChange = (next: boolean) => {
     if (!submitting) onOpenChange(next);
   };
@@ -164,8 +164,8 @@ export function SourceAddDialog({
                   <SelectItem key={row.connection_id} value={String(row.connection_id)}>
                     <span className="flex items-center gap-2">
                       {row.name}
-                      {isUnreachable(row) ? (
-                        <span className="text-status-review text-xs">연결 오류</span>
+                      {lastAttemptFailed(row) ? (
+                        <span className="text-status-review text-xs">최근 연결 실패</span>
                       ) : null}
                     </span>
                   </SelectItem>
@@ -174,12 +174,17 @@ export function SourceAddDialog({
             </Select>
           </div>
 
-          {unreachable ? (
-            <div role="alert" className="flex items-center gap-3 rounded-md border p-3 text-sm">
-              <TriangleAlert className="text-status-review size-5 shrink-0" />
-              <span>연결 상태에 오류가 있습니다. Connection 을 먼저 점검해 주세요.</span>
+          {lastFailed ? (
+            <div role="status" className="flex items-start gap-3 rounded-md border p-3 text-sm">
+              <TriangleAlert className="text-status-review mt-0.5 size-5 shrink-0" />
+              <span>
+                마지막 연결이 실패한 Connection 입니다. 「선택」을 누르면 지금 상태로 다시
+                확인합니다.
+              </span>
             </div>
-          ) : (
+          ) : null}
+
+          {picked ? (
             <div className="space-y-2">
               <Label htmlFor="source-path">{isSchema ? "스키마" : "경로"}</Label>
               {prefix ? (
@@ -213,7 +218,7 @@ export function SourceAddDialog({
                 </p>
               ) : null}
             </div>
-          )}
+          ) : null}
 
           <DialogFooter>
             <Button

@@ -20,7 +20,7 @@ export interface FormSubmitApi {
   error: string;
   /** `<form onSubmit>` 에 그대로 전달. */
   handleSubmit: (event: React.FormEvent) => void;
-  /** 입력이 바뀌었을 때 직전 오류 제거. */
+  /** 입력 변경 시 직전 오류 제거. */
   clearError: () => void;
 }
 
@@ -29,11 +29,10 @@ export interface FormSubmitApi {
  *
  * @remarks
  * `preventDefault`, 중복 제출 차단, 오류 문구 추출, 언마운트 후 setState 방지를
- * 한곳에서 처리. `stopPropagation` 도 함께 호출하므로 대화상자 안의 폼이 바깥 폼으로
- * 이벤트를 흘리지 않는다.
+ * 한곳에서 처리. `stopPropagation` 도 호출하므로 대화상자 폼의 제출이 바깥 폼에 미전파.
  *
- * @param action - 제출 시 실행할 비동기 작업. 실패는 예외로 알린다. 인자로 받는
- * `FormData` 는 uncontrolled 입력을 읽을 때 사용.
+ * @param action - 제출 시 실행할 비동기 작업. 실패는 예외로 전달. 인자 `FormData` 는
+ * uncontrolled 입력 조회용.
  *
  * @example
  * ```tsx
@@ -54,7 +53,7 @@ export function useFormSubmit(
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
-  /** 상태 반영 전에 두 번 눌리는 경우까지 막는다. */
+  /** 상태 반영 전 연타 차단용. */
   const submittingRef = useRef(false);
 
   /** 언마운트 후 setState 방지. */
@@ -66,7 +65,7 @@ export function useFormSubmit(
     };
   }, []);
 
-  // 최신 값을 참조해 handleSubmit 이 매 렌더 새로 만들어지지 않게 한다.
+  // handleSubmit 의 재생성 방지. 최신 값은 ref 로 참조.
   const latest = useRef({ action, options });
   latest.current = { action, options };
 
@@ -77,7 +76,7 @@ export function useFormSubmit(
 
     if (submittingRef.current) return;
 
-    // 이벤트는 곧 재사용되므로 비동기 작업 전에 값을 읽어 둔다.
+    // 이벤트 객체는 재사용되므로 비동기 진입 전에 값 추출.
     const form =
       event.currentTarget instanceof HTMLFormElement
         ? new FormData(event.currentTarget)
@@ -110,7 +109,7 @@ export function useFormSubmit(
 }
 
 /**
- * 예외에서 사람이 읽을 문구를 꺼낸다.
+ * 예외에서 표시용 문구 추출.
  *
  * @remarks
  * `Error` 는 message, FastAPI 응답은 `detail`, 나머지는 문자열로 변환.

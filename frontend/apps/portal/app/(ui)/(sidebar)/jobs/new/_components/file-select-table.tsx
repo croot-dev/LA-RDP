@@ -16,7 +16,7 @@ import {
 import type { ScanItem } from "@/lib/api/scans";
 import { formatBytes, formatWhen } from "@/lib/format";
 
-/** 한 쪽에 담는 항목 수. */
+/** 쪽당 항목 수. */
 export const PAGE_SIZE = 20;
 
 const ICONS: Record<string, typeof FileText> = {
@@ -26,13 +26,13 @@ const ICONS: Record<string, typeof FileText> = {
   csv: FileSpreadsheet,
 };
 
-/** 이름 끝의 확장자. 테이블처럼 확장자가 없으면 빈 문자열. */
+/** 이름 끝의 확장자. 테이블 등 확장자 미보유 시 빈 문자열. */
 function extOf(name: string) {
   const dot = name.lastIndexOf(".");
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
 
-/** 스캔이 찾은 항목 목록. 선택한 것이 수집 대상이 된다. */
+/** 스캔이 찾은 항목 목록. 선택한 항목이 수집 대상. */
 export function FileSelectTable({
   items,
   total,
@@ -52,7 +52,7 @@ export function FileSelectTable({
   items: ScanItem[];
   total: number;
   selectedCount: number;
-  /** 지금 보고 있는 Source. 여러 개일 때 어느 것의 항목인지 알려준다. */
+  /** 현재 표시 중인 Source. 다중 Source 구분용. */
   sourceName: string;
   /** 쪽 번호. **1부터** 센다 — 커넥터 계약. */
   page: number;
@@ -91,7 +91,7 @@ export function FileSelectTable({
         </div>
       </header>
 
-      {/* 쪽을 넘길 때 표 아래가 튀지 않게 높이를 고정한다. */}
+      {/* 쪽 이동 시 표 아래 요소의 이동 방지용 최소 높이. */}
       <div className="relative min-h-[26rem] overflow-hidden rounded-lg border">
         <Table>
           <TableHeader>
@@ -138,7 +138,7 @@ export function FileSelectTable({
                     {ext || item.item_type}
                   </TableCell>
                   <TableCell className="text-muted-foreground text-sm">
-                    {/* 0 으로 적으면 «빈 파일»로 읽힌다. */}
+                    {/* 0 으로 표기 시 빈 파일로 오인. */}
                     {item.size_bytes === null ? "-" : formatBytes(item.size_bytes)}
                   </TableCell>
                   <TableCell className="text-muted-foreground text-sm">

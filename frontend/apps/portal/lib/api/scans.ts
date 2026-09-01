@@ -3,7 +3,7 @@ import type { components } from "@ardp/api-client";
 import { apiClient, detailOf } from "@/lib/api/client";
 
 /**
- * `ardp-connector` 의 scan API. connection API 는 `./connections` 에 있다.
+ * `ardp-connector` 의 scan API. connection API 는 `./connections` 참고.
  *
  * @packageDocumentation
  */
@@ -16,7 +16,7 @@ export type Scan = Schemas["DataConnector_ScanOut"];
 /** 스캔 요청. `source_path` 는 어디부터 수집할지. */
 export type ScanCreate = Schemas["DataConnector_ScanCreate"];
 
-/** 스캔이 찾아낸 항목 하나. 파일일 수도 테이블일 수도 있다. */
+/** 스캔이 찾아낸 항목 하나. 파일 또는 테이블. */
 export type ScanItem = Schemas["DataConnector_ScanItemOut"];
 
 /** 항목 한 쪽. `selected_count` 는 쪽이 아니라 스캔 전체 기준. */
@@ -37,7 +37,7 @@ const EMPTY_ITEMS: ScanItemPage = {
   selected_count: 0,
 };
 
-/** 스캔을 접수한다. 결과는 폴링으로 확인한다. */
+/** 스캔 접수. 결과는 폴링으로 확인. */
 export async function startScan(input: ScanCreate): Promise<Scan> {
   const { data, error } = await apiClient.POST("/api/v1/data-connector/scans", { body: input });
   if (error || !data) throw new Error(`스캔 시작 실패: ${detailOf(error)}`);
@@ -45,9 +45,9 @@ export async function startScan(input: ScanCreate): Promise<Scan> {
 }
 
 /**
- * 여러 스캔의 상태를 한 번에 조회한다. 실패하면 빈 목록.
+ * 여러 스캔의 상태 일괄 조회. 실패 시 빈 목록.
  *
- * @param scanIds - 화면이 들고 있는 `scan_id`. 이것만 조회해 남의 스캔이 섞이지 않는다.
+ * @param scanIds - 화면이 보유한 `scan_id`. 타 사용자 스캔 혼입 방지.
  */
 export async function listScans(scanIds: number[]): Promise<Scan[]> {
   if (scanIds.length === 0) return [];
@@ -72,7 +72,7 @@ export async function getScan(scanId: number): Promise<Scan> {
   return data;
 }
 
-/** 진행 중인 스캔을 멈춘다. */
+/** 진행 중인 스캔 중단. */
 export async function cancelScan(scanId: number): Promise<Scan> {
   const { data, error } = await apiClient.POST("/api/v1/data-connector/scans/{scan_id}/cancel", {
     params: { path: { scan_id: scanId } },
@@ -81,7 +81,7 @@ export async function cancelScan(scanId: number): Promise<Scan> {
   return data;
 }
 
-/** 같은 조건으로 다시 스캔한다. */
+/** 동일 조건으로 재스캔. */
 export async function rerunScan(scanId: number): Promise<Scan> {
   const { data, error } = await apiClient.POST("/api/v1/data-connector/scans/{scan_id}/rerun", {
     params: { path: { scan_id: scanId } },
@@ -91,7 +91,7 @@ export async function rerunScan(scanId: number): Promise<Scan> {
 }
 
 /**
- * 스캔이 찾은 항목 한 쪽. 실패하면 빈 목록.
+ * 스캔이 찾은 항목 한 쪽. 실패 시 빈 목록.
  *
  * @param filter - 검색어·압축 포함 여부·쪽 번호(**1부터**)·쪽당 행 수
  */
@@ -119,7 +119,7 @@ export async function listScanItems(
 }
 
 /**
- * 선택을 바꾼다.
+ * 선택 변경.
  *
  * @param input - `item_ids` 는 그 항목만, `all` 은 `q` 필터에 걸린 전체.
  */
