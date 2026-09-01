@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { ConfirmProvider } from "@/components/ardp/confirm-dialog";
 import { QueryProvider } from "@/components/ardp/query-provider";
+import { ToastProvider } from "@/components/ardp/toast-provider";
 
 import "./globals.css";
 
@@ -13,7 +14,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="ko">
       <body>
         <QueryProvider>
-          <ConfirmProvider>{children}</ConfirmProvider>
+          <ToastProvider>
+            <ConfirmProvider>{children}</ConfirmProvider>
+          </ToastProvider>
         </QueryProvider>
       </body>
     </html>
