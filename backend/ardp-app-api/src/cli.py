@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import httpx
-from ardp.app.api.gateway.router import GatewaySettings, configured_routes
-from ardp.app.api.main import API_PREFIX, create_app
-from ardp.app.api.observability import ObservabilitySettings
 from ardp.core.cli import line, run
+
+from .gateway.config import GatewaySettings, configured_components
+from .main import API_PREFIX, create_app
+from .observability import ObservabilitySettings
 
 
 def doctor() -> int:
@@ -14,21 +15,28 @@ def doctor() -> int:
     settings = GatewaySettings()
     reachable = 0
 
-    routes = configured_routes(settings)
-    for prefix, base_url, _tag in routes:
-        label = prefix
+    components = configured_components(settings)
+    for component in components:
         try:
-            response = httpx.get(f"{base_url}/health", timeout=3)
+            response = httpx.get(f"{component.base_url}/health", timeout=3)
             healthy = response.status_code == 200
-            line(label, f"{base_url} → {response.status_code}", healthy)
+            line(
+                component.gateway_prefix,
+                f"{component.base_url} → {response.status_code}",
+                healthy,
+            )
             reachable += int(healthy)
         except httpx.HTTPError as exc:
-            line(label, f"{base_url} → {type(exc).__name__}", False)
+            line(
+                component.gateway_prefix,
+                f"{component.base_url} → {type(exc).__name__}",
+                False,
+            )
 
     observability = ObservabilitySettings()
     line("관측", f"exporter={observability.otel_exporter}", None)
 
-    total = len(routes)
+    total = len(components)
     print(f"  ─ 중계 대상 {reachable}/{total} 에 닿는다 (안 닿는 것은 502 가 된다)")
     # 중계 대상의 장애 여부와 관계없이 app-api 자체는 실행할 수 있다.
     return 0
@@ -37,8 +45,8 @@ def doctor() -> int:
 def demo() -> int:
     """공개된 중계 접두사와 OpenAPI 계약 경로를 출력한다."""
     settings = GatewaySettings()
-    for prefix, base_url, _tag in configured_routes(settings):
-        print(f"  {API_PREFIX}{prefix}/*  →  {base_url}{prefix}/*")
+    for component in configured_components(settings):
+        print(f"  {API_PREFIX}{component.gateway_prefix}/*  →  {component.base_url}/*")
 
     app = create_app()
     declared_paths = sorted(app.openapi()["paths"])
