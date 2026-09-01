@@ -8,6 +8,8 @@ type UncontractedPaths = UnknownJsonPaths<`${SelfPrefix}${string}`>;
 
 const BASE = `http://${process.env.NEXT_PUBLIC_API_HOST}:${process.env.NEXT_PUBLIC_API_PORT}`;
 
+export const IS_DEV = process.env.NODE_ENV !== "production";
+
 /**
  * 접두사에 따라 목적지를 가른다.
  *

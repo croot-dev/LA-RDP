@@ -9,7 +9,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { verifyCredential, writeSession } from "@/lib/auth";
+import { IS_DEV } from "@/lib/api/client";
+import { DEMO_CREDENTIAL, verifyCredential, writeSession } from "@/lib/auth";
 
 const FIELD_HEIGHT = "h-[3.375rem]";
 
@@ -47,7 +48,8 @@ export function SignInForm() {
         <CardContent className="px-8 pb-7 sm:px-[3.75rem]">
           <form className="space-y-6" onSubmit={handleSubmit}>
             <div className="space-y-2">
-              <Label htmlFor="user-id">아이디</Label>
+              {/* TODO : userId 노출 제거 */}
+              <Label htmlFor="user-id">아이디{IS_DEV && `- ${DEMO_CREDENTIAL.userId}`}</Label>
               <div className="relative">
                 <UserRound
                   aria-hidden="true"
@@ -66,7 +68,8 @@ export function SignInForm() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="password">비밀번호</Label>
+              {/* TODO : password 노출 제거 */}
+              <Label htmlFor="password">비밀번호{IS_DEV && `- ${DEMO_CREDENTIAL.password}`}</Label>
               <div className="relative">
                 <LockKeyhole
                   aria-hidden="true"
