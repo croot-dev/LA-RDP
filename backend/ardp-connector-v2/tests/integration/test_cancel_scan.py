@@ -52,16 +52,23 @@ async def make_scan(client: AsyncClient, app: FastAPI, ftp_server: FtpFixture) -
     return started.json()["scan_id"]
 
 
-async def test_cancelling_a_finished_scan_leaves_it_alone(
+async def test_cancelling_a_finished_scan_is_rejected(
     client: AsyncClient, app: FastAPI, ftp_server: FtpFixture
 ):
-    """이미 끝난 것을 취소하면 «끝난 채로» 둔다 — done 을 cancelled 로 덮지 않는다."""
+    """이미 끝난 것을 취소하면 «거절»한다 — 그리고 done 을 cancelled 로 덮지 않는다.
+
+    200 으로 답하면 화면이 「취소됐다」와 「너무 늦어서 취소 못 했다」를 구분하지
+    못한다. 항목이 적은 원천은 스캔이 0.3초에 끝나므로 이 경우가 «드문 일»이
+    아니다 — 사용자가 버튼을 누르는 시간보다 스캔이 짧다.
+    """
     scan_id = await make_scan(client, app, ftp_server)
 
     response = await client.post(f"/scans/{scan_id}/cancel")
 
-    assert response.status_code == 200
-    assert response.json()["status"] == "done"
+    assert response.status_code == 409
+    assert response.json()["code"] == "scan_not_cancellable"
+    # 거절이 행을 건드리면 안 된다 — done 은 done 그대로다.
+    assert (await client.get(f"/scans/{scan_id}")).json()["status"] == "done"
 
 
 async def test_cancelling_a_queued_scan_marks_it_cancelled(
@@ -317,7 +324,12 @@ async def test_cancelling_a_running_scan_deletes_items_even_if_one_more_batch_la
 async def test_cancelling_an_already_cancelled_scan_is_a_no_op(
     client: AsyncClient, pool: asyncpg.Pool, ftp_server: FtpFixture
 ):
-    """**멱등이다** — 두 번 눌러도, 겹쳐 불러도 문제 없다 (spec §12)."""
+    """**멱등이다** — 두 번 눌러도, 겹쳐 불러도 문제 없다 (spec §12).
+
+    이미 `cancelled` 인 것만 200 이다. `done` · `failed` · `interrupted` 는 409 로
+    거절한다 — 앞엣것은 「부탁한 상태가 이미 됐다」이고 뒤엣것은 「부탁한 것을
+    못 한다」라서, 사용자에게 할 말이 서로 다르다.
+    """
     created = await client.post(
         "/connections",
         json={

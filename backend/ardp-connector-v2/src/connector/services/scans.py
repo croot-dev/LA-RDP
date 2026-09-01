@@ -16,7 +16,7 @@ from connector.domain import Connection, Page, Scan
 from connector.drivers.base import ScannedItem
 from connector.drivers.registry import get_driver
 from connector.enums import ScanStatus
-from connector.errors import InvalidQuery, NotFound, ScanAlreadyRunning
+from connector.errors import InvalidQuery, NotFound, ScanAlreadyRunning, ScanNotCancellable
 from connector.repositories.scans import ScanRepository
 from connector.services.connections import ConnectionService
 
@@ -68,13 +68,27 @@ class ScanService:
         (소켓 타임아웃이 끝낼 때까지 계속 돈다). 그러니 강제 종료는 반응을 빠르게
         만들지도 못하면서 「어디서 멈췄나」만 알 수 없게 만든다.
         배치 경계는 «정해진» 자리라 멈춘 뒤 개수와 행이 서로 맞는다.
+
+        **조건부 UPDATE 가 지면 그것을 «말한다».** 진 경우는 셋으로 갈린다.
+
+        - 없는 스캔 → 404 (`NotFound`)
+        - 이미 `cancelled` → 200, 그 행 그대로. 멱등이다.
+        - `done` · `failed` · `interrupted` → 409 (`ScanNotCancellable`)
+
+        마지막을 200 으로 두면 화면이 「취소됐다」와 「너무 늦었다」를 구분하지
+        못한다. 항목이 적은 원천은 스캔이 0.3초에 끝나므로 그 구분이 필요한
+        상황이 «자주» 온다.
         """
         cancelled = await self._repository.cancel(scan_id)
         if cancelled is not None:
             return cancelled
-        # 조건이 안 맞았다 — 이미 끝났거나 없는 스캔이다.
-        # 없으면 get 이 404 를 내고, 끝났으면 끝난 그대로 돌려준다.
-        return await self.get(scan_id)
+
+        # 조건부 UPDATE 가 «졌다» — 없는 스캔이거나 이미 끝난 스캔이다.
+        current = await self.get(scan_id)  # 없으면 여기서 404 가 난다
+        if current.status is ScanStatus.CANCELLED:
+            # 부탁한 상태가 이미 됐다. 두 번 눌러도, 겹쳐 불러도 같은 답이다 (spec §12).
+            return current
+        raise ScanNotCancellable(f"이미 끝난 스캔이라 취소할 수 없다 ({current.status}): {scan_id}")
 
     async def list_items(
         self,

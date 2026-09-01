@@ -68,6 +68,7 @@
 | `invalid_query` | 422 | 쿼리 파라미터가 허용 범위를 벗어남 (예: `size` 가 상한 초과) |
 | `not_found` | 404 | 요청한 커넥션이나 스캔이 존재하지 않음. 존재하지 않는 경로를 부른 경우에도 같은 코드입니다 |
 | `scan_already_running` | 409 | 이미 `queued` 이거나 `running` 인 스캔을 다시 실행하려 함 |
+| `scan_not_cancellable` | 409 | 이미 끝난 스캔(`done` · `failed` · `interrupted`)을 취소하려 함 |
 | `scan_target_unreadable` | 422 | 스캔이 지목한 경로 자체를 읽지 못함 |
 | `scan_source_lost` | 502 | 스캔 도중 원천과의 연결이 끊김 |
 | `invalid_collect_request` | 400 | 수집 요청의 `items` 가 비었거나 상한 초과, `output_uri` 형식 오류, 상태 조회 개수 초과 |
@@ -861,8 +862,17 @@ Content-Type: application/json
 `total_bytes` · `unknown_size_count` 도 함께 0으로 돌아갑니다. 되돌릴 수
 없는 동작입니다.
 
-이미 끝난 스캔에 취소를 요청하면 에러 없이 끝난 상태 그대로를
-반환합니다.
+이미 `cancelled` 인 스캔에 다시 요청하면 그 상태 그대로를 200 으로
+반환합니다. 같은 요청을 두 번 보내도 결과가 같습니다.
+
+**이미 끝난 스캔(`done` · `failed` · `interrupted`)은 409 로 거절합니다.**
+항목이 적은 원천은 스캔이 1초 안에 끝나기 때문에, 사용자가 취소를 누른
+시점에 이미 끝나 있는 경우가 자주 생깁니다. 이때 200 으로 끝난 상태를
+그대로 돌려주면 화면이 취소에 성공한 경우와 너무 늦어서 취소하지 못한
+경우를 구분할 수 없고, 사용자는 취소가 반영된 것으로 오해합니다.
+
+화면은 `scan_not_cancellable` 코드로 분기해 안내하고, 갱신된 상태가
+필요하면 `GET /scans/{scan_id}` 로 다시 조회하십시오.
 
 **Path Parameters**
 
@@ -893,6 +903,17 @@ Content-Type: application/json
 | 상태 | code | 발생 조건 |
 |---|---|---|
 | 404 | `not_found` | 존재하지 않는 `scan_id` |
+| 409 | `scan_not_cancellable` | 이미 끝난 스캔 — `done` · `failed` · `interrupted` |
+
+```json
+{
+  "type": "/errors/scan-not-cancellable",
+  "title": "Scan is not cancellable",
+  "status": 409,
+  "detail": "이미 끝난 스캔이라 취소할 수 없다 (done): 17",
+  "code": "scan_not_cancellable"
+}
+```
 
 ### POST /scans/{scan_id}/rerun — 스캔 재실행
 
