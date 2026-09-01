@@ -22,7 +22,7 @@ from connector.enums import RETRYABLE_ERROR_CODES, CollectErrorCode
     ],
 )
 def test_ftp_replies_map_to_our_codes(raw: str, expected: CollectErrorCode):
-    assert collect_error_of(ftplib.error_perm(raw)) is expected  # noqa: S321 — 가짜 실패, 실통신 아님
+    assert collect_error_of(ftplib.error_perm(raw)) is expected  # noqa: S321 (가짜 실패이며 실제 통신이 아니다)
 
 
 def test_a_refused_connection_is_temporary():

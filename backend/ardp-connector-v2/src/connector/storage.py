@@ -70,9 +70,9 @@ class ObjectStore:
     async def list_buckets(self) -> list[str]:
         """엔드포인트에 닿는지 확인하고 버킷 이름을 돌려준다.
 
-        **예외를 감싸지 않는다.** 부르는 쪽이 「못 닿았다」와 「닿았는데
-        거절당했다」를 갈라 보여줘야 하고, 그 구분은 botocore 예외 타입에만
-        있다 — `services/collections.py` 의 `_of_upload_exception` 이
+        **예외를 감싸지 않는다.** 호출하는 쪽이 연결하지 못한 경우와 연결은
+        됐지만 거절당한 경우를 구분해서 보여줘야 하는데, 그 구분은 botocore 예외
+        타입에만 있기 때문이다. `services/collections.py` 의 `_of_upload_exception` 이
         재시도 여부를 가르는 기준과 같다. 여기서 한 번 감싸면 그 정보가
         문자열이 되어 `doctor` 가 다시 파싱해야 한다.
         """

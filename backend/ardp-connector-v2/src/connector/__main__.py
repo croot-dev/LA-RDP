@@ -1,7 +1,7 @@
 """손으로 불러 볼 자리.
 
 python -m connector migrate    스키마를 적용하고 끝낸다
-python -m connector doctor     의존하는 것에 «하나씩» 닿아 본다
+python -m connector doctor     의존하는 것에 하나씩 연결해 본다
 python -m connector demo       대표 동작을 한 번 보여준다
 python -m connector serve      서비스를 띄운다
 """
@@ -32,8 +32,8 @@ from connector.repositories.health import ping
 from connector.services.collections import transfer_one
 from connector.storage import ObjectStore
 
-#: doctor 한 줄의 «상태». 셋을 서로 «다른 말»로 찍는 것이 이 명령의 전부다 —
-#: 「연결 실패」 한 줄로 끝내면 무엇이 문제인지 몰라 설정을 세 번 고친다.
+#: doctor 한 줄의 상태다. 셋을 서로 다른 말로 표시하는 것이 이 명령의 전부다.
+#: 연결 실패라는 한 줄로 끝내면 무엇이 문제인지 몰라 설정을 세 번 고치게 된다.
 #: **미설정은 실패가 아니다.** 그 기능만 안 도는 것이고, 형제가 없어도 혼자
 #: 뜬다는 것이 이 저장소의 대전제다 (설계문서 0002 4장).
 _OK = "정상"
@@ -50,7 +50,7 @@ class _Check:
     detail: str
 
     def line(self) -> str:
-        return f"  [{self.state}] {self.name} — {self.detail}"
+        return f"  [{self.state}] {self.name}: {self.detail}"
 
 
 async def _migrate() -> int:
@@ -87,12 +87,12 @@ async def _check_database(settings: Settings) -> _Check:
     where = _where(settings.pg_dsn)
     try:
         pool = await create_pool(settings)
-    except Exception as exc:  # noqa: BLE001 — 무엇이 오든 「못 닿았다」다
-        return _Check(name, _FAILED, f"{where} 에 닿지 못했다 — {type(exc).__name__}: {exc}")
+    except Exception as exc:  # noqa: BLE001 (어떤 예외든 연결 실패로 본다)
+        return _Check(name, _FAILED, f"{where} 에 연결하지 못했다. {type(exc).__name__}: {exc}")
     try:
         await ping(pool)
     except Exception as exc:  # noqa: BLE001
-        return _Check(name, _FAILED, f"{where} 가 응답하지 않는다 — {type(exc).__name__}: {exc}")
+        return _Check(name, _FAILED, f"{where} 가 응답하지 않는다. {type(exc).__name__}: {exc}")
     finally:
         await pool.close()
     return _Check(name, _OK, where)
@@ -115,29 +115,29 @@ async def _check_storage(settings: Settings) -> _Check:
     endpoint = settings.s3_endpoint
     try:
         buckets = await store.list_buckets()
-    # `except` 절은 «튜플»만 받는다. `X | Y` 는 isinstance 와 타입 표기의 문법이라
-    # 여기 쓰면 TypeError 가 난다 — `services/collections.py` 쪽은 isinstance 라 그 모양이다.
+    # `except` 절은 튜플만 받는다. `X | Y` 는 isinstance 와 타입 표기의 문법이라
+    # 여기 쓰면 TypeError 가 발생한다. `services/collections.py` 쪽은 isinstance 라 그 형태다.
     except (BotoConnectionError, ReadTimeoutError) as exc:
-        # **`ReadTimeoutError` 는 `ConnectionError` 하위가 «아니다»**
+        # **`ReadTimeoutError` 는 `ConnectionError` 의 하위 클래스가 아니다.**
         # (`botocore/exceptions.py` 에서 `HTTPClientError` 쪽이다). 이름만 보고
         # 앞엣것에 들어 있다고 믿으면 스토리지가 느릴 때 아래 갈래로 떨어져
-        # 「자격증명을 보라」고 찍는다 — 운영자를 엉뚱한 곳으로 보낸다.
+        # 자격증명을 확인하라고 표시한다. 운영자를 엉뚱한 곳으로 보내게 된다.
         # `services/collections.py` 의 `_of_upload_exception` 이 잡는 둘과 같다.
-        return _Check(name, _FAILED, f"{endpoint} 에 닿지 못했다 — {type(exc).__name__}: {exc}")
-    except Exception as exc:  # noqa: BLE001 — 닿긴 했고 거절당했다
+        return _Check(name, _FAILED, f"{endpoint} 에 연결하지 못했다. {type(exc).__name__}: {exc}")
+    except Exception as exc:  # noqa: BLE001 (연결은 됐고 거절당했다)
         return _Check(
             name,
             _FAILED,
-            f"{endpoint} 가 거절했다 — 자격증명·권한을 본다: {type(exc).__name__}: {exc}",
+            f"{endpoint} 가 거절했다. 자격증명과 권한을 확인한다: {type(exc).__name__}: {exc}",
         )
-    return _Check(name, _OK, f"{endpoint} — 버킷 {len(buckets)}개")
+    return _Check(name, _OK, f"{endpoint}, 버킷 {len(buckets)}개")
 
 
 async def _check_orchestrator_db(settings: Settings) -> _Check:
-    """오케스트레이터 DB. 이번 마일스톤에서는 비워 두는 것이 «정상»이다.
+    """오케스트레이터 DB. 이번 마일스톤에서는 비워 두는 것이 정상이다.
 
     비어 있으면 커넥터가 자기 `connections` 테이블을 읽는다 (설계문서 0002 13장).
-    값이 있으면 실제로 붙어 본다 — 적어 두고 안 붙는 것이 가장 나쁘다.
+    값이 있으면 실제로 연결해 본다. 값만 적어 두고 연결되지 않는 것이 가장 나쁘다.
     """
     name = "오케스트레이터 DB"
     dsn = settings.orchestrator_pg_dsn
@@ -149,7 +149,9 @@ async def _check_orchestrator_db(settings: Settings) -> _Check:
         # 기본값(60초)이라 doctor 가 한참 매달린다.
         conn = await asyncpg.connect(dsn, timeout=settings.source_timeout_seconds)
     except Exception as exc:  # noqa: BLE001
-        return _Check(name, _FAILED, f"{_where(dsn)} 에 닿지 못했다 — {type(exc).__name__}: {exc}")
+        return _Check(
+            name, _FAILED, f"{_where(dsn)} 에 연결하지 못했다. {type(exc).__name__}: {exc}"
+        )
     await conn.close(timeout=settings.source_timeout_seconds)
     # **초록이라고 이 DB 를 쓰고 있는 것이 아니다.** 이번 마일스톤에서 이 값을
     # 읽는 곳은 여기뿐이고, 커넥션 조회는 여전히 커넥터의 connections 다.
@@ -157,7 +159,7 @@ async def _check_orchestrator_db(settings: Settings) -> _Check:
     return _Check(
         name,
         _OK,
-        f"{_where(dsn)} — 연결만 확인했습니다. "
+        f"{_where(dsn)}, 연결만 확인했습니다. "
         "커넥션 조회는 아직 커넥터의 connections 입니다 (설계문서 0002 13장)",
     )
 
@@ -166,7 +168,7 @@ def _check_temp_dir(settings: Settings) -> _Check:
     """전송 중인 파일이 놓이는 곳. **쓸 수 있는지와 남은 공간을 둘 다 본다.**
 
     여기가 틀리면 `tmp.open("wb")` 가 맨 `OSError` 를 내고, 그 오류는
-    `UNKNOWN` 으로 분류된다. **`UNKNOWN` 은 재시도 대상이 아니다** — 우리 쪽
+    `UNKNOWN` 으로 분류된다. **`UNKNOWN` 은 재시도 대상이 아니다.** 우리 쪽
     설정 실수 하나로 고객 항목 10만 건이 회복 불가로 죽는다. 그것을 미리
     잡는 장치가 여기뿐이다.
     """
@@ -180,14 +182,14 @@ def _check_temp_dir(settings: Settings) -> _Check:
         probe.write_bytes(b"ok")
         probe.unlink()
     except OSError as exc:
-        return _Check(name, _FAILED, f"{path} 에 쓸 수 없다 ({source}) — {exc}")
+        return _Check(name, _FAILED, f"{path} 에 쓸 수 없다 ({source}): {exc}")
 
     free_gb = shutil.disk_usage(path).free / 1024**3
     transfers = settings.collect_max_concurrent_transfers
     return _Check(
         name,
         _OK,
-        f"{path} ({source}) — 남은 공간 {free_gb:.1f}GB, "
+        f"{path} ({source}), 남은 공간 {free_gb:.1f}GB, "
         f"동시 전송 {transfers}개 × 가장 큰 파일 크기가 필요하다",
     )
 
@@ -197,11 +199,11 @@ async def _doctor() -> int:
     try:
         settings = get_settings()
     except ValidationError as exc:
-        print(_Check("설정", _FAILED, f"이 폴더의 .env 를 읽지 못했다 — {exc}").line())
+        print(_Check("설정", _FAILED, f"이 폴더의 .env 를 읽지 못했다: {exc}").line())
         return 1
 
     checks = [
-        _Check("설정", _OK, f"이 폴더의 .env — 포트 {settings.port}, 로그 {settings.log_level}"),
+        _Check("설정", _OK, f"이 폴더의 .env, 포트 {settings.port}, 로그 {settings.log_level}"),
         await _check_database(settings),
         await _check_storage(settings),
         await _check_orchestrator_db(settings),
@@ -214,7 +216,7 @@ async def _doctor() -> int:
     if failed:
         print(f"\n  {len(failed)}개 항목이 실패했다: {', '.join(c.name for c in failed)}")
         return 1
-    print("\n  전부 통과했다. 미설정은 실패가 아니다 — 그 기능만 안 돈다.")
+    print("\n  전부 통과했다. 미설정은 실패가 아니다. 그 기능만 동작하지 않는다.")
     return 0
 
 
@@ -246,7 +248,7 @@ async def _demo_transfer(
     store = ObjectStore(settings)
     buckets = await store.list_buckets()
     if not buckets:
-        print("  버킷이 하나도 없다 — 만들고 다시 돌린다")
+        print("  버킷이 하나도 없다. 만들고 다시 실행한다")
         return
 
     output_uri = f"s3://{buckets[0]}/demo/{source_path}.csv"
@@ -269,8 +271,8 @@ async def _demo_transfer(
 
 
 async def _demo() -> int:
-    """대표 동작 한 번 — 연결 테스트, 목록, 그리고 수집 한 건."""
-    print("ardp-connector-v2 demo — 우리 DB 를 원천으로 삼아 한 바퀴 돈다")
+    """대표 동작을 한 번 실행한다. 연결 테스트, 목록 조회, 수집 한 건이다."""
+    print("ardp-connector-v2 demo: 우리 DB 를 원천으로 삼아 한 바퀴 실행한다")
     settings = get_settings()
     config, secret = _self_as_source(settings)
     driver = get_driver("postgres")
@@ -296,7 +298,7 @@ async def _demo() -> int:
 
     print("\n3) 수집 한 건")
     if not ObjectStore(settings).is_configured():
-        print("  CONNECTOR_S3_ENDPOINT 가 비어 있어 건너뛴다 — 옮길 곳이 없다")
+        print("  CONNECTOR_S3_ENDPOINT 가 비어 있어 건너뛴다. 옮길 곳이 없다")
         return 0
     # **아무 테이블이나 고르지 않는다.** `ardp.connections` 에는 고객 자격증명이
     # 평문으로 들어 있고(설계문서 0001 8장), demo 한 번이 그것을 오브젝트
@@ -304,7 +306,7 @@ async def _demo() -> int:
     # 마이그레이션 파일 이름만 담는다.
     target = next((item for item in items if item.name == "schema_migrations"), None)
     if target is None:
-        print("  ardp.schema_migrations 가 없다 — `python -m connector migrate` 를 먼저 돌린다")
+        print("  ardp.schema_migrations 가 없다. `python -m connector migrate` 를 먼저 실행한다")
         return 0
     await _demo_transfer(settings, config, secret, target.source_path)
     return 0
@@ -317,7 +319,7 @@ def _serve() -> int:
     uvicorn.run(
         "connector.api.app:create_app",
         factory=True,
-        host="0.0.0.0",  # noqa: S104 — 컨테이너 안이다
+        host="0.0.0.0",  # noqa: S104 (컨테이너 안이다)
         port=settings.port,
         log_level=settings.log_level.lower(),
     )

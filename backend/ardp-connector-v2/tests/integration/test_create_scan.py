@@ -1,4 +1,4 @@
-"""POST /scans — 접수하고 즉시 돌려준다 (spec 11장)."""
+"""POST /scans 는 요청을 접수하고 즉시 응답한다 (spec 11장)."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def connection_id(client: TestClient, ftp_server: FtpFixture) -> int:
 
 def test_starting_a_scan_returns_202_immediately(client: TestClient, connection_id: int):
     """동기로 처리하면 파일이 많은 원천에서 프록시 타임아웃으로 끊기고,
-    화면은 스캔이 «실패»한 것으로 읽는다 — 실제로는 돌고 있는데.
+    화면은 스캔이 실패한 것으로 읽는다. 실제로는 실행 중인데도 그렇다.
     """
     response = client.post("/scans", json={"connection_id": connection_id, "source_path": "/"})
 
@@ -53,7 +53,7 @@ def test_starting_a_scan_returns_202_immediately(client: TestClient, connection_
 
 
 def test_omitting_the_path_uses_the_connection_default(client: TestClient, connection_id: int):
-    """커넥션의 「기본 경로」는 스캔이 경로를 안 줄 때 쓰는 값이다 (spec 2장)."""
+    """커넥션의 기본 경로는 스캔이 경로를 지정하지 않을 때 쓰는 값이다 (spec 2장)."""
     response = client.post("/scans", json={"connection_id": connection_id})
 
     assert response.status_code == 202
@@ -97,8 +97,8 @@ def test_scanning_an_unknown_connection_is_a_404(client: TestClient):
 def test_a_connection_in_error_is_still_scannable(client: TestClient, ftp_server: FtpFixture):
     """**상태는 경고이지 차단이 아니다.**
 
-    목업이 「연결 상태에 오류가 있습니다. 계속 선택하시겠습니까?」로 묻고
-    「선택」을 열어 두었다.
+    목업이 연결 상태에 오류가 있는데 계속 선택할지 묻고, 선택할 수 있도록
+    열어 두었다.
     """
     broken = client.post(
         "/connections",
@@ -144,8 +144,8 @@ def test_a_missing_scan_is_a_404(client: TestClient):
 def test_deleting_a_connection_takes_its_scans(
     client: TestClient, connection_id: int, pool: asyncpg.Pool
 ):
-    """FK 가 없으므로 애플리케이션이 자식부터 지운다 — 안 그러면 「어느 원천의
-    것인지 모르는 목록」이 쌓인다.
+    """FK 가 없으므로 애플리케이션이 자식부터 지운다. 그러지 않으면 어느 원천의
+    것인지 알 수 없는 목록이 쌓인다.
     """
     started = client.post("/scans", json={"connection_id": connection_id}).json()
 

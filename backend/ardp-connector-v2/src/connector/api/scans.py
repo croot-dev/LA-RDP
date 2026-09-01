@@ -23,15 +23,11 @@ from connector.services.scans import ScanService
 def _parse_scan_ids(raw: str, limit: int) -> list[int] | None:
     """`?scan_id=12,13` 을 정수 목록으로 바꿉니다.
 
-    반복 파라미터(`?scan_id=12&scan_id=13`) 대신 콤마로 받는 이유는 URL 길이입니다.
-    상한인 200개를 반복 형식으로 넘기면 3천 자를 넘어서, 프록시나 게이트웨이 설정에
-    따라 414로 잘립니다. 콤마 형식은 같은 개수가 1,500자 안쪽입니다.
+    콤마로 받는 이유는 URL 길이입니다. 상한인 200개를 반복 파라미터로 넘기면
+    3천 자가 넘어 프록시 설정에 따라 414로 잘립니다.
 
-    숫자가 아닌 것이 섞여 있으면 그 값만 버리지 않고 요청 전체를 거절합니다.
-    골라 쓰면 사용자는 세 건을 요청하고 두 건을 받고도 그 사실을 모릅니다.
-
-    빈 칸은 무시합니다. 프론트가 목록을 조립하다 `12,,13` 같은 형태를 만드는 일이
-    흔하고, 그것은 오류라기보다 표기의 문제입니다.
+    숫자가 아닌 값이 섞이면 그 값만 버리지 않고 요청 전체를 거절합니다. 골라서
+    처리하면 3건을 요청한 사용자가 2건만 받고도 알 수 없습니다. 빈 칸은 무시합니다.
     """
     if not raw.strip():
         return None
@@ -64,24 +60,25 @@ router = APIRouter(prefix="/scans", tags=["scans"])
 )
 async def start_scan(
     payload: ScanCreate,
-    service: ScanService = Depends(get_scan_service),  # noqa: B008 — FastAPI 의 정석 관용구다
+    service: ScanService = Depends(get_scan_service),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
 ) -> ScanOut:
     """커넥션에 연결해 파일 목록을 수집하는 작업을 등록합니다.
 
     요청을 접수하면 즉시 응답하고, 실제 수집은 백그라운드에서 진행합니다.
-    파일이 많은 원천은 수집에 수 분이 걸리므로 동기 처리 시 프록시 타임아웃으로
-    연결이 끊길 수 있어 이렇게 분리했습니다.
+    파일이 많은 원천은 수집에 수 분이 걸립니다. 요청을 붙잡은 채로 처리하면
+    프록시 타임아웃 때문에 연결이 끊길 수 있어서 이렇게 분리했습니다.
 
     진행 상태와 수집된 항목 수는 `GET /scans/{scan_id}` 로 조회합니다.
 
     - `source_path` 는 **어디부터 수집할지**입니다. FTP 는 디렉터리 경로,
       PostgreSQL 은 스키마 이름을 넣습니다.
-    - 생략하면 유형별 기본값을 씁니다 — FTP 는 커넥션의 `base_path`,
-      PostgreSQL 은 `public` 스키마입니다.
-    - FTP 는 값을 줘도 `base_path` 를 대체하지 않습니다. `base_path`
-      아래로 합성된 경로가 최종 수집 대상입니다 (예: `base_path=/download`,
-      `source_path=/upload` → 실제로는 `/download/upload`). PostgreSQL 은
-      값을 주면 그 스키마 이름을 그대로 씁니다.
+    - 생략하면 유형별 기본값을 사용합니다. FTP 는 커넥션의 `base_path` 를,
+      PostgreSQL 은 `public` 스키마를 사용합니다.
+    - FTP 는 값을 지정해도 `base_path` 를 대체하지 않습니다. `base_path`
+      아래에 이어 붙인 경로가 최종 수집 대상이 됩니다. 예를 들어
+      `base_path=/download` 이고 `source_path=/upload` 이면 실제 대상은
+      `/download/upload` 입니다. PostgreSQL 은 값을 지정하면 그 스키마 이름을
+      그대로 사용합니다.
     - 커넥션 상태가 `error` 여도 접수합니다. 연결 상태는 참고 정보이며
       스캔을 막는 조건이 아닙니다.
     """
@@ -92,7 +89,7 @@ async def start_scan(
 @router.get("/{scan_id}", response_model=ScanOut, summary="스캔 단건 조회")
 async def get_scan(
     scan_id: int,
-    service: ScanService = Depends(get_scan_service),  # noqa: B008 — FastAPI 의 정석 관용구다
+    service: ScanService = Depends(get_scan_service),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
 ) -> ScanOut:
     """스캔 하나의 진행 상태와 결과 요약을 조회합니다.
 
@@ -107,13 +104,13 @@ async def get_scan(
 @router.post("/{scan_id}/cancel", response_model=ScanOut, summary="스캔 취소")
 async def cancel_scan(
     scan_id: int,
-    service: ScanService = Depends(get_scan_service),  # noqa: B008 — FastAPI 의 정석 관용구다
+    service: ScanService = Depends(get_scan_service),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
 ) -> ScanOut:
     """진행 중인 스캔을 취소합니다.
 
-    즉시 멈추지 않고 협조적으로 취소됩니다. 실행 중이던 배치 처리 단위가
-    끝나는 시점에 상태가 `cancelled` 로 바뀌므로, 응답을 받은 직후에도
-    `status` 가 아직 `running` 으로 보일 수 있습니다.
+    요청을 받아도 즉시 중단되지는 않습니다. 실행 중이던 배치 처리가 끝나는
+    시점에 상태가 `cancelled` 로 바뀌기 때문에, 응답을 받은 직후에도 `status`
+    가 아직 `running` 으로 보일 수 있습니다.
 
     취소하면 그때까지 수집된 항목이 삭제되고, `item_count` 등 집계도
     0으로 돌아갑니다. 되돌릴 수 없는 동작입니다.
@@ -139,14 +136,14 @@ async def list_scan_items(
     include_archives: bool = False,
     page: int = Query(default=1, ge=1),
     size: int | None = Query(default=None, ge=1),
-    service: ScanService = Depends(get_scan_service),  # noqa: B008 — FastAPI 의 정석 관용구다
-    settings: Settings = Depends(get_settings_dep),  # noqa: B008 — FastAPI 의 정석 관용구다
+    service: ScanService = Depends(get_scan_service),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
+    settings: Settings = Depends(get_settings_dep),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
 ) -> ScanItemPage:
     """스캔으로 수집된 항목 목록을 페이지 단위로 조회합니다.
 
     - `q` 로 이름과 경로를 검색합니다.
-    - `include_archives` 를 `true` 로 주지 않으면 압축 파일은 기본적으로
-      목록에서 빠집니다. 이 값은 재스캔 없이 즉시 반영되는 조회 필터입니다.
+    - `include_archives` 를 `true` 로 지정하지 않으면 압축 파일은 목록에서
+      제외됩니다. 이 값은 다시 스캔하지 않아도 즉시 반영되는 조회 필터입니다.
     - `page` 와 `size` 는 공통 페이지네이션 규칙을 따릅니다.
 
     응답의 `selected_count` 는 현재 페이지가 아니라 이 스캔 전체에서 선택된
@@ -154,7 +151,8 @@ async def list_scan_items(
     """
     resolved_size = size or settings.page_size_default
     if resolved_size > settings.page_size_max:
-        # RFC 9457 로 나가야 한다 — 이 경로만 다른 모양이면 화면이 분기를 두 벌 갖는다.
+        # RFC 9457 형식으로 반환해야 한다. 이 경로만 응답 모양이 다르면
+        # 화면이 오류 처리 분기를 두 벌 갖게 된다.
         raise InvalidQuery(f"size 는 최대 {settings.page_size_max} 다: {resolved_size}")
 
     found, selected = await service.list_items(
@@ -174,7 +172,7 @@ async def list_scan_items(
 async def update_selection(
     scan_id: int,
     payload: SelectionUpdate,
-    service: ScanService = Depends(get_scan_service),  # noqa: B008 — FastAPI 의 정석 관용구다
+    service: ScanService = Depends(get_scan_service),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
 ) -> SelectionResult:
     """스캔 결과 항목의 선택 상태를 변경합니다.
 
@@ -208,7 +206,7 @@ async def update_selection(
 )
 async def rerun_scan(
     scan_id: int,
-    service: ScanService = Depends(get_scan_service),  # noqa: B008 — FastAPI 의 정석 관용구다
+    service: ScanService = Depends(get_scan_service),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
 ) -> RerunOut:
     """같은 커넥션과 경로로 새 스캔을 등록합니다.
 
@@ -232,26 +230,27 @@ async def list_scans(
     status_filter: str = Query(default="", alias="status"),
     page: int = Query(default=1, ge=1),
     size: int | None = Query(default=None, ge=1),
-    service: ScanService = Depends(get_scan_service),  # noqa: B008 — FastAPI 의 정석 관용구다
-    settings: Settings = Depends(get_settings_dep),  # noqa: B008 — FastAPI 의 정석 관용구다
+    service: ScanService = Depends(get_scan_service),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
+    settings: Settings = Depends(get_settings_dep),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
 ) -> ScanPage:
     """등록된 스캔 목록을 페이지 단위로 조회합니다. 최근에 생성된 순서로 정렬됩니다.
 
     - `scan_id` 로 특정 스캔들만 조회합니다. `?scan_id=12,13` 처럼 콤마로 구분해
       여러 개를 넘길 수 있습니다. 스캔을 요청한 화면이 응답으로 받은 `scan_id` 를
-      들고 있다가 그것들의 상태를 한 번에 확인하는 용도입니다. 이 방식으로 조회하면
+      보관하고 있다가 그 스캔들의 상태를 한 번에 확인하는 용도입니다. 이 방식으로 조회하면
       다른 사용자가 만든 스캔이 결과에 섞이지 않습니다. 숫자가 아닌 값이 섞여 있으면
       422를 반환합니다.
     - `connection_id` 로 특정 커넥션의 스캔만 조회합니다.
     - `source_path` 로 특정 경로의 스캔만 조회합니다. 같은 경로를 다시
-      스캔하기 전에 가장 최근에 끝난 스캔을 찾는 용도로 씁니다.
-    - `status` 로 상태별로 좁힐 수 있습니다. 알 수 없는 값을 주면 422를
-      반환합니다.
+      스캔하기 전에 가장 최근에 끝난 스캔을 찾는 용도로 사용합니다.
+    - `status` 로 상태를 지정해 범위를 좁힐 수 있습니다. 알 수 없는 값을
+      지정하면 422를 반환합니다.
     - `page` 와 `size` 는 공통 페이지네이션 규칙을 따릅니다.
     """
     resolved_size = size or settings.page_size_default
     if resolved_size > settings.page_size_max:
-        # RFC 9457 로 나가야 한다 — 이 경로만 다른 모양이면 화면이 분기를 두 벌 갖는다.
+        # RFC 9457 형식으로 반환해야 한다. 이 경로만 응답 모양이 다르면
+        # 화면이 오류 처리 분기를 두 벌 갖게 된다.
         raise InvalidQuery(f"size 는 최대 {settings.page_size_max} 다: {resolved_size}")
 
     scan_ids = _parse_scan_ids(scan_id, settings.page_size_max)
@@ -276,11 +275,11 @@ async def list_scans(
 @router.delete("/{scan_id}", status_code=status.HTTP_204_NO_CONTENT, summary="스캔 삭제")
 async def delete_scan(
     scan_id: int,
-    service: ScanService = Depends(get_scan_service),  # noqa: B008 — FastAPI 의 정석 관용구다
+    service: ScanService = Depends(get_scan_service),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
 ) -> None:
     """스캔을 삭제합니다.
 
-    해당 스캔에 속한 스캔 항목도 함께 삭제됩니다. 존재하지 않는 `scan_id`
-    를 요청하면 404를 반환합니다.
+    해당 스캔에 속한 스캔 항목도 함께 삭제됩니다. 존재하지 않는 `scan_id` 를
+    요청하면 404를 반환합니다.
     """
     await service.delete(scan_id)

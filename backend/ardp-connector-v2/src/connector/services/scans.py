@@ -1,4 +1,4 @@
-"""스캔 유즈케이스. 실제로 훑는 것은 여기 ScanRunner 가 한다."""
+"""스캔 유즈케이스. 원천을 실제로 탐색하는 것은 아래 ScanRunner 가 한다."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from connector.errors import InvalidQuery, NotFound, ScanAlreadyRunning, ScanNot
 from connector.repositories.scans import ScanRepository
 from connector.services.connections import ConnectionService
 
-#: 함수 안에서 만들지 않는다 — 호출마다 조회가 돈다.
+#: 함수 안에서 만들지 않는다. 호출할 때마다 조회가 발생한다.
 _log = logging.getLogger("connector.scan")
 
 
@@ -36,15 +36,15 @@ class ScanService:
         self._runner = runner
 
     async def start(self, *, connection_id: int, source_path: str | None) -> Scan:
-        """접수만 한다. **커넥션 상태가 error 여도 거절하지 않는다** —
-        상태는 경고이지 차단이 아니다 (spec 11장).
+        """요청을 접수하기만 한다. **커넥션 상태가 error 여도 거절하지 않는다.**
+        상태는 경고일 뿐 차단 조건이 아니기 때문이다 (spec 11장).
         """
         connection = await self._connections.get(connection_id)
 
         driver = get_driver(connection.connection_type)
         config = driver.config_model.model_validate(connection.config)
-        # **어디부터 보나는 드라이버가 말한다.** 서비스가 base_path 라는 «이름»을
-        # 아는 순간 유형별 분기가 여기 생긴다 (Step 3b).
+        # **어디부터 탐색할지는 드라이버가 정한다.** 서비스가 base_path 라는
+        # 이름을 아는 순간 유형별 분기가 여기에 생긴다 (Step 3b).
         resolved = driver.resolve_path(config, source_path)
 
         scan = await self._repository.insert(connection_id=connection_id, source_path=resolved)
@@ -60,33 +60,20 @@ class ScanService:
         return scan
 
     async def cancel(self, scan_id: int) -> Scan:
-        """**협조적 취소.** status 를 쓰고 그때까지 쌓인 항목을 지운다 — 루프는
-        배치 경계에서 그 status 를 보고 스스로 멈춘다 (사용자 결정, spec §11).
+        """status 를 바꾸고 그때까지 저장된 항목을 지운다.
 
-        태스크를 강제 종료하지 «않는» 이유 — `walk` 의 대부분은
-        `asyncio.to_thread` 안에서 돈다. 태스크를 취소해도 **그 스레드는 안 멈춘다**
-        (소켓 타임아웃이 끝낼 때까지 계속 돈다). 그러니 강제 종료는 반응을 빠르게
-        만들지도 못하면서 「어디서 멈췄나」만 알 수 없게 만든다.
-        배치 경계는 «정해진» 자리라 멈춘 뒤 개수와 행이 서로 맞는다.
-
-        **조건부 UPDATE 가 지면 그것을 «말한다».** 진 경우는 셋으로 갈린다.
-
-        - 없는 스캔 → 404 (`NotFound`)
-        - 이미 `cancelled` → 200, 그 행 그대로. 멱등이다.
-        - `done` · `failed` · `interrupted` → 409 (`ScanNotCancellable`)
-
-        마지막을 200 으로 두면 화면이 「취소됐다」와 「너무 늦었다」를 구분하지
-        못한다. 항목이 적은 원천은 스캔이 0.3초에 끝나므로 그 구분이 필요한
-        상황이 «자주» 온다.
+        루프는 배치 경계에서 그 status 를 보고 스스로 멈춘다 (설계 ① §12, ③ §1).
+        조건부 UPDATE 가 지면 없는 스캔은 404, 이미 cancelled 면 200, 그 밖의
+        끝난 상태면 409 다 (docs/contract/api.md).
         """
         cancelled = await self._repository.cancel(scan_id)
         if cancelled is not None:
             return cancelled
 
-        # 조건부 UPDATE 가 «졌다» — 없는 스캔이거나 이미 끝난 스캔이다.
-        current = await self.get(scan_id)  # 없으면 여기서 404 가 난다
+        # 조건부 UPDATE 가 갱신에 실패했다. 없는 스캔이거나 이미 끝난 스캔이다.
+        current = await self.get(scan_id)  # 없으면 여기서 404 가 발생한다
         if current.status is ScanStatus.CANCELLED:
-            # 부탁한 상태가 이미 됐다. 두 번 눌러도, 겹쳐 불러도 같은 답이다 (spec §12).
+            # 요청한 상태가 이미 됐다. 두 번 눌러도, 겹쳐 불러도 같은 답이다 (spec §12).
             return current
         raise ScanNotCancellable(f"이미 끝난 스캔이라 취소할 수 없다 ({current.status}): {scan_id}")
 
@@ -126,17 +113,10 @@ class ScanService:
         return changed, await self._repository.selected_count(scan_id)
 
     async def rerun(self, scan_id: int) -> tuple[Scan, int]:
-        """**새 스캔을 만든다.** 이전 관찰은 그대로 남는다 (spec 7장).
+        """새 스캔 행을 만든다. 이전 스캔의 기록은 그대로 남는다 (설계 ① §7).
 
-        같은 행을 갈아엎으면 그것을 쓴 Job 의 작업내역이 사라진다 —
-        「그 Job 이 그때 무엇으로 돌았나」에 아무도 답할 수 없게 된다.
-
-        **이전 스캔의 선택은 옮겨 담지 않는다.** `is_selected` 기본값이
-        `true` 라 새 행의 항목은 전부 선택된 상태로 시작한다 (사용자 결정, spec 7장).
-
-        **동시에 온 두 재실행은 «둘 다» 통과할 수 있다.** 여기서 쓰는 것은
-        검사한 행이 아니라 새 행이라 조건부 UPDATE 로 만들 수 없고, 부분 유니크
-        인덱스는 「같은 경로여도 공유하지 않는다」(§7)와 부딪힌다. 설계 §18 의 미정이다.
+        이전 스캔의 선택 상태는 옮기지 않는다. 동시에 들어온 재실행 두 건은 둘 다
+        통과할 수 있다 (설계 ① §18 의 미정 항목).
         """
         previous = await self.get(scan_id)
         if previous.status in (ScanStatus.QUEUED, ScanStatus.RUNNING):
@@ -180,23 +160,15 @@ class ScanService:
 
 
 class ScanRunner:
-    """스캔을 «같은 프로세스»의 백그라운드 태스크로 돌린다.
-
-    별도 워커도 큐도 두지 않는 이유 — 스캔은 바이트를 옮기지 않고 목록만
-    만들므로 CPU 를 거의 안 쓰고, 대부분의 시간은 원천의 응답을 기다리는 I/O 다.
-    """
+    """스캔을 같은 프로세스의 백그라운드 태스크로 실행한다 (설계 ① §12)."""
 
     def __init__(self, pool: asyncpg.Pool, settings: Settings) -> None:
         self._pool = pool
         self._settings = settings
-        # **`ConnectionRepository` 를 받지 않는다.** 비밀번호 조회는 이미
-        # `ScanService.start` 에서 끝나고 러너는 «평문 비밀번호»를 인자로 받는다.
-        # 안 쓰는 것을 받아 두면 읽는 사람이 「여기서 뭔가 더 조회하나」를 찾게 된다.
-        # Source 를 열 개 추가하면 열 개가 동시에 고객의 운영 FTP 를 두드린다.
+        # 동시 스캔 수를 제한한다. 없으면 Source 10개가 고객 FTP 에 동시에 붙는다.
         self._slots = asyncio.Semaphore(settings.max_concurrent_scans)
         self._tasks: set[asyncio.Task[None]] = set()
-        # 서비스가 내려간다는 신호다 — 사용자가 누른 취소와는 다른 사건이라
-        # 별도로 둔다. _drain 이 배치 경계에서 이 이벤트도 함께 본다.
+        # 서비스 종료 신호. 사용자가 누른 취소와 다른 사건이라 상태도 다르게 남긴다.
         self._stopping = asyncio.Event()
 
     def launch(self, scan: Scan, connection: Connection, secret: str | None) -> None:
@@ -205,8 +177,8 @@ class ScanRunner:
         task.add_done_callback(self._on_task_done)
 
     def _on_task_done(self, task: asyncio.Task[None]) -> None:
-        """`_run` 을 벗어난 예외는 여기서만 잡힌다 — 안 잡으면 asyncio 가
-        조용히 삼킨다 (`Task exception was never retrieved`).
+        """`_run` 을 벗어난 예외는 여기에서만 잡힌다. 잡지 않으면 asyncio 가
+        예외를 그대로 묻어 버린다 (`Task exception was never retrieved`).
         """
         self._tasks.discard(task)
         if task.cancelled():
@@ -216,22 +188,15 @@ class ScanRunner:
             _log.error("스캔 태스크가 처리되지 않은 예외로 끝났다", exc_info=exc)
 
     async def wait_idle(self) -> None:
-        """테스트가 「다 돌 때까지」를 기다리는 자리. 운영 코드는 안 부른다."""
+        """테스트가 모든 스캔이 끝날 때까지 기다리는 자리다. 운영 코드는 부르지 않는다."""
         while self._tasks:
             await asyncio.gather(*tuple(self._tasks), return_exceptions=True)
 
     async def stop(self) -> None:
-        """종료 신호를 보내고, 진행 중인 스캔이 스스로 멈추기를 기다린다.
+        """종료 신호를 보내고 진행 중인 스캔이 스스로 멈추기를 기다린다 (설계 ③ §1).
 
-        태스크를 강제로 끝내지 않는다 — cancel() 을 쓰면 CancelledError 가
-        BaseException 이라 _run 의 except Exception 을 지나쳐 나가고,
-        그 행은 running 인 채로 남는다. 대신 이벤트를 켜 두면 _drain 이
-        배치 경계에서 그것을 보고 스스로 INTERRUPTED 를 남긴 뒤 끝난다.
-
-        기다리는 데도 상한(scan_shutdown_grace_seconds)을 둔다 — 없으면
-        원천이 안 죽는 스캔 하나가 서비스 종료 자체를 막는다. 상한을 넘겨도
-        못 끝난 것은 그냥 두고 넘어간다. 다음 기동 때 mark_orphans_interrupted
-        가 같은 뜻으로 회수하므로 두 장치가 겹치는 것은 문제가 아니다.
+        기다리는 데 상한(scan_shutdown_grace_seconds)을 둔다. 넘긴 것은 그대로 두고,
+        다음 기동 때 mark_orphans_interrupted 가 회수한다.
         """
         self._stopping.set()
         pending = tuple(self._tasks)
@@ -242,7 +207,7 @@ class ScanRunner:
         )
         if still_running:
             _log.warning(
-                "종료 유예 시간 안에 못 끝낸 스캔이 %d개 있다 — 다음 기동 때 회수된다",
+                "종료 유예 시간 안에 끝내지 못한 스캔이 %d개 있다. 다음 기동 때 회수된다",
                 len(still_running),
             )
 
@@ -254,10 +219,8 @@ class ScanRunner:
     ) -> None:
         repository = ScanRepository(self._pool)
         async with self._slots:
-            # **슬롯을 기다리는 «동안» 취소됐을 수 있다.** 기본값이 4 라 다섯 번째
-            # 스캔은 몇 분을 기다린다 — 좁은 틈이 아니라 넓은 창이다.
-            # 조건부 UPDATE 가 0행이면 이미 끝난 상태다. 그때 그냥 쓰면 사용자의
-            # 취소를 덮어쓰고 원천을 끝까지 훑는다.
+            # 슬롯을 기다리는 동안 취소됐을 수 있다. 0행이면 이미 끝난 상태이므로
+            # 그대로 쓰면 사용자의 취소를 덮어쓴다.
             if await repository.set_status(scan.scan_id, ScanStatus.RUNNING, started=True) is None:
                 return
             _log.info(
@@ -270,25 +233,22 @@ class ScanRunner:
                 await self._drain(repository, scan, connection, secret)
             except _ScanCancelled:
                 _log.info("취소로 끝났다: scan_id=%s", scan.scan_id)
-                # 상태는 취소한 쪽이 이미 써 두었다. 여기가 «마지막»이라 결과가
-                # 확정된다 — 취소를 알아차리기 전 배치 경계에서 한 번 더 들어간
-                # 항목이 있으면 여기서 지운다 (cancel() 과 겹쳐도 멱등이다).
+                # 취소를 알아차리기 전에 한 번 더 들어간 항목을 지운다.
+                # cancel() 과 겹쳐 불러도 멱등이다 (설계 ① §12).
                 await repository.clear_items(scan.scan_id)
                 return
             except _ScanInterrupted:
-                # 사용자의 취소와 다른 사건이므로 남기는 상태도 다르다 —
-                # mark_orphans_interrupted 가 재시작 뒤에 쓰는 것과 같은 뜻이다.
-                # 끊겼으니 다시 실행하면 된다는 뜻이다.
+                # 사용자의 취소와 다른 사건이라 상태도 다르다. 다시 실행하면 된다는 뜻이다.
                 _log.info("종료 신호로 끊겼다: scan_id=%s", scan.scan_id)
                 await repository.set_status(
                     scan.scan_id,
                     ScanStatus.INTERRUPTED,
-                    error="서비스가 종료되어 스캔이 끊겼다 — 다시 실행한다",
+                    error="서비스가 종료되어 스캔이 중단됐다. 다시 실행하면 된다",
                     finished=True,
                 )
                 return
-            except Exception as exc:  # noqa: BLE001 — 무엇이든 「스캔 실패」로 기록한다
-                # **스택이 없으면 원천 문제와 우리 버그를 못 가른다.**
+            except Exception as exc:  # noqa: BLE001 (어떤 예외든 스캔 실패로 기록한다)
+                # **스택 트레이스가 없으면 원천의 문제와 우리 코드의 버그를 구분할 수 없다.**
                 _log.exception("실패로 끝났다: scan_id=%s", scan.scan_id)
                 await repository.set_status(
                     scan.scan_id,
@@ -312,11 +272,7 @@ class ScanRunner:
         connection: Connection,
         secret: str | None,
     ) -> None:
-        """**500개가 차거나 5초가 지나거나, 먼저 오는 쪽**으로 비운다 (spec 12장).
-
-        개수 하나로만 정하면 작은 원천에서 진행률이 끝까지 0 이고 취소도 안 듣는다.
-        시간 하나로만 정하면 큰 원천에서 5초 동안 쌓인 것이 메모리를 채운다.
-        """
+        """500개가 차거나 5초가 지나거나, 먼저 오는 시점에 버퍼를 비운다 (설계 ① §12)."""
         driver = get_driver(connection.connection_type)
         config = driver.config_model.model_validate(connection.config)
 
@@ -327,24 +283,20 @@ class ScanRunner:
         async def flush() -> None:
             """버퍼를 적재한다. 비어 있어도 시각은 갱신한다.
 
-            시각을 안 갱신하면 다음 항목이 올 때 이미 too_long 이 참이라
-            한 건짜리 배치가 계속 만들어진다.
+            안 하면 다음 항목이 올 때 too_long 이 이미 참이라 1건짜리 배치가 이어진다.
             """
             nonlocal buffer, last_flush
             if buffer:
-                # 적재와 진행도 갱신이 한 트랜잭션이다 — insert_items 안에서 끝난다.
+                # 적재와 진행도 갱신이 한 트랜잭션이다. insert_items 안에서 끝난다.
                 await repository.insert_items(scan.scan_id, buffer)
                 buffer = []
             last_flush = time.monotonic()
 
         async def raise_if_stopped() -> None:
-            """멈춰야 하는지 본다. 취소와 종료는 다른 사건이라 다른 예외로 가른다.
+            """멈춰야 하는지 확인한다. 취소와 종료는 다른 사건이라 예외도 다르다.
 
-            종료 쪽을 먼저 본다 — 서비스가 내려가는 중이면 굳이 DB 를 한 번 더
-            왕복해 취소 여부를 물을 이유가 없다.
-
-            행이 사라진 것도 멈추라는 뜻이다. 쓸 곳이 없는데 원천을 계속
-            두드릴 이유가 없다.
+            종료를 먼저 본다. 종료 중이면 취소 여부를 DB 에 다시 물을 이유가 없다.
+            행이 사라진 것도 멈추라는 뜻이다.
             """
             if self._stopping.is_set():
                 raise _ScanInterrupted
@@ -352,18 +304,9 @@ class ScanRunner:
             if current is None or current.status is ScanStatus.CANCELLED:
                 raise _ScanCancelled
 
-        # async for 는 walk 이 항목을 하나도 안 내보내는 동안 소비자에게 제어를
-        # 돌려주지 않는다 — 디렉터리만 있고 파일이 없는 원천을 훑으면 취소도
-        # 항목 상한도 거기서 멈춰 서 버린다. 이터레이터를 직접 쥐고 다음 항목을
-        # 기다리는 데 scan_flush_seconds 상한을 두면, 항목이 안 와도 그 시간마다
-        # 한 번씩 제어가 돌아와 취소와 종료를 확인할 수 있다.
-        #
-        # Driver 프로토콜은 walk 의 반환 타입을 AsyncIterator 로만 선언한다
-        # (aclose 를 요구하지 않는다). 실제 구현은 전부 async generator 함수라
-        # aclose 가 있다 — 벗어날 때 바로 닫으려면 그 사실이 필요하므로 여기서
-        # 명시한다. __aiter__() 를 다시 부르지 않는 이유는 AsyncGenerator 의
-        # __aiter__ 가 AsyncIterator 를 돌려주도록 선언돼 있어 그 순간
-        # aclose 가 타입에서 다시 빠지기 때문이다.
+        # async for 대신 이터레이터를 직접 든다. 항목이 안 와도 주기적으로 제어권이
+        # 넘어와야 취소와 종료를 확인할 수 있다. cast 로 aclose 를 드러낸다.
+        # 근거는 설계 ③ §2.
         iterator = cast(
             AsyncGenerator[ScannedItem, None],
             driver.walk(
@@ -383,7 +326,7 @@ class ScanRunner:
                 done, _ = await asyncio.wait({waiting}, timeout=self._settings.scan_flush_seconds)
 
                 if not done:
-                    # 항목이 안 와도 여기로 온다 — 이 구조를 쓰는 이유가 그것이다.
+                    # 항목이 오지 않아도 여기로 온다. 이 구조를 쓰는 이유가 그것이다.
                     await flush()
                     await raise_if_stopped()
                     continue
@@ -397,14 +340,11 @@ class ScanRunner:
 
                 seen += 1
                 if seen > self._settings.scan_max_items:
-                    # 이미 본 것은 버리지 않는다. 여기서 그냥 raise 하면 버퍼에
-                    # 담긴 것(최대 batch_size - 1 개)이 흔적 없이 사라진다. 스캔은
-                    # 어차피 FAILED 로 끝나지만, 본 것을 적어 두는 것은 그것과
-                    # 별개다.
+                    # 버퍼에 담긴 것은 버리지 않는다. 바로 raise 하면 흔적 없이 사라진다.
                     await flush()
-                    # 조용히 자르지 않는다 — 237개라고 말하면 그것은 거짓말이다.
+                    # 조용히 잘라내지 않는다 (설계 ① §5).
                     raise RuntimeError(
-                        f"항목 상한을 넘었다 ({self._settings.scan_max_items}) — "
+                        f"항목 상한({self._settings.scan_max_items})을 넘었다. "
                         f"경로를 좁히거나 CONNECTOR_SCAN_MAX_ITEMS 를 올린다"
                     )
 
@@ -415,17 +355,8 @@ class ScanRunner:
                     await flush()
                     await raise_if_stopped()
         finally:
-            # 취소한 작업을 곧바로 aclose() 하면 이미 실행 중인 제너레이터라는
-            # 오류가 난다. 먼저 취소를 기다려 제너레이터가 자기 CancelledError 를
-            # 관측하고 자신의 finally 를 지나가게 한 다음에 닫는다 — 그래야
-            # FtpDriver.walk 의 연결 정리가 바로 일어난다.
-            #
-            # 한계가 하나 남는다. FtpDriver.walk 은 asyncio.to_thread 로 소켓
-            # 입출력을 스레드에 맡긴다. 여기서 태스크를 취소해도 그 스레드
-            # 자체는 멈추지 않는다 — 소켓 타임아웃(source_timeout_seconds)이
-            # 끝낼 때까지 계속 돈다. 그래서 취소에 대한 응답(status 갱신)은
-            # 곧바로 오지만, 연결이 실제로 정리되는 데는 최대
-            # source_timeout_seconds 가 더 걸릴 수 있다.
+            # 취소를 먼저 기다린 뒤에 닫는다. 순서를 바꾸면 이미 실행 중인
+            # 제너레이터라는 오류가 난다. 남는 한계는 설계 ③ §3.
             if waiting is not None and not waiting.done():
                 waiting.cancel()
                 with contextlib.suppress(BaseException):
@@ -442,4 +373,4 @@ class _ScanCancelled(Exception):
 
 
 class _ScanInterrupted(Exception):
-    """서비스가 종료 신호를 보냈다. 사용자의 취소와는 다른 사건이라 상태도 다르게 남는다."""
+    """서비스가 종료 신호를 보냈다. 사용자의 취소와는 다른 사건이라 상태도 다르게 기록한다."""

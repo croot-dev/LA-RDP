@@ -1,7 +1,7 @@
 """디스패처와 워커. 상한이 실제로 걸리는지 봅니다.
 
 **백그라운드 루프를 띄우고 sleep 으로 기다리지 않습니다.** `tick_once()` 를
-필요한 횟수만큼 부르고 DB 를 조회합니다. 「몇 번 만에 끝나는가」가 곧 이
+필요한 횟수만큼 부르고 DB 를 조회합니다. 몇 번 만에 끝나는지가 곧 이
 컴포넌트의 계약이고, sleep 으로 재는 테스트는 느린 기계에서 흔들립니다.
 """
 
@@ -31,7 +31,7 @@ from connector.services.collections import CollectRunner
 
 #: moto 는 기본적으로 실제 AWS 엔드포인트 패턴만 가로챈다. 임의의 호스트를
 #: endpoint_url 로 주면 미리 등록해 두어야 한다. mock_aws 가 초기화되기
-#: «전»에 설정돼 있어야 한다 (tests/integration/test_transfer.py 참고).
+#: 그 전에 설정돼 있어야 한다 (tests/integration/test_transfer.py 참고).
 _S3_ENDPOINT = "http://127.0.0.1:5000"
 os.environ["MOTO_S3_CUSTOM_ENDPOINTS"] = _S3_ENDPOINT
 
@@ -44,7 +44,7 @@ pytestmark = pytest.mark.asyncio
 def _settings(postgres_dsn: str, tmp_path: Path, **overrides: object) -> Settings:
     """이 테스트가 쓰는 설정. 상한은 테스트마다 명시한다.
 
-    `collect_temp_dir` 을 따로 잡는 이유 — `ftp_server` 픽스처가 같은
+    `collect_temp_dir` 을 따로 잡는 이유는 이렇다. `ftp_server` 픽스처가 같은
     `tmp_path` 아래 `ftp/` 를 만들어 두므로, `tmp_path` 자체를 쓰면 전송 중인
     임시 파일이 원천 디렉터리에 섞인다.
     """
@@ -54,7 +54,7 @@ def _settings(postgres_dsn: str, tmp_path: Path, **overrides: object) -> Setting
         "pg_dsn": postgres_dsn,
         "s3_endpoint": _S3_ENDPOINT,
         "s3_access_key": "k",
-        "s3_secret_key": "v",  # noqa: S106 — moto 가 검증하는 진짜 값이 아니다
+        "s3_secret_key": "v",  # noqa: S106 (moto 가 검증하는 실제 값이 아니다)
         "collect_temp_dir": str(work),
         "collect_max_concurrent_transfers": 8,
         "collect_max_transfers_per_connection": 2,
@@ -119,9 +119,9 @@ async def _rows(pool) -> list[dict]:
     """항목의 현재 상태. **DB 의 `now()` 를 같이 실어 온다.**
 
     `next_attempt_at` 은 Postgres 의 시계로 찍힌 값이라 파이썬의
-    `datetime.now(UTC)` 와 비교하면 안 된다 — 이 개발 환경에서 DB 는 가상
+    `datetime.now(UTC)` 와 비교하면 안 된다. 이 개발 환경에서 DB 는 가상
     머신 안에 있고 두 시계가 초 단위로 어긋난다(실측으로 그 차이가 백오프
-    5초를 넘겨 테스트가 빨개졌다). 「미래인가」는 같은 시계로만 물을 수 있다.
+    5초를 넘겨서 테스트가 실패했다). 미래인지 여부는 같은 시계로만 물을 수 있다.
     """
     async with pool.acquire() as conn:
         found = await conn.fetch(
@@ -133,12 +133,15 @@ async def _rows(pool) -> list[dict]:
 
 
 async def _make_claimable_now(pool) -> None:
-    """재시도 대기를 «시간 대신» 지운다. sleep 으로 기다리면 테스트가 느리고 흔들린다.
+    """재시도 대기를 시간 대신 값으로 지운다.
+
+    sleep 으로 기다리면 테스트가 느리고 간헐적으로 실패한다.
 
     **`now()` 로 맞추지 않고 한 시간을 뺀다.** 로컬 Postgres 가 도는 가상 머신의
-    벽시계는 뒤로 튄다 — 실측으로 0.35초 되돌아갔고, 그러면 방금 `now()` 로 맞춘
-    행이 다음 문장에서 「아직 시간이 안 됐다」가 되어 그 주기를 통째로 건너뛴다.
-    이 함수가 말하려는 것은 「지금 집을 수 있다」이지 「정확히 이 순간」이 아니다.
+    시스템 시계는 뒤로 돌아간다. 실측으로 0.35초 되돌아갔고, 그러면 방금 `now()` 로 맞춘
+    행이 다음 문장에서 아직 시간이 되지 않은 것으로 판정되어 그 주기를 통째로
+    건너뛴다. 이 함수가 뜻하는 것은 지금 집을 수 있다는 것이지 정확히 이 순간이
+    아니다.
     """
     async with pool.acquire() as conn:
         await conn.execute(
@@ -147,7 +150,7 @@ async def _make_claimable_now(pool) -> None:
 
 
 async def _backdate_claim(pool, ticket_id: int, *, minutes: int) -> datetime:
-    """갱신이 멈춘 상태를 만든다. **시각은 DB 가 찍는다** — `_rows` 와 같은 이유다."""
+    """갱신이 멈춘 상태를 만든다. **시각은 DB 가 기록한다.** `_rows` 와 같은 이유다."""
     async with pool.acquire() as conn:
         moved: datetime = await conn.fetchval(
             "UPDATE ardp.collection_items SET claimed_at = now() - make_interval(mins => $2) "
@@ -183,9 +186,9 @@ class _AnyConfig(BaseModel):
 
 
 class _ScriptedDriver:
-    """접속을 «몇 번 열었는지» 세는 가짜 드라이버. 세션 노릇도 자기가 한다.
+    """접속을 몇 번 열었는지 세는 가짜 드라이버다. 세션 역할도 자기가 한다.
 
-    실제 원천으로는 「세션이 죽는 순간」을 만들 수 없다 — PostgreSQL 은 sink 가
+    실제 원천으로는 세션이 죽는 순간을 만들 수 없다. PostgreSQL 은 sink 가
     죽어야 접속을 끊고, 그것을 만들려면 디스크를 채워야 한다. 여기서는 그
     결과(`CollectFailure`)만 그대로 재현한다.
     """
@@ -195,7 +198,7 @@ class _ScriptedDriver:
     config_model: type[BaseModel] = _AnyConfig
 
     def __init__(self, failures: list[CollectFailure | None]) -> None:
-        #: copy_to 호출 «순서»대로 무엇을 낼지. 목록을 넘어가면 성공한다.
+        #: copy_to 호출 순서대로 무엇을 낼지 정한다. 목록을 넘어가면 성공한다.
         self._failures = failures
         self.opens = 0
         self.copies = 0
@@ -241,7 +244,7 @@ async def test_a_single_source_never_gets_more_workers_than_the_per_connection_l
             callback_url=None,
             items=_files(ftp_server, 6),
         )
-        # **할 일이 상한보다 «넉넉히» 있어야 한다.** 2 개뿐이면 워커가 2 개인
+        # **할 일이 상한보다 넉넉히 있어야 한다.** 2개뿐이면 워커가 2개인
         # 이유가 상한인지 할 일의 개수인지 갈리지 않는다.
         assert accepted == 6
         assert await repository.waiting_by_connection() == {ref: 6}
@@ -249,7 +252,7 @@ async def test_a_single_source_never_gets_more_workers_than_the_per_connection_l
         runner = CollectRunner(pool, _settings(postgres_dsn, tmp_path))
         await runner.tick_once()
 
-        # tick_once 는 워커를 띄우고 «기다리지 않는다» — 돌아온 직후의 개수가
+        # tick_once 는 워커를 띄우고 기다리지 않는다. 돌아온 직후의 개수가
         # 곧 디스패처가 내린 결정이다.
         assert len(runner._live(ref)) == 2
 
@@ -265,7 +268,7 @@ async def test_a_second_source_gets_workers_while_the_first_is_busy(
 ):
     """원천 하나가 상한에 닿아도 다른 원천은 시작합니다.
 
-    상한을 «집은 뒤» 세마포어로 걸면 이것이 깨집니다. 같은 커넥션 항목을
+    상한을 항목을 집은 뒤에 세마포어로 걸면 이것이 깨집니다. 같은 커넥션 항목을
     집은 워커가 슬롯을 점유한 채 대기하기 때문입니다.
 
     그래서 첫 원천에 **전역 상한(8)보다 많은** 10 개를 넣습니다. 집은 뒤에
@@ -289,7 +292,7 @@ async def test_a_second_source_gets_workers_while_the_first_is_busy(
             items=_files(ftp_server, 4, prefix="other"),
         )
         assert (busy_accepted, other_accepted) == (10, 4)
-        assert busy < other, "바쁜 원천이 먼저 배정된다 — 예산을 먹는 쪽이 앞이어야 의미가 있다"
+        assert busy < other, "바쁜 원천이 먼저 배정된다. 예산을 소모하는 쪽이 앞이어야 의미가 있다"
 
         runner = CollectRunner(pool, _settings(postgres_dsn, tmp_path))
         await runner.tick_once()
@@ -311,7 +314,7 @@ async def test_the_global_limit_caps_workers_across_every_source(
     것은 커넥션당 상한이고, **우리 프로세스를 지키는 것은 이 값**입니다.
 
     커넥션마다 대기 2개(= 커넥션당 상한과 같음)를 두어, 워커가 셋인 이유가
-    「할 일이 모자라서」가 될 수 없게 합니다 — 상한이 없으면 열이 뜹니다.
+    할 일이 모자라서 그런 것이 아니게 만듭니다. 상한이 없으면 10개가 뜹니다.
     """
     with mock_aws():
         _make_bucket()
@@ -344,7 +347,7 @@ async def test_the_global_limit_caps_workers_across_every_source(
         assert sum(live.values()) == 3, f"전역 상한을 넘겼다: {live}"
         assert max(live.values()) <= 2, f"커넥션당 상한을 넘겼다: {live}"
 
-        # 상한이 남은 커넥션을 굶기지 않는다 — 주기를 더 돌면 전부 끝난다.
+        # 상한이 남은 커넥션을 굶기지 않는다. 주기를 더 돌면 전부 끝난다.
         for _ in range(6):
             await runner.tick_once()
             await runner.wait_idle()
@@ -375,7 +378,7 @@ async def test_every_queued_item_ends_up_transferred(pool, ftp_server, postgres_
         collection = await repository.get(collection_id)
         assert collection is not None
         assert (collection.item_count, collection.succeeded_count) == (20, 20)
-        # 상태만 보면 「옮겼다고 «적었다»」까지밖에 모른다. 실제로 올라갔는지 본다.
+        # 상태만 보면 옮겼다고 기록한 것까지밖에 알 수 없다. 실제로 올라갔는지 확인한다.
         assert len(_keys()) == 20
 
 
@@ -385,8 +388,8 @@ async def test_a_temporary_failure_is_retried_and_then_reported_as_failed(
 ):
     """일시적 오류를 두 번 더 시도하고, 그래도 안 되면 실패로 보고합니다.
 
-    **접속은 서고 «항목 하나»가 실패하는 상황입니다.** 접속 자체가 안 서는 것은
-    다른 사건이고 그쪽은 재시도 예산을 안 씁니다 —
+    **접속은 되고 항목 하나가 실패하는 상황입니다.** 접속 자체가 안 되는 것은
+    다른 사건이고 그쪽은 재시도 예산을 쓰지 않습니다.
     `test_a_source_that_is_down_does_not_burn_the_retry_budget` 이 봅니다.
     """
     with mock_aws():
@@ -445,7 +448,7 @@ async def test_a_source_that_is_down_does_not_burn_the_retry_budget(
 
     접속이 안 섰다는 것은 이 항목들이 **시도된 적이 없다**는 뜻입니다. 시도 없이
     예산을 깎으면 20초(5초 + 15초 백오프)짜리 순단 하나로 그 커넥션의 대기 항목
-    전체가 실패가 됩니다 — 10만 건짜리 요청 하나가 그렇게 죽습니다.
+    전체가 실패가 됩니다. 10만 건짜리 요청 하나가 그렇게 실패합니다.
     """
     with mock_aws():
         _make_bucket()
@@ -468,7 +471,7 @@ async def test_a_source_that_is_down_does_not_burn_the_retry_budget(
             rows = await _rows(pool)
             assert [row["status"] for row in rows] == [ItemStatus.QUEUED] * 3
             assert {row["retry_count"] for row in rows} == {0}
-            # 미루기는 한다 — 안 그러면 죽은 원천을 폴링 주기마다 두드린다.
+            # 미루기는 한다. 그러지 않으면 죽은 원천에 폴링 주기마다 요청을 보낸다.
             assert all(row["next_attempt_at"] > row["db_now"] for row in rows)
             await _make_claimable_now(pool)
 
@@ -487,7 +490,7 @@ async def test_a_permanent_failure_is_not_retried(pool, ftp_server, postgres_dsn
         _make_bucket()
         repository = CollectionRepository(pool)
         ref = await _register_ftp(pool, ftp_server)
-        # 파일을 만들지 «않는다» — RETR 이 550 으로 거절당한다.
+        # 파일을 만들지 않는다. RETR 이 550 으로 거절당한다.
         _, accepted, _ = await repository.create(
             job_connection_ref=ref,
             source_path="/",
@@ -516,9 +519,9 @@ async def test_a_worker_survives_an_unclassified_failure(pool, ftp_server, postg
     """분류할 수 없는 실패 하나로 워커가 죽지 않습니다.
 
     `collect_temp_dir` 이 없으면 `transfer_one` 의 `tmp.open("wb")` 가
-    `ENOENT` 를 낸다 — `_of_temp_file_exception` 이 그것을 `UNKNOWN` 으로
+    `ENOENT` 를 낸다. `_of_temp_file_exception` 이 그것을 `UNKNOWN` 으로
     분류하므로 재시도 대상이 아니고, 워커는 그 항목을 실패로 적은 뒤 다음
-    항목을 계속 집어야 한다. 워커가 하나뿐인 상황에서 두 항목이 «둘 다»
+    항목을 계속 집어야 한다. 워커가 하나뿐인 상황에서 두 항목이 둘 다
     정리되는지 본다.
     """
     with mock_aws():
@@ -544,7 +547,7 @@ async def test_a_worker_survives_an_unclassified_failure(pool, ftp_server, postg
             ),
         )
         await runner.tick_once()
-        assert len(runner._live(ref)) == 1, "워커가 하나여야 「죽지 않았다」를 볼 수 있다"
+        assert len(runner._live(ref)) == 1, "워커가 하나여야 죽지 않았다는 것을 확인할 수 있다"
         await runner.wait_idle()
 
         rows = await _rows(pool)
@@ -680,7 +683,7 @@ async def test_only_items_that_are_moving_keep_their_claim(pool, postgres_dsn, t
     stuck = await repository.claim_one(job_connection_ref=ref, worker_id="w-2")
     assert moving is not None and stuck is not None
 
-    # 회수 기준(5분)에는 못 미치게 미뤄 둔다 — 이 주기에서 회수되면 갱신
+    # 회수 기준(5분)에는 못 미치게 미뤄 둔다. 이 주기에서 회수되면 갱신
     # 여부를 볼 수가 없다.
     moving_at = await _backdate_claim(pool, moving.ticket_id, minutes=2)
     stuck_at = await _backdate_claim(pool, stuck.ticket_id, minutes=2)
@@ -690,7 +693,7 @@ async def test_only_items_that_are_moving_keep_their_claim(pool, postgres_dsn, t
     now = time.monotonic()
     runner._progress = {
         moving.ticket_id: now,
-        # 갱신 주기보다 오래 조용했다 — 진행이 멈춘 항목이다.
+        # 갱신 주기보다 오래 조용했다. 진행이 멈춘 항목이다.
         stuck.ticket_id: now - 2 * refresh_seconds,
     }
     runner._last_refresh = now - refresh_seconds - 1
@@ -732,8 +735,8 @@ async def test_stopping_waits_for_a_transfer_that_is_still_running(
 
     끊으면 오브젝트 스토리지에 잘린 파일이 남습니다.
 
-    **여기서만** 「아직 안 끝났다」를 보려고 짧은 상한을 씁니다. 부정 단언을
-    확인할 다른 방법이 없고, 느린 기계에서는 「더 확실히 안 끝난」 쪽으로
+    **여기서만** 아직 끝나지 않았다는 것을 확인하려고 짧은 상한을 씁니다. 부정
+    단언을 확인할 다른 방법이 없고, 느린 기계에서는 더 확실히 끝나지 않은 쪽으로
     기울어 흔들리지 않습니다.
     """
     with mock_aws():
@@ -771,14 +774,14 @@ async def test_startup_removes_leftover_temp_files_but_not_live_ones(pool, postg
 
     ── 왜 필요한가 ───────────────────────────────────────────────
     `transfer_one` 의 `finally` 는 프로세스가 살아 있을 때만 돈다. SIGKILL·OOM·
-    컨테이너 강제 종료에는 안 돌아서, 그때마다 최대 「동시 전송 수 × 파일 크기」
+    컨테이너 강제 종료에는 실행되지 않아서, 그때마다 최대 동시 전송 수와 파일 크기의 곱만큼
     만큼 남는다. 아무도 안 지우면 README 의 디스크 계산식이 거짓이 되고 결국
     디스크가 찬다.
 
     ── 무엇이 이 테스트를 빨갛게 만드는가 ────────────────────────
     `start()` 의 `_purge_stale_temp_files()` 호출을 지우면 오래된 파일이 남아
     첫 단언이 실패한다. 반대로 mtime 을 안 보고 전부 지우면 방금 손댄 파일까지
-    사라져 두 번째 단언이 실패한다 — 그것이 「돌고 있는 전송의 파일을 지웠다」의
+    사라져서 두 번째 단언이 실패한다. 그것이 진행 중인 전송의 파일을 지웠다는
     모양이다. 우리 것이 아닌 이름은 건드리지 않는 것도 같이 본다.
     """
     settings = _settings(postgres_dsn, tmp_path, collect_requeue_after_minutes=5)
@@ -801,5 +804,5 @@ async def test_startup_removes_leftover_temp_files_but_not_live_ones(pool, postg
     await runner.stop()
 
     assert not stale.exists(), "죽은 프로세스가 남긴 임시 파일이 그대로 남았다"
-    assert live.exists(), "방금 손댄 파일을 지웠다 — 돌고 있는 전송을 잘라 먹는다"
+    assert live.exists(), "방금 손댄 파일을 지웠다. 진행 중인 전송을 중단시키게 된다"
     assert stranger.exists(), "우리 이름이 아닌 파일은 건드리지 않는다"

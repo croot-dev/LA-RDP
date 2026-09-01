@@ -1,7 +1,8 @@
 """값의 모양. FastAPI 도 asyncpg 도 드라이버도 모른다.
 
-**Connection 에 secret 필드가 «없다».** 도메인이 자격증명을 들고 다니지 않으면
-실수로 응답에 실을 수가 없다 — 복호화한 값은 드라이버를 부르는 그 순간에만 산다.
+**Connection 에 secret 필드가 없다.** 도메인이 자격증명을 들고 다니지 않으면
+실수로 응답에 실을 수가 없다. 복호화한 값은 드라이버를 호출하는 그 순간에만
+존재한다.
 """
 
 from __future__ import annotations
@@ -59,8 +60,8 @@ class ScanItem:
 
 @dataclass(frozen=True)
 class Page:
-    """오프셋 페이지네이션. 화면이 「1 2 3 4 5」와 「총 42개」를 그리려면
-    총 개수와 페이지 점프가 필요하고, 커서는 둘 다 못 준다 (spec 10장).
+    """오프셋 페이지네이션이다. 화면이 페이지 번호 목록과 전체 개수를 그리려면
+    총 개수와 페이지 이동이 필요한데, 커서 방식은 둘 다 제공하지 못한다 (spec 10장).
     """
 
     items: list[Any] = field(default_factory=list)
@@ -70,7 +71,7 @@ class Page:
 
     @property
     def total_pages(self) -> int:
-        """0 페이지짜리 화면은 없다 — 빈 목록도 1페이지다."""
+        """0 페이지짜리 화면은 없다. 빈 목록도 1페이지로 센다."""
         return max(1, math.ceil(self.total / self.size))
 
 

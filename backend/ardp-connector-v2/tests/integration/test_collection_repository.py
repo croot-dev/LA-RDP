@@ -246,10 +246,10 @@ async def test_deferring_an_item_that_already_finished_does_not_revive_it(pool):
 
     mark_succeeded·mark_failed 와 같은 자리입니다. 갱신이 늦어 회수된 워커가
     사실 살아 있어서 뒤늦게 defer 를 부르면, 이미 succeeded 인 항목이 queued 로
-    돌아갑니다 — succeeded_count 는 이미 올랐는데 그 파일을 한 번 더 옮기고,
+    돌아갑니다. succeeded_count 는 이미 올랐는데 그 파일을 한 번 더 옮기고,
     끝난 요청이 다시 도는 것으로 보입니다.
 
-    **가드가 막지 «못하는» 것도 여기 적어 둔다** — 회수된 뒤 다른 워커가 이미
+    **가드가 막지 못하는 경우도 여기 적어 둔다.** 회수된 뒤 다른 워커가 이미
     집어서 status 가 다시 running 인 경우는 이 조건으로 못 가른다. 그것을
     가르려면 claimed_by 까지 봐야 하고, 그것은 mark_succeeded·mark_failed 도
     같이 가진 구멍이라 따로 다룬다.

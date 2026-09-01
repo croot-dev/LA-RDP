@@ -1,4 +1,4 @@
-"""GET /connections — 오프셋 페이지네이션 · 검색 · 필터 (spec 10장)."""
+"""GET /connections 의 오프셋 페이지네이션과 검색, 필터를 확인한다 (spec 10장)."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ def make(client: TestClient, name: str, host: str = "ftp.company.internal") -> d
 
 
 def test_an_empty_list_is_200_not_404(client: TestClient):
-    """**빈 목록과 「없다」는 다른 사건이다.** 화면이 둘을 다르게 보여준다."""
+    """**빈 목록과 대상이 없는 것은 다른 사건이다.** 화면이 둘을 다르게 보여준다."""
     response = client.get("/connections")
 
     assert response.status_code == 200
@@ -48,7 +48,7 @@ def test_an_empty_list_is_200_not_404(client: TestClient):
 
 
 def test_the_envelope_carries_the_page_numbers_the_screen_draws(client: TestClient):
-    """화면의 「1 2 3 4 5」와 「총 42개」가 이 값들이다."""
+    """화면의 페이지 번호 목록과 전체 개수 표시가 이 값들이다."""
     for index in range(12):
         make(client, f"NAS {index:02d}")
 
@@ -62,7 +62,7 @@ def test_the_envelope_carries_the_page_numbers_the_screen_draws(client: TestClie
 
 
 def test_the_list_carries_the_two_summary_lines(client: TestClient):
-    """CONNECTION INFO 를 «서버가» 만든다 — 유형을 아는 곳이 서버뿐이다."""
+    """CONNECTION INFO 는 서버가 만든다. 유형을 아는 곳이 서버뿐이기 때문이다."""
     make(client, "상품정보 FTP", host="ftp.product.local")
 
     item = client.get("/connections").json()["items"][0]
@@ -81,7 +81,7 @@ def test_search_looks_at_the_name(client: TestClient):
 
 
 def test_search_also_looks_at_the_connection_info(client: TestClient):
-    """목업이 「Connection 이름 또는 접속 정보 검색」이라고 적었다."""
+    """목업에 Connection 이름 또는 접속 정보 검색이라고 적혀 있다."""
     make(client, "가", host="ftp.product.local")
     make(client, "나", host="nas01.internal")
 
@@ -107,10 +107,10 @@ def test_filtering_by_status_uses_the_stored_column(client: TestClient):
 
 
 def test_a_wildcard_in_the_search_is_a_literal(client: TestClient):
-    """`%` 와 `_` 는 «사용자가 친 글자»다 — ILIKE 의 문법이 아니다.
+    """`%` 와 `_` 는 사용자가 입력한 글자이지 ILIKE 의 문법이 아니다.
 
     막지 않으면 `%` 를 친 사람이 전부를 받는다. 파라미터 바인딩은 주입을
-    막지 와일드카드를 막지 않는다 — 그것은 값이 아니라 패턴의 문법이기 때문이다.
+    막지 와일드카드를 막지 않는다. 그것은 값이 아니라 패턴의 문법이기 때문이다.
     """
     make(client, "100%")
     make(client, "가")
@@ -128,7 +128,7 @@ def test_a_wildcard_in_the_search_is_a_literal(client: TestClient):
 def test_size_over_the_cap_is_a_422(client: TestClient):
     """상한이 없으면 목록 하나가 메모리를 정한다.
 
-    **모양까지 본다** — 상태 코드만 보면 이 경로만 다른 에러 형식을 내도 조용하다.
+    **응답 형식까지 확인한다.** 상태 코드만 보면 이 경로만 다른 오류 형식을 내도 알 수 없다.
     """
     response = client.get("/connections", params={"size": 100_000})
 
@@ -155,7 +155,7 @@ def test_a_missing_connection_is_a_404(client: TestClient):
 
 
 def test_an_unknown_status_filter_is_a_422_not_an_empty_list(client: TestClient):
-    """모르는 값을 빈 결과로 답하면 오타·enum 변경이 「데이터가 없다」로 보인다."""
+    """모르는 값에 빈 결과로 답하면 오타나 enum 변경이 데이터가 없는 것으로 보인다."""
     response = client.get("/connections", params={"status": "nonsense"})
 
     assert response.status_code == 422
@@ -178,7 +178,7 @@ async def test_a_row_whose_config_no_longer_matches_the_driver_does_not_break_th
 
     `config` 는 jsonb 라 마이그레이션을 따라가지 않는다. 드라이버가 `FtpConfig`
     에서 필드를 지우거나 이름을 바꾸면, 이미 저장된 행의 `config` 는 그 순간
-    모델과 어긋난다. API 로는 이런 행을 만들 수 없다 — 등록이 `config` 를
+    모델과 어긋난다. API 로는 이런 행을 만들 수 없다. 등록이 `config` 를
     검증하기 때문이다. 그래서 저장소를 지나 SQL 로 직접 넣는다.
     """
     await pool.execute(

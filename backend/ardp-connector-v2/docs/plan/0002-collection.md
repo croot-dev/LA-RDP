@@ -594,7 +594,7 @@ git commit -m "feat : 수집 설정 18개 추가
 - Produces:
   - `Collection`, `CollectionItem`, `ItemReport` 데이터클래스
   - `class CollectionRepository`:
-    - `async def create(self, *, job_connection_ref: str, source_path: str, callback_url: str | None, items: list[NewItem]) -> tuple[int, int, int]` — `(collection_id, accepted_count, duplicate_count)`
+    - `async def create(self, *, job_connection_ref: str, source_path: str, callback_url: str | None, items: list[NewItem]) -> tuple[int, int, int]`: `(collection_id, accepted_count, duplicate_count)`
     - `async def claim_one(self, *, job_connection_ref: str, worker_id: str) -> CollectionItem | None`
     - `async def mark_succeeded(self, ticket_id: int, *, output_uri: str, size_bytes: int, source_hash: str) -> None`
     - `async def mark_failed(self, ticket_id: int, *, code: CollectErrorCode, message: str) -> None`
@@ -608,7 +608,7 @@ git commit -m "feat : 수집 설정 18개 추가
     - `async def reports_by_file_ref(self, file_refs: list[str]) -> list[ItemReport]`
     - `async def reports_by_ticket_id(self, ticket_ids: list[int]) -> list[ItemReport]`
     - `async def get(self, collection_id: int) -> Collection | None`
-    - `async def fetch_connection(self, job_connection_ref: str) -> tuple[str, dict, str | None] | None` — `(connection_type, config, secret)`
+    - `async def fetch_connection(self, job_connection_ref: str) -> tuple[str, dict, str | None] | None`: `(connection_type, config, secret)`
 
 - [ ] **Step 1: 도메인 데이터클래스를 더한다**
 
@@ -978,7 +978,7 @@ git commit -m "feat : 수집 저장소 구현
 **Interfaces:**
 - Consumes: Task 2 의 `s3_*` 설정
 - Produces:
-  - `def parse_s3_uri(uri: str) -> tuple[str, str]` — `(bucket, key)`. 형식이 아니면 `ValueError`
+  - `def parse_s3_uri(uri: str) -> tuple[str, str]`: `(bucket, key)`. 형식이 아니면 `ValueError`
   - `class ObjectStore`:
     - `def __init__(self, settings: Settings) -> None`
     - `async def upload(self, local_path: Path, output_uri: str) -> None`
@@ -1179,9 +1179,9 @@ git commit -m "feat : 오브젝트 스토리지 어댑터 추가
 **Interfaces:**
 - Consumes: Task 1 의 `CollectErrorCode`
 - Produces:
-  - `class CollectFailure(Exception)` — `code: CollectErrorCode`, `message: str`
-  - `class Sink(Protocol)` — `def write(self, data: bytes) -> object`
-  - `class Session(Protocol)` — `async def copy_to(self, source_path: str, sink: Sink) -> None`
+  - `class CollectFailure(Exception)`: `code: CollectErrorCode`, `message: str`
+  - `class Sink(Protocol)`: `def write(self, data: bytes) -> object`
+  - `class Session(Protocol)`: `async def copy_to(self, source_path: str, sink: Sink) -> None`
   - `Driver.open_session(config, secret, *, timeout_seconds) -> AsyncContextManager[Session]`
   - `FtpDriver.open_session` 구현
 
@@ -1321,7 +1321,7 @@ class Session(Protocol):
 `copy_to` 는 `transfercmd("RETR ...")` 로 소켓을 얻어 청크 단위로 읽고, 받은
 청크마다 `sink.write(chunk)` 를 부릅니다. 소켓이 닫히면 `voidresp()` 로 응답을
 받습니다. `recv` 와 `write` 는 모두 blocking 이므로 `asyncio.to_thread` 로 감싼
-루프 하나 안에서 끝냅니다 — 청크마다 스레드를 오가면 왕복이 청크 수만큼 늘어납니다.
+루프 하나 안에서 끝냅니다. 청크마다 스레드를 오가면 왕복이 청크 수만큼 늘어납니다.
 
 ```python
 #: 한 번에 읽는 크기. 너무 작으면 왕복이 늘고, 너무 크면 진행 표시가 뜸해진다.
@@ -1433,6 +1433,8 @@ async def test_the_session_still_works_after_a_failed_copy(ftp_server):
 마지막 테스트는 Task 5 리뷰가 Task 8 로 넘겼던 걱정을 여기서 닫습니다. 계약이
 push 로 바뀌어 전송을 중간에 끊을 자리가 없어졌으므로, 남는 위험은 실패한 전송
 뒤의 제어 채널뿐이고 그것은 드라이버 안에서 확인할 수 있습니다.
+
+```python
     assert caught.value.code is CollectErrorCode.SOURCE_NOT_FOUND
 ```
 
@@ -1525,7 +1527,7 @@ def test_an_unclassified_error_is_not_silently_a_success():
 
 `asyncpg.InsufficientPrivilegeError` 와 `TooManyConnectionsError` 를 인자 하나로
 만들 수 없으면 그 예외 클래스의 실제 생성 방식을 확인해 맞춥니다. **이 두 매핑에
-테스트가 없던 것이 앞선 리뷰의 지적입니다** — 매핑을 지우고 돌려서 실제로
+테스트가 없던 것이 앞선 리뷰의 지적입니다.** 매핑을 지우고 돌려서 실제로
 빨개지는지 확인합니다.
 
 - [ ] **Step 2: 통합 테스트를 쓴다**
@@ -1706,10 +1708,10 @@ async def copy_to(self, source_path: str, sink: Sink) -> None:
 COPY 전체의 벽시계로 씁니다. 실측으로 2초 설정에서 52MB 를 2.12초에 옮기다가
 timeout 으로 실패했고, 기본 10초라면 10초 넘게 걸리는 테이블은 전부 실패합니다.
 그것이 재시도 대상이라 같은 실패를 세 번 반복하고 끝납니다. FTP 는 같은 인자를
-소켓 연산 하나마다 쓰므로 「멈춰 있으면 끊는다」가 되는데, asyncpg 에는 그에
+소켓 연산 하나마다 쓰므로 멈춰 있으면 끊는 방식이 되는데, asyncpg 에는 그에
 해당하는 인자가 없습니다. **`timeout_seconds` 는 접속을 세우는 데만 씁니다**
 (`asyncpg.connect(..., timeout=timeout_seconds)`). 이 결정을 코드 주석에 한 줄로
-적습니다. 「전송이 얼마나 걸려도 놔둔다」의 반대편은 워커의 클레임 만료이고,
+적습니다. 전송이 얼마나 걸려도 놔둔다는 결정의 반대편은 워커의 클레임 만료이고,
 그것이 이미 죽은 전송을 회수합니다.
 
 - [ ] **Step 5: SQL 안전 검사의 범위를 넓힌다**
@@ -1728,8 +1730,8 @@ timeout 으로 실패했고, 기본 10초라면 10초 넘게 걸리는 테이블
 넓힌 검사가 `copy_to` 의 조립을 잡습니다. 그것은 검사가 옳게 동작한 것이므로
 `noqa` 로 덮지 말고, **그 자리를 명시적으로 등록하고 등록 사유를 적습니다.**
 검사에 이미 예외 목록이 있으면 그 형태를 따르고, 없으면 자리 이름과 사유를 담은
-목록을 하나 만듭니다. 사유는 「카탈로그 확인이 모든 경로에서 불가피하고, 확인된
-이름을 식별자 인용으로 감싼다」입니다.
+목록을 하나 만듭니다. 사유는 카탈로그 확인이 모든 경로에서 불가피하고, 확인된
+이름을 식별자 인용으로 감싼다는 것입니다.
 
 - [ ] **Step 6: 테스트를 돌린다**
 
@@ -1769,8 +1771,8 @@ git commit -m "feat : PostgreSQL 테이블 CSV 내보내기 구현
 **Interfaces:**
 - Consumes: Task 3 의 저장소, Task 4 의 `ObjectStore`, Task 5·6 의 세션
 - Produces:
-  - `class _Hashing` — 파일 객체를 감싸 쓰면서 해시와 크기를 함께 세는 sink
-  - `async def transfer_one(session: Session, store: ObjectStore, item: CollectionItem, *, temp_dir: Path) -> tuple[int, str]` — `(size_bytes, source_hash)`
+  - `class _Hashing`: 파일 객체를 감싸 쓰면서 해시와 크기를 함께 세는 sink
+  - `async def transfer_one(session: Session, store: ObjectStore, item: CollectionItem, *, temp_dir: Path) -> tuple[int, str]`: `(size_bytes, source_hash)`
 
 - [ ] **Step 1: 실패하는 테스트를 쓴다**
 
@@ -1944,10 +1946,10 @@ git commit -m "feat : 전송 한 건 구현
 - Produces:
   - `class CollectRunner`:
     - `def __init__(self, pool: asyncpg.Pool, settings: Settings) -> None`
-    - `async def start(self) -> None` — 디스패처 루프 시작
-    - `async def stop(self) -> None` — 종료 대기
-    - `def wake(self) -> None` — 새 요청 접수 시 즉시 깨움
-    - `async def tick_once(self) -> None` — 테스트가 한 주기만 돌릴 때
+    - `async def start(self) -> None`: 디스패처 루프 시작
+    - `async def stop(self) -> None`: 종료 대기
+    - `def wake(self) -> None`: 새 요청 접수 시 즉시 깨움
+    - `async def tick_once(self) -> None`: 테스트가 한 주기만 돌릴 때
 
 - [ ] **Step 1: 워커 동시 제한 테스트를 쓴다**
 
@@ -2090,7 +2092,7 @@ git commit -m "feat : 수집 디스패처와 전송 워커 구현
 
 **Interfaces:**
 - Consumes: Task 3 의 `unreported`, `mark_reported`
-- Produces: `CollectRunner` 에 `async def report_once(self) -> int` — 보낸 항목 수
+- Produces: `CollectRunner` 에 `async def report_once(self) -> int`: 보낸 항목 수
 
 - [ ] **Step 1: 의존성을 더한다**
 
@@ -2385,8 +2387,8 @@ Expected: FAIL
 
 | 항목 | 확인하는 것 | 설정이 없으면 |
 |---|---|---|
-| 오브젝트 스토리지 | 엔드포인트에 닿는지 | `미설정 — 수집 API 가 503 을 냅니다` |
-| 오케스트레이터 DB | DSN 이 있으면 연결하는지 | `미설정 — 커넥터 connections 를 읽습니다` |
+| 오브젝트 스토리지 | 엔드포인트에 닿는지 | `미설정. 수집 API 가 503 을 냅니다` |
+| 오케스트레이터 DB | DSN 이 있으면 연결하는지 | `미설정. 커넥터 connections 를 읽습니다` |
 | 임시 디렉터리 | 쓸 수 있는지, 남은 공간이 얼마인지 | 시스템 임시 디렉터리를 확인합니다 |
 
 - [ ] **Step 4: `demo` 를 확장한다**

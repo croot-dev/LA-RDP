@@ -1,4 +1,4 @@
-"""RFC 9457 — application/problem+json.
+"""RFC 9457 형식의 오류 응답(application/problem+json).
 
 code 를 따로 두는 이유: 화면이 사람 읽을 문장을 파싱해 분기하면 문구를 고치는
 순간 깨진다.
@@ -58,19 +58,12 @@ def install(app: FastAPI) -> None:
     async def _handle_validation(_request: Request, exc: Exception) -> JSONResponse:
         """**요청이 틀린 것도 이 API 의 계약이다.**
 
-        여기가 없으면 FastAPI 기본 처리기가 `{"detail": [...]}` 를 낸다 —
-        problem+json 도 아니고 `code` 도 없다. 화면은 「연결 실패인가 요청이
-        틀렸나」를 응답 «모양»으로 구분하게 되고, 그 모양이 두 벌이면
-        구분이 안 된다.
+        이것이 없으면 FastAPI 기본 처리기가 `code` 없는 다른 형식으로 답해서,
+        화면이 오류 종류를 응답 형식으로 구분하게 된다.
 
-        `errors` 를 싣는 이유 — 어느 «필드»가 틀렸는지는 사람이 고칠 때
-        필요한 정보다. 「요청이 틀렸다」만으로는 어디를 고칠지 모른다.
-
-        다만 `input` 은 «뺀다**. pydantic 의 `missing` 오류는 그 자리에 틀린 필드가
-        아니라 **본문 전체**를 담는다. 그대로 내보내면 등록 폼에서 비밀번호를 친 채
-        필수 항목 하나를 빠뜨린 사용자에게 그 비밀번호가 평문으로 돌아간다 —
-        그리고 프론트의 에러 리포터나 프록시 로그처럼 **우리가 관리하지 않는 곳**에
-        복사된다. `loc` 이 어느 필드인지 말해 주므로 `input` 없이도 고칠 수 있다.
+        `errors` 는 싣고 `input` 은 뺀다. pydantic 의 `missing` 오류는 그 자리에
+        **본문 전체**를 담아서, 비밀번호를 입력한 폼에서 필수 항목 하나를 빠뜨리면
+        그 비밀번호가 평문으로 돌아간다. `loc` 만으로도 어느 필드인지 알 수 있다.
         """
         assert isinstance(exc, RequestValidationError)
         return JSONResponse(
@@ -129,7 +122,7 @@ def install(app: FastAPI) -> None:
         다급한 순간에 깨집니다.
 
         `detail` 에는 예외 메시지를 싣지 않습니다. 내부 사정이 그대로 응답에
-        나가면 안 되기 때문입니다. 대신 로그에 `exception` 수준으로 남깁니다 —
+        나가면 안 되기 때문입니다. 대신 로그에 `exception` 수준으로 남기며,
         request id 는 로깅 미들웨어가 자동으로 붙입니다.
         """
         _log.exception("처리하지 못한 예외", exc_info=exc)

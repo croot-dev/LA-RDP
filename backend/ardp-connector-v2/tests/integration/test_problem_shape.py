@@ -1,4 +1,4 @@
-"""**오류도 계약이다** — 모양이 두 벌이면 화면이 구분을 못 한다."""
+"""**오류 응답도 계약이다.** 형식이 두 벌이면 화면이 구분하지 못한다."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def test_a_missing_required_field_is_problem_json(client: TestClient):
 
 
 def test_a_domain_error_still_uses_its_own_code(client: TestClient):
-    """이 처리기가 «도메인» 오류를 가로채면 안 된다 — 그건 다른 사건이다."""
+    """이 처리기가 도메인 오류를 가로채면 안 된다. 그것은 다른 사건이다."""
     response = client.get("/connections/999999999")
 
     assert response.status_code == 404
@@ -62,7 +62,7 @@ def test_a_validation_error_does_not_echo_the_password_back(client: TestClient):
     저장은 암호화하고 응답 모델에서는 필드 자체를 없앴는데, 그 방벽을 검증 실패
     경로 하나가 통째로 우회하고 있었다.
     """
-    secret = "SUPER_SECRET_PW"  # noqa: S105 — 유출되는지 보려고 «일부러» 넣는 값이다
+    secret = "SUPER_SECRET_PW"  # noqa: S105 (유출되는지 확인하려고 일부러 넣는 값이다)
 
     response = client.post(
         "/connections",
@@ -73,7 +73,7 @@ def test_a_validation_error_does_not_echo_the_password_back(client: TestClient):
     assert response.status_code == 422
     assert secret not in response.text, "422 응답에 평문 비밀번호가 들어 있다"
 
-    # 「어느 필드가 틀렸나」는 그대로 알 수 있어야 한다.
+    # 어느 필드가 잘못됐는지는 그대로 알 수 있어야 한다.
     first = response.json()["errors"][0]
     assert first["loc"] == ["body", "connection_type"]
     assert "input" not in first
@@ -87,16 +87,16 @@ def test_an_unexpected_exception_is_still_problem_json(
     처리기가 `ConnectorError` 와 `RequestValidationError` 뿐이면 나머지는
     Starlette 기본 처리기로 가서 problem+json 이 아닌 맨 500이 되고, `code` 가
     없어 화면이 분기할 수 없다. 그리고 응답 본문에는 원래 예외 메시지가
-    나가면 안 된다 — 내부 사정이 그대로 노출된다.
+    나가면 안 된다. 내부 사정이 그대로 노출되기 때문이다.
 
     **`client` 픽스처를 안 쓰고 `raise_server_exceptions=False` 로 직접 연다.**
     우리 핸들러는 이미 500/problem+json 응답을 만들어 보냈지만,
-    `ServerErrorMiddleware` 는 로그·가시성을 위해 원래 예외를 «항상 다시»
+    `ServerErrorMiddleware` 는 로그와 가시성을 위해 원래 예외를 항상 다시
     던진다 (Starlette 의 문서화된 동작). 기본 `TestClient` 는 그것을 파이썬
-    예외로 다시 올려 테스트를 실패시킨다 — 실제 클라이언트가 받는 응답과는
+    예외로 다시 올려서 테스트를 실패시킨다. 실제 클라이언트가 받는 응답과는
     다른 이야기다.
     """
-    secret_detail = "psycopg2.OperationalError: 절대 응답에 나가면 안 된다"  # noqa: S105 — 유출 여부를 보는 값이다
+    secret_detail = "psycopg2.OperationalError: 절대 응답에 나가면 안 된다"  # noqa: S105 (유출 여부를 확인하는 값이다)
 
     async def _raise(self: object, connection_id: int) -> None:
         raise RuntimeError(secret_detail)

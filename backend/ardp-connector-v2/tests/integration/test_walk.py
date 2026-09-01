@@ -1,4 +1,4 @@
-"""walk 는 «목록만» 만든다 — 바이트를 읽지 않는다 (spec 9장 d)."""
+"""walk 는 목록만 만들고 파일 내용은 읽지 않는다 (spec 9장 d)."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def tree(ftp_server: FtpFixture) -> FtpFixture:
     nested = root / "daily"
     nested.mkdir()
     (nested / "상담이력.json").write_bytes(b"c" * 10)
-    # 두 칸 아래가 «있어야» max_depth 의 부등호를 시험할 수 있다.
+    # 두 단계 아래가 있어야 max_depth 의 부등호를 시험할 수 있다.
     # 한 칸까지만 있으면 `<` 와 `<=` 가 같은 답을 낸다 (fix round 1 참고).
     deeper = nested / "2026"
     deeper.mkdir()
@@ -67,7 +67,7 @@ async def test_source_path_is_absolute_and_unique(ftp_config):
 
 
 async def test_item_type_is_the_lowercase_extension(ftp_config):
-    """소문자로 저장한다 — 필터가 'CSV' 인지 'csv' 인지 매번 확인하지 않게."""
+    """소문자로 저장한다. 필터가 'CSV' 인지 'csv' 인지 매번 확인하지 않기 위해서다."""
     config, password = ftp_config
 
     items = {
@@ -104,7 +104,7 @@ async def test_sizes_are_real_not_guessed(ftp_config):
 
 
 async def test_max_depth_stops_the_recursion(tree: FtpFixture):
-    """고객이 「/」를 넣으면 스캔이 끝나지 않는다 — 상한이 그것을 막는다."""
+    """고객이 최상위 경로를 넣으면 스캔이 끝나지 않는다. 상한이 그것을 막는다."""
     config = FtpConfig(host=tree.host, port=tree.port, base_path="/", username=tree.user)
 
     items = await collect(FtpDriver().walk(config, tree.password, path="/", max_depth=1))
@@ -113,11 +113,11 @@ async def test_max_depth_stops_the_recursion(tree: FtpFixture):
 
 
 async def test_max_depth_counts_levels_of_directories_listed(tree: FtpFixture):
-    """`max_depth` 는 「나열할 디렉터리 «층»의 수」다 — 1 이면 뿌리만, 2 면 한 칸 더.
+    """`max_depth` 는 나열할 디렉터리 계층의 수다. 1 이면 최상위만, 2 면 한 단계 더 내려간다.
 
-    **두 단언이 짝이다.** 앞엣것은 「2 면 한 칸은 내려간다」를, 뒤엣것은
-    「2 면 «거기까지»다」를 잡는다. 뒤엣것이 있어야 부등호가 지켜진다 —
-    `depth + 1 == max_depth` 가 `<` 와 `<=` 가 갈리는 «유일한» 자리이고,
+    **두 단언이 한 쌍이다.** 앞의 것은 2 면 한 단계는 내려간다는 것을, 뒤의 것은
+    2 면 거기까지라는 것을 확인한다. 뒤의 것이 있어야 부등호가 지켜진다.
+    `depth + 1 == max_depth` 가 `<` 와 `<=` 를 가르는 유일한 자리이고,
     그 자리는 두 칸 아래가 있어야 만들어진다.
     """
     config = FtpConfig(host=tree.host, port=tree.port, base_path="/", username=tree.user)
@@ -134,8 +134,8 @@ async def test_max_depth_counts_levels_of_directories_listed(tree: FtpFixture):
 async def test_an_unreadable_target_fails_instead_of_looking_empty(tree: FtpFixture):
     """**지목한 곳을 못 읽으면 실패다.**
 
-    빈 목록을 「0개였다」로 돌려주면 경로 오타나 권한 누락이 화면에
-    「그 폴더는 비었습니다」로 보인다 — 고객은 그것을 신고하지 않는다.
+    빈 목록을 0개였다는 뜻으로 반환하면 경로 오타나 권한 누락이 화면에는
+    그 폴더가 비었다는 안내로 보인다. 고객은 그것을 신고하지 않는다.
     """
     config = FtpConfig(host=tree.host, port=tree.port, base_path="/", username=tree.user)
 
@@ -148,35 +148,35 @@ async def test_one_unreadable_folder_is_skipped_not_fatal(tree: FtpFixture, monk
     config = FtpConfig(host=tree.host, port=tree.port, base_path="/", username=tree.user)
     real_mlsd = ftplib.FTP.mlsd
 
-    def mlsd(self, path="", facts=[]):  # noqa: B006 — ftplib 의 원래 서명이다
+    def mlsd(self, path="", facts=[]):  # noqa: B006 (ftplib 의 원래 서명이다)
         if path.rstrip("/").endswith("daily"):
-            raise ftplib.error_perm("550 Permission denied")  # noqa: S321 — 가짜 실패, 실통신 아님
+            raise ftplib.error_perm("550 Permission denied")  # noqa: S321 (가짜 실패이며 실제 통신이 아니다)
         return real_mlsd(self, path, facts)
 
     monkeypatch.setattr(ftplib.FTP, "mlsd", mlsd)
 
     items = await collect(FtpDriver().walk(config, tree.password, path="/", max_depth=20))
 
-    # 뿌리는 읽혔다 — 그 아래 한 칸만 빠진다.
+    # 최상위는 읽혔고, 그 아래 한 단계만 빠진다.
     assert items
     assert "상담이력.json" not in {item.name for item in items}
 
 
 async def test_a_dead_connection_mid_walk_is_not_an_empty_folder(tree: FtpFixture, monkeypatch):
-    """**연결이 죽으면 잘린 목록을 「완전」이라고 하지 않는다.**
+    """**연결이 끊기면 잘린 목록을 완전한 목록이라고 하지 않는다.**
 
-    같은 `mlsd` 실패인데 NOOP 이 답하지 않는다 — 그것이 두 사건을 가른다.
+    같은 `mlsd` 실패인데 NOOP 이 응답하지 않는다. 그것이 두 사건을 구분한다.
     """
     config = FtpConfig(host=tree.host, port=tree.port, base_path="/", username=tree.user)
     real_mlsd = ftplib.FTP.mlsd
 
-    def mlsd(self, path="", facts=[]):  # noqa: B006 — ftplib 의 원래 서명이다
+    def mlsd(self, path="", facts=[]):  # noqa: B006 (ftplib 의 원래 서명이다)
         if path.rstrip("/").endswith("daily"):
-            raise ftplib.error_temp("421 Service not available")  # noqa: S321 — 가짜 실패, 실통신 아님
+            raise ftplib.error_temp("421 Service not available")  # noqa: S321 (가짜 실패이며 실제 통신이 아니다)
         return real_mlsd(self, path, facts)
 
     def dead_noop(self, cmd):
-        raise ftplib.error_temp("421 Service not available")  # noqa: S321 — 가짜 실패, 실통신 아님
+        raise ftplib.error_temp("421 Service not available")  # noqa: S321 (가짜 실패이며 실제 통신이 아니다)
 
     monkeypatch.setattr(ftplib.FTP, "mlsd", mlsd)
     monkeypatch.setattr(ftplib.FTP, "voidcmd", dead_noop)
@@ -210,7 +210,7 @@ async def test_postgres_walk_finds_materialized_views_and_marks_kinds(postgres_d
     끝난다. `pg_class.relkind` 로 바꿔 table·view·materialized_view 를 구분해
     낸다. 뷰는 저장 공간이 없어 `size_bytes` 가 `None` 이어야 한다.
 
-    **전용 스키마를 쓰고 끝나면 지운다** — 다른 테스트가 같은 DB 를 쓴다.
+    **전용 스키마를 쓰고 끝나면 지운다.** 다른 테스트가 같은 DB 를 쓰기 때문이다.
     """
     parsed = urlparse(postgres_dsn)
     conn = await asyncpg.connect(postgres_dsn)

@@ -1,4 +1,4 @@
-"""설정은 «이 폴더의» .env 하나에서 온다 (spec §5)."""
+"""설정은 이 폴더의 .env 하나에서 온다 (spec §5)."""
 
 import pytest
 from pydantic import ValidationError
@@ -17,9 +17,9 @@ def test_settings_read_required_values_from_env(monkeypatch):
 def test_settings_without_dsn_refuses_to_start(monkeypatch):
     """기본값이 없는 것 = 없으면 안 뜬다. 조용히 뜨는 쪽이 더 나쁘다.
 
-    `_env_file=None` 으로 실제 `.env` 를 안 본다 — 이 폴더에 실제 `.env` 가
+    `_env_file=None` 으로 실제 `.env` 를 읽지 않는다. 이 폴더에 실제 `.env` 가
     있으면(개발서버를 보게 설정해 둔 것일 수 있다) 그 파일의 `CONNECTOR_PG_DSN`
-    이 여기서 값을 채워 버려 「없으면 안 뜬다」를 증명하지 못한다.
+    이 여기서 값을 채워 버려서, 값이 없으면 기동하지 않는다는 것을 증명하지 못한다.
     """
     monkeypatch.delenv("CONNECTOR_PG_DSN", raising=False)
 
@@ -28,7 +28,7 @@ def test_settings_without_dsn_refuses_to_start(monkeypatch):
 
 
 def test_settings_defaults_match_the_spec(monkeypatch):
-    """코드에 박힌 숫자를 두지 않는다 — 기본값은 여기 한 곳에만 있다."""
+    """코드에 박힌 숫자를 두지 않는다. 기본값은 여기 한 곳에만 있다."""
     monkeypatch.setenv("CONNECTOR_PG_DSN", "postgresql://u:p@localhost:5432/db")
 
     settings = Settings()
