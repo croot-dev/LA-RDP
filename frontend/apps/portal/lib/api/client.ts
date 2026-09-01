@@ -12,8 +12,27 @@ function required(key: string, value: string | undefined) {
   return value;
 }
 
-/** `ardp-app-api` 의 기본 주소. */
-const BASE = `http://${required("NEXT_PUBLIC_API_HOST", process.env.NEXT_PUBLIC_API_HOST)}:${required("NEXT_PUBLIC_API_PORT", process.env.NEXT_PUBLIC_API_PORT)}`;
+/**
+ * `ardp-app-api` 의 기본 주소.
+ *
+ * @remarks
+ * 첫 요청 때 읽는다. 모듈을 불러오는 시점에 검사하면 이 파일을 import 하는 것만으로
+ * 예외가 나서, 설정과 무관한 테스트까지 함께 죽는다.
+ */
+function baseUrl() {
+  const host = required("NEXT_PUBLIC_API_HOST", process.env.NEXT_PUBLIC_API_HOST);
+  const port = required("NEXT_PUBLIC_API_PORT", process.env.NEXT_PUBLIC_API_PORT);
+  return `http://${host}:${port}`;
+}
+
+/**
+ * 요청을 만들 때만 쓰는 자리표시자.
+ *
+ * @remarks
+ * `openapi-fetch` 는 `baseUrl` 을 문자열로만 받아 모듈 로드 시점에 값이 필요하다.
+ * 실제 주소는 {@link routedFetch} 가 요청마다 채운다.
+ */
+const BASE_PLACEHOLDER = "http://ardp-app-api.invalid";
 
 /** 개발 빌드 여부. */
 export const IS_DEV = process.env.NODE_ENV !== "production";
@@ -66,13 +85,25 @@ async function fetchSelf(request: Request, url: URL): Promise<Response> {
   });
 }
 
+/** 자리표시자를 실제 `ardp-app-api` 주소로 바꾼다. */
+async function fetchGateway(request: Request, url: URL): Promise<Response> {
+  const hasBody = request.method !== "GET" && request.method !== "HEAD";
+  return fetch(`${baseUrl()}${url.pathname}${url.search}`, {
+    method: request.method,
+    headers: request.headers,
+    body: hasBody ? await request.arrayBuffer() : undefined,
+    credentials: request.credentials,
+    cache: request.cache,
+  });
+}
+
 /** 접두사에 따라 목적지를 정하고, 실패하면 오류 이벤트를 발생시킨다. */
 async function routedFetch(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const isSelf = SELF_PREFIXES.some((prefix) => url.pathname.startsWith(prefix));
 
   try {
-    const response = isSelf ? await fetchSelf(request, url) : await fetch(request);
+    const response = isSelf ? await fetchSelf(request, url) : await fetchGateway(request, url);
     if (!response.ok) void notifyHttpError(response);
     return response;
   } catch (cause) {
@@ -83,7 +114,7 @@ async function routedFetch(request: Request): Promise<Response> {
 
 /** 화면에서 백엔드를 호출하는 클라이언트. */
 export const apiClient = createApiClient<UncontractedPaths>({
-  baseUrl: BASE,
+  baseUrl: BASE_PLACEHOLDER,
   headers: { "content-type": "application/json" },
   cache: "no-store",
   fetch: routedFetch,
