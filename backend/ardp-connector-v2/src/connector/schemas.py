@@ -203,11 +203,15 @@ class ConnectionTypeList(BaseModel):
 
 class ScanCreate(BaseModel):
     connection_id: int
-    #: 안 주면 드라이버의 기본 경로를 쓴다 — FTP 는 커넥션의 base_path,
-    #: PostgreSQL 은 public 스키마다.
+    #: 생략하면 드라이버의 기본 경로를 쓴다 — FTP 는 커넥션의 base_path,
+    #: PostgreSQL 은 public 스키마다. FTP 는 값을 줘도 base_path 를 대체하지
+    #: 않고 그 아래로 합성한다 — PostgreSQL 의 스키마 지정과는 다른 의미다.
     source_path: str | None = Field(
         default=None,
-        description="어디부터 수집할지. FTP 는 디렉터리 경로, PostgreSQL 은 스키마 이름입니다.",
+        description=(
+            "어디부터 수집할지. FTP 는 커넥션의 base_path 아래로 합성되는 디렉터리 경로이고, "
+            "PostgreSQL 은 그대로 쓰이는 스키마 이름입니다."
+        ),
     )
 
 

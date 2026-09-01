@@ -119,6 +119,8 @@ from connector.repositories.scans import ...   ← 패키지
 | 스키마 이름 | `ardp` | |
 | **커넥션에 DB 스키마를 두지 않습니다** | 스캔 요청의 `source_path` 로 받습니다 | 이 DB 에 이 계정으로 붙는다와 그 안의 어느 스키마를 볼 것인가는 다른 질문입니다. 커넥션에 두면 스키마 하나당 커넥션이 하나씩 생기고, 비밀번호가 바뀔 때 몇 개를 고쳐야 하는지 모르게 됩니다 |
 | 스캔이 `source_path` 를 생략하면 | PostgreSQL 은 `public`, FTP 는 커넥션의 `base_path` | |
+| FTP 가 `source_path` 를 받으면 | `base_path` 를 대체하지 않고 그 아래로 합성합니다(`resolve_path`) | 디렉터리 경계 하나만 남기고 양쪽 슬래시를 정리합니다. `base_path` 밖으로 벗어나는 경로(`../..`)는 아직 막지 않습니다 — 미정 |
+| PostgreSQL 이 `source_path` 를 받으면 | 그 스키마 이름을 그대로 씁니다(대체) | 스키마는 디렉터리가 아니라서 합성할 상위 개념이 없습니다 |
 | 스키마 없이 하는 연결 테스트 | **스키마를 보지 않습니다** | 대신 `public` 을 확인하면 public 이 없는 DB 가 못 닿는다로 보고되고, 화면은 그것을 접속 정보 오류로 읽습니다 |
 | 연결 테스트 결과 필드 | `reachable` 이 아니라 `connected` | `reachable` 은 네트워크 도달성만 뜻합니다. 비밀번호가 틀리거나 경로가 없으면 서버에는 닿았는데 `false` 가 되어, 화면이 네트워크 문제라고 잘못 안내하게 됩니다 |
 | 연결 테스트 실패 사유 | `ProbeCode` 7개 | `ok` · `auth_failed` · `path_not_found` · `database_not_found` · `unreachable` · `timeout` · `unknown`. 나누는 기준은 사용자가 무엇을 고쳐야 하나입니다 |

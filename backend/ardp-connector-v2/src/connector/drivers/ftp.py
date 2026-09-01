@@ -105,9 +105,16 @@ class FtpDriver:
             secondary=f"Path: {config.base_path}",
         )
 
-    def default_path(self, config: BaseModel) -> str:
+    def resolve_path(self, config: BaseModel, path: str | None) -> str:
+        """`path` 를 `base_path` 아래로 합성한다 — 대체가 아니다.
+
+        디렉터리 경계 하나만 남기고 양쪽의 슬래시를 정리한다. 예)
+        base_path="/download/", path="/upload" → "/download/upload".
+        """
         assert isinstance(config, FtpConfig)
-        return config.base_path
+        if path is None:
+            return config.base_path
+        return f"{config.base_path.rstrip('/')}/{path.strip('/')}"
 
     async def probe(
         self,
@@ -121,7 +128,7 @@ class FtpDriver:
         안 붙는 동안 이벤트 루프 전체가 멈춘다.
         """
         assert isinstance(config, FtpConfig)
-        target = path or config.base_path
+        target = self.resolve_path(config, path)
         return await asyncio.to_thread(
             self._probe_blocking, config, secret, target, path is not None, timeout_seconds
         )

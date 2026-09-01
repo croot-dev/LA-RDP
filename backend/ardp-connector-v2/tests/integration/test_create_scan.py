@@ -60,6 +60,33 @@ def test_omitting_the_path_uses_the_connection_default(client: TestClient, conne
     assert response.json()["source_path"] == "/"
 
 
+def test_scan_source_path_is_composed_under_the_connection_base_path(
+    client: TestClient, ftp_server: FtpFixture
+):
+    """받은 source_path 는 base_path 를 대체하지 않고 그 아래로 합성되어 저장된다."""
+    connection = client.post(
+        "/connections",
+        json={
+            "name": "고객상담 NAS",
+            "connection_type": "ftp",
+            "config": {
+                "host": ftp_server.host,
+                "port": ftp_server.port,
+                "base_path": "/download",
+                "username": ftp_server.user,
+            },
+            "secret": ftp_server.password,
+        },
+    ).json()
+
+    response = client.post(
+        "/scans", json={"connection_id": connection["connection_id"], "source_path": "/upload"}
+    )
+
+    assert response.status_code == 202
+    assert response.json()["source_path"] == "/download/upload"
+
+
 def test_scanning_an_unknown_connection_is_a_404(client: TestClient):
     response = client.post("/scans", json={"connection_id": 999999999})
 

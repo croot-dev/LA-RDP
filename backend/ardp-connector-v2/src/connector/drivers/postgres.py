@@ -190,9 +190,9 @@ class PostgresDriver:
             secondary=f"Database: {config.database}",
         )
 
-    def default_path(self, config: BaseModel) -> str:
+    def resolve_path(self, config: BaseModel, path: str | None) -> str:
         assert isinstance(config, PostgresConfig)
-        return _DEFAULT_SCHEMA
+        return path or _DEFAULT_SCHEMA
 
     async def probe(
         self,
