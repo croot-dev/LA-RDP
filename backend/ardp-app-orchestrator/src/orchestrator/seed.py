@@ -1,6 +1,6 @@
 """샘플 데이터 — 모델을 «눈으로» 확인하는 자리
 
-`python -m ardp.app.orchestrator seed [--reset]` 이 Job 셋을 서로 다른 단계까지
+`python -m orchestrator seed [--reset]` 이 Job 셋을 서로 다른 단계까지
 밀어 넣는다. 컴포넌트도 콜백도 없이 **행만** 만든다.
 
     Job 1  7월 배포   DONE     5단계 전부 COMPLETED — 계보 한 바퀴
@@ -19,10 +19,11 @@ import sys
 from datetime import UTC, datetime, timedelta
 
 import psycopg
-from ardp.app.orchestrator import identity
-from ardp.app.orchestrator.settings import OrchestratorSettings
 from psycopg.rows import dict_row
 from psycopg.types.json import Json
+
+from orchestrator import identity
+from orchestrator.settings import OrchestratorSettings
 
 #: 시드가 만든 Job 을 알아보는 표시. `--reset` 이 이것으로 찾는다.
 MARK = "[seed]"

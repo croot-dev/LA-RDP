@@ -17,24 +17,24 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 
-from ardp.app.orchestrator import identity, uri
-from ardp.app.orchestrator.adapters.component import (
+from orchestrator import identity, uri
+from orchestrator.adapters.component import (
     ComponentClient,
     ComponentUnreachable,
     Transient,
     budget,
 )
-from ardp.app.orchestrator.adapters.protocol import ExecuteRequest
-from ardp.app.orchestrator.adapters.transitions import ModuleRef, Transitions, connect
-from ardp.app.orchestrator.settings import OrchestratorSettings
-from ardp.app.orchestrator.stages.runner import run_stage
-from ardp.app.orchestrator.stages.table import (
+from orchestrator.adapters.protocol import ExecuteRequest
+from orchestrator.adapters.transitions import ModuleRef, Transitions, connect
+from orchestrator.settings import OrchestratorSettings
+from orchestrator.stages.runner import run_stage
+from orchestrator.stages.table import (
     Stage,
     StageResult,
     next_stage,
     stage_of,
 )
-from ardp.app.orchestrator.state import Run, RunType
+from orchestrator.state import Run, RunType
 
 # ── ① Job 시작 ──────────────────────────────────────────────────────
 
@@ -280,7 +280,7 @@ def _module_of(repo: Transitions, stage: Stage) -> ModuleRef:
     if module is None:
         raise ValueError(
             f"카탈로그에 없는 단계: {stage.component_nm}/{stage.module_nm} — "
-            "`python -m ardp.app.orchestrator migrate` 를 돌린다"
+            "`python -m orchestrator migrate` 를 돌린다"
         )
     return module
 

@@ -15,8 +15,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
-from ardp.app.orchestrator.adapters.component import Permanent, Transient
-from ardp.app.orchestrator.state import Run
+from orchestrator.adapters.component import Permanent, Transient
+from orchestrator.state import Run
 
 from .table import Stage, StageResult
 

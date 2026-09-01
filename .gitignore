@@ -12,11 +12,8 @@ build/nuitka/*.build/
 
 # 로컬 실행 산출물 (오브젝트 스토리지 · sqlite · 워크플로우 엔진 홈)
 .ardp/
-ardp-app-api/
-ardp-connector-v2/
 
 # 프론트
-frontend_ref/
 node_modules/
 .next/
 next-env.d.ts

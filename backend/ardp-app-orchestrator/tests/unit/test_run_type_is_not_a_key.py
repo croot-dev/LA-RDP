@@ -22,11 +22,11 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from ardp.app.orchestrator import identity  # noqa: E402
-from ardp.app.orchestrator.adapters.transitions import RUN_FIELDS, to_run  # noqa: E402
-from ardp.app.orchestrator.state import RunType  # noqa: E402
+from orchestrator import identity  # noqa: E402
+from orchestrator.adapters.transitions import RUN_FIELDS, to_run  # noqa: E402
+from orchestrator.state import RunType  # noqa: E402
 
 
 def _row(**over) -> dict:
@@ -109,7 +109,7 @@ def test_the_table_carries_both_columns() -> None:
 
 # ── 핵심 축 넷이 DDL 에 «있는» 모양 ─────────────────────────────────
 
-SCHEMA = Path(__file__).resolve().parents[1] / "src" / "ardp" / "app" / "orchestrator" / "schema"
+SCHEMA = Path(__file__).resolve().parents[2] / "src" / "orchestrator" / "schema"
 
 
 def _ddl() -> str:
@@ -203,7 +203,7 @@ def test_the_catalog_covers_the_pipeline() -> None:
 
     없으면 첫 run 을 만드는 순간 FK 위반으로 죽는다 — 배포 뒤에 알 일이 아니다.
     """
-    from ardp.app.orchestrator.stages.table import PIPELINE
+    from orchestrator.stages.table import PIPELINE
 
     ddl = _ddl()
     for stage in PIPELINE:

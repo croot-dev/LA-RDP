@@ -135,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         import psycopg
-        from ardp.app.orchestrator.settings import OrchestratorSettings
+        from orchestrator.settings import OrchestratorSettings
     except ImportError as exc:
         print(f"  {exc} — `make install` 뒤에 돌린다", file=sys.stderr)
         return 1

@@ -27,8 +27,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from ardp.packager.codec import to_dict
-from ardp.packager.contract import (
+from packager.codec import to_dict
+from packager.contract import (
     DataPackManifest,
     ExecutionRecord,
     GovernanceRecord,

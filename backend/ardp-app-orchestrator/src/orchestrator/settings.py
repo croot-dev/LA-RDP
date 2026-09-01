@@ -97,7 +97,7 @@ class OrchestratorSettings(BaseSettings):
     domain_agent_url: str = ""
     packager_url: str = ""
 
-    #: 로그 레벨. **여기서 읽어 `ardp.core.log.configure()` 에 넘김** —
+    #: 로그 레벨. **여기서 읽어 이 컴포넌트의 로거에 넘김** —
     #: core 는 `.env` 를 안 읽으므로(규칙 2) 넘겨 주는 쪽이 컴포넌트.
     log_level: str = "INFO"
 

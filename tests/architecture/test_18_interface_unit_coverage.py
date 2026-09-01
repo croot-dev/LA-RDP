@@ -35,7 +35,6 @@ PYTHON_COMPONENTS = {
     "ardp-app-orchestrator",
     "ardp-governance",
     "ardp-packager",
-    "ardp-core",
 }
 
 # 「아직 안 정했다」로 명시된 것은 요구하지 않는다. 다만 **빈 칸은 예외가 아니다** —

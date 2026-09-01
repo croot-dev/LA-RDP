@@ -18,21 +18,22 @@ from contextlib import contextmanager
 from typing import Any
 
 import psycopg
-from ardp.app.orchestrator import identity, uri
-from ardp.app.orchestrator.adapters.protocol import (
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from orchestrator import identity, uri
+from orchestrator.adapters.protocol import (
     CALLBACK_COMPLETED,
     CALLBACK_FAILED,
     CallbackResult,
 )
-from ardp.app.orchestrator.adapters.transitions import Transitions, connect
-from ardp.app.orchestrator.settings import OrchestratorSettings
-from ardp.app.orchestrator.stages import external
-from ardp.app.orchestrator.stages.table import PIPELINE, first_stage
-from ardp.app.orchestrator.state import Run, RunStatus
-from ardp.app.orchestrator.uri import MalformedUri, from_http, under
-from fastapi import FastAPI
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from orchestrator.adapters.transitions import Transitions, connect
+from orchestrator.settings import OrchestratorSettings
+from orchestrator.stages import external
+from orchestrator.stages.table import PIPELINE, first_stage
+from orchestrator.state import Run, RunStatus
+from orchestrator.uri import MalformedUri, from_http, under
 
 COMPONENT = "ardp-app-orchestrator"
 
@@ -367,7 +368,7 @@ def _refuse(code: int, reason: str) -> JSONResponse:
 
 #: 모듈 수준 `app` 을 두지 않음 — 만들려면 import 시점에 `.env` 를 읽어야 하고,
 #: 그러면 설정이 없는 환경에서 **import 만으로** 죽음.
-#: 기동은 `python -m ardp.app.orchestrator serve` 담당.
+#: 기동은 `python -m orchestrator serve` 담당.
 
 
 __all__ = ["CallbackBody", "JobFileIn", "JobIn", "create_app"]

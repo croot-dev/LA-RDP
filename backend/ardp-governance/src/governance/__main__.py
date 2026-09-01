@@ -1,4 +1,4 @@
-"""`python -m ardp.governance` — 판정이 «근거와 함께» 나오는지 눈으로 본다.
+"""`python -m governance` — 판정이 «근거와 함께» 나오는지 눈으로 본다.
 
 판정만 보면 맞는지 알 수 없다. 「어떤 규칙이 · 어떤 정책 버전에서 · 무엇을 보고」가
 같이 나와야 감사에 쓸 수 있고, 이 명령은 그것이 실제로 채워지는지 보여준다.
@@ -15,13 +15,14 @@ import sys
 from importlib.resources import files
 
 import psycopg
-from ardp.core.cli import line, run
-from ardp.governance.bundle import BundleGovernance
-from ardp.governance.settings import GovernanceSettings
+
+from governance.bundle import BundleGovernance
+from governance.console import line, run
+from governance.settings import GovernanceSettings
 
 #: 소유 DDL. **패키지 데이터로 읽는다** — `__file__` 로 거슬러 올라가면
 #: 네이티브 아티팩트에서 사라진다 (`test_08_native_artifact`).
-SCHEMA_DIR = files("ardp.governance") / "schema"
+SCHEMA_DIR = files("governance") / "schema"
 
 #: 이 컴포넌트가 소유한 표. `doctor` 가 「닿기만 하고 표가 없다」를 잡는다 —
 #: 배포 뒤 첫 질의에서 알 일이 아니다.
@@ -189,7 +190,7 @@ def migrate() -> int:
 
 def _seed() -> int:
     """Governance 3화면의 내용을 행으로. `--reset` 이면 비우고 다시 넣는다."""
-    from ardp.governance.seed import seed
+    from governance.seed import seed
 
     return seed(reset="--reset" in sys.argv)
 

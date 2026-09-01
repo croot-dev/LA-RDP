@@ -17,19 +17,12 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
-from tests.architecture.test_01_boundary import VENDORED
+from tests.architecture.test_01_boundary import MODULES, package_dir
 
 REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "backend"
 
-#: 벤더링된 것은 뺀다 — 패키지 이름이 `ardp.*` 가 아니라 이 검사의 경로 규칙
-#: (`src/ardp/<이름>/__main__.py`)이 애초에 안 맞는다. 그쪽의 짝은
-#: `python -m pipeline.service doctor` 이고 그 컴포넌트의 계획서가 그것을 정한다.
-MODULES = {
-    p.parent.name: p.parent
-    for p in BACKEND.glob("ardp-*/pyproject.toml")
-    if p.parent.name not in VENDORED
-}
+#: 컴포넌트 목록은 `test_01` 이 갖는다 (벤더링 제외도 거기서 한다).
 
 #: 실제로 «프로세스로 뜨는» 컴포넌트. 여기 있는 것만 설치되는 명령을 갖는다.
 #:
@@ -37,19 +30,15 @@ MODULES = {
 #: 생겼기 때문이다 (ADR 0015 §5). 배선(dagster)은 `dagster dev` 가 띄우므로
 #: 그쪽은 여전히 명령을 갖지 않는다. **「프로세스로 뜨는가」가 기준이지
 #: 「중요한가」가 아니다** — 라이브러리에 명령을 달면 언젠가 누가 운영에서 그것을 돌린다.
-SERVICES = {"ardp-connector", "ardp-app-orchestrator"}
+SERVICES = {"ardp-app-orchestrator", "ardp-connector-v2"}
 
 #: 컴포넌트마다 같은 이름으로 있어야 하는 명령.
 REQUIRED_COMMANDS = ("doctor",)
 
 
-def import_name(module_dir: Path) -> str:
-    """`ardp-app-api` → `ardp.app.api`."""
-    return "ardp." + module_dir.name.removeprefix("ardp-").replace("-", ".")
-
-
 def main_file(module_dir: Path) -> Path:
-    return module_dir / "src" / Path(*import_name(module_dir).split(".")) / "__main__.py"
+    """`python -m <패키지>` 가 닿는 자리. 패키지 이름은 그 컴포넌트가 선언한다."""
+    return package_dir(module_dir) / "__main__.py"
 
 
 def test_the_module_list_is_not_empty() -> None:
@@ -57,7 +46,7 @@ def test_the_module_list_is_not_empty() -> None:
 
 
 def test_every_component_can_be_run_by_hand() -> None:
-    """`python -m ardp.<모듈>` 이 닿을 자리가 있는가."""
+    """`python -m <패키지>` 가 닿을 자리가 있는가."""
     missing = [name for name, root in MODULES.items() if not main_file(root).is_file()]
     assert not missing, (
         "손으로 불러 볼 자리가 없는 컴포넌트: " + ", ".join(sorted(missing)) + "\n"
@@ -66,10 +55,18 @@ def test_every_component_can_be_run_by_hand() -> None:
 
 
 def test_the_commands_are_named_the_same_everywhere() -> None:
-    """이름이 컴포넌트마다 다르면 여섯 개를 각각 외워야 한다."""
+    """이름이 컴포넌트마다 다르면 사람이 여러 개를 각각 외워야 한다.
+
+    **패키지 최상위를 본다** — `__main__.py` 하나만 보지 않는다. `ardp-app-api` 는
+    진입점을 `__main__.py`(부르기)와 `cli.py`(명령 정의)로 나눠 두었고, 그것은
+    배치의 문제이지 「명령이 없다」가 아니다. 검사가 봐야 하는 것은 «그 이름의
+    명령이 이 컴포넌트에 있는가»다.
+    """
     offenders: list[str] = []
     for name, root in MODULES.items():
-        body = main_file(root).read_text(encoding="utf-8")
+        body = "\n".join(
+            p.read_text(encoding="utf-8") for p in sorted(main_file(root).parent.glob("*.py"))
+        )
         for command in REQUIRED_COMMANDS:
             if f'"{command}"' not in body:
                 offenders.append(f"{name}: {command} 가 없다")

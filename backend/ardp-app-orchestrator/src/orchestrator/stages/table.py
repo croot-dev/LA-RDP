@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ardp.app.orchestrator.state import RunType
+from orchestrator.state import RunType
 
 #: `component_nm` 으로 쓰이는 값 전부. **kebab-case 로 통일** (`OR-202`).
 #:
@@ -24,7 +24,6 @@ COMPONENT_NAMES: tuple[str, ...] = (
     "ardp-app-api",
     "ardp-app-orchestrator",
     "ardp-connector",
-    "ardp-core",
     "ardp-extractor",
     "ardp-domain-agent",
     "ardp-governance",

@@ -38,10 +38,21 @@ env:  ## .env 가 없으면 예시에서 만든다 — 설정의 유일한 소�
 # 패키지 덕에 «선언하지 않은 의존성»이 조용히 동작하고, 그 사실은 컨테이너를
 # 만들고 나서야 드러난다.
 #
-# 락파일은 하나(uv.lock)다. 모듈마다 프로젝트를 쪼개면 락도 6벌이 되고
-# 버전이 갈린다 — 루트의 constraint-dependencies 가 막고 있는 것이 그것이다.
-MODULES := ardp-core ardp-connector ardp-governance ardp-packager \
-           ardp-app-api ardp-app-orchestrator
+# 락파일은 워크스페이스 «안»에서는 하나(uv.lock)다. 모듈마다 프로젝트를 쪼개면
+# 락이 여러 벌이 되고 버전이 갈린다 — 루트의 constraint-dependencies 가 막는 것이 그것이다.
+# `ardp-connector-v2` · `ardp-extractor` 는 워크스페이스 «밖»이라 자기 락을 갖는다.
+MODULES := ardp-app-api ardp-app-orchestrator ardp-governance ardp-packager
+
+# 배포 이름 → import 이름. **계산하지 않고 적는다.**
+#
+# `ardp-core` 가 사라지면서 공유 네임스페이스(`ardp.`)도 같이 없어졌고, 이제
+# 컴포넌트가 자기 패키지 이름을 자기 pyproject 의 `[tool.hatch…] packages` 에
+# 선언한다. 여기 값은 그것과 같아야 하며, `tests/architecture/test_01` 의
+# `package_name()` 이 그 선언을 읽어 검사한다.
+PKG_ardp-app-api          := src
+PKG_ardp-app-orchestrator := orchestrator
+PKG_ardp-governance       := governance
+PKG_ardp-packager         := packager
 
 install: env  ## 검사 환경 (루트 .venv) — 테스트·lint 가 여기서 돈다
 	uv sync --extra dev --extra orchestrator
@@ -132,11 +143,11 @@ dev: dev-check  ## 화면 + ardp-app-api 동시에 (Ctrl+C 하면 둘 다 내려
 	@echo
 	@trap 'echo; tools/dev.sh free $(API_PORT) $(WEB_PORT)' EXIT INT TERM; \
 	 ( cd frontend && PORT=$(WEB_PORT) pnpm dev ) & \
-	 uv run uvicorn ardp.app.api.main:app --reload --port $(API_PORT)
+	 uv run uvicorn $(PKG_ardp-app-api).main:app --reload --port $(API_PORT)
 
 dev-api: ## ardp-app-api 만 (8000) — Swagger 는 /docs
 	@FORCE=$(FORCE) tools/dev.sh check $(API_PORT)
-	uv run uvicorn ardp.app.api.main:app --reload --port $(API_PORT)
+	uv run uvicorn $(PKG_ardp-app-api).main:app --reload --port $(API_PORT)
 
 dev-web: ## 화면만 (3000). ardp-app-api 가 떠 있어야 데이터가 찬다
 	@FORCE=$(FORCE) tools/dev.sh check $(WEB_PORT)
@@ -149,7 +160,7 @@ dev-down:  ## 두 포트의 리스너를 종료한다
 	@tools/dev.sh free $(API_PORT) $(WEB_PORT)
 
 dev-doctor:  ## ardp-app-api 가 «어느 파일을» 물고 있는지 — 리로드가 안 먹을 때
-	@uv run python -c "import ardp.app.api.main as m; \
+	@uv run python -c "import $(PKG_ardp-app-api).main as m; \
 	 print('module :', m.__file__); \
 	 print('routes :', sorted({r.path for r in m.app.routes}))"
 
@@ -166,18 +177,16 @@ dev-ports:  ## 지금 누가 잡고 있는지만 본다
 #   · 컴포넌트 하나만 손으로 확인한다             (make doctor · make demo)
 
 doctor:  ## 컴포넌트마다 «자기 환경에서» 설 수 있는지 — 배포 전에 이것부터
-	@for m in $(MODULES); do \
-	  UV_PROJECT_ENVIRONMENT="backend/$$m/.venv" \
-	    uv run --package "$$m" --frozen python -m "$$(echo $$m | sed 's/^ardp-//; s/-/./g; s/^/ardp./')" doctor \
-	    || true; \
-	done
+	@$(foreach m,$(MODULES), \
+	  printf '\n── %s ──\n' "$(m)"; \
+	  UV_PROJECT_ENVIRONMENT="backend/$(m)/.venv" \
+	    uv run --package "$(m)" --frozen python -m "$(PKG_$(m))" doctor || true;)
 
 demo:  ## 컴포넌트마다 대표 동작을 한 번 — 눈으로 「맞다/틀리다」를 말한다
-	@for m in $(MODULES); do \
-	  UV_PROJECT_ENVIRONMENT="backend/$$m/.venv" \
-	    uv run --package "$$m" --frozen python -m "$$(echo $$m | sed 's/^ardp-//; s/-/./g; s/^/ardp./')" demo \
-	    || true; \
-	done
+	@$(foreach m,$(MODULES), \
+	  printf '\n── %s ──\n' "$(m)"; \
+	  UV_PROJECT_ENVIRONMENT="backend/$(m)/.venv" \
+	    uv run --package "$(m)" --frozen python -m "$(PKG_$(m))" demo || true;)
 
 # ── 워크플로우 엔진 UI ──────────────────────────────────────────
 # DAGSTER_HOME 은 «존재하는 절대 경로»여야 한다. $(PWD) 는 MSYS make 에 넘어오지
@@ -204,7 +213,7 @@ ui: env  ## 워크플로우 엔진 UI (오케스트레이터를 «켤» 때만)
 	 echo "  스토리지     $${ARDP_DAGSTER_PG_DSN%%\?*}"; \
 	 echo "  UI  http://localhost:3070"; \
 	 DAGSTER_HOME="$$DAGSTER_HOME" uv run dagster dev -p 3070 \
-	   -m ardp.app.orchestrator.definitions
+	   -m $(PKG_ardp-app-orchestrator).definitions
 
 # ── 아티팩트 — 개발 언어와 배포 형식은 다르다 ────────────────────
 # AOT 레지스트리 단계는 자동조립과 함께 사라졌다 (ADR 0004).

@@ -23,7 +23,7 @@ class GovernanceSettings(BaseSettings):
     #: 우리가 **듣는** 포트. 넷이 여기로 판정을 물으러 온다.
     governance_port: int = 8103
 
-    #: 로그 레벨. 여기서 읽어 `ardp.core.log` 에 넘긴다 —
+    #: 로그 레벨. 여기서 읽어 이 컴포넌트의 로거에 넘긴다 —
     #: core 는 `.env` 를 안 읽으므로(규칙 2) 넘겨 주는 쪽이 컴포넌트다.
     log_level: str = "INFO"
 

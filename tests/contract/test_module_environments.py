@@ -21,7 +21,11 @@ from pathlib import Path
 
 import pytest
 
-from tests.architecture.test_01_boundary import VENDORED
+from tests.architecture.test_01_boundary import (
+    MODULES,
+    WORKSPACE_MEMBERS,
+    package_name,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "backend"
@@ -49,18 +53,9 @@ print(f"ok {package.__name__}")
 
 
 def module_dirs() -> list[Path]:
-    #: 벤더링된 것은 뺀다 — 워크스페이스 밖이고 패키지 이름이 `ardp.*` 가 아니라
-    #: 아래 `import_name()` 의 규칙이 애초에 안 맞는다 (test_01 의 VENDORED).
-    return sorted(
-        p
-        for p in BACKEND.glob("ardp-*")
-        if (p / "pyproject.toml").is_file() and p.name not in VENDORED
-    )
-
-
-def import_name(module_dir: Path) -> str:
-    """`ardp-app-api` → `ardp.app.api`. 배포 이름과 import 이름의 유일한 규칙이다."""
-    return "ardp." + module_dir.name.removeprefix("ardp-").replace("-", ".")
+    #: 워크스페이스 «안»만. 밖에 있는 것은 자기 환경과 자기 테스트로 이 질문에
+    #: 답한다 (`backend/ardp-connector-v2/tests/`).
+    return sorted(MODULES.values())
 
 
 def interpreter(module_dir: Path) -> Path | None:
@@ -78,7 +73,7 @@ def test_module_stands_on_its_own_declared_dependencies(module_dir: Path) -> Non
         pytest.skip(f"{module_dir.name} 의 런타임 환경이 없다 — make install-modules")
 
     proc = subprocess.run(
-        [str(python), "-c", PROBE % import_name(module_dir)],
+        [str(python), "-c", PROBE % package_name(module_dir)],
         cwd=REPO,
         capture_output=True,
         text=True,
@@ -105,7 +100,7 @@ def test_the_workspace_keeps_a_single_lockfile() -> None:
     strays = [
         str(p.relative_to(REPO))
         for p in BACKEND.glob("ardp-*/uv.lock")
-        if p.parent.name not in VENDORED
+        if p.parent.name in WORKSPACE_MEMBERS
     ]
     assert not strays, "모듈에 락파일이 생겼다 — 버전 고정은 루트 uv.lock 하나다:\n" + "\n".join(
         strays

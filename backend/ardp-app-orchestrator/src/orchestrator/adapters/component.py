@@ -15,7 +15,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import httpx
-from ardp.app.orchestrator.adapters.protocol import ExecuteAccepted, ExecuteRequest
+
+from orchestrator.adapters.protocol import ExecuteAccepted, ExecuteRequest
 
 #: 「요청이 틀렸다」 — 다시 보내도 같음. 404 는 위에서 따로 잡아 사유를 붙임.
 PERMANENT_CODES: frozenset[int] = frozenset({400, 401, 403, 404, 409, 422})

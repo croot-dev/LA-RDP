@@ -59,29 +59,37 @@ PostgreSQL · 벡터DB · 그래프DB · S3 호환 스토리지(SeaweedFS)는 �
 이미 설치되어 떠 있다. 우리가 프로비저닝하지 않고, 추상화 계층도 얹지 않는다.
 아는 것은 `.env` 의 접속 정보뿐이다.
 
-### backend/ — 모듈 여섯
+### backend/ — 워크스페이스 «안» 넷, «밖» 둘
 
 ```
 backend/
-├── ardp-core/             계약 · 파이프라인 로직 · 계보. 인프라 라이브러리 0개
-├── ardp-app-api/          FastAPI 리버스 프록시  ← 유일한 문 (`ardp-app-api`)
-├── ardp-app-orchestrator/ Dagster 자산            ← 지워도 파이프라인이 돈다
-├── ardp-connector/        수집
+├── ardp-app-api/          FastAPI 리버스 프록시  ← 유일한 문
+├── ardp-app-orchestrator/ Dagster 배선           ← 순서와 트리거만
 ├── ardp-governance/       판정
-└── ardp-packager/         AIReadyDataPack 봉인
+├── ardp-packager/         AIReadyDataPack 봉인
+│
+├── ardp-connector-v2/     수집        ← 워크스페이스 «밖». 자기 uv.lock · 자기 tests/
+└── ardp-extractor/        파싱·청크    ← 외주가 준 것. 한 줄도 고치지 않는다
 ```
+
+**패키지 이름은 컴포넌트가 «선언한다»** — 공유 네임스페이스(`ardp.`)는
+`ardp-core` 와 함께 없어졌다. 정본은 각 `pyproject.toml` 의
+`[tool.hatch.build.targets.wheel] packages` 이고, `tests/architecture/test_01` 의
+`package_name()` 이 그것을 읽는다. **표를 손으로 맞추지 않는다.**
 
 | 모듈 | 패키지 | 역할 |
 |---|---|---|
-| `ardp-core` | `ardp.core` | 계약(`ArtifactRef` · `StepRequest` · `StepManifest`) · 단계 로직 |
-| `ardp-connector` | `ardp.connector` | 원천에서 문서를 가져온다 |
-| `ardp-governance` | `ardp.governance` | 규칙 판정 + 근거 + 사용조건 |
-| `ardp-packager` | `ardp.packager` | 구획 digest 로 팩을 봉인한다 |
-| `ardp-app-api` | `ardp.app.api` | 인증 · 라우팅 · 관측. **로직을 갖지 않는다** |
-| `ardp-app-orchestrator` | `ardp.app.orchestrator` | 자산 선언 · 순서 · 풀. 본문은 한 줄 |
+| `ardp-app-api` | `src` | 인증 · 라우팅 · 관측. **로직을 갖지 않는다** |
+| `ardp-app-orchestrator` | `orchestrator` | 순서 · 트리거 · 상태. 일은 컴포넌트가 한다 |
+| `ardp-governance` | `governance` | 규칙 판정 + 근거 + 사용조건 |
+| `ardp-packager` | `packager` | 구획 digest 로 팩을 봉인한다 |
+| `ardp-connector-v2` | `connector` | 원천에서 문서를 가져온다 |
+| `ardp-extractor` | `pipeline` | 파싱 · 구조화 · 청크 (외주) |
 
-**여기 없는 것** — `store-*` · `extractor` · `llm` · `domain-agent` · `runner` ·
-`starter` · `autoconfigure` · `app-cli`. 지웠다. 이유는 ADR 0004.
+**여기 없는 것** — `ardp-core` · `ardp-connector`(v1) · `store-*` · `llm` ·
+`domain-agent` · `runner` · `starter` · `autoconfigure` · `app-cli`. 지웠다.
+`ardp-core` 는 2026-09-01 에 마지막으로 지워졌고, 그것이 공유하던 `doctor`/`demo`
+뼈대 40줄은 컴포넌트마다 `console.py` 로 한 벌씩 들어갔다.
 
 ---
 
@@ -173,10 +181,9 @@ ARDP_OTEL_EXPORTER=…
 
 | # | 규칙 | 강제 장치 |
 |---|------|----------|
-| 1 | **`ardp-core` 는 인프라를 모른다** | `test_01_boundary` |
 | 2 | **설정을 읽는 경로는 `.env` 뿐이다** | `test_02_config` |
 | 3 | **`ardp-app-orchestrator` 를 지워도 파이프라인이 돈다** | `test_03_orchestrator_free` |
-| 4 | **모듈은 형제 모듈을 import 하지 않는다** | `test_06_module_independence` |
+| 4 | **모듈은 형제 모듈을 import 하지 않는다** — **예외 없다** | `test_06_module_independence` |
 | 5 | **네이티브 빌드에서 깨질 코드가 없다** | `test_08_native_artifact` |
 | 6 | **오케스트레이터가 로직을 갖지 않는다** | `test_09_orchestrator_thinness` |
 | 7 | **`ardp-app-api` 는 프록시다** — 도메인 로직·저장소 직접 접근 금지 | 신규 |

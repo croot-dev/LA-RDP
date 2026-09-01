@@ -1,4 +1,4 @@
-"""`python -m ardp.packager` — 팩이 «구획 digest 로 봉인»되는지 눈으로 본다.
+"""`python -m packager` — 팩이 «구획 digest 로 봉인»되는지 눈으로 본다.
 
 목차만 있는 팩은 신뢰의 대상이 아니라 «믿어 달라는 부탁»이다. 이 명령은 구획마다
 digest 가 실제로 박히는지, 그리고 그 구획들이 매니페스트와 본문에 «둘 다» 있는지
@@ -10,8 +10,8 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-from ardp.core.cli import line, run
-from ardp.packager.bundle import BundlePackager
+from packager.bundle import BundlePackager
+from packager.console import line, run
 
 SAMPLE_SECTIONS = {
     "documents": [

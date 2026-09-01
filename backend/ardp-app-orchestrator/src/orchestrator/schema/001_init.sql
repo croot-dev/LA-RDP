@@ -104,7 +104,6 @@ INSERT INTO ardp.component (component_nm, owner, description) VALUES
     ('ardp-app-api',          'ours',       '유일한 문. 프론트의 요청을 중계한다'),
     ('ardp-app-orchestrator', 'ours',       '순서와 트리거. 일은 컴포넌트에 시킨다'),
     ('ardp-connector',        'ours',       '수집과 목적지 전송'),
-    ('ardp-core',             'ours',       '공용 뼈대 — doctor/demo 와 로깅 형식'),
     ('ardp-extractor',        'outsourced', '파싱 · 구조화 · 청크'),
     ('ardp-domain-agent',     'outsourced', '의미 · 관계 분석'),
     ('ardp-governance',       'ours',       '판정 기준과 그 버전'),

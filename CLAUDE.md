@@ -21,9 +21,14 @@
 
 > **`import` 가 보이면 그것은 컴포넌트 경계가 아니다.** 형제가 필요하면 그것은
 > import 대상이 아니라 **HTTP 로 부를 주소**이고, 그 주소는 `.env` 한 줄이다.
-> 예외는 `ardp.core` 하나뿐이고, **그 예외는 203줄이다** (1장 참고) —
-> 전원이 공유하는 것은 `doctor`/`demo` 뼈대(`ardp.core.cli`)와
-> 로깅 형식(`ardp.core.log`) 둘뿐이다.
+
+> 공유하던 것은 `doctor`/`demo` 뼈대 40줄뿐이었고, 지금은 컴포넌트마다
+> `console.py` 로 한 벌씩 갖는다. 같은 코드가 넷이 되는 대가로 「형제가 하나도
+> 없어도 자기 혼자 빌드되고 뜬다」를 산다. **공유 계층은 바뀌면 전원이 재배포된다**
+> — 그쪽 대가가 더 크다 (규칙 8).
+>
+> 로그 «형식»을 맞추는 장치는 지금 없다. 갈리면 컨테이너 로그를 모아 놓고 못
+> 읽는다 — 형식을 어디에 둘지는 **미정**이다.
 
 교체 단위는 파이썬 모듈이 아니라 **컨테이너**다 (ADR 0004). 「컴포넌트를 교체한다」는
 `.env` 의 URL 한 줄을 바꾸는 것이고, 그래서 우리 코드는 상대가 누구인지 모른다.
@@ -58,11 +63,11 @@ connector · extractor · domain-agent · packager  ──판정 요청──▶
 
 | 컴포넌트 | 패키지 | 성격 | 진입점 |
 |---|---|---|---|
-| `ardp-app-api` | `ardp.app.api` | 서비스 — 유일한 문. 중계만 | `uvicorn ardp.app.api.main:app` |
+| `ardp-app-api` | `src` | 서비스 — 유일한 문. 중계만 | `uvicorn src.main:app` |
 | `ardp-app-orchestrator` | 일은 각 컴포넌트 API 를 불러서 진행. 각 컴포넌트간 일(=작업, 모듈)의 연결(=파이프라인)을 관리. 특정 파이프라인의 실행에 있어서 재시도와 특정 스탭의 실행결과를 보존하기 위해 dagster를 도입하여 asset 파이프라인, 컴포넌트 결과의 에셋화를 담당함| `dagster dev -m …definitions` |
-| `ardp-connector` | `ardp.connector` | 서비스 — 수집 | `ardp-connector` / `python -m ardp.connector serve` |
-| `ardp-governance` | `ardp.governance` | 서비스(:8103) — 판정. **라이브러리에서 전환해야 한다** | `ardp-governance` / `python -m ardp.governance serve` |
-| `ardp-packager` | `ardp.packager` | 서비스(:8104) — 팩 봉인. **라이브러리에서 전환해야 한다** | `ardp-packager` / `python -m ardp.packager serve` |
+| `ardp-connector-v2` | `connector` | 서비스(:8110) — 수집. **워크스페이스 밖**(자기 락·자기 테스트) | `connector` / `python -m connector serve` |
+| `ardp-governance` | `governance` | 서비스(:8103) — 판정. **라이브러리에서 전환해야 한다** | `python -m governance` |
+| `ardp-packager` | `packager` | 서비스(:8104) — 팩 봉인. **라이브러리에서 전환해야 한다** | `python -m packager` |
 
 > **[`contracts/interface.md`](contracts/interface.md) 는 컴포넌트 간 인터페이스 규격의 «정본»이다.**
 > 아직 못 정한 절은 「미정」으로 명시한다 — 빈 칸으로 두지 않는다.
@@ -87,7 +92,7 @@ connector · extractor · domain-agent · packager  ──판정 요청──▶
 | # | 규칙 |
 |---|---|---|
 | 1 | 설정은 루트 `.env` 하나. `os.environ`/`os.getenv` 금지 |
-| 2 | 각 컴포넌트는 동등한 레벨의 컴포넌트를 import 하지 않는다 (`ardp.core` 만 예외) |
+| 2 | 각 컴포넌트는 동등한 레벨의 컴포넌트를 import 하지 않는다. **예외 없다** |
 | 3 | 프론트는 `ardp-app-api` 외의 주소를 모른다 |
 | 4 | 네이티브 아티팩트에서 깨질 코드를 미리 잡는다 |
 | 5 | 데그스타용 파이프라인은 얇다 — op지양, 에셋파이프라인, 컴포넌트의 에셋화 자산 ≤ 20줄 | 

@@ -1,6 +1,6 @@
 """샘플 데이터 — **화면설계서의 Governance 3화면을 그대로 재현한다.**
 
-`python -m ardp.governance seed [--reset]` 이 아래를 넣는다.
+`python -m governance seed [--reset]` 이 아래를 넣는다.
 
     용어 관리        표준용어 6(ACTIVE) + 후보 2 + 무시 1
     Rule 관리        기준 5(ACTIVE 4 · INACTIVE 1) + 후보 1
@@ -36,8 +36,9 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 import psycopg
-from ardp.core.cli import line
-from ardp.governance.settings import GovernanceSettings
+
+from governance.console import line
+from governance.settings import GovernanceSettings
 
 #: 장표의 시각은 «화면에 보이는 그대로»다. KST 로 넣어야 KST 로 보는 사람이
 #: 「2026-08-27 14:30」을 그대로 본다.

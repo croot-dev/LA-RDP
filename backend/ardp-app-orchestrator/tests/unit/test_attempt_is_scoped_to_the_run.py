@@ -26,10 +26,10 @@ import sys
 import textwrap
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from ardp.app.orchestrator.adapters import transitions  # noqa: E402
-from ardp.app.orchestrator.state import RunStatus  # noqa: E402
+from orchestrator.adapters import transitions  # noqa: E402
+from orchestrator.state import RunStatus  # noqa: E402
 
 
 def _sql_of(method) -> str:

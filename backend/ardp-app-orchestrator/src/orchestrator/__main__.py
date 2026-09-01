@@ -1,4 +1,4 @@
-"""`python -m ardp.app.orchestrator` — 손으로 불러 볼 자리
+"""`python -m orchestrator` — 손으로 불러 볼 자리
 
     doctor   내가 설 수 있는가 — 항목을 «개별로» 표시
     demo     단계 한 장 — 어느 컴포넌트의 어느 모듈이 무엇을 하고, 다음은 무엇인가
@@ -17,10 +17,11 @@ import sys
 from importlib.resources import files
 
 import psycopg
-from ardp.app.orchestrator.adapters.component import ComponentClient, Transient
-from ardp.app.orchestrator.settings import OrchestratorSettings
-from ardp.app.orchestrator.stages.table import PIPELINE, next_stage
-from ardp.core.cli import line, run
+
+from orchestrator.adapters.component import ComponentClient, Transient
+from orchestrator.console import line, run
+from orchestrator.settings import OrchestratorSettings
+from orchestrator.stages.table import PIPELINE, next_stage
 
 #: DDL 정본은 «컴포넌트 안» (CLAUDE.md 8장) — 컴포넌트를 교체하면 스키마 변경도
 #: 같이 와야 하므로.
@@ -28,7 +29,7 @@ from ardp.core.cli import line, run
 #: **패키지 «안»에 두고 `importlib.resources` 로 읽음.** 컴포넌트 루트의
 #: `schema/` 를 `parents[4]` 로 거슬러 올라가면 리포 구조를 가정한 경로 계산이 되고,
 #: 네이티브 아티팩트에서 그 계산이 깨짐 (규칙 5 · `test_08`).
-SCHEMA_DIR = files("ardp.app.orchestrator") / "schema"
+SCHEMA_DIR = files("orchestrator") / "schema"
 
 #: `doctor` 가 있는지 확인하는 테이블 — 카탈로그 셋 · 지시서 · 실행.
 EXPECTED_TABLES = ("component", "component_module", "run_type", "job", "run")
@@ -63,7 +64,7 @@ def doctor() -> int:
     ok = True
 
     try:
-        from ardp.app.orchestrator.definitions import defs
+        from orchestrator.definitions import defs
 
         jobs = len(list(defs.jobs or []))
         sensors = len(list(defs.sensors or []))
@@ -214,7 +215,7 @@ def status() -> int:
 
     콜백 유실은 조용한 사고다. 폴링이 없으므로 그 수가 안 줄면 그것이 유일한 신호.
     """
-    from ardp.app.orchestrator.adapters.transitions import Transitions, connect
+    from orchestrator.adapters.transitions import Transitions, connect
 
     settings = OrchestratorSettings()
     with connect(settings.pg_dsn) as conn:
@@ -263,7 +264,7 @@ def _seed() -> int:
 
     컴포넌트도 콜백도 없이 «행만» 만든다 — 테이블의 모양을 보여주는 것이 목적.
     """
-    from ardp.app.orchestrator.seed import seed
+    from orchestrator.seed import seed
 
     return seed(reset="--reset" in sys.argv)
 
@@ -283,7 +284,8 @@ def serve() -> int:
     - 선언한 것만으로 도는 것이 독립 빌드다. 그래서 여기서 못 박는다
     """
     import uvicorn
-    from ardp.app.orchestrator.api import create_app
+
+    from orchestrator.api import create_app
 
     settings = OrchestratorSettings()
     uvicorn.run(

@@ -1,40 +1,21 @@
-"""테스트가 «실제로 조립된 컨텍스트»를 본다.
+"""루트 테스트가 공유하는 것 — **지금은 거의 없다.**
 
-가짜 컨텍스트를 만들면 조립 규약(2단계 연결)이 검증되지 않는다.
-격리는 실행마다 다른 run_id 로 한다 — 저장소는 진짜를 쓴다.
+── 왜 비었나 ───────────────────────────────────────────────────────
+예전에는 여기에 «조립된 컨텍스트»(오브젝트 스토리지 픽스처)가 있었다. 그것을
+만들던 `ardp.connector.adapters.seaweed` 는 `ardp-connector` 와 함께 지워졌고,
+그 자리는 `backend/ardp-connector-v2` 가 자기 테스트로 이어받았다
+(`tests/unit/test_storage.py` · `tests/integration/test_transfer.py`).
 
-── 컴포지션 루트가 «여기» 있는 이유 ────────────────────────────────
-`ardp-core` 는 구현을 만들 수 없다(규칙 1). 그래서 조립은 진입점마다 따로 있고,
-지금 진입점은 테스트 하나뿐이다. 두 번째 진입점(오케스트레이터)이 실제로
-생길 때 공용 자리로 옮긴다 — 그때가 되어야 «두 곳이 쓴다»는 근거가 생긴다.
+**컴포넌트의 계약은 그 컴포넌트 안에서 검증한다.** 루트가 형제의 어댑터를
+import 해서 검사하면 그 순간 루트가 형제에 묶이고, 형제를 교체할 때 루트가
+같이 깨진다 (CLAUDE.md 0장 · ADR 0011).
 
-── 등록되지 «않은» 것이 있다 ───────────────────────────────────────
-`extractor` · `domain_agent` 는 외주 컨테이너의 몫이다(ADR 0004). 우리 리포에
-구현이 없으므로 등록하지 않는다. 파싱·청킹·임베딩·분석을 요구하는 단계는
-`ComponentMissing: 'extractor'` 로 멈춘다 — **그것이 정직한 상태다.**
-
-가짜 구현을 끼워 초록으로 만들면 「수직 슬라이스가 검증됐다」와 「외주가 아직
-안 붙었다」가 같은 초록으로 보이고, 그 둘의 구분은 납품 직전에야 드러난다.
-
-`vector` · `graph` · `relational` 은 등록 대상이 아니라 **없어진 것**이다.
-저장소는 개발 서버의 기성 제품이고, 파이프라인은 아티팩트만 낸다.
+루트에 남는 검사는 «가로지르는 것»뿐이다 — 구조 규칙(`tests/architecture/`),
+컴포넌트 간 계약(`tests/contract/`), 표면(`tests/e2e/`).
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-from ardp.connector.adapters.seaweed import S3ObjectStore
-
 REPO = Path(__file__).resolve().parents[1]
-
-
-@pytest.fixture(scope="session")
-def object_store() -> S3ObjectStore:
-    store = S3ObjectStore()
-    try:
-        store.ensure_bucket()
-    except Exception as exc:  # noqa: BLE001 — 어떤 연결 실패든 «없는 것»으로 본다
-        pytest.skip(f"오브젝트 스토리지에 닿지 못했다 ({type(exc).__name__}) — make infra-up")
-    return store
