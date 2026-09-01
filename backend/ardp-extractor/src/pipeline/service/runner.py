@@ -25,6 +25,7 @@ from pathlib import Path
 from ..config import PipelineConfig
 from ..pipeline import DocumentPipeline
 from . import callback, storage
+from .version import MODEL_VERSION
 
 log = logging.getLogger("pipeline.service.runner")
 
@@ -131,13 +132,21 @@ class Runner:
             out = self._module(job.run)(self, source, workspace / "out", job.parameters)
             storage.put_dir(job.output_uri, out)
             base = job.output_uri if job.output_uri.endswith("/") else job.output_uri + "/"
-            callback.notify(job.callback_url, success=True, output_uri=base + REPRESENTATIVE)
+            callback.notify(
+                job.callback_url,
+                status=callback.COMPLETED,
+                output_uri=base + REPRESENTATIVE,
+                #: 성공의 `status_msg` 는 계보 단서 — 어느 모델 판이 이 결과를 냈나.
+                status_msg=f"model={MODEL_VERSION}",
+            )
         except Exception as exc:  # noqa: BLE001
             #: **조용히 죽지 않음.** 여기서 안 알리면 그 작업은 저쪽
             #: 타임아웃(기본 120분)까지 매달림.
             log.exception("작업 실패: %s", job.input_uri)
             callback.notify(
-                job.callback_url, success=False, error=f"{type(exc).__name__}: {exc}"
+                job.callback_url,
+                status=callback.FAILED,
+                status_msg=f"{type(exc).__name__}: {exc}",
             )
         finally:
             storage.clear(workspace)

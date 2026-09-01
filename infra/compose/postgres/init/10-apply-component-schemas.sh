@@ -6,12 +6,15 @@
 #    여기만 두면 로컬은 초록인데 배포하면 테이블이 없다.
 #
 # 마운트 규약 — 컴포넌트마다 폴더 하나:
-#   /docker-entrypoint-initdb.d/component-schema/<컴포넌트>/001_*.sql
+#   /opt/ardp/component-schema/<컴포넌트>/001_*.sql
+#
+# 초기화 폴더 «밖»에 두는 이유는 docker-compose.yml 의 마운트 주석에 있다 —
+# /docker-entrypoint-initdb.d 가 :ro 라 그 밑에는 중첩 마운트를 걸 수 없다.
 #
 # 파일명 오름차순으로 적용한다. 001 → 002 → 003 의 순서가 그 정렬 하나에 걸려 있다.
 set -euo pipefail
 
-root=/docker-entrypoint-initdb.d/component-schema
+root=/opt/ardp/component-schema
 if [ ! -d "$root" ]; then
     echo "  컴포넌트 스키마 마운트 없음 ($root) — 테이블 0개로 뜬다"
     exit 0

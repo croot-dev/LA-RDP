@@ -396,10 +396,16 @@ version = "0.1.0"
 source = { editable = "backend/ardp-governance" }
 dependencies = [
     { name = "ardp-core" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pydantic-settings" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "ardp-core", editable = "backend/ardp-core" }]
+requires-dist = [
+    { name = "ardp-core", editable = "backend/ardp-core" },
+    { name = "psycopg", extras = ["binary"] },
+    { name = "pydantic-settings" },
+]
 
 [[package]]
 name = "ardp-packager"

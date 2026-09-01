@@ -1,9 +1,15 @@
 """끝났다고 알리기 — **컨테이너가 «부르는» 유일한 주소.**
 
     POST {callback_url}
-    { "success": …, "output_uri": …, "component_version": …, "model_version": …, "error": … }
+    { "status": COMPLETED | FAILED, "status_msg": …,
+      "output_uri": …, "component_version": …, "model_version": … }
 
-── 응답 코드가 «지시»다 (`contracts/interface.md` §2.2) ────────────
+`status_msg` 는 「지금 status 의 사유」다 (`contracts/interface.md` §2.2) —
+성공이면 계보 단서(LINEAGE_INFO), 실패면 실패 사유(FAILED_MSG).
+`model_version` 은 계약 밖 «추가» 필드다 — 받는 쪽은 모르는 필드를 통과시키므로
+싣는 것이 안전하고, 같은 코드가 다른 모델로 다른 결과를 내는 것을 남길 자리가 필요하다.
+
+── 응답 코드가 «지시»다 (§2.2) ─────────────────────────────────────
 | 받은 것 | 할 일 |
 |---|---|
 | 2xx | 끝. 잊는다 |
@@ -12,7 +18,7 @@
 
 **3회에서 그치는 것이 게으름이 아니다.** 이 재시도는 「잠깐 끊겼다」를 위한
 것이지 「저쪽이 오래 죽어 있었다」를 위한 것이 아니다. 뒤엣것은 저쪽의
-타임아웃 스윕이 처리한다 — 그쪽이 우리를 다시 부른다 (interface.md §2.2).
+타임아웃 스윕이 처리한다 — 그쪽이 우리를 다시 부른다 (§2.2).
 """
 
 from __future__ import annotations
@@ -26,6 +32,10 @@ from .version import MODEL_VERSION, component_version
 
 log = logging.getLogger("pipeline.service.callback")
 
+#: 콜백 `status` 의 어휘 — 계약이 정한 둘 (§2.2).
+COMPLETED = "COMPLETED"
+FAILED = "FAILED"
+
 #: 1s · 5s · 25s. 「잠깐」의 폭이다.
 BACKOFF = (1.0, 5.0, 25.0)
 
@@ -33,9 +43,9 @@ BACKOFF = (1.0, 5.0, 25.0)
 def notify(
     callback_url: str,
     *,
-    success: bool,
+    status: str,
     output_uri: str | None = None,
-    error: str | None = None,
+    status_msg: str | None = None,
     sleep=time.sleep,
 ) -> bool:
     """결과를 알린다. 알렸으면 `True`.
@@ -44,11 +54,11 @@ def notify(
     아니다. 다음 작업은 계속 처리해야 한다.
     """
     payload = {
-        "success": success,
+        "status": status,
+        "status_msg": status_msg,
         "output_uri": output_uri,
         "component_version": component_version(),
         "model_version": MODEL_VERSION,
-        "error": error,
     }
 
     for attempt, wait in enumerate((0.0, *BACKOFF), start=1):
@@ -77,4 +87,4 @@ def notify(
     return False
 
 
-__all__ = ["BACKOFF", "notify"]
+__all__ = ["BACKOFF", "COMPLETED", "FAILED", "notify"]

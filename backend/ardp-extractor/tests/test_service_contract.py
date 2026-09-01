@@ -211,8 +211,11 @@ def test_ex_if_002_the_callback_carries_the_versions(monkeypatch) -> None:
     post = FakePost(200)
     monkeypatch.setattr(callback.httpx, "post", post)
 
-    assert callback.notify("http://x/cb", success=True, output_uri="s3://a/b.json")
+    assert callback.notify(
+        "http://x/cb", status=callback.COMPLETED, output_uri="s3://a/b.json"
+    )
     sent = post.sent[0]
+    assert sent["status"] == "COMPLETED"
     assert sent["component_version"] and sent["model_version"]
     assert sent["output_uri"] == "s3://a/b.json"
 
@@ -222,7 +225,10 @@ def test_ex_if_002_a_4xx_callback_is_not_retried(monkeypatch) -> None:
     post = FakePost(409, 200)
     monkeypatch.setattr(callback.httpx, "post", post)
 
-    assert callback.notify("http://x/cb", success=True, output_uri="s3://a/b.json") is False
+    assert (
+        callback.notify("http://x/cb", status=callback.COMPLETED, output_uri="s3://a/b.json")
+        is False
+    )
     assert len(post.sent) == 1, "4xx 를 받고도 다시 보냈다"
 
 
@@ -233,7 +239,10 @@ def test_ex_if_002_a_5xx_callback_is_retried_then_given_up(monkeypatch) -> None:
 
     assert (
         callback.notify(
-            "http://x/cb", success=True, output_uri="s3://a/b.json", sleep=lambda _: None
+            "http://x/cb",
+            status=callback.COMPLETED,
+            output_uri="s3://a/b.json",
+            sleep=lambda _: None,
         )
         is False
     )
@@ -245,6 +254,6 @@ def test_ex_if_002_a_failure_is_reported_not_swallowed(monkeypatch) -> None:
     post = FakePost(200)
     monkeypatch.setattr(callback.httpx, "post", post)
 
-    callback.notify("http://x/cb", success=False, error="237장 중 200장")
-    assert post.sent[0]["success"] is False
-    assert post.sent[0]["error"] == "237장 중 200장"
+    callback.notify("http://x/cb", status=callback.FAILED, status_msg="237장 중 200장")
+    assert post.sent[0]["status"] == "FAILED"
+    assert post.sent[0]["status_msg"] == "237장 중 200장"
