@@ -35,6 +35,10 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
+# schema/*.sql 은 이 선언 하나로 휠에 «같이» 실린다 — hatchling 은 패키지 폴더
+# 안의 파일을 확장자로 가리지 않는다. force-include 를 따로 적으면 같은 파일이
+# 두 번 실려 빌드가 죽는다 (실제로 그렇게 한 번 죽였다).
+# migrate.py 가 importlib.resources 로 읽는 것이 여기 실린 그 파일이다.
 packages = ["src/connector"]
 
 [tool.pytest.ini_options]

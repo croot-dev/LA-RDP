@@ -9,7 +9,7 @@
 |---|---|---|
 | 1 | **루트 워크스페이스 멤버가 아니다** | 루트 `members` 나 `MODULES` 에 이 폴더가 있다 |
 | 2 | **설정은 이 폴더의 `.env` 하나.** `os.getenv` 금지 | `grep -r os.getenv src/` 가 뭔가 찾는다 |
-| 3 | **DDL 은 `migrations/NNN_*.sql`.** 파이썬 문자열 금지 | `CREATE TABLE` 이 `.py` 에 있다 |
+| 3 | **DDL 은 `src/connector/schema/NNN_*.sql`.** 파이썬 문자열 금지 | `CREATE TABLE` 이 `.py` 에 있다 |
 | 4 | **ORM 을 두지 않는다.** SQL 은 `repositories/` 안 상수로 | `services/` 나 `api/` 에 SQL 이 있다 |
 | 5 | **유형별 분기는 `drivers/` 안에서 끝난다** | `if connection_type ==` 이 그 밖에 있다 |
 | 6 | **자격증명은 응답에 필드 자체가 없다** | `*Out` 모델에 `secret` 이 있다 |

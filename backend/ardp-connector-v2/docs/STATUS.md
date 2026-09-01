@@ -195,7 +195,6 @@ from connector.repositories.scans import ...   ← 패키지
 |---|---|
 | `contracts/interface.md` 에 커넥터 항목 | 없음 |
 | `ardp-app-api` 중계표 | `ARDP_CONNECTOR_URL=…:8100` — 옛 커넥터를 가리킵니다. v2 는 8110 |
-| `docs/components/ardp-connector-v2/` | 있음 (`plan.md` · `result.md` · `README.md`) |
 | 오케스트레이터 담당표 | 없음 |
 
 연결 작업은 설계서 0001 §18 의 `ardp-app-api` 중계, 두 커넥터가 같이 떠 있는 기간이
@@ -223,8 +222,6 @@ from connector.repositories.scans import ...   ← 패키지
 ## 알려진 것 중 안 고친 것
 
 전체 리뷰가 찾았고 사용자가 우선순위를 정해 주요한 것은 고쳤습니다. 남은 것들입니다.
-마일스톤 2 의 것은 [`../../../docs/components/ardp-connector-v2/result.md`](../../../docs/components/ardp-connector-v2/result.md)
-의 어긋남 절에 근거와 함께 적혀 있습니다.
 
 ### 마일스톤 2 (수집)
 
@@ -262,7 +259,6 @@ from connector.repositories.scans import ...   ← 패키지
 | 왜 그렇게 정했나 (수집) | [`design/0002-collection.md`](design/0002-collection.md) |
 | 남이 나를 부르는 법 | [`contract/api.md`](contract/api.md) · [`contract/openapi.json`](contract/openapi.json) |
 | 무엇을 어떤 순서로 만들었나 | [`plan/0001-connection-and-scan.md`](plan/0001-connection-and-scan.md) · [`plan/0002-collection.md`](plan/0002-collection.md) — 고쳐 쓰지 않고 쌓는 기록입니다 |
-| 리포 전체에서 이 컴포넌트가 무엇인가 | [`../../../docs/components/ardp-connector-v2/`](../../../docs/components/ardp-connector-v2/) |
 | 규칙과 문체 | [`../CLAUDE.md`](../CLAUDE.md) |
 | 띄우는 법 · 실패 모드 | [`../README.md`](../README.md) |
 
