@@ -15,7 +15,8 @@ from pathlib import Path
 import pytest
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "connector"
-MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
+#: DDL 은 패키지 «안»에 있다 — migrate.py 가 importlib.resources 로 읽는 그 폴더다.
+MIGRATIONS = SRC / "schema"
 
 
 def python_files() -> list[Path]:
@@ -102,7 +103,7 @@ def test_no_ddl_hides_in_python():
         and path.name != "migrate.py"  # 부트스트랩 두 줄만 예외다
     ]
 
-    assert offenders == [], f"DDL 은 migrations/*.sql 에 둔다: {offenders}"
+    assert offenders == [], f"DDL 은 schema/*.sql 에 둔다: {offenders}"
 
 
 def test_migration_numbers_are_unique_and_gapless():
@@ -527,7 +528,7 @@ _SQL_SAFE_BY_REVIEW = {
     (
         "migrate.py",
         "sql",
-    ): "우리 리포의 migrations/*.sql 을 그대로 돌리는 자리다. 바깥에서 오는 값이 아니라 "
+    ): "우리 리포의 schema/*.sql 을 그대로 돌리는 자리다. 바깥에서 오는 값이 아니라 "
     "커밋된 파일이고, DDL 을 파이썬 문자열에 넣지 않는다는 결정의 뒷면이다.",
 }
 

@@ -9,12 +9,19 @@ down(되돌리기)은 만들지 않는다. 운영에서 되돌리는 마이그�
 
 from __future__ import annotations
 
-from pathlib import Path
+from importlib.resources import files
+from importlib.resources.abc import Traversable
 
 import asyncpg
 
-#: 패키지 밖의 형제 폴더다. 이미지에 «같이» 실려야 배포 전에 이 이미지로 돌릴 수 있다.
-MIGRATIONS_DIR = Path(__file__).resolve().parent.parent.parent / "migrations"
+#: DDL 은 패키지 «안»에 있고 이미지에 같이 실린다 — 배포 전에 이 이미지로 돌린다.
+#:
+#: **`Path(__file__)` 로 폴더를 거슬러 올라가지 않는다.** 그 계산은 소스 트리의
+#: 배치를 가정하는 것이라, 휠로 설치된 뒤에는 그 자리에 아무것도 없다.
+#: `importlib.resources` 는 「패키지 안의 무엇」으로 찾으므로 설치 형태를 안 탄다.
+#: .sql 이 휠에 실리는 것은 `pyproject.toml` 의 `packages = ["src/connector"]` 하나로
+#: 이미 보장된다 — hatchling 은 패키지 폴더 안의 파일을 확장자로 가리지 않는다.
+SCHEMA_DIR = files("connector") / "schema"
 
 #: 이 서비스의 마이그레이션 락 하나. 숫자는 아무 값이나 되지만 «고정»이어야 한다 —
 #: 바뀌면 옛 프로세스와 새 프로세스가 다른 자물쇠를 잡고 서로를 못 본다.
@@ -29,7 +36,7 @@ CREATE TABLE IF NOT EXISTS ardp.schema_migrations (
 """
 
 
-def _number_of(path: Path) -> int:
+def _number_of(path: Traversable) -> int:
     """001_foo.sql -> 1.  **문자열 정렬을 쓰지 않는다** — 010 이 002 앞에 온다."""
     try:
         return int(path.name.split("_", 1)[0])
@@ -37,9 +44,10 @@ def _number_of(path: Path) -> int:
         raise ValueError(f"마이그레이션 파일명이 번호로 시작하지 않는다: {path.name}") from exc
 
 
-def pending(applied: set[str]) -> list[Path]:
-    files = [p for p in MIGRATIONS_DIR.glob("*.sql") if p.name not in applied]
-    return sorted(files, key=_number_of)
+def pending(applied: set[str]) -> list[Traversable]:
+    #: `Traversable` 에는 glob 이 없다 — iterdir 로 훑고 확장자를 직접 본다.
+    found = [p for p in SCHEMA_DIR.iterdir() if p.name.endswith(".sql") and p.name not in applied]
+    return sorted(found, key=_number_of)
 
 
 async def apply_all(pool: asyncpg.Pool) -> list[str]:

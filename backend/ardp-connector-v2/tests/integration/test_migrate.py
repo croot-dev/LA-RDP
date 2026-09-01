@@ -52,7 +52,12 @@ async def test_a_fresh_database_gets_every_migration(settings: Settings) -> None
             await conn.execute("DROP SCHEMA IF EXISTS ardp CASCADE")
         applied = await apply_all(fresh)
 
-        assert len(applied) >= 3
+        # **개수를 박지 않는다.** 옛 버전은 `>= 3` 이었는데, 그것은 「비어 있지 않다」를
+        # 그때의 파일 수로 표현한 것이라 취합으로 파일이 하나가 되자 실패했다.
+        # 「있는 것을 «전부» 돌렸는가」가 이 테스트가 물어야 하는 것이다.
+        expected = [path.name for path in pending(applied=set())]
+        assert expected, "적용할 마이그레이션이 하나도 없다"
+        assert applied == expected
         assert applied == sorted(applied, key=lambda name: int(name.split("_", 1)[0]))
     finally:
         await fresh.close()

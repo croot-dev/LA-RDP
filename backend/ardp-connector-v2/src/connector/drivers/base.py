@@ -118,14 +118,15 @@ class Driver(Protocol):
         """커넥션 목록의 두 줄."""
         ...
 
-    def default_path(self, config: BaseModel) -> str:
-        """경로를 «안 줬을 때» 어디부터 보나.
+    def resolve_path(self, config: BaseModel, path: str | None) -> str:
+        """요청 경로를 실제로 어디로 볼지 답한다.
 
-        커넥션은 경로를 소유하지 않는다 (spec 2장). 이것은 「기본값」이지
-        「그 커넥션의 경로」가 아니다 — Job 의 Source 추가는 경로를 따로 고른다.
+        커넥션은 경로를 소유하지 않는다 (spec 2장). `path` 가 없으면 드라이버의
+        기본값을 쓴다 — Job 의 Source 추가는 경로를 따로 고른다.
 
-        **유형마다 이름이 다르므로 드라이버가 «말한다».** 서비스가
-        `getattr(config, "base_path")` 를 아는 순간 유형별 분기가 거기 생긴다.
+        **경로를 어떻게 해석할지는 유형마다 다르므로 드라이버가 «말한다».**
+        FTP 는 커넥션의 `base_path` 아래로 합성하고, PostgreSQL 은 스키마
+        이름을 그대로 쓴다. 서비스가 이 차이를 알면 유형별 분기가 거기 생긴다.
         """
         ...
 

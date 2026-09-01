@@ -78,6 +78,10 @@ async def start_scan(
       PostgreSQL 은 스키마 이름을 넣습니다.
     - 생략하면 유형별 기본값을 씁니다 — FTP 는 커넥션의 `base_path`,
       PostgreSQL 은 `public` 스키마입니다.
+    - FTP 는 값을 줘도 `base_path` 를 대체하지 않습니다. `base_path`
+      아래로 합성된 경로가 최종 수집 대상입니다 (예: `base_path=/download`,
+      `source_path=/upload` → 실제로는 `/download/upload`). PostgreSQL 은
+      값을 주면 그 스키마 이름을 그대로 씁니다.
     - 커넥션 상태가 `error` 여도 접수합니다. 연결 상태는 참고 정보이며
       스캔을 막는 조건이 아닙니다.
     """

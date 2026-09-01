@@ -14,9 +14,9 @@ FROM python:3.12-slim
 
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
+# **DDL 이 이미지에 «같이» 실린다** — 배포 전에 이 이미지로 마이그레이션을 돌린다.
+# src/connector/schema/ 안에 있으므로 이 줄 하나에 따라온다.
 COPY src ./src
-# **마이그레이션이 이미지에 «같이» 실린다** — 배포 전에 이 이미지로 마이그레이션을 돌린다.
-COPY migrations ./migrations
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONPATH=/app/src \

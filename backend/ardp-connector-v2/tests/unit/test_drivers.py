@@ -103,6 +103,25 @@ def test_config_model_refuses_a_typo():
         FtpConfig(host="h", base_path="/p", username="u", hostname="h")
 
 
+def test_ftp_resolve_path_uses_base_path_when_omitted():
+    config = FtpConfig(host="h", base_path="/download", username="u")
+
+    assert FtpDriver().resolve_path(config, None) == "/download"
+
+
+def test_ftp_resolve_path_composes_under_base_path():
+    """요청 경로는 base_path 를 «대체»하지 않고 그 아래로 합성된다."""
+    config = FtpConfig(host="h", base_path="/download", username="u")
+
+    assert FtpDriver().resolve_path(config, "/upload") == "/download/upload"
+
+
+def test_ftp_resolve_path_avoids_a_duplicate_slash():
+    config = FtpConfig(host="h", base_path="/download/", username="u")
+
+    assert FtpDriver().resolve_path(config, "/upload") == "/download/upload"
+
+
 def test_a_valid_config_still_dumps_without_any_secret():
     """정상 경로는 그대로 돈다 — dump 에 자격증명 자리가 «없다»."""
     dumped = FtpConfig(host="h", base_path="/p", username="u").model_dump()

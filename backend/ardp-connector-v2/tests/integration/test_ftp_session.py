@@ -141,6 +141,19 @@ async def test_the_session_still_works_after_a_write_failure_mid_transfer(ftp_se
     assert sink.getvalue() == b"ok"
 
 
+async def test_probing_composes_the_requested_path_under_base_path(ftp_server):
+    """base_path 는 요청 경로를 «대체»하지 않는다 — 그 아래로 실제 CWD 가 합성된다."""
+    (ftp_server.root / "download" / "upload").mkdir(parents=True)
+    driver = FtpDriver()
+    config = FtpConfig(
+        host="127.0.0.1", port=ftp_server.port, base_path="/download", username=ftp_server.user
+    )
+
+    result = await driver.probe(config, ftp_server.password, path="/upload")
+
+    assert result.connected is True
+
+
 async def test_a_wrong_password_fails_without_leaking_the_connection(single_connection_ftp_server):
     """connect() 는 되고 login() 만 실패하는 경로에서 소켓이 안 닫히면 다음
     시도가 그 흔적 위에서 벌어진다.

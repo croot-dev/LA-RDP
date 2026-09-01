@@ -45,7 +45,7 @@ class ScanService:
         config = driver.config_model.model_validate(connection.config)
         # **어디부터 보나는 드라이버가 말한다.** 서비스가 base_path 라는 «이름»을
         # 아는 순간 유형별 분기가 여기 생긴다 (Step 3b).
-        resolved = source_path or driver.default_path(config)
+        resolved = driver.resolve_path(config, source_path)
 
         scan = await self._repository.insert(connection_id=connection_id, source_path=resolved)
         if self._runner is not None:

@@ -49,7 +49,7 @@ def test_default_scan_path_is_the_public_schema():
         host="db.company.internal", database="customer_db", username="readonly_user"
     )
 
-    assert PostgresDriver().default_path(config) == "public"
+    assert PostgresDriver().resolve_path(config, None) == "public"
 
 
 def test_config_requires_the_database():
