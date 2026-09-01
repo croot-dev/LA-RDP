@@ -13,10 +13,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { SpecFile } from "@/lib/api/jobs.schema";
+import type { ScanItem } from "@/lib/api/scans";
 import { formatBytes, formatWhen } from "@/lib/format";
 
-/** 한 쪽에 담는 파일 수. */
+/** 한 쪽에 담는 항목 수. */
 export const PAGE_SIZE = 20;
 
 const ICONS: Record<string, typeof FileText> = {
@@ -26,18 +26,15 @@ const ICONS: Record<string, typeof FileText> = {
   csv: FileSpreadsheet,
 };
 
-function iconOf(ext: string) {
-  return ICONS[ext.toLowerCase()] ?? FileText;
+/** 이름 끝의 확장자. 테이블처럼 확장자가 없으면 빈 문자열. */
+function extOf(name: string) {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
 
-/**
- * 스캔이 찾은 파일 목록. 선택한 파일이 수집 대상이 된다.
- *
- * @remarks
- * 스캔 중에는 목록 위에 오버레이를 덮는다. 빈 목록으로 두면 파일이 없는 것으로 보인다.
- */
+/** 스캔이 찾은 항목 목록. 선택한 것이 수집 대상이 된다. */
 export function FileSelectTable({
-  files,
+  items,
   total,
   selectedCount,
   sourceName,
@@ -52,24 +49,25 @@ export function FileSelectTable({
   onCancelScan,
   onRescan,
 }: {
-  files: SpecFile[];
+  items: ScanItem[];
   total: number;
   selectedCount: number;
-  /** 지금 보고 있는 Source. 여러 개일 때 어느 것의 파일인지 알려준다. */
+  /** 지금 보고 있는 Source. 여러 개일 때 어느 것의 항목인지 알려준다. */
   sourceName: string;
+  /** 쪽 번호. **1부터** 센다 — 커넥터 계약. */
   page: number;
   query: string;
   scanning: boolean;
   busy: boolean;
   onQuery: (value: string) => void;
   onPage: (page: number) => void;
-  onToggle: (file: SpecFile, selected: boolean) => void;
+  onToggle: (item: ScanItem, selected: boolean) => void;
   onToggleVisible: (selected: boolean) => void;
   onCancelScan: () => void;
   onRescan: () => void;
 }) {
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const allVisibleSelected = files.length > 0 && files.every((file) => file.selected);
+  const allVisibleSelected = items.length > 0 && items.every((item) => item.is_selected);
 
   return (
     <section className="space-y-4">
@@ -86,26 +84,27 @@ export function FileSelectTable({
           <Input
             className="pl-9"
             value={query}
-            placeholder="파일 검색"
+            placeholder="이름·경로 검색"
             disabled={scanning}
             onChange={(event) => onQuery(event.target.value)}
           />
         </div>
       </header>
 
-      <div className="relative overflow-hidden rounded-lg border">
+      {/* 쪽을 넘길 때 표 아래가 튀지 않게 높이를 고정한다. */}
+      <div className="relative min-h-[26rem] overflow-hidden rounded-lg border">
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead className="w-12">
                 <Checkbox
                   checked={allVisibleSelected}
-                  disabled={scanning || files.length === 0}
-                  aria-label="이 쪽의 파일 모두 선택"
+                  disabled={scanning || items.length === 0}
+                  aria-label="검색 결과 전체 선택"
                   onCheckedChange={(checked) => onToggleVisible(checked === true)}
                 />
               </TableHead>
-              <TableHead>파일명</TableHead>
+              <TableHead>이름</TableHead>
               <TableHead>경로</TableHead>
               <TableHead className="w-20">형식</TableHead>
               <TableHead className="w-24">크기</TableHead>
@@ -113,34 +112,37 @@ export function FileSelectTable({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {files.map((file) => {
-              const Icon = iconOf(file.ext);
+            {items.map((item) => {
+              const ext = extOf(item.name);
+              const Icon = ICONS[ext] ?? FileText;
+
               return (
-                <TableRow key={file.id} data-state={file.selected ? "selected" : undefined}>
+                <TableRow key={item.item_id} data-state={item.is_selected ? "selected" : undefined}>
                   <TableCell>
                     <Checkbox
-                      checked={file.selected}
-                      aria-label={`${file.name} 선택`}
-                      onCheckedChange={(checked) => onToggle(file, checked === true)}
+                      checked={item.is_selected}
+                      aria-label={`${item.name} 선택`}
+                      onCheckedChange={(checked) => onToggle(item, checked === true)}
                     />
                   </TableCell>
                   <TableCell>
                     <span className="flex items-center gap-2 font-medium">
                       <Icon className="text-muted-foreground size-4 shrink-0" />
-                      {file.name}
+                      {item.name}
                     </span>
                   </TableCell>
                   <TableCell className="text-muted-foreground font-mono text-xs">
-                    {file.path}
+                    {item.source_path}
                   </TableCell>
                   <TableCell className="text-muted-foreground text-xs uppercase">
-                    {file.ext}
+                    {ext || item.item_type}
                   </TableCell>
                   <TableCell className="text-muted-foreground text-sm">
-                    {formatBytes(file.size_bytes)}
+                    {/* 0 으로 적으면 «빈 파일»로 읽힌다. */}
+                    {item.size_bytes === null ? "-" : formatBytes(item.size_bytes)}
                   </TableCell>
                   <TableCell className="text-muted-foreground text-sm">
-                    {formatWhen(file.modified_at)}
+                    {item.modified_at ? formatWhen(item.modified_at) : "-"}
                   </TableCell>
                 </TableRow>
               );
@@ -148,11 +150,11 @@ export function FileSelectTable({
           </TableBody>
         </Table>
 
-        {files.length === 0 && !scanning ? (
-          <div className="flex flex-col items-center gap-3 py-14">
+        {items.length === 0 && !scanning ? (
+          <div className="absolute inset-x-0 bottom-0 top-11 flex flex-col items-center justify-center gap-3">
             <Folder className="text-muted-foreground/50 size-12" strokeWidth={1.5} />
             <p className="text-muted-foreground text-sm">
-              {query ? "검색과 맞는 파일이 없습니다." : "Scan 결과가 없습니다."}
+              {query ? "검색과 맞는 항목이 없습니다." : "Scan 결과가 없습니다."}
             </p>
             {query ? null : (
               <Button type="button" variant="outline" onClick={onRescan}>
@@ -182,19 +184,19 @@ export function FileSelectTable({
             type="button"
             variant="outline"
             size="sm"
-            disabled={page === 0 || busy || scanning}
+            disabled={page <= 1 || busy || scanning}
             onClick={() => onPage(page - 1)}
           >
             이전
           </Button>
           <span className="text-muted-foreground px-3 text-sm">
-            {page + 1} / {pages}
+            {page} / {pages}
           </span>
           <Button
             type="button"
             variant="outline"
             size="sm"
-            disabled={page + 1 >= pages || busy || scanning}
+            disabled={page >= pages || busy || scanning}
             onClick={() => onPage(page + 1)}
           >
             다음

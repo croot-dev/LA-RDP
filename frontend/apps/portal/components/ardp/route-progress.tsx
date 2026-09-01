@@ -59,8 +59,7 @@ function intentOf(event: MouseEvent): ClickIntent {
  * 페이지 전환 중 상단에 표시하는 진행 막대.
  *
  * @remarks
- * App Router 는 전환 상태를 전역으로 알려주지 않아 링크 클릭으로 시작하고 경로가
- * 바뀌면 끝낸다. 뒤로가기는 클릭이 없어 막대 없이 넘어간다.
+ * 링크 클릭으로 시작해 경로가 바뀌면 끝낸다. 뒤로가기는 클릭이 없어 표시되지 않는다.
  */
 export function RouteProgress() {
   const pathname = usePathname();

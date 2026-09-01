@@ -31,9 +31,7 @@ export function JobScanSummary({ headline, scan, pending = false }: JobScanSumma
           <span className="text-xl font-semibold tabular-nums">
             {headline.discovered.toLocaleString()}
           </span>
-          <span className="text-muted-foreground text-xs">
-            경과 {headline.elapsed_minutes}분
-          </span>
+          <span className="text-muted-foreground text-xs">경과 {headline.elapsed_minutes}분</span>
         </p>
         {scan?.healthy ? <StatusBadge tone="running">정상 진행 중</StatusBadge> : null}
       </div>

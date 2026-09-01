@@ -112,6 +112,16 @@ async function routedFetch(request: Request): Promise<Response> {
   }
 }
 
+/** FastAPI 의 `{"detail": …}` 를 사람이 읽을 문구로. */
+export function detailOf(error: unknown): string {
+  if (typeof error === "object" && error !== null && "detail" in error) {
+    const detail = (error as { detail: unknown }).detail;
+    if (typeof detail === "string") return detail;
+    return JSON.stringify(detail);
+  }
+  return String(error);
+}
+
 /** 화면에서 백엔드를 호출하는 클라이언트. */
 export const apiClient = createApiClient<UncontractedPaths>({
   baseUrl: BASE_PLACEHOLDER,
