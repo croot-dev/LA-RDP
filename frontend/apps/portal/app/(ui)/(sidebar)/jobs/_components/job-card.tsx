@@ -8,7 +8,7 @@ import { StatusBadge } from "@/components/ardp/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import type { JobRow } from "@/lib/api/job-list";
+import type { JobRow } from "@/lib/api/jobs";
 import { formatWhen } from "@/lib/format";
 import { isJobLive, jobDetailsQueryOptions } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";

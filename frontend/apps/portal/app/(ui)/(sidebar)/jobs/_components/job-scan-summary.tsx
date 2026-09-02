@@ -1,6 +1,6 @@
 import { StatusBadge } from "@/components/ardp/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { JobScan, JobScanHeadline } from "@/lib/api/job-list";
+import type { JobScan, JobScanHeadline } from "@/lib/api/jobs";
 
 /** {@link JobScanSummary} 의 props. */
 export interface JobScanSummaryProps {

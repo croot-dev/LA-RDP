@@ -23,6 +23,7 @@ import {
 } from "@/lib/queries/scans";
 
 import { FileSelectTable, PAGE_SIZE } from "./file-select-table";
+import type { JobSourceSelection } from "./job-create-payload";
 import {
   canProceed,
   isDuplicateSource,
@@ -37,7 +38,7 @@ import { SourceTable } from "./source-table";
 const TYPING_PAUSE_MS = 500;
 
 /** Job 생성 1단계. Source 추가·스캔·항목 선택. */
-export function SourceStep() {
+export function SourceStep({ onNext }: { onNext?: (selection: JobSourceSelection) => void }) {
   const router = useRouter();
   const { toast } = useToast();
   const [jobName, setJobName] = useState("");
@@ -59,10 +60,13 @@ export function SourceStep() {
 
   const active = sources.find((source) => source.key === activeKey) ?? null;
   const activeScan = active ? scanOf(active) : undefined;
-  const scanning = sourceState(activeScan) === "scanning";
+  const activeState = sourceState(activeScan);
+  const scanning = activeState === "scanning";
+  // 진행 중 조회의 빈 결과가 캐시되지 않게 하고, done 전환 시 쿼리를 처음 활성화한다.
+  const itemScanId = activeState === "done" ? active?.scanId : undefined;
 
   const itemsQuery = useQuery(
-    scanItemsQueryOptions(active?.scanId, { q: settled, page, size: PAGE_SIZE }),
+    scanItemsQueryOptions(itemScanId, { q: settled, page, size: PAGE_SIZE }),
   );
   const items = itemsQuery.data?.items ?? [];
   const total = itemsQuery.data?.total ?? 0;
@@ -78,6 +82,17 @@ export function SourceStep() {
   const { submitting: busy, handleSubmit } = useFormSubmit(
     async () => {
       if (!canProceed(states, jobName, selectedCount)) return;
+      if (onNext) {
+        onNext({
+          jobName: jobName.trim(),
+          scanIds: sources.flatMap((source) =>
+            source.scanId !== undefined && sourceState(scanOf(source)) === "done"
+              ? [source.scanId]
+              : [],
+          ),
+        });
+        return;
+      }
       // Job 등록 API 미구현. 스캔과 선택은 서버에 보관된 상태.
       toast({
         type: "info",

@@ -1,4 +1,4 @@
-import type { JobCounts, JobFilter } from "@/lib/api/job-list";
+import type { JobCounts, JobFilter } from "@/lib/api/jobs";
 
 /**
  * Job 목록의 필터 규칙.

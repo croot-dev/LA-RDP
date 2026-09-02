@@ -10,7 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAlert } from "@/hooks/use-confirm";
-import type { JobRow } from "@/lib/api/job-list";
+import type { JobRow } from "@/lib/api/jobs";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { jobsQueryOptions, useDeactivateJob } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";

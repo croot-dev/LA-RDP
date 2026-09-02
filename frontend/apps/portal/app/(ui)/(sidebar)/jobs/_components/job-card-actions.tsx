@@ -3,7 +3,7 @@
 import { Diamond, TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import type { JobRow } from "@/lib/api/job-list";
+import type { JobRow } from "@/lib/api/jobs";
 
 import type { JobAction } from "../_lib/job-view";
 
