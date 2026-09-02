@@ -1,4 +1,4 @@
-"""수집 API. HTTP 를 저장소 호출로 옮기는 일만 한다 — 전송은 CollectRunner 가 한다."""
+"""수집 API. HTTP 요청을 저장소 호출로 옮기는 일만 하고, 전송은 CollectRunner 가 한다."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from connector.schemas import (
 from connector.services.collections import CollectRunner, component_version
 from connector.storage import parse_s3_uri
 
-# 스토리지 판단을 라우터에 «한 번» 건다. 라우트마다 if 를 두면 하나를 빠뜨리고,
+# 스토리지 확인을 라우터에 한 번만 건다. 라우트마다 if 를 두면 하나를 빠뜨리고,
 # 빠뜨린 그 라우트만 스토리지 없이 200 을 낸다.
 router = APIRouter(
     prefix="/collections",
@@ -37,17 +37,17 @@ router = APIRouter(
 
 
 def _new_items(payload: CollectRequestIn, limit: int) -> list[NewItem]:
-    """`items` 를 도메인 값으로 옮기면서 접수 «전»에 규칙을 건다.
+    """`items` 를 도메인 값으로 옮기면서 접수하기 전에 규칙을 적용한다.
 
-    output_uri 형식을 여기서 보는 이유 — 전송 시점에 걸리면 그때는 이미 티켓이
-    발행되고 워커가 붙은 뒤라, 오타 하나가 `storage_failed` 라는 «전송 실패»로
-    보고된다. 부르는 쪽은 스토리지가 고장 난 줄로 읽는다.
+    output_uri 형식을 여기서 검사하는 이유가 있다. 전송 시점에 걸리면 그때는 이미
+    티켓이 발행되고 워커가 붙은 뒤라, 오타 하나가 `storage_failed` 라는 전송 실패로
+    보고된다. 호출하는 쪽은 스토리지가 고장 난 것으로 이해하게 된다.
 
     형식의 정본은 `storage.parse_s3_uri` 하나다. 같은 규칙을 여기 다시 적으면
     둘이 갈라지는 날 접수는 통과하는데 전송이 실패한다.
     """
     if not payload.items:
-        raise InvalidCollectRequest("items 가 비어 있다 — 0 개를 수집하는 것은 대부분 실수다")
+        raise InvalidCollectRequest("items 가 비어 있다. 0개를 수집하는 것은 대부분 실수다")
     if len(payload.items) > limit:
         raise InvalidCollectRequest(f"items 는 한 번에 최대 {limit} 개다: {len(payload.items)}")
 
@@ -57,7 +57,7 @@ def _new_items(payload: CollectRequestIn, limit: int) -> list[NewItem]:
             parse_s3_uri(item.output_uri)
         except ValueError as exc:
             raise InvalidCollectRequest(
-                f"output_uri 가 s3://버킷/키 형태가 아니다: file_ref={item.file_ref} — {exc}"
+                f"output_uri 가 s3://버킷/키 형태가 아니다: file_ref={item.file_ref} ({exc})"
             ) from None
         found.append(NewItem(item.file_ref, item.source_path, item.output_uri))
     return found
@@ -70,9 +70,9 @@ def _must_match(payload: CollectRequestIn, existing: Collection) -> None:
     (`_CLAIM_ONE` 의 `JOIN ... WHERE c.job_connection_ref = $1`). 그래서 다른
     값을 받아 조용히 버리면 커넥션 A 에서 파일을 가져오면서 B 로 접수됐다고
     말하게 되고, 콜백 주소를 바꿔 보내도 옛 주소로 간다. 값을 무시하는 대신
-    거절한다 — `extra="forbid"` 를 둔 것과 같은 이유다.
+    거절한다. `extra="forbid"` 를 둔 것과 같은 이유다.
 
-    나중에 「`callback_url` 은 바꿀 수 있다」로 «완화»하는 것은 앞뒤 호환이다.
+    나중에 `callback_url` 은 바꿀 수 있다는 쪽으로 규칙을 완화하는 것은 앞뒤 호환이다.
     반대 방향은 아니다.
     """
     differing = [
@@ -99,7 +99,7 @@ async def _require(repository: CollectionRepository, collection_id: int) -> Coll
 
 
 def _resolved_size(size: int | None, settings: Settings) -> int:
-    """페이지 크기 규칙은 스캔과 같다 — 이 API 만 다르면 화면이 분기를 두 벌 갖는다."""
+    """페이지 크기 규칙은 스캔과 같다. 이 API 만 다르면 화면이 분기를 두 벌 갖는다."""
     resolved = size or settings.page_size_default
     if resolved > settings.page_size_max:
         raise InvalidQuery(f"size 는 최대 {settings.page_size_max} 다: {resolved}")
@@ -114,9 +114,9 @@ def _resolved_size(size: int | None, settings: Settings) -> int:
 )
 async def accept_collection(
     payload: CollectRequestIn,
-    repository: CollectionRepository = Depends(get_collection_repository),  # noqa: B008 — FastAPI 의 정석 관용구다
-    settings: Settings = Depends(get_settings_dep),  # noqa: B008 — FastAPI 의 정석 관용구다
-    runner: CollectRunner | None = Depends(get_collect_runner),  # noqa: B008 — FastAPI 의 정석 관용구다
+    repository: CollectionRepository = Depends(get_collection_repository),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
+    settings: Settings = Depends(get_settings_dep),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
+    runner: CollectRunner | None = Depends(get_collect_runner),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
 ) -> CollectAcceptedOut:
     """파일 목록을 받아 파일마다 티켓을 발행하고 큐에 넣습니다.
 
@@ -149,7 +149,7 @@ async def accept_collection(
     """
     items = _new_items(payload, settings.collect_max_items_per_request)
 
-    # 워커가 쓰는 것과 «같은 해석»이어야 한다. 여기서만 다르게 보면 접수는
+    # 워커가 쓰는 것과 같은 방식으로 해석해야 한다. 여기서만 다르게 해석하면 접수는
     # 통과하고 전송이 connection_not_found 로 실패한다.
     if await repository.fetch_connection(payload.job_connection_ref) is None:
         raise UnknownConnectionRef(f"커넥션을 찾지 못했다: {payload.job_connection_ref}")
@@ -162,7 +162,7 @@ async def accept_collection(
             items=items,
         )
     else:
-        # collections 와 collection_items 사이에 FK 가 없다 — 확인 없이 넣으면
+        # collections 와 collection_items 사이에 FK 가 없다. 확인 없이 넣으면
         # 어느 요청에도 안 딸린 티켓이 남고 그것은 아무도 조회하지 않는다.
         existing = await _require(repository, payload.collection_id)
         _must_match(payload, existing)
@@ -181,8 +181,8 @@ async def accept_collection(
 @router.post("/status", response_model=StatusOut, summary="수집 상태 벌크 조회")
 async def query_status(
     payload: StatusQueryIn,
-    repository: CollectionRepository = Depends(get_collection_repository),  # noqa: B008 — FastAPI 의 정석 관용구다
-    settings: Settings = Depends(get_settings_dep),  # noqa: B008 — FastAPI 의 정석 관용구다
+    repository: CollectionRepository = Depends(get_collection_repository),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
+    settings: Settings = Depends(get_settings_dep),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
 ) -> StatusOut:
     """여러 파일의 상태를 한 번에 조회합니다.
 
@@ -217,7 +217,7 @@ async def query_status(
 @router.get("/{collection_id}", response_model=CollectionOut, summary="수집 요청 단건 조회")
 async def get_collection(
     collection_id: int,
-    repository: CollectionRepository = Depends(get_collection_repository),  # noqa: B008 — FastAPI 의 정석 관용구다
+    repository: CollectionRepository = Depends(get_collection_repository),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
 ) -> CollectionOut:
     """수집 요청 하나의 진행 상황과 건수를 조회합니다.
 
@@ -242,8 +242,8 @@ async def list_collection_items(
     collection_id: int,
     page: int = Query(default=1, ge=1),
     size: int | None = Query(default=None, ge=1),
-    repository: CollectionRepository = Depends(get_collection_repository),  # noqa: B008 — FastAPI 의 정석 관용구다
-    settings: Settings = Depends(get_settings_dep),  # noqa: B008 — FastAPI 의 정석 관용구다
+    repository: CollectionRepository = Depends(get_collection_repository),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
+    settings: Settings = Depends(get_settings_dep),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
 ) -> CollectionItemPage:
     """수집 요청 하나에 딸린 항목을 페이지 단위로 조회합니다.
 
@@ -275,7 +275,7 @@ async def list_collection_items(
 )
 async def cancel_collection(
     collection_id: int,
-    repository: CollectionRepository = Depends(get_collection_repository),  # noqa: B008 — FastAPI 의 정석 관용구다
+    repository: CollectionRepository = Depends(get_collection_repository),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
 ) -> CollectionCancelOut:
     """수집 요청을 취소합니다.
 
@@ -291,7 +291,7 @@ async def cancel_collection(
     취소된 요청에 다시 호출하면 0 입니다. 존재하지 않는 `collection_id` 를
     요청하면 404를 반환합니다.
     """
-    # 확인이 «먼저»다 — 없는 번호에 UPDATE 를 한 번 쏘고 나서 404 를 내면
+    # 확인을 먼저 한다. 없는 번호에 UPDATE 를 한 번 실행하고 나서 404 를 내면
     # 결과는 같지만 없는 것에 쓰기를 한 것이다.
     await _require(repository, collection_id)
     cancelled = await repository.cancel(collection_id)

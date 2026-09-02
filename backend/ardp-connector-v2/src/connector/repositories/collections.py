@@ -17,7 +17,7 @@ RETURNING collection_id
 """
 
 #: 상한이 1000 이라 COPY 가 필요 없다. UNNEST 로 배열 세 개를 펼쳐 한 번에 넣는다.
-#: `ON CONFLICT DO NOTHING` 이 같은 요청의 재전송을 흡수한다 — 응답이 중간에
+#: `ON CONFLICT DO NOTHING` 이 같은 요청의 재전송을 흡수한다. 응답이 중간에
 #: 끊겨 부르는 쪽이 다시 보내도 티켓이 두 벌 생기지 않는다.
 _INSERT_ITEMS = """
 INSERT INTO ardp.collection_items (collection_id, file_ref, source_path, output_uri)
@@ -61,7 +61,7 @@ RETURNING i.ticket_id, i.collection_id, i.file_ref, i.source_path,
 """
 
 #: 디스패처가 진행 중인 항목의 claimed_at 을 주기적으로 한 번에 갱신한다.
-#: **진행하고 있는 항목만 갱신한다** — 조건이 없으면 이미 종료된 항목까지 살아
+#: **진행 중인 항목만 갱신한다.** 조건이 없으면 이미 종료된 항목까지 살아
 #: 있는 것으로 보인다.
 _REFRESH_CLAIMS = """
 UPDATE ardp.collection_items SET claimed_at = now()
@@ -79,13 +79,13 @@ RETURNING ticket_id
 """
 
 #: 일시적 오류는 실패가 아니라 나중에 다시 하는 것이다. 대기 시간은 부르는
-#: 쪽(디스패처)이 재시도 횟수를 보고 계산해 넘긴다 — 지수 백오프의 정본은
+#: 쪽(디스패처)이 재시도 횟수를 보고 계산해서 넘긴다. 지수 백오프의 정본은
 #: 여기가 아니라 그쪽이다.
 #:
 #: **`status = 'running'` 가드가 mark_succeeded·mark_failed 와 같은 이유로 필요하다.**
 #: 갱신이 늦어 requeue_stale 로 회수된 워커가 사실 살아 있어서 뒤늦게 이 문장을
 #: 부르면, 그 항목을 이미 다시 집은 워커의 선점을 되돌리고 retry_count 를 한 번 더
-#: 올린다. 가드에 걸리면 0행이고 그것이 맞다 — 늦게 온 쪽은 진다.
+#: 올린다. 가드에 걸리면 0행이 되고 그것이 옳은 결과다. 늦게 온 쪽이 밀린다.
 _DEFER = """
 UPDATE ardp.collection_items
    SET status = 'queued',
@@ -96,10 +96,11 @@ UPDATE ardp.collection_items
  WHERE ticket_id = $1 AND status = 'running'
 """
 
-#: **커넥션 층 실패는 그 항목을 시도한 적이 «없다».** 접속 자체가 안 섰으면 대기하던
+#: **커넥션 계층에서 실패한 것은 그 항목을 시도한 적이 없다는 뜻이다.**
+#: 접속 자체가 안 됐으면 대기하던
 #: 항목 전부가 같은 이유로 못 간 것이고, 그것들의 재시도 예산을 시도 없이 깎으면
 #: 원천이 20초 안 뜨는 것만으로 10만 건이 통째로 failed 가 된다. 미루기만 하고
-#: retry_count 는 그대로 둔다 — 그것이 「아직」과 「실패」를 가르는 자리다.
+#: retry_count 는 그대로 둔다. 그 값이 대기 중과 실패를 구분하는 기준이다.
 _DEFER_WITHOUT_RETRY = """
 UPDATE ardp.collection_items
    SET status = 'queued',
@@ -192,12 +193,12 @@ _MARK_REPORTED = "UPDATE ardp.collection_items SET reported_at = now() WHERE tic
 #: `unreported` 는 컬렉션 하나만 본다. 보고 루프는 한 주기에 여러 컬렉션을 돌아야
 #: 하므로, 어떤 컬렉션에 미보고 항목이 있는지 먼저 이 조회로 추린다. `callback_url`
 #: 을 같이 실어 보내는 이유는, 그것이 없는 컬렉션은 보낼 곳이 없어 폴링으로만
-#: 알리기 때문이다 — 그 판단에 또 `get()` 을 부르지 않는다.
-#: `callback_url` 이 없는 컬렉션은 폴링으로만 알린다 — 보고가 없으므로
+#: 알리기 때문이다. 그 판단을 위해 `get()` 을 다시 호출하지 않는다.
+#: `callback_url` 이 없는 컬렉션은 폴링으로만 알린다. 보고가 없으므로
 #: `reported_at` 이 영원히 비어 있고, 거르지 않으면 그 행들이 매 보고 주기마다
-#: (기본 5초) 계속 훑힌다. 10만 건 시나리오에서 «자라기만 하는» 상시 부하다.
+#: (기본 5초) 계속 조회된다. 10만 건 시나리오에서는 늘어나기만 하는 상시 부하가 된다.
 #: 인덱스(`collection_items_unreported`)의 술어는 `i` 쪽 두 조건 그대로라
-#: 그대로 받쳐 준다 — 더한 조건은 조인 상대인 `c` 쪽이다.
+#: 그대로 받쳐 준다. 추가한 조건은 조인 상대인 `c` 쪽이다.
 _COLLECTIONS_WITH_UNREPORTED = """
 SELECT DISTINCT c.collection_id, c.callback_url
   FROM ardp.collection_items i
@@ -293,7 +294,7 @@ class CollectionRepository:
     ) -> tuple[int, int, int]:
         """collections 행을 만든 뒤 add_items 를 부른다.
 
-        같은 INSERT 를 두 곳에 복제하지 않는다 — 접수 로직의 정본은
+        같은 INSERT 를 두 곳에 복제하지 않는다. 접수 로직의 정본은
         add_items 하나다.
         """
         async with self._pool.acquire() as conn:
@@ -353,8 +354,8 @@ class CollectionRepository:
         """다시 하기로 하고 미룬다. `count_retry` 가 거짓이면 재시도 예산을 안 쓴다.
 
         플래그로 SQL 을 고르는 것은 `ConnectionRepository.update` 의
-        `keep_secret` 과 같은 형태다 — 두 문장이 한 줄만 다르고 부르는 자리가
-        하나뿐이라, 메서드를 둘로 나누면 「어느 쪽이 기본인가」를 부르는 쪽마다
+        `keep_secret` 과 같은 형태다. 두 문장이 한 줄만 다르고 호출하는 자리가
+        하나뿐이라, 메서드를 둘로 나누면 어느 쪽이 기본인지를 호출하는 쪽마다
         다시 정하게 된다.
         """
         sql = _DEFER if count_retry else _DEFER_WITHOUT_RETRY
@@ -383,7 +384,7 @@ class CollectionRepository:
         **한 트랜잭션이어야 한다.** 나뉘면 사이에서 죽었을 때 항목은 취소인데
         요청은 running 인 상태가 남고, 조회가 그것을 진행 중으로 보여준다.
 
-        이미 running 인 항목은 건드리지 않는다 — 전송 중인 것을 끊으면
+        이미 running 인 항목은 건드리지 않는다. 전송 중인 것을 끊으면
         오브젝트 스토리지에 잘린 파일이 남는다 (설계문서 0002 6장).
         """
         async with self._pool.acquire() as conn, conn.transaction():
@@ -401,8 +402,8 @@ class CollectionRepository:
     ) -> tuple[list[ItemReport], int]:
         """요청 하나의 항목을 페이지로 돌려준다. (이 페이지, 전체 개수)"""
         async with self._pool.acquire() as conn:
-            # **total 과 행이 «같은 순간»을 봐야 한다** — ScanRepository.list_items
-            # 와 같은 이유다. read_committed 는 문장마다 스냅샷을 새로 뜬다.
+            # **total 과 행 목록이 같은 시점을 조회해야 한다.** ScanRepository.list_items
+            # 와 같은 이유다. read_committed 는 문장마다 스냅샷을 새로 잡는다.
             async with conn.transaction(isolation="repeatable_read"):
                 total = await conn.fetchval(_ITEMS_TOTAL, collection_id)
                 rows = await conn.fetch(_ITEMS_PAGE, collection_id, (page - 1) * size, size)
@@ -449,7 +450,7 @@ class CollectionRepository:
     ) -> tuple[str, dict[str, Any], str | None] | None:
         """`job_connection_ref` 를 `connection_id` 로 해석한다 (설계문서 0002 13장).
 
-        문자열이 숫자가 아니면 「그런 커넥션이 없다」와 같은 뜻이므로 예외를
+        문자열이 숫자가 아니면 그런 커넥션이 없다는 뜻과 같으므로 예외를
         던지지 않고 None 을 돌려준다.
         """
         try:

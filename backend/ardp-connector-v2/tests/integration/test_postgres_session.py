@@ -19,7 +19,7 @@ pytestmark = pytest.mark.asyncio
 
 
 def _config_from(dsn: str) -> PostgresConfig:
-    """DSN 을 커넥션 설정으로 옮긴다. 비밀번호는 여기 «없다» (설정에 안 산다)."""
+    """DSN 을 커넥션 설정으로 옮긴다. 비밀번호는 여기에 없다(설정에 두지 않는다)."""
     parsed = urlparse(dsn)
     assert parsed.hostname and parsed.port and parsed.username
     return PostgresConfig(
@@ -135,15 +135,15 @@ async def test_the_session_still_works_after_a_failed_copy(pool, postgres_dsn):
 
 
 async def test_the_session_refuses_the_next_item_after_the_sink_broke(pool, postgres_dsn):
-    """받는 쪽이 죽으면 그 접속은 «못 씁니다». 다음 항목을 이유와 함께 거절합니다.
+    """받는 쪽이 죽으면 그 접속은 쓸 수 없습니다. 다음 항목을 이유와 함께 거절합니다.
 
-    앞의 `..._after_a_failed_copy` 와 «다른 자리»입니다. 그쪽은 카탈로그 확인에서
+    앞의 `..._after_a_failed_copy` 와는 다른 자리입니다. 그쪽은 카탈로그 확인에서
     끝나 접속을 아예 안 건드리지만, 이쪽은 COPY 가 시작된 뒤 실패합니다. asyncpg 는
     sink 의 예외를 보면 COPY 취소를 새 접속으로 보내고 그것이 끝나기를 기다리는데
     거기에 타임아웃이 없어서, 그 접속은 다음 조회에서도 close 에서도 멈춥니다.
     그래서 그 자리에서 끊습니다.
 
-    **거절이 「조용히」면 안 됩니다** — 왜 이 접속이 없어졌는지가 메시지에 있어야
+    **조용히 거절하면 안 됩니다.** 왜 이 접속이 없어졌는지가 메시지에 있어야
     하고, 이 항목 자체는 멀쩡하므로 재시도 대상이어야 합니다.
     """
 
@@ -166,22 +166,22 @@ async def test_the_session_refuses_the_next_item_after_the_sink_broke(pool, post
             await session.copy_to("ardp.people", io.BytesIO())
 
     assert broke.value.code is CollectErrorCode.DISK_FULL
-    # 이 항목은 아무 문제가 없다 — 새 세션에서 그대로 된다.
+    # 이 항목 자체는 아무 문제가 없다. 새 세션에서는 그대로 동작한다.
     assert refused.value.code in RETRYABLE_ERROR_CODES
-    # 「왜 없어졌나」가 메시지에 남는다.
+    # 왜 없어졌는지가 메시지에 남는다.
     assert "No space left" in refused.value.message
 
 
 async def test_a_hanging_catalog_lookup_is_a_failure_not_a_hang(pool, postgres_dsn, monkeypatch):
-    """존재 확인은 «짧은 질문»이라 벽시계를 겁니다. COPY 와 다른 점입니다.
+    """존재 확인은 짧은 질문이라 제한 시간을 겁니다. COPY 와 다른 점입니다.
 
     락 뒤에 걸린 원천에서 이 조회에 timeout 을 안 주면 `copy_to` 가 안 끝나고,
-    그러면 `async with` 본문이 안 끝나 접속을 닫는 finally 도 안 돕니다 —
+    그러면 `async with` 본문이 끝나지 않아 접속을 닫는 finally 도 실행되지 않습니다.
     워커 태스크 하나가 통째로 멈춥니다. 클레임 만료는 DB 행을 회수하지 그
     프로세스의 태스크를 회수하지 않습니다.
 
-    `pg_sleep` 으로 실제로 느린 조회를 만듭니다 — 대역이 아니라 진짜 타임아웃이
-    나는지 봅니다. timeout 을 안 넘기면 이 테스트는 «멈추지 않고» 다른 코드로
+    `pg_sleep` 으로 실제로 느린 조회를 만듭니다. 가짜 구현이 아니라 실제 타임아웃이
+    나는지 확인합니다. timeout 을 넘기지 않으면 이 테스트는 멈추지 않고 다른 코드로
     실패합니다(조회가 5초 뒤 None 을 돌려주므로 source_not_found).
     """
     real_fetchval = asyncpg.Connection.fetchval

@@ -1,6 +1,6 @@
 """전송 한 건과, 그것을 실제로 돌리는 워커·디스패처.
 
-**전송 한 건**(`transfer_one`)은 세션을 여기서 만들지 않고 «받는다» — 세션이
+**전송 한 건**(`transfer_one`)은 세션을 여기서 만들지 않고 인자로 받는다. 세션이
 죽었을 때 새로 여는 것은 워커의 일이다. 그 함수가 할 일은 `Session.copy_to` 가
 낸 `CollectFailure` 를 그대로 올려 보내는 것이지 되살리는 것이 아니다.
 
@@ -40,7 +40,7 @@ from connector.errors import CollectFailure, ConnectorError
 from connector.repositories.collections import CollectionRepository
 from connector.storage import ObjectStore
 
-#: 함수 안에서 만들지 않는다 — 호출마다 조회가 돈다.
+#: 함수 안에서 만들지 않는다. 호출할 때마다 조회가 발생한다.
 _log = logging.getLogger("connector.collect")
 
 
@@ -61,9 +61,9 @@ class _Hashing:
         self._fh.write(data)
         self._digest.update(data)
         self.size += len(data)
-        # **「살아 있는가」의 근거는 바이트가 움직였는가다.** 소켓이 열려 있다는
-        # 것은 근거가 못 된다 — 열린 채로 아무것도 안 오는 경우가 정확히 우리가
-        # 회수하려는 상황이다. 드라이버가 이 write 를 «다른 스레드»에서 부르므로
+        # **살아 있다고 판단하는 근거는 바이트가 실제로 움직였는가다.** 소켓이
+        # 열려 있다는 것은 근거가 되지 못한다. 열린 채로 아무것도 오지 않는 경우가
+        # 바로 우리가 회수하려는 상황이기 때문이다. 드라이버가 이 write 를 다른 스레드에서 부르므로
         # (`ftp.py` 의 to_thread) 콜백이 하는 일은 dict 대입 하나여야 한다.
         if self._on_progress is not None:
             self._on_progress()
@@ -79,10 +79,10 @@ def _of_upload_exception(exc: Exception) -> CollectErrorCode:
     **연결 자체가 안 되는 것만 재시도 대상이다.** `EndpointConnectionError`·
     `ConnectTimeoutError`·`ProxyConnectionError`(모두 botocore 의
     `ConnectionError` 하위)와 `ReadTimeoutError` 는 클라이언트가 서버로부터
-    응답을 «아예 받지 못한» 경우다 — `ftp.py` 의 `ConnectionRefusedError` 가
-    `UNREACHABLE` 인 것과 같은 자리다. 그 밖(`ClientError` 의 `NoSuchBucket`·
-    `AccessDenied`, `output_uri` 형식 오류의 `ValueError` 등)은 «닿았는데
-    거절당했다» 또는 «우리가 잘못 보냈다»이고, 다시 보내도 같은 결과라
+    응답을 아예 받지 못한 경우다. `ftp.py` 의 `ConnectionRefusedError` 가
+    `UNREACHABLE` 인 것과 같은 자리다. 그 밖의 경우(`ClientError` 의 `NoSuchBucket`,
+    `AccessDenied`, `output_uri` 형식 오류의 `ValueError` 등)는 연결은 됐는데
+    거절당했거나 우리가 잘못 보낸 것이고, 다시 보내도 같은 결과라
     재시도 대상이 아니다.
     """
     if isinstance(exc, BotoConnectionError | ReadTimeoutError):
@@ -91,20 +91,13 @@ def _of_upload_exception(exc: Exception) -> CollectErrorCode:
 
 
 def _of_temp_file_exception(exc: OSError) -> CollectErrorCode:
-    """임시 파일 I/O 예외를 우리 분류로 옮긴다. 여기는 «우리» 로컬 디스크다.
+    """임시 파일 I/O 예외를 우리 분류로 옮긴다. 여기는 우리 쪽 로컬 디스크다.
 
-    드라이버(`drivers/ftp.py`·`drivers/postgres.py`)의 `collect_error_of` 가
-    잡는 것은 `copy_to` 가 «도는 동안» 나는 것뿐이다. 버퍼드 파일은 마지막
-    플러시를 `with` 블록을 나갈 때 하므로, 디스크가 그때 차면 그 `OSError` 는
-    드라이버 밖에서 난다 — 잡지 않으면 `_drain` 의 catch-all 로 가서
-    `UNKNOWN`(재시도 대상 아님)이 되고, 디스크가 찬 동안 그 커넥션의 대기
-    항목 전부가 차례로 영구 실패한다. `tmp.open("wb")` 자체가 내는 것도 같다.
+    드라이버의 `collect_error_of` 는 `copy_to` 가 도는 동안 난 것만 잡는다.
+    버퍼드 파일의 마지막 플러시는 그 밖에서 나므로 여기서 받는다 (설계 ② §7).
 
-    원천 유형과 무관한 «우리» 디스크 오류라 드라이버가 아니라 여기가 자리다 —
-    `_of_upload_exception` 이 스토리지 예외를 맡는 것과 같은 종류의 자리다.
-
-    **errno 를 안 채운 맨 OSError 는 UNKNOWN 으로 남긴다** — 무엇인지 모르는
-    것을 재시도 대상으로 올리면 원인 모를 실패가 재시도 예산만 태운다.
+    errno 가 없는 OSError 는 UNKNOWN 으로 둔다. 모르는 것을 재시도 대상으로
+    올리면 재시도 예산만 태운다.
     """
     if exc.errno in (errno.ENOSPC, errno.EDQUOT):
         return CollectErrorCode.DISK_FULL
@@ -114,7 +107,7 @@ def _of_temp_file_exception(exc: OSError) -> CollectErrorCode:
 def _new_http_client() -> httpx.AsyncClient:
     """콜백을 보낼 클라이언트. 실제 네트워크로 연다.
 
-    함수 하나로 갈라 둔 이유는 `get_driver` 와 같다 — 테스트가 이 이름을
+    함수 하나로 나눠 둔 이유는 `get_driver` 와 같다. 테스트가 이 이름을
     `httpx.MockTransport` 를 문 클라이언트로 바꿔 끼울 수 있어야 한다.
     """
     return httpx.AsyncClient(timeout=10.0)
@@ -152,19 +145,12 @@ async def transfer_one(
 ) -> tuple[int, str]:
     """항목 하나를 원천에서 스토리지로 옮긴다. 크기와 해시를 돌려준다.
 
-    ── 해시를 «여기서» 계산하는 이유 ──────────────────────────────
-    올린 뒤에 다시 읽어서 계산하면, 그 사이에 원천이 바뀐 경우 해시가
-    «올린 것»이 아니라 «그다음 것»을 가리킨다. 계보의 뿌리가 되는 값이라
-    원본을 손에 쥔 이 순간에만 정직하게 계산할 수 있다.
+    해시는 올리기 전에 여기서 센다. 올린 뒤에 다시 읽으면 그 사이에 바뀐 원천을
+    가리킬 수 있다. 임시 파일을 거치는 이유는 어느 단계에서 실패했는지가 분명해지고
+    멀티파트 업로드를 라이브러리가 처리하기 때문이다 (설계 ② §7).
 
-    ── 임시 파일을 거치는 이유 ────────────────────────────────────
-    스트리밍으로 바로 올리는 것보다 디스크를 쓰지만, 어느 단계에서
-    실패했는지가 명확하고 큰 파일의 멀티파트 업로드를 라이브러리가 처리한다.
-
-    ── `on_progress` ──────────────────────────────────────────────
-    청크 하나를 받을 때마다 불린다. 디스패처가 「이 항목이 아직 살아
-    있는가」를 여기서만 알 수 있다 (`CollectRunner._refresh_progressing_claims`).
-    안 넘기면 그 판단이 「집었는가」로 내려앉아, 멈춘 전송이 살아 있는 것으로 보인다.
+    `on_progress` 는 청크마다 불린다. 이것이 없으면 디스패처가 멈춘 전송을
+    살아 있는 것으로 본다.
     """
     tmp = temp_dir / f"collect-{item.ticket_id}-{uuid4().hex[:8]}.tmp"
     try:
@@ -179,7 +165,7 @@ async def transfer_one(
             raise CollectFailure(_of_temp_file_exception(exc), str(exc)) from exc
         try:
             await store.upload(tmp, item.output_uri)
-        except Exception as exc:  # noqa: BLE001 — boto3 예외를 우리 분류로 감싼다
+        except Exception as exc:  # noqa: BLE001 (boto3 예외를 우리 분류로 감싼다)
             raise CollectFailure(_of_upload_exception(exc), str(exc)) from exc
     finally:
         tmp.unlink(missing_ok=True)
@@ -189,12 +175,12 @@ async def transfer_one(
 class CollectRunner:
     """디스패처 하나와, 커넥션마다 붙는 전송 워커들.
 
-    ── 상한을 «집는 조건»으로 거는 이유 ───────────────────────────
+    ── 상한을 항목을 집는 조건으로 거는 이유 ──────────────────────
     집은 뒤에 세마포어에서 기다리게 하면, 같은 커넥션의 항목을 집은 워커들이
     슬롯을 점유한 채 아무 일도 안 한다. 그러면 다른 커넥션의 파일이 들어와도
     처리할 슬롯이 없다 (설계문서 0002 6장).
 
-    ── 전역 상한은 「동시 전송 수」다 ─────────────────────────────
+    ── 전역 상한은 동시 전송 수다 ────────────────────────────────
     워커 하나가 한 번에 파일 하나를 옮기므로 이번 구조에서는 워커 수와 같다.
     워커가 한 번에 여러 개를 옮기게 되면 그때 둘이 갈라진다.
     """
@@ -204,19 +190,19 @@ class CollectRunner:
         self._repository = CollectionRepository(pool)
         self._store = ObjectStore(settings)
         # 비우면 시스템 임시 디렉터리다 (Task 2 결정). 빈 문자열을 그대로 Path 에
-        # 넣으면 «현재 디렉터리»가 되어, 설정을 안 준 사람이 작업 디렉터리에
+        # 넣으면 현재 디렉터리가 되어, 설정을 주지 않은 사람이 작업 디렉터리에
         # 파일을 흘리게 된다.
         self._temp_dir = (
             Path(settings.collect_temp_dir) if settings.collect_temp_dir else Path(gettempdir())
         )
         self._workers: dict[str, set[asyncio.Task[None]]] = {}
         #: ticket_id -> 마지막으로 바이트가 움직인 시각(monotonic).
-        #: **끝난 항목은 지운다** — 안 지우면 10만 건짜리 요청에서 이 dict 가 곧 큐다.
+        #: **끝난 항목은 지운다.** 지우지 않으면 10만 건짜리 요청에서 이 dict 가 곧 큐가 된다.
         self._progress: dict[int, float] = {}
         self._last_refresh = time.monotonic()
         #: 새 요청이 들어왔다는 신호. 폴링 주기를 기다리지 않고 바로 한 주기 돈다.
         self._wake = asyncio.Event()
-        #: 서비스가 내려간다는 신호. 워커는 «다음 항목을 집기 전»에 이것을 본다.
+        #: 서비스가 종료된다는 신호다. 워커는 다음 항목을 집기 전에 이것을 확인한다.
         self._stopping = asyncio.Event()
         self._loop_task: asyncio.Task[None] | None = None
         self._report_task: asyncio.Task[None] | None = None
@@ -225,10 +211,10 @@ class CollectRunner:
     async def start(self) -> None:
         """디스패처 루프와 보고 루프를 띄운다. 두 번 불러도 하나씩만 돈다.
 
-        보고는 전송과 «다른 주기»(`collect_report_interval_seconds`)로
-        따로 돈다 — 같은 루프에 얹으면 전송이 밀릴 때 보고까지 같이 밀린다.
+        보고는 전송과 다른 주기(`collect_report_interval_seconds`)로 따로 실행된다.
+        같은 루프에 얹으면 전송이 밀릴 때 보고까지 함께 밀리기 때문이다.
 
-        **띄우기 전에 남은 임시 파일부터 지운다** — 아래 참고.
+        **띄우기 전에 남은 임시 파일부터 지운다.** 아래 설명을 참고한다.
         """
         self._purge_stale_temp_files()
         if self._loop_task is None:
@@ -239,18 +225,10 @@ class CollectRunner:
     def _purge_stale_temp_files(self) -> None:
         """죽은 프로세스가 남긴 `collect-*.tmp` 를 지운다 (설계문서 0002 7장).
 
-        `transfer_one` 의 `finally` 는 프로세스가 «살아 있을 때»만 돈다.
-        SIGKILL·OOM·컨테이너 강제 종료에는 안 돌아서, 그때마다 최대
-        `collect_max_concurrent_transfers × 파일 크기` 만큼 남는다. 아무도 안
-        지우면 그것이 그대로 쌓여 결국 디스크 부족이 된다.
-
-        **지금 돌고 있는 전송의 파일을 지우면 안 된다.** 기준을
-        `collect_requeue_after_minutes` 로 두는 이유가 그것이다 — 그만큼 손이
-        안 간 파일은 그 항목 자체가 `requeue_stale` 로 회수되는 시점이라,
-        지워서 잃을 진행이 없다. 전송 중인 파일은 청크마다 mtime 이 움직인다.
-
-        **지우다 실패해도 기동을 막지 않는다.** 권한이나 다른 프로세스와의
-        경합으로 한 건이 안 지워지는 것은 기동을 못 할 이유가 아니다.
+        `transfer_one` 의 `finally` 는 SIGKILL 이나 OOM 에는 실행되지 않아서
+        임시 파일이 남는다. 기준을 `collect_requeue_after_minutes` 로 두면 진행 중인
+        전송의 파일은 건드리지 않는다. 그만큼 mtime 이 안 움직인 파일은 그 항목
+        자체가 회수되는 시점이기 때문이다. 지우다 실패해도 기동을 막지 않는다.
         """
         cutoff = time.time() - self._settings.collect_requeue_after_minutes * 60
         removed = 0
@@ -264,21 +242,21 @@ class CollectRunner:
                 if path.stat().st_mtime < cutoff:
                     path.unlink(missing_ok=True)
                     removed += 1
-            except OSError:  # noqa: PERF203 — 한 건의 실패가 나머지 정리를 막으면 안 된다
+            except OSError:  # noqa: PERF203 (한 건의 실패가 나머지 정리를 막으면 안 된다)
                 _log.warning("남은 임시 파일을 지우지 못했다: %s", path, exc_info=True)
         if removed:
             _log.info("기동 전에 남은 임시 파일 %d개를 지웠다: %s", removed, self._temp_dir)
 
     def wake(self) -> None:
-        """새 요청을 접수했다 — 폴링 주기를 기다리지 말고 바로 한 주기 돈다."""
+        """새 요청을 접수했다는 신호다. 폴링 주기를 기다리지 않고 바로 한 주기 실행한다."""
         self._wake.set()
 
     async def stop(self) -> None:
         """새 항목을 집지 않고, 진행 중인 전송이 끝나기를 기다린다.
 
-        상한을 넘겨도 «강제로 끊지 않는다». 끊으면 스토리지에 잘린 파일이
+        상한을 넘겨도 강제로 끊지 않는다. 끊으면 스토리지에 잘린 파일이
         남는다. 남은 행은 갱신이 멈추므로 다음 기동에서 `requeue_stale` 이
-        회수한다 — 두 장치가 겹치는 것은 문제가 아니다.
+        회수한다. 두 장치가 겹쳐도 문제가 되지 않는다.
         """
         self._stopping.set()
         self._wake.set()  # 폴링 대기 중이면 깨워서 바로 끝내게 한다
@@ -297,15 +275,15 @@ class CollectRunner:
         )
         if still_running:
             _log.warning(
-                "종료 유예 시간 안에 못 끝낸 전송이 %d개 있다 — 다음 기동 때 회수된다",
+                "종료 유예 시간 안에 끝내지 못한 전송이 %d개 있다. 다음 기동 때 회수된다",
                 len(still_running),
             )
 
     async def wait_idle(self) -> None:
-        """워커가 다 끝나기를 기다린다. **테스트가 쓰는 자리다** — 운영 코드는 안 부른다.
+        """워커가 다 끝나기를 기다린다. **테스트가 쓰는 자리이고** 운영 코드는 부르지 않는다.
 
-        `ScanRunner.wait_idle` 과 같은 이유로 둔다. 이것이 없으면 테스트가
-        「이제 끝났나」를 sleep 으로 재게 되고, 그 테스트는 느린 기계에서 흔들린다.
+        `ScanRunner.wait_idle` 과 같은 이유로 둔다. 이것이 없으면 테스트가 끝났는지를
+        sleep 으로 재게 되고, 그런 테스트는 느린 기계에서 간헐적으로 실패한다.
         """
         while True:
             pending = [t for tasks in self._workers.values() for t in tasks if not t.done()]
@@ -317,7 +295,7 @@ class CollectRunner:
         """한 주기. 죽은 워커의 항목을 회수하고, 살아 있는 것을 갱신하고, 워커를 보충한다.
 
         루프를 띄우고 sleep 으로 기다리는 테스트는 느리고 간헐적으로 실패한다.
-        그래서 「한 주기」를 밖에서 부를 수 있게 갈라 둔다.
+        그래서 한 주기를 밖에서 직접 부를 수 있도록 나눠 둔다.
         """
         requeued = await self._repository.requeue_stale(
             older_than_minutes=self._settings.collect_requeue_after_minutes
@@ -330,21 +308,12 @@ class CollectRunner:
     async def report_once(self) -> int:
         """아직 알리지 않은 종료 항목을 모아서 보낸다.
 
-        2xx 를 받은 것만 reported_at 을 채운다. 실패하면 안 채우므로 다음
-        주기에 그대로 다시 잡힌다. **콜백이 유실돼도 영구히 묻히지 않는다.**
+        2xx 를 받은 것만 reported_at 을 채운다. 실패한 것은 다음 주기에 다시
+        잡히고, 두 번 보내도 받는 쪽이 조건부 UPDATE 라 안전하다 (설계 ② §9).
 
-        같은 항목을 두 번 보내도 안전하다. 받는 쪽이 조건부 UPDATE 로 상태를
-        바꾸므로 이미 반영된 보고는 아무 행도 안 바꾼다.
-
-        전송(`tick_once`)과는 다른 주기다 — 한쪽이 밀린다고 다른 쪽이 밀리면
-        안 된다. 그래서 여기서만 부르고 `tick_once` 는 이것을 모른다.
-
-        **컬렉션 하나의 실패가 나머지를 막지 않는다.** 잘못된 `callback_url`
-        형식은 `httpx.HTTPError` 가 아니라 `InvalidURL`(Exception 바로 아래)이나
-        `ValueError` 를 낸다 — 좁게 잡으면 그 컬렉션이 매 주기 같은 자리에서
-        죽으면서 뒤 컬렉션의 보고까지 조용히 막는다. 그래서 컬렉션 하나의 처리
-        전체를 감싼다. `mark_reported` 가 DB 순단으로 실패하는 경우도 같다 —
-        2xx 는 받았는데 그 UPDATE 만 실패해도 나머지 컬렉션은 계속 돈다.
+        **컬렉션 하나의 실패가 나머지를 막지 않게 처리 전체를 감싼다.** 잘못된
+        `callback_url` 은 `httpx.HTTPError` 가 아니라 `InvalidURL` 이나 `ValueError`
+        를 내서, 좁게 잡으면 뒤 컬렉션의 보고까지 조용히 막힌다.
         """
         pending = await self._repository.collections_pending_report()
         if not pending:
@@ -356,10 +325,10 @@ class CollectRunner:
             for collection_id, callback_url in pending:
                 if self._stopping.is_set():
                     # 이미 보낸 배치는 mark_reported 로 남았다. 나머지는 다음
-                    # 기동에서 다시 잡힌다 — 종료 시간을 컬렉션 수만큼 늘리지 않는다.
+                    # 기동에서 다시 처리된다. 종료 시간을 컬렉션 수만큼 늘리지 않는다.
                     break
                 if callback_url is None:
-                    # 보낼 곳이 없다 — 폴링으로만 알린다. 수집 자체는 정상이므로
+                    # 보낼 곳이 없어서 폴링으로만 알린다. 수집 자체는 정상이므로
                     # reported_at 은 그대로 비워 둔다 (조회 쪽이 그것을 본다).
                     continue
 
@@ -377,7 +346,7 @@ class CollectRunner:
                     response = await client.post(callback_url, json=payload)
                     if not response.is_success:
                         _log.warning(
-                            "콜백이 실패 응답을 냈다 — 다음 주기에 다시 보낸다: "
+                            "콜백이 실패 응답을 반환했다. 다음 주기에 다시 보낸다: "
                             "collection_id=%d status=%d",
                             collection_id,
                             response.status_code,
@@ -386,23 +355,23 @@ class CollectRunner:
 
                     await self._repository.mark_reported([report.ticket_id for report in reports])
                     sent += len(reports)
-                except Exception:  # noqa: BLE001 — 컬렉션 하나의 실패로 나머지가 막히면 안 된다
+                except Exception:  # noqa: BLE001 (컬렉션 하나의 실패로 나머지가 막히면 안 된다)
                     _log.exception(
-                        "컬렉션 %d 의 보고가 실패했다 — 다음 주기에 다시 시도한다", collection_id
+                        "컬렉션 %d 의 보고가 실패했다. 다음 주기에 다시 시도한다", collection_id
                     )
         return sent
 
     async def _report_loop(self) -> None:
         """`collect_report_interval_seconds` 마다 `report_once` 를 한 번 돈다.
 
-        `_loop` 와 갈라 둔 이유는 `start` 의 docstring 과 같다 — 전송이 밀려도
+        `_loop` 와 나눠 둔 이유는 `start` 의 docstring 과 같다. 전송이 밀려도
         보고까지 밀리면 안 된다. 그래서 `_wake` 도 같이 쓰지 않는다.
         """
         while not self._stopping.is_set():
             try:
                 await self.report_once()
-            except Exception:  # noqa: BLE001 — 한 주기의 실패로 보고 루프가 죽지 않는다
-                _log.exception("보고 주기가 예외로 끝났다 — 다음 주기에 다시 돈다")
+            except Exception:  # noqa: BLE001 (한 주기의 실패로 보고 루프가 죽지 않는다)
+                _log.exception("보고 주기가 예외로 끝났다. 다음 주기에 다시 실행한다")
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(
                     self._stopping.wait(), timeout=self._settings.collect_report_interval_seconds
@@ -412,11 +381,12 @@ class CollectRunner:
     async def _loop(self) -> None:
         """`collect_queue_poll_seconds` 마다, 또는 `wake()` 가 오면 바로 한 주기."""
         while not self._stopping.is_set():
-            self._wake.clear()  # 주기 «전»에 지운다 — 도는 동안 온 신호를 잃지 않게
+            # 주기를 시작하기 전에 지운다. 실행 중에 온 신호를 잃지 않기 위해서다.
+            self._wake.clear()
             try:
                 await self.tick_once()
-            except Exception:  # noqa: BLE001 — 한 주기의 실패로 디스패처가 죽지 않는다
-                _log.exception("디스패처 주기가 예외로 끝났다 — 다음 주기에 다시 돈다")
+            except Exception:  # noqa: BLE001 (한 주기의 실패로 디스패처가 죽지 않는다)
+                _log.exception("디스패처 주기가 예외로 끝났다. 다음 주기에 다시 실행한다")
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(
                     self._wake.wait(), timeout=self._settings.collect_queue_poll_seconds
@@ -425,7 +395,7 @@ class CollectRunner:
     async def _refresh_progressing_claims(self) -> None:
         """**진행이 있었던 항목만** `claimed_at` 을 민다.
 
-        무조건 갱신하면 워커가 멈춰 있어도 살아 있는 것으로 보인다 — 소켓은
+        무조건 갱신하면 워커가 멈춰 있어도 살아 있는 것으로 보인다. 소켓은
         열려 있는데 바이트가 안 오는 경우가 그렇다 (설계문서 0002 6장).
         갱신 주기보다 오래 조용한 항목은 대상에서 빠지고, 그대로 조용하면
         `requeue_stale` 이 회수한다.
@@ -439,7 +409,7 @@ class CollectRunner:
         await self._repository.refresh_claims(progressing)
 
     async def _top_up_workers(self) -> None:
-        """커넥션마다 부족한 만큼 워커를 띄운다. 상한 둘을 «띄우기 전»에 건다."""
+        """커넥션마다 부족한 만큼 워커를 띄운다. 두 가지 상한을 띄우기 전에 확인한다."""
         if self._stopping.is_set():
             return
         waiting = await self._repository.waiting_by_connection()
@@ -451,7 +421,7 @@ class CollectRunner:
             if budget <= 0:
                 return
             running = len(self._live(job_connection_ref))
-            # 대기 항목보다 많이 띄우지 않는다 — 접속만 열고 빈손으로 끝나는
+            # 대기 항목보다 많이 띄우지 않는다. 접속만 열고 아무 일도 못 하고 끝나는
             # 워커는 고객 원천에 로그인 한 번을 그냥 쓰는 것이다.
             room = min(self._settings.collect_max_transfers_per_connection, count) - running
             for _ in range(min(room, budget)):
@@ -471,8 +441,8 @@ class CollectRunner:
         task.add_done_callback(partial(self._on_worker_done, job_connection_ref))
 
     def _on_worker_done(self, job_connection_ref: str, task: asyncio.Task[None]) -> None:
-        """`_worker` 를 벗어난 예외는 여기서만 잡힌다 — 안 잡으면 asyncio 가
-        조용히 삼킨다 (`Task exception was never retrieved`).
+        """`_worker` 를 벗어난 예외는 여기에서만 잡힌다. 잡지 않으면 asyncio 가
+        예외를 그대로 묻어 버린다 (`Task exception was never retrieved`).
         """
         self._workers.get(job_connection_ref, set()).discard(task)
         if task.cancelled():
@@ -496,7 +466,7 @@ class CollectRunner:
 
         found = await self._repository.fetch_connection(job_connection_ref)
         if found is None:
-            # 조용히 넘어가면 그 항목들이 «영원히» 대기한다. 오케스트레이터는
+            # 조용히 넘어가면 그 항목들이 계속 대기 상태로 남는다. 오케스트레이터는
             # 기다리고, 아무도 그 사실을 모른다.
             await self._settle_all_waiting(
                 job_connection_ref,
@@ -511,8 +481,8 @@ class CollectRunner:
             driver = get_driver(connection_type)
             parsed = driver.config_model.model_validate(config)
         except (ConnectorError, ValidationError) as exc:
-            # 커넥션 «행»은 있는데 그것으로 원천에 붙을 수가 없다. 다시 해도
-            # 같으므로 재시도 대상이 아니다 — UNKNOWN 이 그 자리다.
+            # 커넥션 행은 있는데 그 값으로 원천에 접속할 수가 없다. 다시 해도
+            # 결과가 같으므로 재시도 대상이 아니고, UNKNOWN 이 그 자리다.
             await self._settle_all_waiting(
                 job_connection_ref, worker_id, CollectErrorCode.UNKNOWN, str(exc)
             )
@@ -539,7 +509,7 @@ class CollectRunner:
             )
             if item is None:
                 return
-            # 첫 청크가 오기 «전»에도 살아 있는 것으로 봐야 한다 — 큰 파일은
+            # 첫 청크가 오기 전에도 살아 있는 것으로 봐야 한다. 큰 파일은
             # 첫 바이트까지 시간이 걸리고, 그 사이에 회수되면 두 번 옮긴다.
             self._progress[item.ticket_id] = time.monotonic()
             try:
@@ -552,15 +522,15 @@ class CollectRunner:
                 )
             except CollectFailure as failure:
                 if await self._settle(item, failure.code, failure.message):
-                    # 재시도 대상 코드는 «원천에 닿는 데» 문제가 있었다는 뜻이고,
+                    # 재시도 대상 코드는 원천에 접속하는 데 문제가 있었다는 뜻이고,
                     # 그러면 이 세션이 아직 쓸 수 있는지 알 수 없다. PostgreSQL 은
                     # sink 가 죽으면 접속을 끊고 다음 copy_to 를 UNREACHABLE 로
-                    # 거절하며(`drivers/postgres.py`), FTP 는 계속 쓸 수 있다 —
+                    # 거절하며(`drivers/postgres.py`), FTP 는 계속 쓸 수 있다.
                     # **어느 쪽인지 워커는 모른다.** 그래서 묻지 않고 버린다.
                     # 다음 주기에 디스패처가 새 세션으로 워커를 다시 띄운다.
                     return
-            except Exception as exc:  # noqa: BLE001 — 분류 안 된 예외 하나로 워커가 죽지 않는다
-                # 여기 오는 것은 우리가 아직 «유형을 못 붙인» 실패다 —
+            except Exception as exc:  # noqa: BLE001 (분류하지 않은 예외 하나로 워커가 죽지 않는다)
+                # 여기로 오는 것은 우리가 아직 유형을 분류하지 못한 실패다.
                 # 임시 파일 I/O(`_of_temp_file_exception`)도 스토리지도
                 # 드라이버도 아닌 것. 잡지 않으면 그 한 번에 워커가 끝나고,
                 # 디스패처는 다음 주기에 같은 자리에서 같은 워커를 다시 죽인다.
@@ -577,14 +547,14 @@ class CollectRunner:
                 self._progress.pop(item.ticket_id, None)
 
     def _note_progress(self, ticket_id: int) -> None:
-        """`_Hashing.write` 가 «드라이버 스레드»에서 부른다. dict 대입 하나로 끝낸다."""
+        """`_Hashing.write` 가 드라이버 스레드에서 호출한다. dict 대입 하나로 끝낸다."""
         self._progress[ticket_id] = time.monotonic()
 
     async def _settle(self, item: CollectionItem, code: CollectErrorCode, message: str) -> bool:
         """실패 하나를 정리하고, **이 세션을 버려야 하는가**를 돌려준다.
 
-        재시도 대상이면 실패가 아니라 「나중에 다시」다. 대기 시간은
-        `collect_retry_delay_seconds` 에서 시작해 재시도마다 3배가 된다 —
+        재시도 대상이면 실패가 아니라 나중에 다시 시도하는 것이다. 대기 시간은
+        `collect_retry_delay_seconds` 에서 시작해 재시도마다 3배가 된다.
         지수 백오프의 정본은 저장소가 아니라 여기다.
         """
         retryable = code in RETRYABLE_ERROR_CODES
@@ -602,24 +572,16 @@ class CollectRunner:
         code: CollectErrorCode,
         message: str,
     ) -> None:
-        """커넥션 자체가 안 되는 경우다 — 지금 집을 수 있는 항목 전부에 같은 결과를 준다.
+        """커넥션 자체가 되지 않는 경우다. 지금 집을 수 있는 항목 전부에 같은 결과를 준다.
 
-        항목 하나만 정리하고 물러나면 나머지는 계속 대기로 남고, 디스패처가
-        폴링 주기마다 워커를 띄워 죽은 원천을 매초 두드린다. 전부 미뤄 두면
-        다음 주기에 그 커넥션은 아예 대기 목록에 안 나오고, 그것이 곧 원천에
-        대한 백오프다.
+        항목 하나만 정리하고 물러나면 디스패처가 주기마다 워커를 띄워 죽은 원천에
+        계속 요청한다. 전부 미뤄 두면 다음 주기에 그 커넥션이 대기 목록에서 빠지고,
+        그것이 원천에 대한 백오프가 된다.
 
-        **다만 재시도 예산은 «안» 쓴다** (`count_retry=False`). 접속이 안 섰다는
-        것은 이 항목들이 시도된 적이 없다는 뜻이고, 시도되지 않았다는 바로 그
-        이유로 재시도 대상이 된 항목의 예산을 시도 없이 깎으면 원천이 20초
-        (5초 + 15초 백오프) 안 뜨는 것만으로 그 커넥션의 대기 항목 전체가
-        failed 가 된다. **항목 하나가 실제로 전송되다 끊긴 것**(`_drain` 의
-        `_settle`)과는 다른 사건이다.
+        **재시도 예산은 쓰지 않는다** (`count_retry=False`). 시도된 적이 없는
+        항목이라, 예산을 깎으면 원천이 20초 안 뜨는 것만으로 전부 failed 가 된다.
 
-        비재시도 코드(커넥션 없음·드라이버 해석 실패)는 다시 해도 같으므로
-        그대로 실패로 적는다. 조용히 넘어가면 그 항목들이 영원히 대기한다.
-
-        **끝나는 이유** — 지연은 `next_attempt_at` 을 미래로 밀고(최소 1초)
+        **이 루프가 끝나는 이유는 이렇다.** 지연은 `next_attempt_at` 을 미래로 밀고(최소 1초)
         실패는 상태를 바꾸므로, 방금 정리한 항목은 다시 집히지 않는다.
         """
         retryable = code in RETRYABLE_ERROR_CODES

@@ -13,15 +13,15 @@
 ## Global Constraints
 
 - **Python 3.12** 이상.
-- **완전 독립** — 루트 `pyproject.toml` 의 `[tool.uv.workspace] members` 에 등록하지 않는다. 루트 `Makefile` 의 `MODULES` 에도 넣지 않는다. `ardp-core` 를 import 하지 않는다. 이 폴더 안에서 `pytest` 가 완결된다.
+- **완전 독립이다.** 루트 `pyproject.toml` 의 `[tool.uv.workspace] members` 에 등록하지 않는다. 루트 `Makefile` 의 `MODULES` 에도 넣지 않는다. `ardp-core` 를 import 하지 않는다. 이 폴더 안에서 `pytest` 가 완결된다.
 - **설정은 이 폴더의 `.env` 하나.** `pydantic-settings` 로만 읽고 `os.getenv` 를 쓰지 않는다. 접두사 `CONNECTOR_`. 추가한 키는 반드시 `.env.example` 에도 적는다.
-- **ORM 을 쓰지 않는다.** SQL 은 `repositories/` 안에 모듈 상수로 모은다. 값은 언제나 `$1` 파라미터다 — 문자열 조립으로 SQL 을 만들지 않는다.
+- **ORM 을 쓰지 않는다.** SQL 은 `repositories/` 안에 모듈 상수로 모은다. 값은 언제나 `$1` 파라미터다: 문자열 조립으로 SQL 을 만들지 않는다.
 - **DDL 은 `migrations/NNN_*.sql` 파일이다.** 파이썬 문자열에 넣지 않는다. 이미 적용한 파일은 고치지 않고 새 번호를 더한다. `down` 은 만들지 않는다.
 - **이름 규칙 일곱** (spec §8): 단위는 이름에(`_bytes`·`_ms`·`_seconds`) · 시각은 `_at` · 불린은 `is_` · 세는 것은 `_count` 더한 것은 `total_` · 줄임말 금지 · 헷갈릴 것은 `<개체>_type` · 원천이 부르는 이름은 `source_`.
 - **API 필드 이름 = DB 컬럼 이름.** 다르면 매핑 표가 하나 더 생긴다.
 - **경로에 버전을 붙이지 않는다** (`/connections`, `/v1/connections` 아님).
 - **에러는 RFC 9457** `application/problem+json` + 안정적인 `code` 필드.
-- **자격증명은 응답에 «필드 자체가 없다».** 마스킹이 아니라 부재다.
+- **자격증명은 응답에 필드 자체가 없다.** 마스킹이 아니라 부재다.
 - **모르는 값을 0 이나 오늘로 채우지 않는다.** `size_bytes` · `modified_at` 은 nullable.
 - 포트 기본값 **8110** (기존 `ardp-connector` 의 8100 과 겹치지 않게).
 - 문서 · 주석 · 커밋 메시지는 **한국어**.
@@ -109,15 +109,15 @@ backend/ardp-connector-v2/
 - Create: `backend/ardp-connector-v2/tests/integration/__init__.py`
 - Test: `backend/ardp-connector-v2/tests/unit/test_config.py`
 - Test: `backend/ardp-connector-v2/tests/integration/test_health.py`
-- Modify: `pyproject.toml` (리포 루트 — `[tool.uv.workspace] exclude` 한 줄)
+- Modify: `pyproject.toml` (리포 루트: `[tool.uv.workspace] exclude` 한 줄)
 
 **Interfaces:**
 - Consumes: 없음 (첫 태스크)
 - Produces:
-  - `connector.config.Settings` — pydantic-settings 클래스. `pg_dsn: str` · `pg_pool_min: int` · `pg_pool_max: int` · `secret_key: str` · `port: int` · `log_level: str` · `source_timeout_seconds: int` · `probe_warn_latency_ms: int` · `max_concurrent_scans: int` · `scan_batch_size: int` · `scan_flush_seconds: int` · `scan_max_items: int` · `scan_max_depth: int` · `page_size_default: int` · `page_size_max: int`
-  - `connector.config.get_settings() -> Settings` — `functools.lru_cache` 로 감싼 싱글턴
+  - `connector.config.Settings`: pydantic-settings 클래스. `pg_dsn: str` · `pg_pool_min: int` · `pg_pool_max: int` · `secret_key: str` · `port: int` · `log_level: str` · `source_timeout_seconds: int` · `probe_warn_latency_ms: int` · `max_concurrent_scans: int` · `scan_batch_size: int` · `scan_flush_seconds: int` · `scan_max_items: int` · `scan_max_depth: int` · `page_size_default: int` · `page_size_max: int`
+  - `connector.config.get_settings() -> Settings`: `functools.lru_cache` 로 감싼 싱글턴
   - `connector.api.app.create_app() -> FastAPI`
-  - `connector.api.health.router` — `APIRouter`, **`GET /health` 만**.
+  - `connector.api.health.router`: `APIRouter`, **`GET /health` 만**.
     `/ready` 는 DB 를 보므로 풀이 생기는 Task 5 의 것이다 (spec 10장)
 
 - [ ] **Step 1: `pyproject.toml` 을 만든다**
@@ -237,7 +237,7 @@ def test_settings_defaults_match_the_spec(monkeypatch):
 - [ ] **Step 3: 실패를 확인한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/unit/test_config.py -v`
-Expected: FAIL — `ModuleNotFoundError: No module named 'connector.config'`
+Expected: FAIL. `ModuleNotFoundError: No module named 'connector.config'`
 
 - [ ] **Step 4: `config.py` 를 쓴다**
 
@@ -297,7 +297,7 @@ def get_settings() -> Settings:
 - [ ] **Step 5: 설정 테스트가 통과하는지 본다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/unit/test_config.py -v`
-Expected: PASS — 3 passed
+Expected: PASS. 3 passed
 
 - [ ] **Step 6: 실패하는 헬스 테스트를 쓴다**
 
@@ -327,7 +327,7 @@ def test_health_answers_without_touching_the_database():
 - [ ] **Step 7: 실패를 확인한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_health.py -v`
-Expected: FAIL — `ModuleNotFoundError: No module named 'connector.api.app'`
+Expected: FAIL. `ModuleNotFoundError: No module named 'connector.api.app'`
 
 - [ ] **Step 8: `health.py` 와 `app.py` 를 쓴다**
 
@@ -380,7 +380,7 @@ def create_app() -> FastAPI:
 - [ ] **Step 9: 헬스 테스트가 통과하는지 본다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest -v`
-Expected: PASS — 4 passed
+Expected: PASS. 4 passed
 
 - [ ] **Step 10: `.env.example` 을 쓴다**
 
@@ -425,7 +425,7 @@ CONNECTOR_PAGE_SIZE_DEFAULT=10
 CONNECTOR_PAGE_SIZE_MAX=200
 ```
 
-- [ ] **Step 11: 루트 워크스페이스에서 «제외»한다**
+- [ ] **Step 11: 루트 워크스페이스에서 제외한다**
 
 리포 루트 `pyproject.toml` 의 `[tool.uv.workspace]` 블록에 `exclude` 를 더한다:
 
@@ -467,9 +467,9 @@ DB 가 잠깐 끊길 때 멀쩡한 파드가 죽는다.
 
 ---
 
-## Task 1.5: 규칙을 «기계»로 집행한다
+## Task 1.5: 규칙을 기계로 집행한다
 
-> **왜 이 태스크가 두 번째인가** — `CLAUDE.md` 의 절대 규칙 10개는 사람이 읽는 것이고,
+> **왜 이 태스크가 두 번째인가.** `CLAUDE.md` 의 절대 규칙 10개는 사람이 읽는 것이고,
 > 이 계획은 태스크마다 다른 사람(또는 다른 에이전트)이 구현한다. **사람이 읽는 규칙은
 > 잊히고 테스트는 안 잊힌다.** 규칙을 나중에 넣으면 그때는 이미 어겨져 있다.
 
@@ -710,12 +710,12 @@ def test_unknown_values_are_not_filled_in(field: str):
     assert offenders == [], f"{field} 를 0 으로 채우지 않는다: {offenders}"
 ```
 
-- [ ] **Step 2: 테스트를 돌린다 — 지금은 소스가 적어 대부분 초록이다**
+- [ ] **Step 2: 테스트를 돌린다. 지금은 소스가 적어 대부분 통과한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/architecture -v`
-Expected: PASS — **`test_migration_numbers_are_unique_and_gapless` 만 FAIL** (마이그레이션이 아직 없다)
+Expected: PASS. **`test_migration_numbers_are_unique_and_gapless` 만 FAIL** (마이그레이션이 아직 없다)
 
-- [ ] **Step 3: 그 하나를 Task 2 가 채울 때까지 xfail 로 «표시»한다**
+- [ ] **Step 3: 그 하나를 Task 2 가 채울 때까지 xfail 로 표시한다**
 
 `test_migration_numbers_are_unique_and_gapless` 위에 데코레이터를 붙인다:
 
@@ -728,14 +728,14 @@ Expected: PASS — **`test_migration_numbers_are_unique_and_gapless` 만 FAIL** 
 def test_migration_numbers_are_unique_and_gapless():
 ```
 
-**`skip` 이 아니라 `xfail(strict=True)` 인 이유** — `skip` 은 구현이 끝나도 영원히
+**`skip` 이 아니라 `xfail(strict=True)` 를 쓰는 이유가 있다.** `skip` 은 구현이 끝나도 영원히
 조용하다. 조용한 실패다. `xfail(strict)` 은 마이그레이션이 생기는 순간
-「예상 밖 통과」로 CI 를 빨갛게 만들어 **데코레이터를 지우라고 말한다.**
+예상 밖 통과로 CI 를 실패시켜 **데코레이터를 지우라고 말한다.**
 
 - [ ] **Step 4: 전부 초록인지 본다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest -v`
-Expected: PASS — architecture 9 passed, 1 xfailed
+Expected: PASS. architecture 9 passed, 1 xfailed
 
 - [ ] **Step 5: `Makefile` 이 아직 없으므로 `pytest` 가 이 폴더도 보는지 확인한다**
 
@@ -787,9 +787,9 @@ f-string 으로 값을 넣지 않음 · 유형별 분기가 drivers 밖에 없�
 - Produces:
   - `connector.db.create_pool(settings: Settings) -> asyncpg.Pool`
   - `connector.migrate.MIGRATIONS_DIR: Path`
-  - `connector.migrate.pending(applied: set[str]) -> list[Path]` — 아직 안 돌린 파일을 번호 순으로
-  - `connector.migrate.apply_all(pool: asyncpg.Pool) -> list[str]` — 적용한 파일 이름 목록 (멱등)
-  - `connector.__main__.main(argv: list[str] | None = None) -> int` — `serve` · `migrate`
+  - `connector.migrate.pending(applied: set[str]) -> list[Path]`: 아직 안 돌린 파일을 번호 순으로
+  - `connector.migrate.apply_all(pool: asyncpg.Pool) -> list[str]`: 적용한 파일 이름 목록 (멱등)
+  - `connector.__main__.main(argv: list[str] | None = None) -> int`: `serve` · `migrate`
 
 - [ ] **Step 1: DDL 세 파일을 쓴다**
 
@@ -1059,7 +1059,7 @@ async def test_a_fresh_database_gets_every_migration(settings: Settings) -> None
 - [ ] **Step 4: 실패를 확인한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_migrate.py -v`
-Expected: FAIL — `ModuleNotFoundError: No module named 'connector.db'`
+Expected: FAIL. `ModuleNotFoundError: No module named 'connector.db'`
 
 - [ ] **Step 5: `db.py` 를 쓴다**
 
@@ -1262,11 +1262,11 @@ if __name__ == "__main__":
 - [ ] **Step 8: 마이그레이션 테스트가 통과하는지 본다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_migrate.py -v`
-Expected: PASS — 4 passed
+Expected: PASS. 4 passed
 
 - [ ] **Step 9: 실제 DB 에 손으로 돌려 본다**
 
-Run — **Docker 가 있으면**:
+Run. **Docker 가 있으면** 이렇게 한다.
 ```bash
 cd backend/ardp-connector-v2
 docker compose up -d postgres
@@ -1276,9 +1276,9 @@ uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_
 uv run python -m connector migrate
 ```
 
-**Docker 가 없으면** — 이미 떠 있는 Postgres 를 쓴다. `.env` 의
+**Docker 가 없으면** 이미 떠 있는 Postgres 를 쓴다. `.env` 의
 `CONNECTOR_PG_DSN` 을 그 DB 로 맞추고 `migrate` 만 돌린다. `docker compose` 줄만
-빠지고 나머지는 같다. **전용 DB 여야 한다** — `migrate` 는 안전하지만 테스트가
+빠지고 나머지는 같다. **전용 DB 여야 한다.** `migrate` 는 안전하지만 테스트가
 `DROP SCHEMA` 를 돌린다.
 Expected:
 ```
@@ -1296,9 +1296,9 @@ Expected:
 이제 그냥 통과해야 한다.
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/architecture -v`
-Expected: PASS — 10 passed, **xfailed 0**
+Expected: PASS. 10 passed, **xfailed 0**
 
-> 지우지 않으면 `strict=True` 라 「예상 밖 통과」로 빨개진다.
+> 지우지 않으면 `strict=True` 라 예상 밖 통과로 실패한다.
 > **그 데코레이터를 지우는 것이 이 태스크의 마지막 한 줄이다.**
 
 - [ ] **Step 11: 커밋**
@@ -1310,7 +1310,7 @@ git commit -m "feat: 마이그레이션 — 번호 매긴 .sql 과 migrate 명�
 
 ---
 
-## Task 3: 드라이버 계약 · 레지스트리 · FTP 드라이버의 «선언» 부분
+## Task 3: 드라이버 계약 · 레지스트리 · FTP 드라이버의 선언 부분
 
 **Files:**
 - Create: `backend/ardp-connector-v2/src/connector/errors.py`
@@ -1323,13 +1323,13 @@ git commit -m "feat: 마이그레이션 — 번호 매긴 .sql 과 migrate 명�
 **Interfaces:**
 - Consumes: 없음 (순수 계약)
 - Produces:
-  - `connector.errors.ConnectorError(detail: str)` — `.code: str` · `.status: int` · `.detail: str`
+  - `connector.errors.ConnectorError(detail: str)`: `.code: str` · `.status: int` · `.detail: str`
   - `connector.errors.UnknownConnectionType`(422) · `InvalidConfig`(422) · `DuplicateName`(409) · `NotFound`(404) · `ScanAlreadyRunning`(409)
-  - `connector.drivers.base.Column(field, label, type)` — NamedTuple. `type` ∈ `text|bytes|datetime|number`
-  - `connector.drivers.base.ConnectionInfo(primary, secondary)` — NamedTuple
-  - `connector.drivers.base.ProbeResult(reachable, detail, path_checked=False)` — frozen dataclass
-  - `connector.drivers.base.ScannedItem(source_path, name, item_type, size_bytes, modified_at, is_archive=False)` — frozen dataclass
-  - `connector.drivers.base.Driver` — Protocol
+  - `connector.drivers.base.Column(field, label, type)`: NamedTuple. `type` ∈ `text|bytes|datetime|number`
+  - `connector.drivers.base.ConnectionInfo(primary, secondary)`: NamedTuple
+  - `connector.drivers.base.ProbeResult(reachable, detail, path_checked=False)`: frozen dataclass
+  - `connector.drivers.base.ScannedItem(source_path, name, item_type, size_bytes, modified_at, is_archive=False)`: frozen dataclass
+  - `connector.drivers.base.Driver`: Protocol
   - `connector.drivers.registry.REGISTRY: dict[str, Driver]` · `get_driver(connection_type) -> Driver`
   - `connector.drivers.ftp.FtpConfig` · `FtpDriver` · `ARCHIVE_SUFFIXES`
 
@@ -1465,7 +1465,7 @@ def test_every_registered_driver_satisfies_the_contract():
 - [ ] **Step 2: 실패를 확인한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/unit/test_drivers.py -v`
-Expected: FAIL — `ModuleNotFoundError: No module named 'connector.errors'`
+Expected: FAIL. `ModuleNotFoundError: No module named 'connector.errors'`
 
 - [ ] **Step 3: `errors.py` 를 쓴다**
 
@@ -1767,7 +1767,7 @@ def get_driver(connection_type: str) -> Driver:
 - [ ] **Step 7: 테스트가 통과하는지 본다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/unit -v`
-Expected: PASS — 12 passed
+Expected: PASS. 12 passed
 
 - [ ] **Step 8: 커밋**
 
@@ -1791,17 +1791,17 @@ git commit -m "feat: 드라이버 계약과 레지스트리 — FTP 의 선언 �
 **Interfaces:**
 - Consumes: `connector.config.Settings` (Task 1)
 - Produces:
-  - `connector.crypto.SecretBox(key: str)` — `.seal(plain: str | None) -> bytes | None` · `.open(sealed: bytes | None) -> str | None`
-  - `connector.ids.new_id() -> uuid.UUID` — UUID v7
-  - `connector.enums.ConnectionStatus` — `UNVERIFIED` · `OK` · `WARNING` · `ERROR` (StrEnum, 값은 소문자)
-  - `connector.enums.ScanStatus` — `QUEUED` · `RUNNING` · `DONE` · `FAILED` · `CANCELLED` · `INTERRUPTED`
+  - `connector.crypto.SecretBox(key: str)`: `.seal(plain: str | None) -> bytes | None` · `.open(sealed: bytes | None) -> str | None`
+  - `connector.ids.new_id() -> uuid.UUID`: UUID v7
+  - `connector.enums.ConnectionStatus`: `UNVERIFIED` · `OK` · `WARNING` · `ERROR` (StrEnum, 값은 소문자)
+  - `connector.enums.ScanStatus`: `QUEUED` · `RUNNING` · `DONE` · `FAILED` · `CANCELLED` · `INTERRUPTED`
   - `connector.enums.status_from_probe(reachable: bool, latency_ms: int, warn_latency_ms: int) -> ConnectionStatus`
-  - `connector.domain.Connection` — frozen dataclass: `id: UUID` · `name: str` · `connection_type: str` · `config: dict` · `description: str` · `status: ConnectionStatus` · `last_tested_at: datetime | None` · `last_latency_ms: int | None` · `last_error: str | None` · `created_at: datetime` · `updated_at: datetime`
-  - `connector.domain.Scan` — frozen dataclass: `id: UUID` · `connection_id: UUID` · `source_path: str` · `status: ScanStatus` · `item_count: int` · `total_bytes: int` · `error: str | None` · `started_at` · `finished_at` · `created_at`
-  - `connector.domain.ScanItem` — frozen dataclass: `id: UUID` · `scan_id: UUID` · `source_path: str` · `name: str` · `item_type: str` · `size_bytes: int | None` · `modified_at: datetime | None` · `is_archive: bool` · `is_selected: bool`
-  - `connector.domain.Page` — generic frozen dataclass: `items: list` · `page: int` · `size: int` · `total: int`, property `total_pages: int`
+  - `connector.domain.Connection`: frozen dataclass: `id: UUID` · `name: str` · `connection_type: str` · `config: dict` · `description: str` · `status: ConnectionStatus` · `last_tested_at: datetime | None` · `last_latency_ms: int | None` · `last_error: str | None` · `created_at: datetime` · `updated_at: datetime`
+  - `connector.domain.Scan`: frozen dataclass: `id: UUID` · `connection_id: UUID` · `source_path: str` · `status: ScanStatus` · `item_count: int` · `total_bytes: int` · `error: str | None` · `started_at` · `finished_at` · `created_at`
+  - `connector.domain.ScanItem`: frozen dataclass: `id: UUID` · `scan_id: UUID` · `source_path: str` · `name: str` · `item_type: str` · `size_bytes: int | None` · `modified_at: datetime | None` · `is_archive: bool` · `is_selected: bool`
+  - `connector.domain.Page`: generic frozen dataclass: `items: list` · `page: int` · `size: int` · `total: int`, property `total_pages: int`
 
-**참고 — `Connection` 에 `secret` 필드가 «없다».** 도메인이 자격증명을 들고 다니지 않으면 실수로 응답에 실을 수가 없다. 복호화한 비밀번호는 드라이버를 부르는 그 순간에만 존재한다.
+**참고. `Connection` 에 `secret` 필드가 없다.** 도메인이 자격증명을 들고 다니지 않으면 실수로 응답에 실을 수가 없다. 복호화한 비밀번호는 드라이버를 부르는 그 순간에만 존재한다.
 
 - [ ] **Step 1: 실패하는 암호화 테스트를 쓴다**
 
@@ -1855,7 +1855,7 @@ def test_another_key_cannot_open_it():
 - [ ] **Step 2: 실패를 확인한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/unit/test_crypto.py -v`
-Expected: FAIL — `ModuleNotFoundError: No module named 'connector.crypto'`
+Expected: FAIL. `ModuleNotFoundError: No module named 'connector.crypto'`
 
 - [ ] **Step 3: `crypto.py` 를 쓴다**
 
@@ -1943,7 +1943,7 @@ def test_total_pages_of_an_empty_list_is_one():
 - [ ] **Step 5: 실패를 확인한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/unit/test_domain.py -v`
-Expected: FAIL — `ModuleNotFoundError: No module named 'connector.domain'`
+Expected: FAIL. `ModuleNotFoundError: No module named 'connector.domain'`
 
 - [ ] **Step 6: `ids.py` · `enums.py` · `domain.py` 를 쓴다**
 
@@ -2092,7 +2092,7 @@ class Page:
 - [ ] **Step 7: 테스트가 통과하는지 본다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/unit -v`
-Expected: PASS — 22 passed
+Expected: PASS. 22 passed
 
 - [ ] **Step 8: 커밋**
 
@@ -2130,13 +2130,13 @@ Connection 도메인에 secret 필드가 없다. 도메인이 자격증명을 �
 **Interfaces:**
 - Consumes: `Settings` · `create_pool` · `SecretBox` · `new_id` · `ConnectionStatus` · `Connection` · `get_driver` · `errors.*`
 - Produces:
-  - `connector.repositories.connections.ConnectionRepository(pool, secret_box)` — `.insert(...) -> Connection` · `.get(connection_id) -> Connection | None` · `.get_secret(connection_id) -> str | None`
-  - `connector.services.connections.ConnectionService(repository)` — `.create(name, connection_type, config, secret, description) -> Connection`
+  - `connector.repositories.connections.ConnectionRepository(pool, secret_box)`: `.insert(...) -> Connection` · `.get(connection_id) -> Connection | None` · `.get_secret(connection_id) -> str | None`
+  - `connector.services.connections.ConnectionService(repository)`: `.create(name, connection_type, config, secret, description) -> Connection`
   - `connector.schemas.ConnectionCreate` · `ConnectionOut` · `ProblemDetail`
   - `connector.api.problem.install(app: FastAPI) -> None`
   - `connector.api.deps.get_connection_service(request: Request) -> ConnectionService`
   - `connector.api.app.create_app()` 가 `app.state.pool` 을 갖는다
-  - `connector.api.health.ready(request)` — **`GET /ready`**. 풀이 여기서 생기므로 여기서 만든다
+  - `connector.api.health.ready(request)`: **`GET /ready`**. 풀이 여기서 생기므로 여기서 만든다
 
 - [ ] **Step 1: 실패하는 등록 테스트를 쓴다**
 
@@ -2256,7 +2256,7 @@ async def test_a_failed_registration_leaves_nothing_behind(
 - [ ] **Step 2: 실패를 확인한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_create_connection.py -v`
-Expected: FAIL — `TypeError: create_app() takes 0 positional arguments but 1 was given`
+Expected: FAIL. `TypeError: create_app() takes 0 positional arguments but 1 was given`
 
 - [ ] **Step 3: `schemas.py` 를 쓴다**
 
@@ -2656,14 +2656,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return app
 ```
 
-- [ ] **Step 10: `/ready` 를 더한다 — 풀이 «여기서» 생기기 때문이다**
+- [ ] **Step 10: `/ready` 를 더한다: 풀이 여기서 생기기 때문이다**
 
 `api/health.py` 에 더한다:
 
 > **`SELECT 1` 을 여기 인라인으로 쓰지 않는다.** 아키텍처 규칙이 SQL 을
 > `repositories/` 안으로만 허용한다. `repositories/health.py` 에 `ping(pool)` 을
->만들고 여기서는 그것을 부른다 — **커넥션과 무관한 질의를 `connections.py` 에
->얹지 않는다.** 얹으면 다음 시스템 질의도 「이미 거기 있으니까」로 따라 들어온다.
+>만들고 여기서는 그것을 부른다. **커넥션과 무관한 질의를 `connections.py` 에
+>얹지 않는다.** 얹으면 다음 시스템 질의도 이미 거기 있다는 이유로 따라 들어온다.
 
 ```python
 # repositories/health.py
@@ -2733,7 +2733,7 @@ from httpx import ASGITransport, AsyncClient
 from connector.config import Settings
 ```
 
-- [ ] **Step 11: `pool` 픽스처가 «이미 닫힌 풀»을 견디게 한다**
+- [ ] **Step 11: `pool` 픽스처가 이미 닫힌 풀을 견디게 한다**
 
 `tests/conftest.py` 의 `pool` 픽스처 정리 부분을 바꾼다:
 
@@ -2749,29 +2749,29 @@ from connector.config import Settings
 
 - [ ] **Step 12: Task 1.5 의 `xfail` 둘을 지운다**
 
-`repositories/` 와 `schemas.py` 가 «지금» 생겼다. `tests/architecture/test_rules.py` 의
+`repositories/` 와 `schemas.py` 가 지금 생겼다. `tests/architecture/test_rules.py` 의
 두 검사에 붙은 `@pytest.mark.xfail(strict=True)` 를 **지운다**:
 
 - `test_no_sql_is_built_by_string_formatting_of_values`
 - `test_no_response_model_declares_a_secret`
 
 Run: `uv run pytest tests/architecture -v`
-Expected: PASS — **xfailed 0**
+Expected: PASS. **xfailed 0**
 
-> `strict=True` 라 안 지우면 「예상 밖 통과」로 빨개진다. **그것이 이 장치의 의도다** —
+> `strict=True` 라 지우지 않으면 예상 밖 통과로 실패한다. **그것이 이 장치의 의도다.**
 > 검사할 대상이 생겼는데 검사가 잠들어 있는 상태를 CI 가 소리 내어 알려 준다.
 > **그 데코레이터를 지우는 것이 이 태스크의 마지막 한 줄이다.**
 >
-> 그리고 두 검사가 이제 «진짜로» 뭔가를 본다 — `repositories/` 의 SQL 이 값을
+> 그리고 두 검사가 이제 실제로 무언가를 확인한다. `repositories/` 의 SQL 이 값을
 > f-string 으로 넣지 않는지, `*Out` 모델에 자격증명 필드가 없는지.
 > 지우고 나서 **빨개지면 그건 이 태스크의 코드가 규칙을 어긴 것**이다.
 
-- [ ] **Step 13: 등록 테스트가 «전부» 통과하는지 본다**
+- [ ] **Step 13: 등록 테스트가 전부 통과하는지 본다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_create_connection.py -v`
-Expected: PASS — 6 passed
+Expected: PASS. 6 passed
 
-> 목록 경로(`GET /connections`)는 여기서 만들지 않는다 — Task 6 의 것이다.
+> 목록 경로(`GET /connections`)는 여기서 만들지 않는다. Task 6 의 몫이다.
 > 마지막 테스트가 DB 를 직접 세는 이유가 그것이다.
 
 - [ ] **Step 14: 커밋**
@@ -2809,7 +2809,7 @@ git commit -m "feat: 커넥션 등록 — POST /connections + /ready
 - Produces:
   - `ConnectionRepository.list_page(*, q, connection_type, status, page, size) -> tuple[list[Connection], int]`
   - `ConnectionService.list_page(...) -> Page` · `ConnectionService.get(connection_id) -> Connection` (없으면 `NotFound`)
-  - `connector.schemas.ConnectionPage` — `items: list[ConnectionOut]` · `page` · `size` · `total` · `total_pages`
+  - `connector.schemas.ConnectionPage`: `items: list[ConnectionOut]` · `page` · `size` · `total` · `total_pages`
 
 - [ ] **Step 1: 실패하는 목록 테스트를 쓴다**
 
@@ -2956,7 +2956,7 @@ def test_a_missing_connection_is_a_404(client: TestClient):
 - [ ] **Step 2: 실패를 확인한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_list_connections.py -v`
-Expected: FAIL — 목록 경로가 없어 404
+Expected: FAIL. 목록 경로가 없어 404
 
 - [ ] **Step 3: 저장소에 `list_page` 를 더한다**
 
@@ -3125,7 +3125,7 @@ def get_settings_dep(request: Request) -> Settings:
 - [ ] **Step 7: 테스트가 통과하는지 본다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration -v`
-Expected: PASS — 전부 초록 (Task 5 의 6개 + 목록 10개)
+Expected: PASS. 전부 초록 (Task 5 의 6개 + 목록 10개)
 
 - [ ] **Step 8: 커밋**
 
@@ -3161,7 +3161,7 @@ git commit -m "feat: 커넥션 목록과 단건 조회
 - Produces:
   - `ConnectionRepository.update(connection_id, *, name, config, secret, description, keep_secret: bool) -> Connection`
   - `ConnectionRepository.delete(connection_id) -> bool`
-  - `connector.schemas.ConnectionUpdate` — 모든 필드 optional (`name` · `config` · `secret` · `description`)
+  - `connector.schemas.ConnectionUpdate`: 모든 필드 optional (`name` · `config` · `secret` · `description`)
 
 - [ ] **Step 1: 실패하는 수정·삭제 테스트를 쓴다**
 
@@ -3327,7 +3327,7 @@ def test_deleting_a_missing_connection_is_a_404(client: TestClient):
 - [ ] **Step 2: 실패를 확인한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_update_connection.py -v`
-Expected: FAIL — 405 Method Not Allowed
+Expected: FAIL. 405 Method Not Allowed
 
 - [ ] **Step 3: 저장소에 `update` 와 `delete` 를 더한다**
 
@@ -3482,7 +3482,7 @@ import 에 `ConnectionUpdate` 를 더한다.
 - [ ] **Step 7: 테스트가 통과하는지 본다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration -v`
-Expected: PASS — 전부 초록
+Expected: PASS. 전부 초록
 
 - [ ] **Step 8: 커밋**
 
@@ -3514,12 +3514,12 @@ ON DELETE CASCADE 로 같이 간다."
 
 **Interfaces:**
 - Produces:
-  - `FtpDriver.probe(config, secret, *, path=None) -> ProbeResult` — 실제 접속
+  - `FtpDriver.probe(config, secret, *, path=None) -> ProbeResult`: 실제 접속
   - `ConnectionRepository.record_probe(connection_id, *, status, latency_ms, error) -> Connection | None`
-  - `ConnectionService.probe_config(connection_type, config, secret, path) -> tuple[ProbeResult, int]` — 결과와 latency_ms
-  - `ConnectionService.probe_saved(connection_id, path) -> tuple[ProbeResult, int]` — **상태를 저장한다**
+  - `ConnectionService.probe_config(connection_type, config, secret, path) -> tuple[ProbeResult, int]`: 결과와 latency_ms
+  - `ConnectionService.probe_saved(connection_id, path) -> tuple[ProbeResult, int]`: **상태를 저장한다**
   - `connector.schemas.ProbeRequest(connection_type, config, secret, path)` · `ProbeOut(reachable, latency_ms, checked_at, detail, path_checked)`
-  - 테스트 픽스처 `ftp_server` — `(host, port, user, password, root: Path)`
+  - 테스트 픽스처 `ftp_server`: `(host, port, user, password, root: Path)`
 
 - [ ] **Step 1: FTP 테스트 서버 픽스처를 쓴다**
 
@@ -3755,7 +3755,7 @@ def test_a_slow_source_becomes_warning_not_ok(
 - [ ] **Step 3: 실패를 확인한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_probe.py -v`
-Expected: FAIL — 404 (경로 없음)
+Expected: FAIL. 404 (경로 없음)
 
 - [ ] **Step 4: `FtpDriver.probe` 를 구현한다**
 
@@ -3814,8 +3814,8 @@ import asyncio
 import ftplib
 ```
 
-> **타임아웃 상수를 드라이버에 두지 않는다.** `probe(..., timeout_seconds=…)` 로 받는다 —
-> 자기 상수를 가지면 `.env` 의 `CONNECTOR_SOURCE_TIMEOUT_SECONDS` 가 «거짓말»이 된다
+> **타임아웃 상수를 드라이버에 두지 않는다.** `probe(..., timeout_seconds=…)` 로 받는다.
+> 자기 상수를 가지면 `.env` 의 `CONNECTOR_SOURCE_TIMEOUT_SECONDS` 가 거짓말이 된다
 > (선언돼 있는데 바꿔도 아무 일이 안 일어나는 설정).
 
 - [ ] **Step 5: 저장소에 `record_probe` 를 더한다**
@@ -3898,7 +3898,7 @@ RETURNING *
         return result, int((time.perf_counter() - started) * 1000)
 ```
 
-생성자를 바꾼다 — 임계값이 필요하다:
+생성자를 바꾼다. 임계값이 필요하다.
 
 ```python
     def __init__(
@@ -3996,10 +3996,10 @@ async def test_saved_connection(
 
 import 를 더한다: `from datetime import UTC, datetime` · `from connector.schemas import ProbeOut, ProbeRequest, SavedProbeRequest`
 
-- [ ] **Step 7b: 이벤트 루프가 «안 막히는지»를 테스트로 못 박는다**
+- [ ] **Step 7b: 이벤트 루프가 안 막히는지를 테스트로 못 박는다**
 
 `to_thread` 를 빼도 **모든 테스트가 통과한다.** 단일 요청에서는 막힌 루프가
-증상을 안 내기 때문이다. 그것을 잡는 테스트를 둔다 — 네트워크 없이, 빠르게:
+증상을 안 내기 때문이다. 그것을 잡는 테스트를 둔다. 네트워크 없이 빠르게 도는 테스트다.
 
 ```python
 # tests/unit/test_probe_does_not_block.py
@@ -4053,14 +4053,14 @@ async def test_probe_keeps_the_event_loop_responsive(monkeypatch):
     assert ticks > 5, f"이벤트 루프가 막혔다 — 틱 {ticks}회. to_thread 가 빠졌나"
 ```
 
-**확인** — `drivers/ftp.py` 의 `await asyncio.to_thread(...)` 를 잠시
+**확인 방법은 이렇다.** `drivers/ftp.py` 의 `await asyncio.to_thread(...)` 를 잠시
 `self._probe_blocking(...)` 직접 호출로 바꾸면 이 테스트가 **빨개져야** 한다.
 나머지는 전부 초록일 것이다. 그것이 이 테스트를 두는 이유다. 확인했으면 되돌린다.
 
 - [ ] **Step 8: 테스트가 통과하는지 본다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_probe.py tests/unit/test_probe_does_not_block.py -v`
-Expected: PASS — 7 passed
+Expected: PASS. 7 passed
 
 - [ ] **Step 9: 전체 검사를 돌린다**
 
@@ -4179,7 +4179,7 @@ def test_a_column_type_is_one_the_screen_knows_how_to_format(client: TestClient)
 - [ ] **Step 2: 실패를 확인한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_connection_types.py -v`
-Expected: FAIL — 404
+Expected: FAIL. 404
 
 - [ ] **Step 3: 스키마를 더한다**
 
@@ -4259,7 +4259,7 @@ from connector.api import connection_types, connections, health, problem
 - [ ] **Step 6: 테스트가 통과하는지 본다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_connection_types.py -v`
-Expected: PASS — 5 passed
+Expected: PASS. 5 passed
 
 - [ ] **Step 7: 커밋**
 
@@ -4288,11 +4288,11 @@ list_columns 를 목록 응답이 아니라 여기 싣는 이유 — 화면은 �
 
 **Interfaces:**
 - Produces:
-  - `connector.drivers.postgres.PostgresConfig` — `host` · `port`(5432) · `database` · `username` · `db_schema`(기본 `public`) · `is_ssl`(기본 True)
-  - `connector.drivers.postgres.PostgresDriver` — `connection_type="postgres"` · `label="PostgreSQL"`
+  - `connector.drivers.postgres.PostgresConfig`: `host` · `port`(5432) · `database` · `username` · `db_schema`(기본 `public`) · `is_ssl`(기본 True)
+  - `connector.drivers.postgres.PostgresDriver`: `connection_type="postgres"` · `label="PostgreSQL"`
   - `REGISTRY` 에 `postgres` 가 들어간다
 
-**참고 — 컬럼 이름이 `schema` 가 아니라 `db_schema` 인 이유.** pydantic `BaseModel` 이 `schema` 를 예약해 두었다. 값이 아니라 «이름»만 피하는 것이라 화면 라벨은 그대로 「스키마」다.
+**참고. 컬럼 이름이 `schema` 가 아니라 `db_schema` 인 이유다.** pydantic `BaseModel` 이 `schema` 를 예약해 두었다. 값이 아니라 이름만 피하는 것이라 화면 라벨은 그대로 스키마다.
 
 - [ ] **Step 1: 실패하는 단위 테스트를 쓴다**
 
@@ -4415,7 +4415,7 @@ async def test_probing_a_missing_schema_fails_even_though_login_works(pg_config)
 - [ ] **Step 3: 실패를 확인한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/unit/test_postgres_driver.py -v`
-Expected: FAIL — `ModuleNotFoundError: No module named 'connector.drivers.postgres'`
+Expected: FAIL. `ModuleNotFoundError: No module named 'connector.drivers.postgres'`
 
 - [ ] **Step 4: `drivers/postgres.py` 를 쓴다**
 
@@ -4564,11 +4564,11 @@ REGISTRY: dict[str, Driver] = {
 }
 ```
 
-- [ ] **Step 5b: 「자격증명은 config 에 없다」를 «드라이버 작성자의 규율»에서 «기계»로 옮긴다**
+- [ ] **Step 5b: 자격증명이 config 에 없다는 규칙을 드라이버 작성자의 규율에서 기계로 옮긴다**
 
-Task 9 리뷰가 정확히 짚었다 — `GET /connection-types` 는 `config_model.model_json_schema()`
+Task 9 리뷰가 정확히 짚었다. `GET /connection-types` 는 `config_model.model_json_schema()`
 를 **그대로 전달할 뿐**이고, 자격증명이 폼 스키마에 안 나오는 보장은 코드가 아니라
-「아무도 `config_model` 에 `password` 를 안 적는다」는 규율에 걸려 있었다.
+아무도 `config_model` 에 `password` 를 적지 않는다는 규율에 걸려 있었다.
 **두 번째 드라이버가 생기는 지금이 그것을 못 박을 자리다.**
 
 `tests/architecture/test_rules.py` 파일 끝에 더한다:
@@ -4600,17 +4600,17 @@ def test_no_driver_config_model_declares_a_credential():
         )
 ```
 
-**vacuous 가 아님을 «보이고» 보고서에 적는다** — `PostgresConfig` 에
+**빈 검사가 아님을 보이고 보고서에 적는다.** `PostgresConfig` 에
 `password: str = ""` 를 잠시 더하고 **이 테스트가 빨개지는지** 확인한 뒤 되돌린다.
 실제 출력을 붙인다.
 
 - [ ] **Step 6: 테스트가 통과하는지 본다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/unit/test_postgres_driver.py tests/integration/test_postgres_probe.py tests/integration/test_connection_types.py tests/architecture -v`
-Expected: PASS — 전부 초록. **`test_connection_types.py` 가 새 유형에 대해서도 그냥 통과한다** — 그것이 레지스트리를 둔 값이다.
+Expected: PASS. 전부 초록. **`test_connection_types.py` 가 새 유형에 대해서도 그냥 통과한다.** 그것이 레지스트리를 둔 값이다.
 
-그리고 **Task 9 의 테스트들이 이제 «두 번» 돈다.** 드라이버가 하나였을 때 그것들은
-한 바퀴짜리 루프라 「목록을 만드는 로직」을 사실상 검사하지 못했다. 두 번째 유형이
+그리고 **Task 9 의 테스트들이 이제 두 번 돈다.** 드라이버가 하나였을 때 그것들은
+한 바퀴짜리 루프라 목록을 만드는 로직을 사실상 검사하지 못했다. 두 번째 유형이
 들어오는 지금부터 그 테스트들이 실제로 무언가를 증명하기 시작한다.
 
 - [ ] **Step 7: 커밋**
@@ -4637,7 +4637,7 @@ asyncpg 는 async 라 to_thread 가 필요 없다. ftplib 을 감싼 것과 대�
 
 ---
 
-## Task 11: 스캔 시작과 조회 — `POST /scans` · `GET /scans/{id}` (실행 «전»까지)
+## Task 11: 스캔 시작과 조회 — `POST /scans` · `GET /scans/{id}` (실행 전까지)
 
 **Files:**
 - Create: `backend/ardp-connector-v2/src/connector/repositories/scans.py`
@@ -4649,12 +4649,12 @@ asyncpg 는 async 라 to_thread 가 필요 없다. ftplib 을 감싼 것과 대�
 
 **Interfaces:**
 - Produces:
-  - `ScanRepository(pool)` — `.insert(connection_id, source_path) -> Scan` · `.get(scan_id) -> Scan | None` · `.set_status(scan_id, status, *, error=None, started=False, finished=False) -> Scan | None` · `.bump_progress(scan_id, *, items, byte_total) -> None`
-  - `ScanService(scan_repository, connection_service)` — `.start(connection_id, source_path) -> Scan` · `.get(scan_id) -> Scan`
-  - `Driver.default_path(config) -> str` — **프로토콜에 메서드가 하나 는다.** `drivers/base.py` · `ftp.py` · `postgres.py` 셋 다 고친다
+  - `ScanRepository(pool)`: `.insert(connection_id, source_path) -> Scan` · `.get(scan_id) -> Scan | None` · `.set_status(scan_id, status, *, error=None, started=False, finished=False) -> Scan | None` · `.bump_progress(scan_id, *, items, byte_total) -> None`
+  - `ScanService(scan_repository, connection_service)`: `.start(connection_id, source_path) -> Scan` · `.get(scan_id) -> Scan`
+  - `Driver.default_path(config) -> str`: **프로토콜에 메서드가 하나 는다.** `drivers/base.py` · `ftp.py` · `postgres.py` 셋 다 고친다
   - `connector.schemas.ScanCreate(connection_id, source_path)` · `ScanOut(scan_id, connection_id, source_path, status, item_count, total_bytes, error, started_at, finished_at, created_at)`
 
-**참고 — 이 태스크는 «접수»까지다.** 실제로 훑는 것은 Task 12 다. 그래서 `POST /scans` 로 만든 스캔은 `queued` 에서 멈춘다.
+**참고. 이 태스크는 접수까지다.** 실제로 탐색하는 것은 Task 12 다. 그래서 `POST /scans` 로 만든 스캔은 `queued` 에서 멈춘다.
 
 - [ ] **Step 0: Task 10 재리뷰가 남긴 한 줄을 먼저 닫는다**
 
@@ -4673,7 +4673,7 @@ asyncpg 는 async 라 to_thread 가 필요 없다. ftplib 을 감싼 것과 대�
                 await conn.close()
 ```
 
-**왜 이 태스크에서 하나** — Task 11 이 어차피 `drivers/` 셋을 연다 (Step 3b).
+**왜 이 태스크에서 하는가.** Task 11 이 어차피 `drivers/` 세 개를 연다 (Step 3b).
 한 줄 때문에 라운드를 따로 돌리지 않는다.
 
 - [ ] **Step 1: 실패하는 테스트를 쓴다**
@@ -4814,7 +4814,7 @@ def test_deleting_a_connection_takes_its_scans(
 - [ ] **Step 2: 실패를 확인한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_create_scan.py -v`
-Expected: FAIL — 404
+Expected: FAIL. 404
 
 - [ ] **Step 3: `repositories/scans.py` 를 쓴다**
 
@@ -4912,15 +4912,15 @@ class ScanRepository:
             await conn.execute(_BUMP, scan_id, items, byte_total)
 ```
 
-- [ ] **Step 3b: 「기본 경로」를 «드라이버»가 선언하게 한다**
+- [ ] **Step 3b: 기본 경로를 드라이버가 선언하게 한다**
 
-> **서비스가 드라이버의 필드 이름을 알면 그것은 유형별 분기다 — 모양만 다르다.**
+> **서비스가 드라이버의 필드 이름을 알면 그것은 유형별 분기이며, 모양만 다를 뿐이다.**
 > `getattr(config, "base_path") or getattr(config, "db_schema")` 같은 목록은
-> `if connection_type == …` 과 «같은 결합»이고, 아키텍처 검사는 앞엣것만 잡는다.
+> `if connection_type == …` 과 같은 결합이고, 아키텍처 검사는 앞엣것만 잡는다.
 > 유형이 아홉이 되면 그 목록이 아홉 줄이 되고, 새 유형을 더할 때 고칠 곳이
-> **레지스트리 한 줄」이라는 약속이 그 순간 거짓이 된다.**
+> **레지스트리 한 줄이라는 약속이 그 순간 거짓이 된다.**
 
-`drivers/base.py` 의 `Driver` 프로토콜에 — `summarize` 바로 아래에 넣는다:
+`drivers/base.py` 의 `Driver` 프로토콜에서 `summarize` 바로 아래에 넣는다.
 
 ```python
     def default_path(self, config: BaseModel) -> str:
@@ -4951,7 +4951,7 @@ class ScanRepository:
         return config.db_schema
 ```
 
-**확인** — `Driver` 는 `@runtime_checkable` 이고 레지스트리 적합성 테스트가 이름의
+**확인 방법은 이렇다.** `Driver` 는 `@runtime_checkable` 이고 레지스트리 적합성 테스트가 이름의
 존재를 본다. 셋 중 하나라도 빠뜨리면 그 테스트가 빨개진다.
 
 - [ ] **Step 4: `services/scans.py` 의 접수 부분을 쓴다**
@@ -5112,7 +5112,7 @@ from connector.api import connection_types, connections, health, problem, scans
 - [ ] **Step 6: 테스트가 통과하는지 본다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_create_scan.py -v`
-Expected: PASS — 7 passed
+Expected: PASS. 7 passed
 
 - [ ] **Step 7: 커밋**
 
@@ -5136,7 +5136,7 @@ git commit -m "feat: 스캔 접수와 조회 — POST /scans · GET /scans/{id}
 
 ---
 
-## Task 12: `walk()` 구현 — FTP 와 PostgreSQL 이 «목록만» 만든다
+## Task 12: `walk()` 구현 — FTP 와 PostgreSQL 이 목록만 만든다
 
 **Files:**
 - Modify: `backend/ardp-connector-v2/src/connector/drivers/ftp.py` (`walk` 구현)
@@ -5145,16 +5145,16 @@ git commit -m "feat: 스캔 접수와 조회 — POST /scans · GET /scans/{id}
 
 **Interfaces:**
 - Produces:
-  - `FtpDriver.walk(config, secret, *, path, max_depth) -> AsyncIterator[ScannedItem]` — 재귀. `source_path` 는 **절대 경로**, `item_type` 은 소문자 확장자
-  - `PostgresDriver.walk(config, secret, *, path, max_depth, timeout_seconds) -> AsyncIterator[ScannedItem]` — `source_path` 는 `schema.table`, `item_type` 은 `table`·`view`, `modified_at` 은 **항상 None**
-  - `connector.errors.ScanTargetUnreadable` — 지목한 경로 자체를 못 읽었을 때
+  - `FtpDriver.walk(config, secret, *, path, max_depth) -> AsyncIterator[ScannedItem]`: 재귀. `source_path` 는 **절대 경로**, `item_type` 은 소문자 확장자
+  - `PostgresDriver.walk(config, secret, *, path, max_depth, timeout_seconds) -> AsyncIterator[ScannedItem]`: `source_path` 는 `schema.table`, `item_type` 은 `table`·`view`, `modified_at` 은 **항상 None**
+  - `connector.errors.ScanTargetUnreadable`: 지목한 경로 자체를 못 읽었을 때
   - **설정 이름이 바뀐다**: `probe_timeout_seconds` → `source_timeout_seconds`
 
-- [ ] **Step 0a: 설정 이름을 넓힌다 — `probe` 만의 것이 아니게 됐다**
+- [ ] **Step 0a: 설정 이름을 넓힌다. `probe` 만의 것이 아니게 됐다**
 
 `walk` 도 같은 타임아웃을 쓴다. 이름이 `probe_timeout_seconds` 로 남으면
-**「walk 의 타임아웃은 어디서 오나」에 답할 때 probe 를 가리켜야 한다** —
-그런 이름은 틀린 것보다 나쁘다. 읽는 사람이 「아, 다른 값이 있겠지」 하고 찾는다.
+**walk 의 타임아웃이 어디서 오는지 물었을 때 probe 를 가리킬 수 있어야 한다.**
+그런 이름은 틀린 것보다 나쁘다. 읽는 사람이 다른 값이 있으려니 하고 찾아다니게 된다.
 
 기계적 치환이다:
 
@@ -5165,13 +5165,13 @@ git commit -m "feat: 스캔 접수와 조회 — POST /scans · GET /scans/{id}
 | `src/connector/api/deps.py` | `settings.…` 참조 |
 
 `src/connector/services/connections.py` 의 **생성자 인자 이름은 그대로 둔다**
-(`probe_timeout_seconds`) — 그 서비스가 하는 일이 probe 라서 거기서는 맞는 이름이다.
+(`probe_timeout_seconds`). 그 서비스가 하는 일이 probe 라서 거기서는 맞는 이름이다.
 `deps.py` 가 `probe_timeout_seconds=settings.source_timeout_seconds` 로 넘긴다.
 
-**`test_no_setting_is_declared_and_then_ignored` 가 이 작업의 검사다** —
-한 곳이라도 안 고치면 「선언됐는데 아무도 안 읽는 설정」이 되어 빨개진다.
+**`test_no_setting_is_declared_and_then_ignored` 가 이 작업의 검사다.**
+한 곳이라도 고치지 않으면 선언만 되고 아무도 읽지 않는 설정이 되어 검사가 실패한다.
 
-- [ ] **Step 0b: 「지목한 곳을 못 읽었다」를 위한 예외를 만든다**
+- [ ] **Step 0b: 지목한 곳을 읽지 못한 경우를 위한 예외를 만든다**
 
 `src/connector/errors.py` 에 더한다:
 
@@ -5194,9 +5194,9 @@ class ScanTargetUnreadable(ConnectorError):
     "scan_target_unreadable": "Scan target unreadable",
 ```
 
-`drivers/ftp.py` 가 이것을 import 한다 — **드라이버가 `connector.errors` 를 쓰는 것은
+`drivers/ftp.py` 가 이것을 import 한다. **드라이버가 `connector.errors` 를 쓰는 것은
 막혀 있지 않다.** 막힌 것은 `connector.db` · `connector.repositories` 다
-(그 검사의 요점은 「드라이버가 «우리 저장소»를 모른다」이지 「아무것도 모른다」가 아니다).
+(그 검사의 요점은 드라이버가 우리 저장소를 모른다는 것이지 아무것도 모른다는 것이 아니다).
 
 - [ ] **Step 1: 실패하는 walk 테스트를 쓴다**
 
@@ -5357,7 +5357,7 @@ async def test_postgres_leaves_modified_at_empty(postgres_dsn: str):
 - [ ] **Step 2: 실패를 확인한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_walk.py -v`
-Expected: FAIL — `NotImplementedError: Task 12 에서 채운다`
+Expected: FAIL. `NotImplementedError: Task 12 에서 채운다`
 
 - [ ] **Step 3: `FtpDriver.walk` 를 구현한다**
 
@@ -5542,7 +5542,7 @@ ORDER BY t.table_name
 - [ ] **Step 5: 테스트가 통과하는지 본다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_walk.py -v`
-Expected: PASS — 8 passed
+Expected: PASS. 8 passed
 
 - [ ] **Step 6: 커밋**
 
@@ -5578,17 +5578,17 @@ FTP 는 MLSD 를 쓴다 — 유형·크기·수정일을 구조화해서 주므�
 
 **Interfaces:**
 - Produces:
-  - `ScanRepository.insert_items(scan_id, items: list[ScannedItem], *, selected_paths: set[str]) -> tuple[int, int]` — (넣은 개수, 바이트 합)
+  - `ScanRepository.insert_items(scan_id, items: list[ScannedItem], *, selected_paths: set[str]) -> tuple[int, int]`: (넣은 개수, 바이트 합)
   - `ScanRepository.selected_paths(scan_id) -> set[str]`
-  - `connector.services.scans.ScanRunner(pool, settings)` — `.launch(scan, connection, secret) -> None` · `.wait_idle() -> None`(테스트용)
+  - `connector.services.scans.ScanRunner(pool, settings)`: `.launch(scan, connection, secret) -> None` · `.wait_idle() -> None`(테스트용)
   - `ScanService.start()` 가 `runner.launch(...)` 를 부른다
 
 > **이 태스크가 마지막 네 설정을 배선한다.** `max_concurrent_scans` ·
-> `scan_batch_size` · `scan_flush_seconds` · `scan_max_items` — 넷 다 여기서 처음 읽힌다.
+> `scan_batch_size` · `scan_flush_seconds` · `scan_max_items` 네 개가 다 여기서 처음 읽힌다.
 > 그러면 `tests/architecture/test_rules.py` 의 `PENDING_SETTINGS` 가 **비어야 한다**
 > (`scan_max_depth` 는 Task 12 가 이미 지웠다). 그 검사는 `==` 로 비교하므로
-> **목록을 안 비우면 빨개진다 — 그것이 이 검사를 그렇게 만든 이유다.**
-> 마지막에 `PENDING_SETTINGS = {}` 로 만들고, 그 위 주석도 「이제 비어 있다」로 고친다.
+> **목록을 비우지 않으면 검사가 실패한다. 그것이 이 검사를 그렇게 만든 이유다.**
+> 마지막에 `PENDING_SETTINGS = {}` 로 만들고, 그 위 주석도 이제 비어 있다는 내용으로 고친다.
 
 - [ ] **Step 1: 실패하는 실행 테스트를 쓴다**
 
@@ -5723,20 +5723,20 @@ async def test_the_item_cap_stops_the_scan_loudly(
 - [ ] **Step 2: 실패를 확인한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_run_scan.py -v`
-Expected: FAIL — `AttributeError: 'State' object has no attribute 'runner'`
+Expected: FAIL. `AttributeError: 'State' object has no attribute 'runner'`
 
 - [ ] **Step 3: 저장소에 항목 적재를 더한다**
 
 > **Task 11 리뷰가 남긴 것을 여기서 닫는다.** `bump_progress` 는 자기 안에서
 > `pool.acquire()` 를 해서 **바깥 트랜잭션에 합류할 수 없었다.** 설계 §12 는
-> 「INSERT + `item_count`/`total_bytes` 갱신을 한 트랜잭션으로」를 요구한다.
+> INSERT 와 `item_count`/`total_bytes` 갱신을 한 트랜잭션으로 처리하도록 요구한다.
 > 갈라 놓으면 사이에서 죽었을 때 **화면은 237개인데 목록엔 200개**가 되고,
 > 그 어긋남은 아무도 모른다.
 >
-> `insert_items` 가 «둘 다» 한 트랜잭션에서 한다. **그래서 `bump_progress` 는
-> 부르는 사람이 없어진다 — 지운다.** 선언만 되고 아무도 안 쓰는 것을 남기지 않는다
+> `insert_items` 가 둘 다 한 트랜잭션에서 한다. **그래서 `bump_progress` 는
+> 부르는 사람이 없어지므로 지운다.** 선언만 되고 아무도 쓰지 않는 것을 남기지 않는다
 > (죽은 설정을 지웠던 것과 같은 이유). `ScanRepository.bump_progress` 메서드와
-> `_BUMP` 를 쓰던 자리를 정리하되 **`_BUMP` 상수 자체는 남긴다** —
+> `_BUMP` 를 쓰던 자리를 정리하되 **`_BUMP` 상수 자체는 남긴다.**
 > `insert_items` 가 그것을 쓴다.
 
 `repositories/scans.py` 에 상수를 더한다:
@@ -5981,7 +5981,7 @@ from connector.enums import ScanStatus
 
 - [ ] **Step 6: 앱에 러너를 꽂는다**
 
-`api/app.py` 의 lifespan 안, 풀을 만든 «뒤»에:
+`api/app.py` 의 lifespan 안, 풀을 만든 뒤에:
 
 ```python
         app.state.runner = ScanRunner(app.state.pool, resolved)
@@ -6003,7 +6003,7 @@ def get_scan_service(request: Request) -> ScanService:
 - [ ] **Step 7: 테스트가 통과하는지 본다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_run_scan.py -v`
-Expected: PASS — 4 passed
+Expected: PASS. 4 passed
 
 - [ ] **Step 8: 커밋**
 
@@ -6042,9 +6042,9 @@ git commit -m "feat: 스캔이 실제로 돈다 — 배치 적재와 상한
 
 **Interfaces:**
 - Produces:
-  - `ScanRepository.mark_orphans_interrupted() -> int` — `queued`·`running` 을 `interrupted` 로. 기동 시 한 번
-  - `ScanRepository.cancel(scan_id) -> Scan | None` — **조건부 UPDATE**. 조건이 안 맞으면 `None`
-  - `ScanService.cancel(scan_id) -> Scan` — 이미 끝난 것은 그대로 돌려준다
+  - `ScanRepository.mark_orphans_interrupted() -> int`: `queued`·`running` 을 `interrupted` 로. 기동 시 한 번
+  - `ScanRepository.cancel(scan_id) -> Scan | None`: **조건부 UPDATE**. 조건이 안 맞으면 `None`
+  - `ScanService.cancel(scan_id) -> Scan`: 이미 끝난 것은 그대로 돌려준다
   - `POST /scans/{scan_id}:cancel` → `200 ScanOut`
 
 - [ ] **Step 1: 실패하는 테스트를 쓴다**
@@ -6216,7 +6216,7 @@ async def test_startup_does_not_touch_finished_scans(
 - [ ] **Step 2: 실패를 확인한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_cancel_scan.py -v`
-Expected: FAIL — 404 (`:cancel` 경로 없음)
+Expected: FAIL. 404 (`:cancel` 경로 없음)
 
 - [ ] **Step 3: 저장소에 복구 쿼리를 더한다**
 
@@ -6320,7 +6320,7 @@ async def cancel_scan(
 
 - [ ] **Step 6: 기동 시 복구를 건다**
 
-`api/app.py` 의 lifespan 에서 러너를 만든 «뒤»에:
+`api/app.py` 의 lifespan 에서 러너를 만든 뒤에:
 
 ```python
         # 끊긴 스캔을 running 인 채로 두면 화면이 영원히 「스캔 중」을 보여준다.
@@ -6332,7 +6332,7 @@ async def cancel_scan(
 - [ ] **Step 7: 테스트가 통과하는지 본다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_cancel_scan.py -v`
-Expected: PASS — 5 passed
+Expected: PASS. 5 passed
 
 - [ ] **Step 8: 커밋**
 
@@ -6369,8 +6369,8 @@ git commit -m "feat: 취소와 재시작 복구
   - `ScanRepository.selected_count(scan_id) -> int`
   - `ScanRepository.set_selection(scan_id, *, is_selected, item_ids: list[UUID] | None, q: str, include_archives: bool) -> int`
   - `connector.schemas.ScanItemOut` · `ScanItemPage(items, page, size, total, total_pages, selected_count)` · `SelectionUpdate(is_selected, item_ids, all, q, include_archives)` · `SelectionResult(changed, selected_count)`
-  - `ScanService.list_items(scan_id, *, q, include_archives, page, size) -> tuple[Page, int]` — (페이지, `selected_count`)
-  - `ScanService.set_selection(scan_id, *, is_selected, item_ids, q, include_archives) -> tuple[int, int]` — (바뀐 수, `selected_count`)
+  - `ScanService.list_items(scan_id, *, q, include_archives, page, size) -> tuple[Page, int]`: (페이지, `selected_count`)
+  - `ScanService.set_selection(scan_id, *, is_selected, item_ids, q, include_archives) -> tuple[int, int]`: (바뀐 수, `selected_count`)
 
 - [ ] **Step 1: 실패하는 테스트를 쓴다**
 
@@ -6561,7 +6561,7 @@ async def test_items_of_a_missing_scan_is_a_404(client: AsyncClient):
 - [ ] **Step 2: 실패를 확인한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_scan_items.py -v`
-Expected: FAIL — 404
+Expected: FAIL. 404
 
 - [ ] **Step 3: 저장소에 목록·선택을 더한다**
 
@@ -6850,7 +6850,7 @@ import 를 더한다: `from fastapi import Query` · `from connector.errors impo
 - [ ] **Step 7: 테스트가 통과하는지 본다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_scan_items.py -v`
-Expected: PASS — 9 passed
+Expected: PASS. 9 passed
 
 - [ ] **Step 8: 커밋**
 
@@ -6886,8 +6886,8 @@ selected_count 를 페이지와 «같이» 준다. 목업의 「선택 236개」
 - Produces:
   - `ScanRepository.list_scans(*, connection_id, source_path, status, page, size) -> tuple[list[Scan], int]`
   - `ScanRepository.delete(scan_id) -> bool`
-  - `ScanRepository.copy_selection(from_scan_id, to_scan_id) -> int` — `source_path` 로 맞춰 옮긴다
-  - `ScanService.rerun(scan_id) -> tuple[Scan, UUID]` — (**새 스캔**, 이전 `scan_id`)
+  - `ScanRepository.copy_selection(from_scan_id, to_scan_id) -> int`: `source_path` 로 맞춰 옮긴다
+  - `ScanService.rerun(scan_id) -> tuple[Scan, UUID]`: (**새 스캔**, 이전 `scan_id`)
   - `ScanService.list_scans(...) -> Page` · `.delete(scan_id) -> None`
   - `connector.schemas.RerunOut(scan_id, previous_scan_id, status, ...)` · `ScanPage`
 
@@ -7056,7 +7056,7 @@ async def test_deleting_a_missing_scan_is_a_404(client: AsyncClient):
 - [ ] **Step 2: 실패를 확인한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_rerun_scan.py -v`
-Expected: FAIL — 404 (`:rerun` · `GET /scans` 없음)
+Expected: FAIL. 404 (`:rerun` · `GET /scans` 없음)
 
 - [ ] **Step 3: 저장소에 목록·삭제·선택 복사를 더한다**
 
@@ -7313,7 +7313,7 @@ import 에 `RerunOut` · `ScanPage` 를 더한다.
 - [ ] **Step 6: 테스트가 통과하는지 본다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_rerun_scan.py -v`
-Expected: PASS — 7 passed
+Expected: PASS. 7 passed
 
 - [ ] **Step 7: 커밋**
 
@@ -7337,20 +7337,20 @@ GET /scans 가 connection_id · source_path · status 로 걸러진다. 이것�
 
 ---
 
-## Task 18: 로깅 — 설계에 있는데 «아무도 안 만든» 것
+## Task 18: 로깅 — 설계에 있는데 아무도 안 만든 것
 
-> **왜 새 태스크인가** — 설계 §「폴더 구조」가 `logging.py — 구조화 로그 · request-id` 를
+> **왜 새 태스크인가.** 설계의 폴더 구조 절이 `logging.py` 를 구조화 로그와 request-id 담당으로
 > 적어 두었는데 1~17 어디에도 그것을 만드는 단계가 없다. 계획을 쓸 때 흘렸다.
 >
 > **지금 이 서비스는 우리 코드가 찍는 줄이 한 줄도 없다.** `log_level` 설정은 있지만
 > uvicorn 에 넘기는 데만 쓰인다. 스캔이 왜 실패했는지, 어느 폴더를 건너뛰었는지,
 > 어느 요청이 그것을 일으켰는지 지금은 **DB 를 뒤지는 것 말고 알 방법이 없다.**
 >
-> Task 12 가 남긴 §18 미정(「하위 폴더를 건너뛴 스캔을 완료로 보고해도 되는가」)도
-> 여기에 걸려 있었다 — 「경고를 남긴다」라는 흔한 답을 **쓸 수가 없었다.**
-> 이 태스크가 그것을 «가능하게» 만든다. 정하는 것은 여전히 사람이 한다.
+> Task 12 가 남긴 §18 미정(하위 폴더를 건너뛴 스캔을 완료로 보고해도 되는가)도
+> 여기에 걸려 있었다. 경고를 남긴다는 흔한 답을 **쓸 수가 없었다.**
+> 이 태스크가 그것을 가능하게 만든다. 정하는 것은 여전히 사람이 한다.
 >
-> **Task 17 에 넣지 않는 이유** — 17 은 이미 Makefile · Dockerfile · README ·
+> **Task 17 에 넣지 않는 이유가 있다.** 17 은 이미 Makefile · Dockerfile · README ·
 > OpenAPI 산출 · 계약 스냅샷 · mypy 를 들고 있다. 한 리뷰가 볼 수 있는 크기를 넘긴다.
 
 **Files:**
@@ -7362,25 +7362,25 @@ GET /scans 가 connection_id · source_path · status 로 걸러진다. 이것�
 
 **Interfaces:**
 - Produces:
-  - `connector.logging.configure(level: str) -> None` — **한 번만** 부른다 (lifespan)
-  - `connector.logging.request_id_middleware` — `X-Request-Id` 를 받거나 만들고 응답에 실어 보낸다
+  - `connector.logging.configure(level: str) -> None`: **한 번만** 부른다 (lifespan)
+  - `connector.logging.request_id_middleware`: `X-Request-Id` 를 받거나 만들고 응답에 실어 보낸다
   - `connector.logging.current_request_id() -> str | None`
   - `connector.logging.REQUEST_ID_HEADER`
 
-- [ ] **Step 0: 「정본」이라고 적힌 문서가 «거짓말»을 하고 있다**
+- [ ] **Step 0: 정본이라고 적힌 문서가 사실과 다르다**
 
-Task 17 리뷰가 찾았다. `docs/contract/api.md` 는 자기를 「정본」이라 부르는데:
+Task 17 리뷰가 찾았다. `docs/contract/api.md` 는 자기를 정본이라고 부르는데 실제로는 이렇다.
 
 - `/health` 와 `/ready` 가 **아예 없다**
-- 「에러 코드」 표에 **9개 중 6개만** 있다 —
+- 에러 코드 표에 **9개 중 6개만** 있다.
   `scan_target_unreadable` · `scan_source_lost` · `invalid_request` 가 빠졌다
 
 **손으로 채우고 끝내지 않는다.** 손으로 맞춘 표는 맞춘 그 순간부터 낡기 시작하고,
 낡았다는 사실은 아무도 모른다. 이 리포는 같은 문제를 이미 두 번 기계로 옮겼다
 (죽은 설정 검사 · 자격증명 검사).
 
-**(a)** `docs/contract/api.md` 의 빠진 것을 채운다 — 두 경로와 세 코드.
-경로가 «무엇을» 하는지는 코드를 보고 쓴다.
+**(a)** `docs/contract/api.md` 의 빠진 것을 채운다. 두 경로와 세 개의 코드다.
+경로가 무엇을 하는지는 코드를 보고 쓴다.
 
 **(b)** 그것이 다시 어긋나지 않게 검사를 둔다.
 `tests/contract/test_openapi_snapshot.py` 에 더한다:
@@ -7420,15 +7420,15 @@ def test_the_contract_document_names_every_path():
 
 `Path` 와 `current_spec` 이 그 파일에 이미 있는지 확인하고 없으면 맞춘다.
 
-**vacuous 가 아님을 보인다** — `api.md` 에서 코드 하나를 잠시 지우고 첫 테스트가,
+**빈 검사가 아님을 보인다.** `api.md` 에서 코드 하나를 잠시 지우고 첫 테스트가,
 경로 하나를 잠시 지우고 둘째 테스트가 빨개지는지 확인한 뒤 되돌린다.
 
 **`{scan_id}` 같은 자리표가 문서에 다른 이름으로 적혀 있으면** 둘째 검사가 계속 빨갛다.
-그때는 «문서를» 경로 그대로 적는 쪽으로 맞춘다 — 검사를 느슨하게 만들지 않는다.
+그때는 문서를 경로 그대로 적는 쪽으로 맞춘다. 검사를 느슨하게 만들지 않는다.
 
 - [ ] **Step 1: 실패하는 테스트를 쓴다**
 
-`backend/ardp-connector-v2/tests/integration/test_logging.py` 의 «시작점»:
+`backend/ardp-connector-v2/tests/integration/test_logging.py` 의 시작점:
 
 ```python
 """**남기지 않으면 물어볼 수 없다.**
@@ -7477,19 +7477,19 @@ def test_there_is_no_request_id_outside_a_request():
     assert current_request_id() is None
 ```
 
-**나머지 테스트는 당신이 쓴다.** 아래 셋을 «HTTP 를 지나서» 확인한다.
+**나머지 테스트는 당신이 쓴다.** 아래 셋을 HTTP 를 지나서 확인한다.
 기존 통합 테스트의 `client` 픽스처 방식을 그대로 쓴다:
 
 1. 응답에 `X-Request-Id` 헤더가 **언제나** 있다.
-2. 요청이 `X-Request-Id` 를 주면 **그것을 그대로** 돌려준다 — 게이트웨이가 붙인 id 를
+2. 요청이 `X-Request-Id` 를 주면 **그것을 그대로** 돌려준다. 게이트웨이가 붙인 id 를
    우리가 갈아치우면 두 로그를 못 잇는다.
-3. 그 요청을 처리하는 «동안» 찍힌 레코드에 **같은 id** 가 실린다.
-   형식이 아니라 «값»을 본다 — `caplog.records` 에서 확인한다.
+3. 그 요청을 처리하는 동안 찍힌 레코드에 **같은 id** 가 실린다.
+   형식이 아니라 값을 확인한다. `caplog.records` 에서 본다.
 
 - [ ] **Step 2: 실패를 확인한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/integration/test_logging.py -v`
-Expected: FAIL — `ModuleNotFoundError: No module named 'connector.logging'`
+Expected: FAIL. `ModuleNotFoundError: No module named 'connector.logging'`
 
 - [ ] **Step 3: `logging.py` 를 쓴다**
 
@@ -7584,7 +7584,7 @@ async def request_id_middleware(
 
 - [ ] **Step 4: 조립한다**
 
-`api/app.py` 의 lifespan 에서 **가장 먼저** 부른다 — 그래야 그 뒤의 기동이 남는다:
+`api/app.py` 의 lifespan 에서 **가장 먼저** 부른다. 그래야 그 뒤의 기동 기록이 남는다.
 
 ```python
         resolved = settings or get_settings()
@@ -7597,19 +7597,19 @@ async def request_id_middleware(
     app.middleware("http")(request_id_middleware)
 ```
 
-- [ ] **Step 5: 「없으면 못 물어보는 것」만 남긴다**
+- [ ] **Step 5: 없으면 확인할 수 없는 것만 남긴다**
 
-**로그 덤프를 만들지 않는다.** 지금 «DB 를 뒤져야만» 알 수 있는 것들만 남긴다.
+**로그 덤프를 만들지 않는다.** 지금 DB 를 뒤져야만 알 수 있는 것들만 남긴다.
 
 `services/scans.py` 에 모듈 최상단 로거를 둔다 (`_log = logging.getLogger("connector.scan")`).
-함수 «안»에서 만들면 호출마다 조회가 돈다.
+함수 안에서 만들면 호출마다 조회가 돈다.
 
 | 자리 | 수준 | 남기는 것 | 왜 |
 |---|---|---|---|
-| 슬롯을 잡고 시작할 때 | `info` | scan_id · connection_id · source_path | 「지금 무엇이 도나」 |
-| 취소로 끝날 때 | `info` | scan_id | 「왜 안 끝났나」의 답 |
+| 슬롯을 잡고 시작할 때 | `info` | scan_id · connection_id · source_path | 지금 무엇이 실행 중인가 |
+| 취소로 끝날 때 | `info` | scan_id | 왜 끝나지 않았는지에 대한 답 |
 | 실패로 끝날 때 | `exception` | scan_id | **스택이 없으면 원천 문제와 우리 버그를 못 가른다** |
-| 정상으로 끝날 때 | `info` | scan_id · item_count | 「느려졌다」를 나중에 비교할 근거 |
+| 정상으로 끝날 때 | `info` | scan_id · item_count | 나중에 느려졌는지 비교할 근거 |
 
 `drivers/ftp.py` 의 `_list_dir` 이 **하위 폴더를 건너뛸 때** (`connector.driver.ftp`):
 
@@ -7628,10 +7628,10 @@ Run: `cd backend/ardp-connector-v2 && uv run pytest -q`
 
 두 가지를 미리 알아 둔다:
 
-- `filterwarnings = ["error"]` 가 켜져 있다 — 로깅이 경고를 내면 **실패**한다.
+- `filterwarnings = ["error"]` 가 켜져 있다: 로깅이 경고를 내면 **실패**한다.
 - `propagate = False` 라서 `caplog` 가 기본 설정으로는 못 잡을 수 있다.
   그때는 **`caplog.set_level(logging.INFO, logger="connector")`** 로 그 로거를 지정한다.
-  **`propagate` 를 되돌리지 않는다** — 그것은 같은 줄이 두 번 찍히는 것을 막는 장치다.
+  **`propagate` 를 되돌리지 않는다.** 그것은 같은 줄이 두 번 기록되는 것을 막는 장치다.
 
 - [ ] **Step 7: 커밋**
 
@@ -7674,8 +7674,8 @@ request id 를 인자로 들고 다니지 않는다. 함수 서명마다 끼우�
 **Interfaces:**
 - Produces:
   - `make run` · `make test` · `make lint` · `make typecheck` · `make migrate` · `make openapi` · `make check`
-  - `backend/ardp-connector-v2/docs/contract/openapi.json` — 생성물
-  - `scripts/export_openapi.py` — `create_app().openapi()` 를 파일로
+  - `backend/ardp-connector-v2/docs/contract/openapi.json`: 생성물
+  - `scripts/export_openapi.py`: `create_app().openapi()` 를 파일로
 
 - [ ] **Step 1: 실패하는 계약 스냅샷 테스트를 쓴다**
 
@@ -7751,7 +7751,7 @@ def test_no_response_model_leaks_a_secret():
 - [ ] **Step 2: 실패를 확인한다**
 
 Run: `cd backend/ardp-connector-v2 && uv run pytest tests/contract -v`
-Expected: FAIL — `AssertionError: make openapi 를 돌린다`
+Expected: FAIL. `AssertionError: make openapi 를 돌린다`
 
 - [ ] **Step 3: 산출 스크립트를 쓴다**
 
@@ -7789,7 +7789,7 @@ if __name__ == "__main__":
     raise SystemExit(main())
 ```
 
-- [ ] **Step 4: `mypy` 가 서게 만든다 — `asyncpg` 에 타입 스텁이 없다**
+- [ ] **Step 4: `mypy` 가 서게 만든다: `asyncpg` 에 타입 스텁이 없다**
 
 `pyproject.toml` 이 `strict = true` 인데 `asyncpg` 는 스텁을 안 준다. 그대로 두면
 `make typecheck` 가 **우리 코드의 문제가 아닌 것으로** 깨진다.
@@ -7806,20 +7806,20 @@ ignore_missing_imports = true
 
 Run: `cd backend/ardp-connector-v2 && uv run mypy src`
 
-**이것만으로는 «통과하지 않는다».** 지금 16건인데 overrides 가 지우는 것은
+**이것만으로는 통과하지 않는다.** 지금 16건인데 overrides 가 지우는 것은
 `import-untyped` 7건뿐이다. 남는 9건은 **우리 코드의 진짜 문제**이고, 아래가 그 전부다.
 컨트롤러가 미리 돌려 확인했다.
 
 | 자리 | 무엇 | 어떻게 |
 |---|---|---|
-| `drivers/registry.py:11` | `FtpDriver \| PostgresDriver` 가 `Driver` 가 아니라고 한다 | 프로토콜의 «변수» 멤버는 **불변(invariant)** 이다. `config_model = FtpConfig` 는 `type[FtpConfig]` 로 추론되어 `type[BaseModel]` 과 안 맞는다. **두 드라이버에 명시 주석을 단다** — `config_model: type[BaseModel] = FtpConfig` (postgres 도 같이). `connection_type: str` · `label: str` 도 같이 명시하면 의도가 드러난다 |
-| `drivers/ftp.py:182·197·233` | 안 쓰는 `# type: ignore` 셋 | **지운다.** 안 쓰는 무시 주석은 「여기 문제가 있(었)다」는 거짓 표시다 |
-| `repositories/scans.py:376` · `connections.py:206` | `bool` 을 선언했는데 `Any` 를 돌려준다 | 그 줄이 «무엇을» 돌려주는지 보고 `bool(...)` 로 감싸거나 중간 변수에 타입을 준다. 억지로 `ignore` 하지 않는다 |
-| `services/connections.py:160` | 반환 타입 주석이 없다 | 그 함수가 실제로 돌려주는 것을 보고 적는다 (`_validate` 다 — 드라이버의 `config_model` 이 만든 것이므로 `BaseModel`) |
+| `drivers/registry.py:11` | `FtpDriver \| PostgresDriver` 가 `Driver` 가 아니라고 한다 | 프로토콜의 변수 멤버는 **불변(invariant)** 이다. `config_model = FtpConfig` 는 `type[FtpConfig]` 로 추론되어 `type[BaseModel]` 과 안 맞는다. **두 드라이버에 명시 주석을 단다.** `config_model: type[BaseModel] = FtpConfig` (postgres 도 같이). `connection_type: str` · `label: str` 도 같이 명시하면 의도가 드러난다 |
+| `drivers/ftp.py:182·197·233` | 안 쓰는 `# type: ignore` 셋 | **지운다.** 쓰이지 않는 무시 주석은 여기에 문제가 있다는 잘못된 표시다 |
+| `repositories/scans.py:376` · `connections.py:206` | `bool` 을 선언했는데 `Any` 를 돌려준다 | 그 줄이 무엇을 돌려주는지 보고 `bool(...)` 로 감싸거나 중간 변수에 타입을 준다. 억지로 `ignore` 하지 않는다 |
+| `services/connections.py:160` | 반환 타입 주석이 없다 | 그 함수가 실제로 돌려주는 것을 보고 적는다 (`_validate` 이며, 드라이버의 `config_model` 이 만든 것이므로 `BaseModel` 이다) |
 | `config.py:52` | `Settings()` 에 `pg_dsn`·`secret_key` 가 없다고 한다 | **이것만 좁은 `ignore` 가 맞다.** mypy 는 pydantic-settings 가 `.env` 에서 채운다는 것을 모른다. `# type: ignore[call-arg]  # pydantic-settings 가 .env 에서 채운다` |
 
-**전부 고친 뒤 `uv run mypy src` 가 「Success」여야 한다.** 안 되면 남은 것을
-그대로 보고한다 — 숫자를 맞추려고 `ignore` 를 뿌리지 않는다.
+**전부 고친 뒤 `uv run mypy src` 가 Success 로 끝나야 한다.** 안 되면 남은 것을
+그대로 보고한다. 숫자를 맞추려고 `ignore` 를 뿌리지 않는다.
 
 - [ ] **Step 5: `Makefile` 을 쓴다**
 
@@ -7871,7 +7871,7 @@ cd backend/ardp-connector-v2
 uv run python scripts/export_openapi.py
 uv run pytest tests/contract -v
 ```
-Expected: PASS — 4 passed
+Expected: PASS. 4 passed
 
 - [ ] **Step 7: `Dockerfile` 과 `.dockerignore` 를 쓴다**
 
@@ -7942,7 +7942,7 @@ docs
 
 ```bash
 make install                      # 의존성
-make up                           # 로컬 Postgres (5433) — Docker 가 있을 때
+make up                           # 로컬 Postgres (5433). Docker 가 있을 때
 cp .env.example .env
 uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 #   출력값을 .env 의 CONNECTOR_SECRET_KEY 에 넣는다
@@ -8110,9 +8110,9 @@ cd backend/ardp-connector-v2
 docker build -t ardp-connector-v2 .
 docker run --rm --env-file .env --network host ardp-connector-v2 python -m connector migrate
 ```
-Expected: `이미 최신이다 — 적용할 마이그레이션이 없다`
+Expected: `이미 최신이다. 적용할 마이그레이션이 없다`
 
-**이것이 「배포 전에 이 이미지로 마이그레이션을 돌린다」가 실제로 되는지의 확인이다.**
+**배포 전에 이 이미지로 마이그레이션을 실행한다는 것이 실제로 되는지 확인하는 자리다.**
 
 - [ ] **Step 12: 커밋**
 
@@ -8152,10 +8152,10 @@ README 첫 문단이 「워크스페이스 멤버가 아니다」를 말한다 �
 | §13 RFC 9457 에러 | Task 5 (`problem.py`) | ✅ |
 | §14 unit / integration / contract | 전 태스크 · Task 17 (스냅샷) | ✅ |
 | §15 문서 구조 | Task 17 | ✅ |
-| §17 안 하는 것 | 계획에 없다 — 그것이 맞다 | ✅ |
+| §17 안 하는 것 | 계획에 없으며 그것이 맞다 | ✅ |
 
 **설계에 있는데 계획에 없는 것: 없다.**
 
-**계획에 있는데 설계에 없는 것 하나** — `scripts/export_openapi.py` 와 계약 스냅샷
-테스트. 설계 §15 가 「`openapi.json` 은 생성물」이라고만 적고 만드는 방법을 안 적었다.
+**계획에 있는데 설계에 없는 것이 하나 있다.** `scripts/export_openapi.py` 와 계약 스냅샷
+테스트. 설계 §15 가 `openapi.json` 은 생성물이라고만 적고 만드는 방법을 적지 않았다.
 구현하면서 설계문서 §15 에 한 줄을 더한다.

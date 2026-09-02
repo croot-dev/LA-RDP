@@ -1,8 +1,8 @@
-"""`doctor` 를 «명령으로» 한 번 돌린다. 진짜 Postgres 위에서 돈다.
+"""`doctor` 를 명령으로 한 번 실행한다. 실제 Postgres 위에서 실행된다.
 
 단위 테스트는 항목 하나하나를 본다. 여기서 보는 것은 그 다섯 줄이 **한 번의
 실행에서 각각 나오는가**와, **수집 설정이 없어도 초록인가**다. 뒤엣것이
-이 저장소의 대전제다 — 형제 컴포넌트가 하나도 없어도 혼자 뜬다.
+이 저장소의 대전제다. 형제 컴포넌트가 하나도 없어도 혼자 기동한다.
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ def test_doctor_reports_each_new_dependency_separately(_no_collection_settings, 
     for item in _ITEMS:
         assert item in out, f"{item} 줄이 없다: {out}"
     # **이름이 다섯 개 있는 것만으로는 부족하다.** 같은 말을 다섯 번 하면
-    # 항목을 나눈 값이 없다 — 상태가 실제로 갈려 있어야 한다.
+    # 항목을 나눈 값이 없다. 상태가 실제로 나뉘어 있어야 한다.
     assert f"[{_OK}] 데이터베이스" in out
     assert f"[{_MISSING}] 오브젝트 스토리지" in out
     assert f"[{_MISSING}] 오케스트레이터 DB" in out
@@ -67,7 +67,7 @@ def test_doctor_does_not_fail_when_collection_is_not_configured(
     out = capsys.readouterr().out
 
     assert code == 0
-    # 표식으로 본다 — 마지막 안내 문장에도 「실패」라는 낱말이 들어 있다.
+    # 상태 표식으로 확인한다. 마지막 안내 문장에도 실패라는 낱말이 들어 있기 때문이다.
     assert f"[{_FAILED}]" not in out
 
 
@@ -75,7 +75,7 @@ def test_a_database_we_cannot_reach_makes_doctor_red(monkeypatch, capsys) -> Non
     """**미설정과 못 닿는 것은 다른 사건이다.** 앞엣것은 초록이고 이것은 빨갛다.
 
     이 검사가 없으면 doctor 는 무엇을 넣어도 0 을 내는 명령이 되고, 그때
-    「전부 통과했다」는 아무 뜻이 없다.
+    전부 통과했다는 결과가 아무 뜻이 없어진다.
     """
     dead = Settings(
         pg_dsn=f"postgresql://x:y@{_NOBODY_LISTENS}/z",
@@ -92,5 +92,5 @@ def test_a_database_we_cannot_reach_makes_doctor_red(monkeypatch, capsys) -> Non
     assert code == 1
     assert f"[{_FAILED}] 데이터베이스" in out
     assert "1개 항목이 실패했다" in out
-    # 미설정 항목은 여전히 미설정이다 — 하나가 빨갛다고 나머지가 빨개지지 않는다.
+    # 미설정 항목은 여전히 미설정이다. 하나가 실패했다고 나머지까지 실패가 되지 않는다.
     assert f"[{_MISSING}] 오브젝트 스토리지" in out

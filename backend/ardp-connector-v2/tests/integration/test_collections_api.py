@@ -2,11 +2,11 @@
 
 **엔진은 여기서 안 본다.** 전송·재시도·회수는 `test_collect_runner.py` 가
 실제 원천과 moto 로 본다. 여기서 러너까지 돌리면 접수한 항목이 시험 도중에
-`queued` 를 벗어나고, 그러면 취소와 조회의 단언이 「무엇을 봤는가」가 아니라
-「언제 봤는가」에 달린다. 그래서 대부분의 픽스처는 러너의 루프를 안 띄운다.
+`queued` 를 벗어나고, 그러면 취소와 조회의 단언이 무엇을 확인했는지가 아니라
+언제 확인했는지에 달리게 된다. 그래서 대부분의 픽스처는 러너의 루프를 띄우지 않는다.
 
-**루프를 띄우는 것 자체는 따로 본다** — `test_the_lifespan_runs_the_collect_runner`
-가 그 자리다. 그것이 없으면 「배선을 지워도 아무 검사가 안 빨개지는」 상태가
+**루프를 띄우는 것 자체는 따로 확인한다.** `test_the_lifespan_runs_the_collect_runner`
+가 그 자리다. 그것이 없으면 배선을 지워도 아무 검사가 실패하지 않는 상태가
 된다. 이 저장소에서 그런 초록이 여섯 번 나왔다.
 """
 
@@ -23,11 +23,11 @@ from connector.config import Settings
 from connector.services.collections import CollectRunner
 from tests.integration.conftest import FtpFixture
 
-#: moto 를 안 띄운다 — 이 파일은 «올리는» 자리까지 안 간다. 값이 있기만 하면
+#: moto 를 띄우지 않는다. 이 파일은 실제로 올리는 자리까지 가지 않는다. 값이 있기만 하면
 #: 수집 라우트가 503 을 안 낸다는 것이 여기서 쓰는 성질의 전부다.
 _S3_ENDPOINT = "http://127.0.0.1:5000"
 
-#: 상한을 «작게» 잡는다. 1000 개짜리 본문을 만들어 상한을 보는 것은 느리기만 하고,
+#: 상한을 작게 잡는다. 1000개짜리 본문을 만들어 상한을 확인하는 것은 느리기만 하고,
 #: 라우트가 설정 대신 숫자를 박아 두었으면 오히려 이 작은 값에서만 드러난다.
 _MAX_ITEMS = 5
 _MAX_TICKETS = 4
@@ -38,7 +38,7 @@ def _settings(postgres_dsn: str, **overrides: object) -> Settings:
         "pg_dsn": postgres_dsn,
         "s3_endpoint": _S3_ENDPOINT,
         "s3_access_key": "k",
-        "s3_secret_key": "v",  # noqa: S106 — moto 도 안 띄운다. 검증되는 값이 아니다
+        "s3_secret_key": "v",  # noqa: S106 (moto 도 띄우지 않으므로 검증되는 값이 아니다)
         "collect_max_items_per_request": _MAX_ITEMS,
         "collect_max_tickets_per_query": _MAX_TICKETS,
         "collect_report_batch_size": _MAX_TICKETS,
@@ -57,9 +57,9 @@ def idle_runner(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(CollectRunner, "start", _no_loops)
 
 
-# **`ftp_server` 를 «앱보다 먼저» 세운다.** 픽스처 정리는 세운 역순이라, 이렇게
-# 두어야 앱이 내려간 «뒤에» 원천이 닫힌다. 순서가 반대면 진행 중이던 스캔 밑에서
-# 원천이 사라지고, 그때 ftplib 소켓이 닫히지 않은 채 남는다 —
+# **`ftp_server` 를 앱보다 먼저 세운다.** 픽스처 정리는 세운 역순이라, 이렇게
+# 두어야 앱이 내려간 뒤에 원천이 닫힌다. 순서가 반대면 진행 중이던 스캔 밑에서
+# 원천이 사라지고, 그때 ftplib 소켓이 닫히지 않은 채 남는다.
 # 그 경고는 한참 뒤 다른 테스트의 정리 시점에 GC 가 터뜨린다.
 @pytest.fixture()
 def client(
@@ -161,17 +161,17 @@ async def test_accepting_a_request_returns_the_collection_id(
 
     assert response.status_code == 201, response.text
     body = response.json()
-    # **필드가 이 셋뿐이다.** 「티켓이 없다」를 부재로 확인하면 이름을 바꿔 실어도
-    # 통과한다 — 무엇이 있는지를 통째로 본다.
+    # **필드가 이 셋뿐이다.** 티켓이 없다는 것을 부재로만 확인하면 이름을 바꿔 실어도
+    # 통과한다. 그래서 무엇이 있는지를 통째로 확인한다.
     assert set(body) == {"collection_id", "accepted_count", "duplicate_count"}
     assert (body["accepted_count"], body["duplicate_count"]) == (3, 0)
 
-    # 세 개가 «실제로» 들어갔다. 안 보면 accepted_count 가 len(items) 를 그대로
+    # 3개가 실제로 들어갔다. 확인하지 않으면 accepted_count 가 len(items) 를 그대로
     # 돌려주기만 해도 위 단언이 통과한다.
     assert len(await _statuses(pool, body["collection_id"])) == 3
 
-    # 그리고 부르는 쪽은 자기 file_ref 로 티켓을 되짚을 수 있다 — 응답에 안
-    # 실은 것이 «사라진 것»이 아니라는 짝이다.
+    # 그리고 호출하는 쪽은 자기 file_ref 로 티켓을 되짚을 수 있다. 응답에 싣지
+    # 않은 것이 사라진 것은 아니라는 사실을 함께 확인한다.
     found = client.post("/collections/status", json={"file_refs": ["f-0", "f-1", "f-2"]})
     assert found.status_code == 200, found.text
     assert sorted(report["file_ref"] for report in found.json()["reports"]) == [
@@ -203,7 +203,7 @@ async def test_too_many_items_is_rejected(
     assert str(_MAX_ITEMS) in body["detail"]
     assert str(_MAX_ITEMS + 1) in body["detail"]
 
-    # **조용히 자르지 않는다** — 상한만큼만 받아 두고 나머지를 버리면 부르는
+    # **조용히 자르지 않는다.** 상한만큼만 받아 두고 나머지를 버리면 호출하는
     # 쪽은 여섯 개를 보내고 다섯 개가 처리된 것을 모른다.
     assert await _count_rows(pool, "collections") == 0
     assert await _count_rows(pool, "collection_items") == 0
@@ -219,7 +219,7 @@ async def test_an_empty_item_list_is_rejected(
     )
 
     assert response.status_code == 400, response.text
-    # 422(invalid_request)로 새면 「본문 모양이 틀렸다」로 읽힌다. 모양은 맞고
+    # 422(invalid_request)로 나가면 본문 형식이 틀린 것으로 읽힌다. 형식은 맞고
     # 값이 비어 있는 것이다.
     assert response.json()["code"] == "invalid_collect_request"
     assert await _count_rows(pool, "collections") == 0
@@ -267,7 +267,7 @@ async def test_an_output_uri_that_is_not_s3_is_rejected(
         # 부르는 쪽은 본문을 처음부터 훑어야 한다.
         assert "f-1" in body["detail"]
 
-    # 멀쩡한 첫 항목까지 통째로 거절한다 — 부분 접수는 「몇 개가 들어갔나」를
+    # 멀쩡한 첫 항목까지 통째로 거절한다. 부분 접수는 몇 개가 들어갔는지를
     # 부르는 쪽이 다시 물어야 알게 만든다.
     assert await _count_rows(pool, "collection_items") == 0
 
@@ -287,7 +287,7 @@ async def test_resubmitting_the_same_request_reports_duplicates(
     # 세 개 그대로다. duplicate_count 만 맞고 행이 여섯이면 그 응답은 거짓이다.
     assert await _count_rows(pool, "collection_items") == 3
 
-    # 섞여 와도 «새 것만» 들어간다.
+    # 섞여 와도 새 항목만 들어간다.
     mixed = _accept(
         client,
         connection_ref,
@@ -312,8 +312,8 @@ async def test_appending_to_a_collection_rejects_a_changed_request(
     collection_id = first["collection_id"]
     assert first["accepted_count"] == 2
 
-    # **존재하는 «다른» 커넥션이어야 한다.** 없는 값이면 앞의 unknown_connection_ref
-    # 에서 걸려, 이 가드가 없어도 400 이 나온다 — 그러면 아무것도 검증하지 않는다.
+    # **존재하는 다른 커넥션이어야 한다.** 없는 값이면 앞의 unknown_connection_ref
+    # 에서 걸려서, 이 가드가 없어도 400 이 나온다. 그러면 아무것도 검증하지 않는 것이다.
     other_ref = _register(client, ftp_server, name="다른 원천")
     assert other_ref != connection_ref
 
@@ -332,7 +332,7 @@ async def test_appending_to_a_collection_rejects_a_changed_request(
         ("job_connection_ref", other_ref),
         ("source_path", "/other"),
         ("callback_url", "http://elsewhere.invalid/cb"),
-        # 안 보낸 것도 «다른 값»이다. null 로 덮어써 콜백을 잃는 일이 없어야 한다.
+        # 보내지 않은 것도 다른 값이다. null 로 덮어써서 콜백을 잃는 일이 없어야 한다.
         ("callback_url", None),
     ):
         response = client.post("/collections", json=_body(**{field: value}))
@@ -346,7 +346,7 @@ async def test_appending_to_a_collection_rejects_a_changed_request(
     # 하나도 안 들어갔다.
     assert await _count_rows(pool, "collection_items") == 2
 
-    # 저장된 값 그대로면 통과한다 — 위 400 이 「이어 붙이기가 아예 안 된다」가
+    # 저장된 값 그대로면 통과한다. 위 400 이 이어 붙이기가 아예 안 된다는 뜻이
     # 아니라는 짝이다.
     ok = client.post("/collections", json=_body())
     assert ok.status_code == 201, ok.text
@@ -374,8 +374,8 @@ async def test_appending_to_a_collection_rejects_a_changed_request(
 async def test_an_unknown_collection_id_is_a_404(client: TestClient, connection_ref: str):
     """없는 요청 번호는 404 입니다.
 
-    본문 값이 규격을 벗어난 것(400)과 다른 사건입니다 — 값은 멀쩡하고 그 요청이
-    없습니다. 부르는 쪽이 「다시 보내면 되는가」를 그것으로 가릅니다.
+    본문 값이 규격을 벗어난 것(400)과는 다른 사건입니다. 값은 멀쩡하고 그 요청이
+    없는 것입니다. 호출하는 쪽은 다시 보내면 되는지를 그것으로 판단합니다.
     """
     missing = 999999999
     calls = [
@@ -424,7 +424,7 @@ async def test_status_can_be_asked_by_file_ref_or_ticket_id(
 
     report = _keyed(by_ref)[tickets[0]]
     # 원천에 아직 못 닿은 항목은 queued 다. 그것을 그대로 말하는 것이 이 응답의
-    # 일이다 — 진행 중인 것을 끝난 것처럼 보이게 하면 부르는 쪽이 다음 단계로 간다.
+    # 일이다. 진행 중인 것을 끝난 것처럼 보이게 하면 호출하는 쪽이 다음 단계로 넘어간다.
     assert report["state"] == "queued"
     # 모르는 값을 채우지 않는다. 0 으로 채우면 0 바이트 파일과 구분되지 않는다.
     assert report["size_bytes"] is None
@@ -449,7 +449,7 @@ async def test_asking_for_too_many_tickets_is_rejected(client: TestClient, conne
         assert body["code"] == "invalid_collect_request"
         assert str(_MAX_TICKETS) in body["detail"]
 
-    # 상한 안쪽은 통과한다 — 위 400 이 「조회가 아예 안 된다」가 아니라는 짝이다.
+    # 상한 안쪽은 통과한다. 위 400 이 조회가 아예 안 된다는 뜻이 아니라는 것을 함께 확인한다.
     ok = client.post(
         "/collections/status",
         json={"file_refs": [f"f-{index}" for index in range(_MAX_TICKETS)]},
@@ -475,7 +475,7 @@ async def test_cancelling_marks_queued_items(
             "WHERE collection_id = $1) RETURNING file_ref",
             collection_id,
         )
-    assert moving == "f-0", "전제가 깨졌다 — 진행 중인 항목을 못 만들었다"
+    assert moving == "f-0", "전제가 깨졌다. 진행 중인 항목을 만들지 못했다"
 
     response = client.post(f"/collections/{collection_id}/cancel")
 
@@ -517,7 +517,7 @@ async def test_collection_api_is_503_without_storage(client_without_storage: Tes
     ]
 
     assert [response.status_code for response in calls] == [503] * 5
-    # 상태 코드만 보면 「뒤가 죽었다」와 구분되지 않는다. code 가 무엇을
+    # 상태 코드만 보면 뒤쪽 컴포넌트가 죽은 경우와 구분되지 않는다. code 가 무엇을
     # 고쳐야 하는지 말한다.
     assert {response.json()["code"] for response in calls} == {"storage_not_configured"}
     assert all("CONNECTOR_S3_ENDPOINT" in response.json()["detail"] for response in calls)
@@ -544,17 +544,17 @@ async def test_connections_still_work_without_storage(
 async def test_the_lifespan_runs_the_collect_runner(postgres_dsn: str, pool: asyncpg.Pool):
     """**러너는 lifespan 이 띄운다.** 안 띄우면 접수만 되고 아무도 안 옮긴다.
 
-    이 검사가 없으면 배선을 지워도 나머지 API 검사는 전부 초록이다 — 접수도
+    이 검사가 없으면 배선을 지워도 나머지 API 검사는 전부 통과한다. 접수도
     조회도 취소도 러너 없이 되기 때문이다. 항목은 queued 인 채로 영원히 남고,
     그 사실을 아무도 모른다.
 
-    `idle_runner` 를 «안» 쓴다. 여기서 보려는 것이 바로 그 루프다.
+    `idle_runner` 를 쓰지 않는다. 여기서 확인하려는 것이 바로 그 루프다.
     """
     app = create_app(_settings(postgres_dsn))
     with TestClient(app) as started:
         runner = started.app.state.collect_runner
         assert isinstance(runner, CollectRunner)
-        # 전송 루프와 보고 루프 «둘 다» 떠 있다. 하나만 띄우면 옮기기는 하는데
+        # 전송 루프와 보고 루프가 둘 다 떠 있다. 하나만 띄우면 옮기기는 하는데
         # 콜백이 영원히 안 가거나, 그 반대가 된다.
         assert runner._loop_task is not None and not runner._loop_task.done()
         assert runner._report_task is not None and not runner._report_task.done()
@@ -569,7 +569,7 @@ async def test_the_collect_runner_stays_down_without_storage(postgres_dsn: str, 
 
     옮길 곳이 없는데 항목을 집으면 전부 storage_failed 가 되고, 그것은 아직이
     아니라 실패로 적혀 되돌릴 수 없습니다. 접수도 같은 판단으로 막혀 있으니
-    큐가 늘지도 않습니다 — 기다리는 편이 옳습니다.
+    큐가 늘지도 않습니다. 기다리는 편이 옳습니다.
 
     이 검사가 없으면 그 판단이 코드에만 있고 아무도 지키지 않는다.
     """
@@ -577,7 +577,7 @@ async def test_the_collect_runner_stays_down_without_storage(postgres_dsn: str, 
     app = create_app(settings)
     with TestClient(app) as started:
         runner = started.app.state.collect_runner
-        # 러너 «객체»는 있다. 도는 것만 안 한다 — 설정이 채워지면 그때 뜬다.
+        # 러너 객체는 있고 실행만 하지 않는다. 설정이 채워지면 그때 기동한다.
         assert isinstance(runner, CollectRunner)
         assert runner._loop_task is None
         assert runner._report_task is None

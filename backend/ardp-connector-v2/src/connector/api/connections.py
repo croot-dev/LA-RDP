@@ -1,4 +1,4 @@
-"""커넥션 API. HTTP 를 서비스 호출로 옮기는 일만 한다 — 규칙은 여기 없다."""
+"""커넥션 API. HTTP 요청을 서비스 호출로 옮기는 일만 하고, 규칙은 여기 두지 않는다."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ router = APIRouter(prefix="/connections", tags=["connections"])
 async def create_connection(
     payload: ConnectionCreate,
     response: Response,
-    service: ConnectionService = Depends(get_connection_service),  # noqa: B008 — FastAPI 의 정석 관용구다
+    service: ConnectionService = Depends(get_connection_service),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
 ) -> ConnectionOut:
     """새 커넥션을 등록합니다.
 
@@ -62,8 +62,8 @@ async def list_connections(
     status_filter: str = Query(default="", alias="status"),
     page: int = Query(default=1, ge=1),
     size: int | None = Query(default=None, ge=1),
-    service: ConnectionService = Depends(get_connection_service),  # noqa: B008 — FastAPI 의 정석 관용구다
-    settings: Settings = Depends(get_settings_dep),  # noqa: B008 — FastAPI 의 정석 관용구다
+    service: ConnectionService = Depends(get_connection_service),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
+    settings: Settings = Depends(get_settings_dep),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
 ) -> ConnectionPage:
     """등록된 커넥션 목록을 페이지 단위로 조회합니다. 최신 등록 순으로 정렬됩니다.
 
@@ -73,7 +73,8 @@ async def list_connections(
     """
     resolved_size = size or settings.page_size_default
     if resolved_size > settings.page_size_max:
-        # RFC 9457 로 나가야 한다 — 이 경로만 다른 모양이면 화면이 분기를 두 벌 갖는다.
+        # RFC 9457 형식으로 반환해야 한다. 이 경로만 응답 모양이 다르면
+        # 화면이 오류 처리 분기를 두 벌 갖게 된다.
         raise InvalidQuery(f"size 는 최대 {settings.page_size_max} 다: {resolved_size}")
 
     found = await service.list_page(
@@ -92,12 +93,12 @@ async def list_connections(
     )
 
 
-# 리터럴이 파라미터보다 «먼저»다 — 나중에 POST /connections/{connection_id} 가
+# 리터럴 경로를 파라미터 경로보다 먼저 선언한다. 나중에 POST /connections/{connection_id} 가
 # 생겨도 test 가 id 로 먹히지 않는다.
 @router.post("/test", response_model=ProbeOut, summary="커넥션 설정 테스트")
 async def test_connection_config(
     payload: ProbeRequest,
-    service: ConnectionService = Depends(get_connection_service),  # noqa: B008 — FastAPI 의 정석 관용구다
+    service: ConnectionService = Depends(get_connection_service),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
 ) -> ProbeOut:
     """아직 저장하지 않은 접속 정보로 연결을 시도하고 결과를 반환합니다.
 
@@ -129,7 +130,7 @@ async def test_connection_config(
 async def test_saved_connection(
     connection_id: int,
     payload: SavedProbeRequest | None = None,
-    service: ConnectionService = Depends(get_connection_service),  # noqa: B008 — FastAPI 의 정석 관용구다
+    service: ConnectionService = Depends(get_connection_service),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
 ) -> ProbeOut:
     """저장된 커넥션의 접속 정보로 실제 연결을 시도하고 결과를 반환합니다.
 
@@ -158,7 +159,7 @@ async def test_saved_connection(
 @router.get("/{connection_id}", response_model=ConnectionOut, summary="커넥션 단건 조회")
 async def get_connection(
     connection_id: int,
-    service: ConnectionService = Depends(get_connection_service),  # noqa: B008 — FastAPI 의 정석 관용구다
+    service: ConnectionService = Depends(get_connection_service),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
 ) -> ConnectionOut:
     """커넥션 하나의 상세 정보를 조회합니다.
 
@@ -172,7 +173,7 @@ async def get_connection(
 async def update_connection(
     connection_id: int,
     payload: ConnectionUpdate,
-    service: ConnectionService = Depends(get_connection_service),  # noqa: B008 — FastAPI 의 정석 관용구다
+    service: ConnectionService = Depends(get_connection_service),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
 ) -> ConnectionOut:
     """커넥션의 설정을 수정합니다.
 
@@ -189,7 +190,7 @@ async def update_connection(
         config=payload.config,
         secret=payload.secret,
         description=payload.description,
-        # 「안 보냄」과 「null 로 보냄」은 다른 사건이다.
+        # 값을 보내지 않은 것과 null 로 보낸 것은 다른 사건이다.
         secret_given="secret" in payload.model_fields_set,
     )
     return ConnectionOut.of(connection, service.info_of(connection))
@@ -198,7 +199,7 @@ async def update_connection(
 @router.delete("/{connection_id}", status_code=status.HTTP_204_NO_CONTENT, summary="커넥션 삭제")
 async def delete_connection(
     connection_id: int,
-    service: ConnectionService = Depends(get_connection_service),  # noqa: B008 — FastAPI 의 정석 관용구다
+    service: ConnectionService = Depends(get_connection_service),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
 ) -> None:
     """커넥션을 삭제합니다.
 

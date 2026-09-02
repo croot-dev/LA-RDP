@@ -1,4 +1,4 @@
-"""SQL 은 여기 «상수»로 모은다 — 흩어지면 어떤 쿼리가 도는지 코드를 다 읽어야 안다.
+"""SQL 은 여기에 상수로 모은다. 흩어지면 어떤 쿼리가 실행되는지 알기 위해 코드를 전부 읽어야 한다.
 
 값은 언제나 $1 파라미터다. 문자열 조립으로 SQL 을 만들지 않는다.
 """
@@ -24,20 +24,20 @@ RETURNING *
 
 _GET = "SELECT * FROM ardp.connections WHERE connection_id = $1"
 
-_GET_SECRET = "SELECT secret FROM ardp.connections WHERE connection_id = $1"  # noqa: S105 — SQL 문자열이다. 자격증명 값이 아니다
+_GET_SECRET = "SELECT secret FROM ardp.connections WHERE connection_id = $1"  # noqa: S105 (SQL 문자열이다. 자격증명 값이 아니다)
 
-#: 동적 조건은 «있는 것만» 덧붙인다. WHERE ($1 = '' OR ...) 로 뭉치면 인덱스를 못 탄다.
+#: 값이 지정된 조건만 골라서 덧붙인다. WHERE ($1 = '' OR ...) 로 묶으면 인덱스를 타지 못한다.
 _LIST_BASE = "SELECT * FROM ardp.connections"
 _COUNT_BASE = "SELECT count(*) AS total FROM ardp.connections"
 
-#: keep_secret 이 true 면 secret 을 «건드리지 않는다».
-#: COALESCE 를 쓰지 않는 이유 — 비밀번호를 «지우는» 것과 «안 보낸» 것을 구분해야 한다.
+#: keep_secret 이 true 면 secret 을 건드리지 않는다.
+#: COALESCE 를 쓰지 않는 이유는 비밀번호를 지우는 것과 보내지 않은 것을 구분해야 하기 때문이다.
 _UPDATE_KEEPING_SECRET = """
 UPDATE ardp.connections
 SET name = $2, config = $3::jsonb, description = $4, updated_at = now()
 WHERE connection_id = $1
 RETURNING *
-"""  # noqa: S105 — SQL 문자열이다. 자격증명 값이 아니다
+"""  # noqa: S105 (SQL 문자열이다. 자격증명 값이 아니다)
 
 _UPDATE_WITH_SECRET = """
 UPDATE ardp.connections
@@ -45,11 +45,11 @@ SET name = $2, config = $3::jsonb, description = $4,
     secret = $5, updated_at = now()
 WHERE connection_id = $1
 RETURNING *
-"""  # noqa: S105 — SQL 문자열이다. 자격증명 값이 아니다
+"""  # noqa: S105 (SQL 문자열이다. 자격증명 값이 아니다)
 
 _DELETE = "DELETE FROM ardp.connections WHERE connection_id = $1"
 
-#: FK 가 없으므로 CASCADE 가 없다 — 자식부터, 한 트랜잭션으로 지운다.
+#: FK 가 없으므로 CASCADE 도 없다. 자식 행부터 한 트랜잭션으로 지운다.
 _DELETE_ITEMS_OF_CONNECTION = """
 DELETE FROM ardp.scan_items
  WHERE scan_id IN (SELECT scan_id FROM ardp.scans WHERE connection_id = $1)
@@ -66,7 +66,7 @@ RETURNING *
 
 
 def _filters(q: str, connection_type: str, status: str) -> tuple[list[str], list[Any]]:
-    """(조건 조각, 파라미터). 값은 언제나 $n 이다 — 문자열 조립을 하지 않는다."""
+    """조건 조각과 파라미터를 함께 반환한다. 값은 언제나 $n 으로 넘기고 문자열로 조립하지 않는다."""
     clauses: list[str] = []
     params: list[Any] = []
 
@@ -85,7 +85,10 @@ def _filters(q: str, connection_type: str, status: str) -> tuple[list[str], list
 
 
 def _connection_of(row: asyncpg.Record) -> Connection:
-    """행 -> 도메인. ORM 이 해주던 일을 손으로 쓴다 — 컬럼을 더하면 여기도 고친다."""
+    """행을 도메인 객체로 바꾼다.
+
+    ORM 이 해주던 일을 직접 쓰므로, 컬럼을 더하면 여기도 고쳐야 한다.
+    """
     return Connection(
         connection_id=row["connection_id"],
         name=row["name"],
@@ -162,18 +165,20 @@ class ConnectionRepository:
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
 
         rows_sql = (
-            # `connection_id` 를 덧붙여 «전순서»로 만든다. created_at 만으로는 동률일 때
+            # `connection_id` 를 덧붙여 전순서로 만든다. created_at 만으로는 값이 같을 때
             # 페이지 경계에서 같은 행이 두 번 나오거나 하나가 사라진다.
             f"{_LIST_BASE}{where} ORDER BY created_at DESC, connection_id DESC "
             f"OFFSET ${len(params) + 1} LIMIT ${len(params) + 2}"
         )
         async with self._pool.acquire() as conn:
-            # **`total` 과 행이 «같은 순간»을 봐야 한다.** 그냥 이어서 쏘면 문장마다
-            # 스냅샷이 새로 떠서, 사이에 다른 요청이 행을 넣으면 「총 4건」이라면서
-            # 목록은 3건인 응답이 나간다. 페이지 경계에서는 2페이지가 통째로 비기도 한다.
+            # **`total` 과 행 목록이 같은 시점을 조회해야 한다.** 두 문장을 그냥
+            # 이어서 실행하면 문장마다 스냅샷이 새로 잡혀서, 그 사이에 다른 요청이
+            # 행을 넣으면 총 4건이라고 하면서 목록은 3건인 응답이 나간다. 페이지
+            # 경계에서는 2페이지가 통째로 비기도 한다.
             #
-            # **`read_committed` 로는 안 고쳐진다** — 그 격리 수준은 문장마다 스냅샷을
-            # 새로 뜬다. `repeatable_read` 여야 트랜잭션 전체가 한 순간을 본다.
+            # **`read_committed` 로는 해결되지 않는다.** 그 격리 수준은 문장마다
+            # 스냅샷을 새로 잡기 때문이다. `repeatable_read` 여야 트랜잭션 전체가
+            # 같은 시점을 조회한다.
             async with conn.transaction(isolation="repeatable_read"):
                 total = await conn.fetchval(f"{_COUNT_BASE}{where}", *params)
                 rows = await conn.fetch(rows_sql, *params, (page - 1) * size, size)
@@ -205,11 +210,11 @@ class ConnectionRepository:
 
     async def delete(self, connection_id: int) -> bool:
         """**진짜로 지운다.** soft delete 면 이름 유니크를 계속 잡고 있어서
-        「지웠는데 같은 이름으로 다시 못 만든다」가 된다.
+        지웠는데 같은 이름으로 다시 만들 수 없는 상태가 된다.
 
         **자식부터, 한 트랜잭션으로.** FK 가 없으므로 DB 가 대신 해 주지 않는다.
-        나눠서 지우면 사이에서 죽었을 때 주인 없는 스캔·항목이 남는다 —
-        화면에는 안 보이고 DB 에는 영원히 있는 행이다.
+        나눠서 지우면 그 사이에서 중단됐을 때 주인 없는 스캔과 항목이 남는다.
+        화면에는 보이지 않으면서 DB 에는 계속 남아 있는 행이 된다.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(_DELETE_ITEMS_OF_CONNECTION, connection_id)
@@ -220,7 +225,7 @@ class ConnectionRepository:
     async def record_probe(
         self, connection_id: int, *, status: str, latency_ms: int, error: str | None
     ) -> Connection | None:
-        """status 를 쓰는 경로는 **여기 하나뿐이다** — 그래서 두 진실이 안 생긴다."""
+        """status 를 기록하는 경로는 **여기 하나뿐이다.** 그래서 값이 두 갈래로 갈리지 않는다."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(_RECORD_PROBE, connection_id, status, latency_ms, error)
         return _connection_of(row) if row else None

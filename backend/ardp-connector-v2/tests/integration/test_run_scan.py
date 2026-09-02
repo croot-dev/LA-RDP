@@ -81,13 +81,13 @@ async def test_a_scan_finishes_and_counts_what_it_saw(
 async def test_a_broken_source_fails_and_says_why(
     client: AsyncClient, app: FastAPI, tree: FtpFixture
 ):
-    """**failed 는 「원천이 문제」다** — 접속 정보를 고쳐야 한다 (spec 7장)."""
+    """**failed 는 원천에 문제가 있다는 뜻이며** 접속 정보를 고쳐야 한다 (spec 7장)."""
     connection_id = await make_connection(
         client,
         tree,
         name="백업 NAS",
         config={"host": tree.host, "port": 1, "base_path": "/", "username": "u"},
-        secret="x",  # noqa: S106 — 실패를 일으키려고 «일부러» 넣는 값이다
+        secret="x",  # noqa: S106 (실패를 일으키려고 일부러 넣는 값이다)
     )
 
     scan = await run_scan(client, app, connection_id)
@@ -99,7 +99,7 @@ async def test_a_broken_source_fails_and_says_why(
 async def test_progress_is_added_not_overwritten(
     client: AsyncClient, app: FastAPI, tree: FtpFixture
 ):
-    """배치마다 «더한다». 덮어쓰면 동시에 도는 배치의 결과를 지운다."""
+    """배치마다 값을 더한다. 덮어쓰면 동시에 실행 중인 배치의 결과가 사라진다."""
     connection_id = await make_connection(client, tree)
 
     first = await run_scan(client, app, connection_id)
@@ -111,7 +111,7 @@ async def test_progress_is_added_not_overwritten(
 async def test_the_item_cap_stops_the_scan_loudly(
     settings: Settings, pool: asyncpg.Pool, tree: FtpFixture
 ):
-    """**조용히 잘라서 「2개」라고 말하면 그것은 거짓말이다** (spec 5장)."""
+    """**조용히 잘라내고 2개라고 응답하면 그것은 거짓 정보다** (spec 5장)."""
     tight_app = create_app(settings.model_copy(update={"scan_max_items": 1}))
     tight_app.state.pool = pool
 
@@ -130,8 +130,8 @@ async def test_the_item_cap_stops_the_scan_loudly(
 async def test_a_scan_deleted_mid_run_stops_touching_the_source(
     settings: Settings, pool: asyncpg.Pool, ftp_server: FtpFixture, monkeypatch
 ):
-    """**행이 지워진 것도 「멈춰라」다.** 쓸 곳이 없는데 고객의 원천을
-    계속 두드릴 이유가 없다 — 지워진 것과 취소된 것은 여기서 같은 뜻이다.
+    """**행이 지워진 것도 멈추라는 뜻이다.** 결과를 기록할 곳이 없는데 고객의
+    원천에 계속 요청할 이유가 없다. 지워진 것과 취소된 것은 여기서 같은 뜻이다.
     """
     for i in range(4):
         (ftp_server.root / f"file_{i}.csv").write_bytes(b"a")
@@ -161,7 +161,7 @@ async def test_a_scan_deleted_mid_run_stops_touching_the_source(
             await client.post("/scans", json={"connection_id": connection_id})
             await tight_app.state.runner.wait_idle()
 
-    assert calls == 1, "행이 지워진 뒤에도 다음 배치를 넣으려 했다 — 원천을 계속 두드린 것이다"
+    assert calls == 1, "행이 지워진 뒤에도 다음 배치를 넣으려 했다. 원천에 계속 요청한 것이다"
 
 
 async def test_hitting_the_ceiling_still_keeps_what_was_already_seen(
@@ -169,8 +169,8 @@ async def test_hitting_the_ceiling_still_keeps_what_was_already_seen(
 ):
     """**본 것은 버리지 않는다.**
 
-    상한에 걸리면 스캔은 FAILED 로 끝난다. 그것과 「이미 버퍼에 담긴 것을
-    적는가」는 다른 문제다. 그냥 raise 하면 최대 batch_size - 1 개가 흔적 없이 사라진다.
+    상한에 걸리면 스캔은 FAILED 로 끝난다. 그것과 이미 버퍼에 담긴 것을 기록하는지는
+    다른 문제다. 그냥 raise 하면 최대 batch_size - 1 개가 흔적 없이 사라진다.
     """
     for i in range(5):
         (ftp_server.root / f"file_{i}.csv").write_bytes(b"a")

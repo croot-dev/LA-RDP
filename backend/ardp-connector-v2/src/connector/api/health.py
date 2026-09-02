@@ -32,7 +32,7 @@ async def ready(request: Request) -> dict[str, str]:
     """
     try:
         await ping(request.app.state.pool)
-    except Exception as exc:  # noqa: BLE001 — 무엇이든 「아직 못 받는다」로 답한다
+    except Exception as exc:  # noqa: BLE001 (어떤 예외든 아직 받을 수 없다고 답한다)
         raise HTTPException(
             status_code=503, detail=f"저장소에 닿지 못한다: {type(exc).__name__}"
         ) from exc
