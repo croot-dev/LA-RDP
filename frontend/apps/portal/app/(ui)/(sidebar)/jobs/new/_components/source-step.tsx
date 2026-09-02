@@ -1,262 +1,340 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Plus } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 
-import { StatusBadge } from "@/components/ardp/status-badge";
+import { useToast } from "@/components/ardp/toast-provider";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useFormSubmit } from "@/hooks/use-form-submit";
 import type { ConnectionRow } from "@/lib/api/connections";
+import type { Scan, ScanItem } from "@/lib/api/scans";
 import {
-  applySpec,
-  cancelScan,
-  createSpec,
-  getScan,
-  listFiles,
-  setSelected,
-  startScan,
-} from "@/lib/api/jobs";
-import type { Scan, Spec, SpecFile } from "@/lib/api/jobs.schema";
-import { formatBytes } from "@/lib/format";
+  scanItemsQueryOptions,
+  scansQueryOptions,
+  useCancelScan,
+  useRerunScan,
+  useStartScan,
+  useUpdateSelection,
+} from "@/lib/queries/scans";
 
-import { ConnectionPanel } from "./connection-panel";
-import { FileTable, PAGE_SIZE } from "./file-table";
+import { FileSelectTable, PAGE_SIZE } from "./file-select-table";
+import type { JobSourceSelection } from "./job-create-payload";
+import {
+  canProceed,
+  isDuplicateSource,
+  isScanning,
+  sourceState,
+  type JobSource,
+} from "./job-source";
+import { SourceAddDialog } from "./source-add-dialog";
+import { SourceTable } from "./source-table";
 
-//: 스캔 상태를 얼마나 자주 묻는가. 화면의 «파일을 스캔하고 있습니다»가 이 간격으로 갱신된다.
-const POLL_MS = 1000;
+/** 검색어 입력 정지 후 질의 전송까지의 대기 시간. */
+const TYPING_PAUSE_MS = 500;
 
-/**
- * Job 생성 ① Source 설정 — 연결 → 스캔 → 선택 → 확정.
- *
- * ── 스캔을 «접수하고 묻는» 이유 ───────────────────────────────────
- * 원천이 크면 훑기가 오래 걸린다. 한 요청으로 기다리면 프록시 타임아웃에 끊기고,
- * 화면은 실패로 읽는다 — 실제로는 돌고 있는데. 그래서 202 를 받고 상태를 폴링한다.
- * 취소도 그 사이에 들어간다.
- *
- * ── 확정을 «되돌릴 수 없는 것»으로 다루는 이유 ────────────────────
- * 확정한 목록이 수집 대상이 되고, 그 뒤로는 파이프라인이 그것을 읽는다.
- * 확정 전에는 무엇을 고르든 되돌릴 수 있어야 하고, 확정 뒤에는 화면이
- * 「이제 이 목록이다」라고 분명히 말해야 한다.
- */
-export function SourceStep() {
-  const [connection, setConnection] = useState<ConnectionRow | null>(null);
+/** Job 생성 1단계. Source 추가·스캔·항목 선택. */
+export function SourceStep({ onNext }: { onNext?: (selection: JobSourceSelection) => void }) {
+  const router = useRouter();
+  const { toast } = useToast();
   const [jobName, setJobName] = useState("");
-  const [includeArchives, setIncludeArchives] = useState(false);
-
-  const [spec, setSpec] = useState<Spec | null>(null);
-  const [scan, setScan] = useState<Scan | null>(null);
-  const [files, setFiles] = useState<SpecFile[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(0);
+  const [sources, setSources] = useState<JobSource[]>([]);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [page, setPage] = useState(1);
+  /** 입력창 표시값. 매 입력마다 갱신. */
   const [query, setQuery] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 질의 전송값. 입력 정지 후 반영. */
+  const [settled, setSettled] = useState("");
+  const nextKey = useRef(0);
 
-  const refresh = useCallback(async (specId: string, at: number, needle: string) => {
-    setBusy(true);
-    try {
-      const found = await listFiles({
-        spec_id: specId,
-        query: needle,
-        offset: at * PAGE_SIZE,
-        limit: PAGE_SIZE,
+  const scanIds = sources.flatMap((source) => source.scanId ?? []);
+  const { data: scans } = useQuery(scansQueryOptions(scanIds));
+
+  const scanOf = (source: JobSource): Scan | undefined =>
+    scans?.find((scan) => scan.scan_id === source.scanId);
+
+  const active = sources.find((source) => source.key === activeKey) ?? null;
+  const activeScan = active ? scanOf(active) : undefined;
+  const activeState = sourceState(activeScan);
+  const scanning = activeState === "scanning";
+  // 진행 중 조회의 빈 결과가 캐시되지 않게 하고, done 전환 시 쿼리를 처음 활성화한다.
+  const itemScanId = activeState === "done" ? active?.scanId : undefined;
+
+  const itemsQuery = useQuery(
+    scanItemsQueryOptions(itemScanId, { q: settled, page, size: PAGE_SIZE }),
+  );
+  const items = itemsQuery.data?.items ?? [];
+  const total = itemsQuery.data?.total ?? 0;
+  const selectedCount = itemsQuery.data?.selected_count ?? 0;
+
+  const startScan = useStartScan();
+  const cancelScan = useCancelScan();
+  const rerunScan = useRerunScan();
+  const updateSelection = useUpdateSelection(active?.scanId);
+
+  const states = sources.map((source) => sourceState(scanOf(source)));
+
+  const { submitting: busy, handleSubmit } = useFormSubmit(
+    async () => {
+      if (!canProceed(states, jobName, selectedCount)) return;
+      if (onNext) {
+        onNext({
+          jobName: jobName.trim(),
+          scanIds: sources.flatMap((source) =>
+            source.scanId !== undefined && sourceState(scanOf(source)) === "done"
+              ? [source.scanId]
+              : [],
+          ),
+        });
+        return;
+      }
+      // Job 등록 API 미구현. 스캔과 선택은 서버에 보관된 상태.
+      toast({
+        type: "info",
+        title: "다음 단계는 준비 중입니다.",
+        description: `'${jobName}' 의 선택 ${selectedCount}건은 저장되어 있습니다.`,
       });
-      setFiles(found.files);
-      setTotal(found.total);
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+    },
+    {
+      onError: (detail) =>
+        toast({ type: "error", title: "Job 생성에 실패했습니다.", description: detail }),
+    },
+  );
 
-  // 스캔이 끝나면 목록을 한 번 당긴다. 끝나기 전에 당기면 «비어 있는 것»을 보여주고,
-  // 고객은 그것을 「원천에 파일이 없다」로 읽는다.
+  // 입력마다 호출 시 요청 누적.
   useEffect(() => {
-    if (!spec || !scan || scan.state !== "running") return;
-    timer.current = setTimeout(() => {
-      void getScan(scan.id).then((next) => {
-        setScan(next);
-        if (next.state === "done") void refresh(spec.id, 0, "");
+    const timer = setTimeout(() => setSettled(query), TYPING_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  // 스캔 중 페이지 이탈 시 결과 유실.
+  useEffect(() => {
+    if (!isScanning(states) && !busy) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [states, busy]);
+
+  /** 표시 중인 Source 와 조회 조건 초기화. */
+  function focus(key: string | null) {
+    setActiveKey(key);
+    setPage(1);
+    setQuery("");
+    setSettled("");
+  }
+
+  async function addSource(connection: ConnectionRow, path: string) {
+    const key = `source-${++nextKey.current}`;
+    setSources((current) => [...current, { key, connection, path }]);
+    focus(key);
+
+    try {
+      const scan = await startScan.mutateAsync({
+        connection_id: connection.connection_id,
+        source_path: path || null,
       });
-    }, POLL_MS);
-    return () => {
-      if (timer.current) clearTimeout(timer.current);
-    };
-  }, [scan, spec, refresh]);
-
-  async function runScan() {
-    if (!connection) return;
-    setError("");
-    try {
-      const created =
-        spec ??
-        (await createSpec({
-          name: jobName || "이름 없는 Job",
-          connection_id: connection.connection_id,
-          include_archives: includeArchives,
-        }));
-      setSpec(created);
-      setScan(await startScan(created.id));
-      setFiles([]);
-      setTotal(0);
-      setPage(0);
-      setQuery("");
+      setSources((current) =>
+        current.map((source) =>
+          source.key === key ? { ...source, scanId: scan.scan_id } : source,
+        ),
+      );
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      toast({ type: "error", title: "Scan 을 시작하지 못했습니다.", description: message(cause) });
+      setSources((current) => current.filter((found) => found.key !== key));
+      setActiveKey((current) => (current === key ? null : current));
     }
   }
 
-  async function toggle(file: SpecFile, selected: boolean) {
-    if (!spec) return;
-    setFiles((current) => current.map((row) => (row.id === file.id ? { ...row, selected } : row)));
-    await setSelected(spec.id, [file.id], selected);
-  }
+  /**
+   * 스캔 취소. 이미 종료된 스캔은 결과를 즉시 조회.
+   *
+   * @remarks
+   * 스캔이 짧으면 버튼을 누른 시점에 이미 완료. 취소 성공 여부와 무관하게 상태와
+   * 항목을 무효화하므로 다음 렌더에 결과 반영.
+   */
+  async function stopScan(key: string) {
+    const scanId = sources.find((found) => found.key === key)?.scanId;
+    if (scanId === undefined) return;
 
-  async function toggleVisible(selected: boolean) {
-    if (!spec) return;
-    const ids = files.map((file) => file.id);
-    setFiles((current) => current.map((row) => ({ ...row, selected })));
-    await setSelected(spec.id, ids, selected);
-  }
-
-  async function confirm() {
-    if (!spec) return;
-    setError("");
     try {
-      setSpec(await applySpec(spec.id));
+      await cancelScan.mutateAsync(scanId);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      toast({ type: "error", title: "Scan 을 멈추지 못했습니다.", description: message(cause) });
     }
   }
 
-  const scanning = scan?.state === "running";
-  const applied = spec?.state === "applied";
+  /** 재스캔. 새 `scan_id` 를 받아 Source 에 반영. */
+  async function rescan(key: string) {
+    const scanId = sources.find((found) => found.key === key)?.scanId;
+    if (scanId === undefined) return;
+
+    try {
+      const fresh = await rerunScan.mutateAsync(scanId);
+      setSources((current) =>
+        current.map((source) =>
+          source.key === key ? { ...source, scanId: fresh.scan_id } : source,
+        ),
+      );
+    } catch (cause) {
+      toast({
+        type: "error",
+        title: "Scan 을 다시 시작하지 못했습니다.",
+        description: message(cause),
+      });
+    }
+  }
+
+  function removeSource(key: string) {
+    const remaining = sources.filter((source) => source.key !== key);
+    setSources(remaining);
+    if (key !== activeKey) return;
+
+    const next = remaining.find((source) => sourceState(scanOf(source)) === "done") ?? null;
+    focus(next?.key ?? null);
+  }
+
+  /** 선택 변경. 실패 시 서버 값으로 복구. */
+  async function changeSelection(input: Parameters<typeof updateSelection.mutateAsync>[0]) {
+    if (active?.scanId === undefined) return;
+    try {
+      await updateSelection.mutateAsync(input);
+    } catch (cause) {
+      toast({ type: "error", title: "선택을 바꾸지 못했습니다.", description: message(cause) });
+    }
+  }
+
+  /** 항목 하나의 선택 변경. */
+  function toggle(item: ScanItem, selected: boolean) {
+    void changeSelection({
+      item_ids: [item.item_id],
+      is_selected: selected,
+      all: false,
+      include_archives: false,
+      // item_ids 지정 시 미사용. 계약상 필수.
+      q: "",
+    });
+  }
+
+  /** 현재 검색 조건에 해당하는 항목 전체의 선택 변경. */
+  function toggleVisible(selected: boolean) {
+    void changeSelection({
+      is_selected: selected,
+      all: true,
+      q: settled,
+      include_archives: false,
+    });
+  }
+
+  const ready = canProceed(states, jobName, selectedCount);
 
   return (
     <>
-      <Card>
-        <CardHeader>
-          <CardTitle>Job 이름</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Input
-            className="max-w-md"
-            value={jobName}
-            onChange={(event) => setJobName(event.target.value)}
-            placeholder="예: 고객 상담 데이터 분석"
-            disabled={applied}
-          />
-        </CardContent>
-      </Card>
+      <form onSubmit={handleSubmit} className="space-y-6">
+        <Card>
+          <CardContent className="divide-y p-0">
+            <div className="flex flex-col gap-2 p-6 sm:flex-row sm:items-center sm:gap-6">
+              <Label htmlFor="job-name" className="sm:w-32 sm:shrink-0">
+                <span className="text-status-error">*</span> Job 이름
+              </Label>
+              <Input
+                id="job-name"
+                value={jobName}
+                disabled={busy}
+                onChange={(event) => setJobName(event.target.value)}
+                placeholder="예: 고객 상담 데이터 분석"
+              />
+            </div>
 
-      <ConnectionPanel picked={connection?.connection_id} onPick={setConnection} />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>수집 옵션</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={includeArchives}
-              onChange={(event) => setIncludeArchives(event.target.checked)}
-              disabled={Boolean(spec)}
-            />
-            압축 파일 포함
-          </label>
-          {spec ? (
-            <p className="text-muted-foreground mt-1.5 text-xs">
-              정의가 만들어진 뒤에는 바꿀 수 없다 — 새 Job 으로 만든다.
-            </p>
-          ) : null}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>File 선택</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {!connection ? (
-            <p className="text-muted-foreground text-sm">먼저 Connection 을 고른다.</p>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center gap-3">
-                <Button type="button" onClick={() => void runScan()} disabled={scanning || applied}>
-                  {scan ? "Scan 재실행" : "Scan"}
+            <section className="space-y-4 p-6">
+              <header className="flex items-center justify-between gap-3">
+                <h2 className="text-sm font-semibold">
+                  <span className="text-status-error">*</span> Source 설정
+                </h2>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => setAdding(true)}
+                >
+                  <Plus className="size-4" />
+                  추가
                 </Button>
-                {scanning ? (
-                  <>
-                    <StatusBadge tone="running">파일을 스캔하고 있습니다</StatusBadge>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => void cancelScan(scan.id).then(setScan)}
-                    >
-                      취소
-                    </Button>
-                  </>
-                ) : null}
-                {scan?.state === "done" ? (
-                  <span className="text-muted-foreground text-sm">
-                    {scan.summary.files}개 파일 ({formatBytes(scan.summary.total_bytes)})
-                  </span>
-                ) : null}
-                {scan?.state === "failed" ? (
-                  <span role="alert" className="text-status-error text-sm">
-                    스캔 실패: {scan.error}
-                  </span>
-                ) : null}
-              </div>
+              </header>
 
-              {/* 비어 있는 것과 못 읽는 것은 다르다 — 삼키면 권한 문제가 «폴더가 비었네»로 보인다 */}
-              {scan?.summary.unreadable.length ? (
-                <p role="status" className="text-status-review text-sm">
-                  읽지 못한 항목 {scan.summary.unreadable.length}건 — {scan.summary.unreadable[0]}
-                </p>
-              ) : null}
+              <SourceTable
+                sources={sources}
+                scanOf={scanOf}
+                activeKey={activeKey}
+                onSelect={focus}
+                onRemove={removeSource}
+                onRescan={(key) => void rescan(key)}
+              />
+            </section>
 
-              {spec ? (
-                <FileTable
-                  files={files}
+            {active ? (
+              <section className="p-6">
+                <FileSelectTable
+                  items={items}
                   total={total}
+                  selectedCount={selectedCount}
+                  sourceName={active.connection.name}
                   page={page}
                   query={query}
-                  busy={busy}
-                  onQuery={(value) => {
-                    setQuery(value);
-                    setPage(0);
-                    void refresh(spec.id, 0, value);
-                  }}
-                  onPage={(value) => {
-                    setPage(value);
-                    void refresh(spec.id, value, query);
-                  }}
-                  onToggle={(file, selected) => void toggle(file, selected)}
-                  onToggleVisible={(selected) => void toggleVisible(selected)}
+                  scanning={scanning}
+                  // 입력 반영 전에도 대기 상태 표시.
+                  busy={itemsQuery.isFetching || query !== settled}
+                  onQuery={setQuery}
+                  onPage={setPage}
+                  onToggle={toggle}
+                  onToggleVisible={toggleVisible}
+                  onCancelScan={() => void stopScan(active.key)}
+                  onRescan={() => void rescan(active.key)}
                 />
-              ) : null}
-            </>
-          )}
-        </CardContent>
-      </Card>
+              </section>
+            ) : null}
+          </CardContent>
+        </Card>
 
-      {error ? (
-        <p role="alert" className="text-status-error text-sm">
-          {error}
-        </p>
-      ) : null}
-
-      <div>
-        {applied ? (
-          <StatusBadge tone="success">확정됨 — 이 목록이 수집 대상이다</StatusBadge>
-        ) : (
-          <Button type="button" onClick={() => void confirm()} disabled={!spec || scanning}>
-            선택 확정
+        <div className="flex items-center justify-end gap-3">
+          {isScanning(states) ? (
+            <p className="text-muted-foreground mr-auto text-sm">
+              스캔이 끝나야 다음 단계로 넘어갈 수 있습니다.
+            </p>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => router.push("/jobs")}
+          >
+            취소
           </Button>
-        )}
-      </div>
+          <Button type="submit" disabled={!ready || busy}>
+            다음
+          </Button>
+        </div>
+      </form>
+
+      {/* form 밖에 둔다. 안에 있으면 대화상자의 submit 이 바깥 form 까지 전파. */}
+      <SourceAddDialog
+        open={adding}
+        onOpenChange={setAdding}
+        onAdd={(connection, path) => void addSource(connection, path)}
+        duplicate={(connectionId, path) => isDuplicateSource(sources, connectionId, path)}
+      />
     </>
   );
+}
+
+/** 예외에서 토스트 표시용 문구 추출. */
+function message(cause: unknown) {
+  return cause instanceof Error ? cause.message : String(cause);
 }

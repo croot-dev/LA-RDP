@@ -7,7 +7,7 @@ import {
   type JobFilter,
   type JobPage,
   type JobState,
-} from "@/lib/api/job-list";
+} from "@/lib/api/jobs";
 
 /**
  * Job 목록의 캐시 키. **키를 아는 곳은 여기뿐이다.**

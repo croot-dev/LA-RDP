@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { toJobListQuery } from "./job-list";
+import { toJobListQuery } from "./jobs";
 
 describe("toJobListQuery", () => {
   it("sends every filter as a string", () => {

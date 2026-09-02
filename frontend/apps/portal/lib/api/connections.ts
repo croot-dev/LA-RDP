@@ -1,6 +1,6 @@
 import type { components } from "@ardp/api-client";
 
-import { apiClient } from "@/lib/api/client";
+import { apiClient, detailOf } from "@/lib/api/client";
 
 /**
  * `ardp-connector` 의 connection API.
@@ -13,6 +13,8 @@ import { apiClient } from "@/lib/api/client";
  * 경로도 타입도 손으로 쓰지 않는다 — `packages/api-client/schema.d.ts` 는 `make codegen`
  * 이 `openapi.json` 에서 만들고, 여기 있는 것은 화면이 부르는 이름을 붙인 별칭뿐이다.
  * 계약에 없는 경로를 적으면 컴파일이 깨진다.
+ *
+ * 같은 커넥터의 scan API 는 {@link ../api/scans} 에 있다.
  *
  * @packageDocumentation
  */
@@ -148,14 +150,4 @@ export async function testSavedConnection(id: number, path?: string): Promise<Pr
   );
   if (error || !data) throw new Error(`연결 테스트 실패: ${detailOf(error)}`);
   return data;
-}
-
-/** FastAPI 의 `{"detail": …}` 를 사람이 읽을 문구로. */
-function detailOf(error: unknown): string {
-  if (typeof error === "object" && error !== null && "detail" in error) {
-    const detail = (error as { detail: unknown }).detail;
-    if (typeof detail === "string") return detail;
-    return JSON.stringify(detail);
-  }
-  return String(error);
 }

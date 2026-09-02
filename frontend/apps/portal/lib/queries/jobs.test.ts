@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { JobPage } from "@/lib/api/job-list";
+import type { JobPage } from "@/lib/api/jobs";
 
 import { jobDetailsQueryOptions, jobRefreshInterval, jobsQueryOptions } from "./jobs";
 
