@@ -31,7 +31,7 @@ import {
 import { useFormSubmit } from "@/hooks/use-form-submit";
 import { listConnections, testSavedConnection, type ConnectionRow } from "@/lib/api/connections";
 
-import { defaultPathFor, joinPath, pathPrefixOf, usesSchemaPath } from "./job-source";
+import { defaultPathFor, pathPrefixOf, usesSchemaPath } from "./job-source";
 
 /** 마지막 연결 테스트 실패 여부. 현재 연결 가능 여부와 상이. */
 function lastAttemptFailed(connection: ConnectionRow) {
@@ -81,12 +81,10 @@ export function SourceAddDialog({
   /** 과거 실패 기록. 복구되었을 수 있어 선택 미차단. */
   const lastFailed = picked ? lastAttemptFailed(picked) : false;
   const isSchema = picked ? usesSchemaPath(picked.connection_type) : false;
-  /** 커넥션의 `base_path`. 존재 시 입력 앞에 고정 표시. */
+  /** 커넥션의 `base_path`. 서버가 부착하므로 표시 전용. */
   const prefix = picked ? pathPrefixOf(picked) : "";
-  /** 서버 전송값. 입력값은 접두사 하위 경로. */
-  const fullPath = joinPath(prefix, path);
 
-  const isDuplicate = picked ? duplicate(connectionId, fullPath) : false;
+  const isDuplicate = picked ? duplicate(connectionId, path) : false;
   const canAdd = Boolean(picked) && !isDuplicate;
 
   /**
@@ -99,13 +97,13 @@ export function SourceAddDialog({
     if (!picked || !canAdd) return;
 
     setProbeFailure("");
-    const probe = await testSavedConnection(picked.connection_id, fullPath || undefined);
+    const probe = await testSavedConnection(picked.connection_id, path || undefined);
     if (!probe.connected) {
       setProbeFailure(probe.detail || PROBE_MESSAGES[probe.code] || PROBE_MESSAGES.unknown);
       return;
     }
 
-    onAdd(picked, fullPath);
+    onAdd(picked, path);
     onOpenChange(false);
   });
 

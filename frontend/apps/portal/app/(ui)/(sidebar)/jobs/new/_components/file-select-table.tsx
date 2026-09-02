@@ -4,6 +4,7 @@ import { FileJson, FileSpreadsheet, FileText, Folder, LoaderCircle, Search } fro
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -99,7 +100,7 @@ export function FileSelectTable({
               <TableHead className="w-12">
                 <Checkbox
                   checked={allVisibleSelected}
-                  disabled={scanning || items.length === 0}
+                  disabled={busy || scanning || items.length === 0}
                   aria-label="검색 결과 전체 선택"
                   onCheckedChange={(checked) => onToggleVisible(checked === true)}
                 />
@@ -121,18 +122,39 @@ export function FileSelectTable({
                   <TableCell>
                     <Checkbox
                       checked={item.is_selected}
+                      disabled={busy || scanning}
                       aria-label={`${item.name} 선택`}
                       onCheckedChange={(checked) => onToggle(item, checked === true)}
                     />
                   </TableCell>
-                  <TableCell>
+                  {/* max-w-0 부재 시 셀이 내용만큼 확장되어 truncate 미적용. */}
+                  <TableCell className="max-w-0">
                     <span className="flex items-center gap-2 font-medium">
                       <Icon className="text-muted-foreground size-4 shrink-0" />
-                      {item.name}
+                      {/* 확장자는 형식 열에 별도 표시. 뒤가 잘려도 식별 가능. */}
+                      <span className="truncate" title={item.name}>
+                        {item.name}
+                      </span>
                     </span>
                   </TableCell>
-                  <TableCell className="text-muted-foreground font-mono text-xs">
-                    {item.source_path}
+                  <TableCell className="max-w-0">
+                    {/* Tooltip 미사용. 포인터를 안으로 옮기면 닫혀 드래그 선택과 복사 불가. */}
+                    <HoverCard openDelay={200} closeDelay={120}>
+                      <HoverCardTrigger asChild>
+                        {/* span 은 기본적으로 포커스 불가. 키보드로 펼치려면 tabIndex 필요. */}
+                        <span
+                          tabIndex={0}
+                          className="text-muted-foreground focus-visible:ring-ring/50 block cursor-default truncate rounded-sm font-mono text-xs focus-visible:outline-none focus-visible:ring-[3px]"
+                        >
+                          {item.source_path}
+                        </span>
+                      </HoverCardTrigger>
+                      <HoverCardContent className="w-auto max-w-[28rem] p-3">
+                        <p className="select-text break-all font-mono text-xs">
+                          {item.source_path}
+                        </p>
+                      </HoverCardContent>
+                    </HoverCard>
                   </TableCell>
                   <TableCell className="text-muted-foreground text-xs uppercase">
                     {ext || item.item_type}

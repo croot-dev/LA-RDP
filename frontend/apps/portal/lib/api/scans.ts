@@ -72,13 +72,50 @@ export async function getScan(scanId: number): Promise<Scan> {
   return data;
 }
 
-/** 진행 중인 스캔 중단. */
-export async function cancelScan(scanId: number): Promise<Scan> {
+/**
+ * 취소 요청 시점에 이미 끝나 있던 스캔.
+ *
+ * @remarks
+ * 항목이 적은 원천은 스캔이 1초 안에 종료. 사용자가 버튼을 누른 시점에 이미 완료된
+ * 경우가 흔하다. 이때 서버는 `scan_not_cancellable` 코드와 409 로 응답.
+ */
+export type ScanAlreadyFinished = { cancelled: false; scan: Scan };
+
+/** 취소가 받아들여진 결과. `scan` 은 취소 요청 직후의 상태. */
+export type ScanCancelled = { cancelled: true; scan: Scan };
+
+/** {@link cancelScan} 의 결과. `cancelled` 로 분기. */
+export type ScanCancelResult = ScanCancelled | ScanAlreadyFinished;
+
+/** 이미 끝나 취소 불가를 알리는 서버 코드. 문구가 아닌 이 값으로 분기. */
+const NOT_CANCELLABLE = "scan_not_cancellable";
+
+/** 오류 본문이 {@link NOT_CANCELLABLE} 인지 여부. */
+function isNotCancellable(error: unknown) {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: unknown }).code === NOT_CANCELLABLE
+  );
+}
+
+/**
+ * 진행 중인 스캔 중단.
+ *
+ * @param scanId - 대상 스캔
+ * @returns 취소 여부와 그 시점의 스캔 상태. 이미 끝난 스캔은 예외가 아니라
+ *   `cancelled: false` 로 반환 — 취소 실패가 아니라 취소 대상 부재
+ */
+export async function cancelScan(scanId: number): Promise<ScanCancelResult> {
   const { data, error } = await apiClient.POST("/api/v1/data-connector/scans/{scan_id}/cancel", {
     params: { path: { scan_id: scanId } },
   });
+
+  // 409 응답에는 스캔의 현재 상태가 없어 별도 조회 필요.
+  if (isNotCancellable(error)) return { cancelled: false, scan: await getScan(scanId) };
+
   if (error || !data) throw new Error(`스캔 취소 실패: ${detailOf(error)}`);
-  return data;
+  return { cancelled: true, scan: data };
 }
 
 /** 동일 조건으로 재스캔. */

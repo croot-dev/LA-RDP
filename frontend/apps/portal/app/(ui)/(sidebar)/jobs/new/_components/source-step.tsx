@@ -1,8 +1,9 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useToast } from "@/components/ardp/toast-provider";
 import { Button } from "@/components/ui/button";
@@ -11,32 +12,26 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useFormSubmit } from "@/hooks/use-form-submit";
 import type { ConnectionRow } from "@/lib/api/connections";
+import type { Scan, ScanItem } from "@/lib/api/scans";
 import {
-  cancelScan,
-  listScanItems,
-  listScans,
-  rerunScan,
-  startScan,
-  updateSelection,
-  type Scan,
-  type ScanItem,
-} from "@/lib/api/scans";
+  scanItemsQueryOptions,
+  scansQueryOptions,
+  useCancelScan,
+  useRerunScan,
+  useStartScan,
+  useUpdateSelection,
+} from "@/lib/queries/scans";
 
 import { FileSelectTable, PAGE_SIZE } from "./file-select-table";
 import {
   canProceed,
   isDuplicateSource,
   isScanning,
-  isSettled,
-  scannedSources,
   sourceState,
   type JobSource,
 } from "./job-source";
 import { SourceAddDialog } from "./source-add-dialog";
 import { SourceTable } from "./source-table";
-
-/** Scan 상태 폴링 간격. */
-const POLL_MS = 5000;
 
 /** 검색어 입력 정지 후 질의 전송까지의 대기 시간. */
 const TYPING_PAUSE_MS = 500;
@@ -49,21 +44,40 @@ export function SourceStep() {
   const [sources, setSources] = useState<JobSource[]>([]);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-
-  const [items, setItems] = useState<ScanItem[]>([]);
-  const [total, setTotal] = useState(0);
-  const [selectedCount, setSelectedCount] = useState(0);
   const [page, setPage] = useState(1);
   /** 입력창 표시값. 매 입력마다 갱신. */
   const [query, setQuery] = useState("");
   /** 질의 전송값. 입력 정지 후 반영. */
   const [settled, setSettled] = useState("");
-  const [loadingItems, setLoadingItems] = useState(false);
   const nextKey = useRef(0);
+
+  const scanIds = sources.flatMap((source) => source.scanId ?? []);
+  const { data: scans } = useQuery(scansQueryOptions(scanIds));
+
+  const scanOf = (source: JobSource): Scan | undefined =>
+    scans?.find((scan) => scan.scan_id === source.scanId);
+
+  const active = sources.find((source) => source.key === activeKey) ?? null;
+  const activeScan = active ? scanOf(active) : undefined;
+  const scanning = sourceState(activeScan) === "scanning";
+
+  const itemsQuery = useQuery(
+    scanItemsQueryOptions(active?.scanId, { q: settled, page, size: PAGE_SIZE }),
+  );
+  const items = itemsQuery.data?.items ?? [];
+  const total = itemsQuery.data?.total ?? 0;
+  const selectedCount = itemsQuery.data?.selected_count ?? 0;
+
+  const startScan = useStartScan();
+  const cancelScan = useCancelScan();
+  const rerunScan = useRerunScan();
+  const updateSelection = useUpdateSelection(active?.scanId);
+
+  const states = sources.map((source) => sourceState(scanOf(source)));
 
   const { submitting: busy, handleSubmit } = useFormSubmit(
     async () => {
-      if (!canProceed(sources, jobName, selectedCount)) return;
+      if (!canProceed(states, jobName, selectedCount)) return;
       // Job 등록 API 미구현. 스캔과 선택은 서버에 보관된 상태.
       toast({
         type: "info",
@@ -77,106 +91,45 @@ export function SourceStep() {
     },
   );
 
-  const active = sources.find((source) => source.key === activeKey) ?? null;
-  const scanning = active ? sourceState(active) === "scanning" : false;
-
-  // 의존성 포함 시 폴링의 scan 갱신마다 effect 재실행.
-  const activeKeyRef = useRef(activeKey);
-  activeKeyRef.current = activeKey;
-  const activeScanIdRef = useRef<number | undefined>(undefined);
-  activeScanIdRef.current = active?.scan?.scan_id;
-  const settledRef = useRef(settled);
-  settledRef.current = settled;
-
-  const patch = useCallback((key: string, change: Partial<JobSource>) => {
-    setSources((current) =>
-      current.map((source) => (source.key === key ? { ...source, ...change } : source)),
-    );
-  }, []);
-
-  const loadItems = useCallback(async (scanId: number, at: number, needle: string) => {
-    setLoadingItems(true);
-    try {
-      const found = await listScanItems(scanId, { q: needle, page: at, size: PAGE_SIZE });
-      setItems(found.items);
-      setTotal(found.total);
-      setSelectedCount(found.selected_count);
-    } finally {
-      setLoadingItems(false);
-    }
-  }, []);
-
-  // 진행 중인 스캔을 일괄 조회.
-  useEffect(() => {
-    const running = sources.filter(
-      (source): source is JobSource & { scan: Scan } => source.scan !== null && !isSettled(source),
-    );
-    if (running.length === 0) return;
-
-    const timer = setTimeout(() => {
-      void listScans(running.map((source) => source.scan.scan_id)).then((fresh) => {
-        const byId = new Map(fresh.map((scan) => [scan.scan_id, scan]));
-
-        setSources((current) =>
-          current.map((source) => {
-            const next = source.scan ? byId.get(source.scan.scan_id) : undefined;
-            return next ? { ...source, scan: next } : source;
-          }),
-        );
-
-        // 표시 중인 Source 완료 시 목록 조회. 검색 중이면 해당 조건 유지.
-        const active = running.find((source) => source.key === activeKeyRef.current);
-        const next = active ? byId.get(active.scan.scan_id) : undefined;
-        if (next && isSettled({ ...active!, scan: next })) {
-          void loadItems(next.scan_id, 1, settledRef.current);
-        }
-      });
-    }, POLL_MS);
-
-    return () => clearTimeout(timer);
-  }, [sources, loadItems]);
-
   // 입력마다 호출 시 요청 누적.
   useEffect(() => {
     const timer = setTimeout(() => setSettled(query), TYPING_PAUSE_MS);
     return () => clearTimeout(timer);
   }, [query]);
 
-  // 행 이동 시에는 selectSource 가 별도 조회.
-  useEffect(() => {
-    const scanId = activeScanIdRef.current;
-    if (scanId === undefined) return;
-    setPage(1);
-    void loadItems(scanId, 1, settled);
-  }, [settled, loadItems]);
-
   // 스캔 중 페이지 이탈 시 결과 유실.
   useEffect(() => {
-    if (!isScanning(sources) && !busy) return;
+    if (!isScanning(states) && !busy) return;
     function warn(event: BeforeUnloadEvent) {
       event.preventDefault();
     }
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [sources, busy]);
+  }, [states, busy]);
 
-  async function addSource(connection: ConnectionRow, path: string) {
-    const key = `source-${++nextKey.current}`;
-    setSources((current) => [...current, { key, connection, path, scan: null }]);
+  /** 표시 중인 Source 와 조회 조건 초기화. */
+  function focus(key: string | null) {
     setActiveKey(key);
-    setItems([]);
-    setTotal(0);
-    setSelectedCount(0);
     setPage(1);
     setQuery("");
     setSettled("");
+  }
+
+  async function addSource(connection: ConnectionRow, path: string) {
+    const key = `source-${++nextKey.current}`;
+    setSources((current) => [...current, { key, connection, path }]);
+    focus(key);
 
     try {
-      const scan = await startScan({
+      const scan = await startScan.mutateAsync({
         connection_id: connection.connection_id,
         source_path: path || null,
       });
-      patch(key, { scan });
+      setSources((current) =>
+        current.map((source) =>
+          source.key === key ? { ...source, scanId: scan.scan_id } : source,
+        ),
+      );
     } catch (cause) {
       toast({ type: "error", title: "Scan 을 시작하지 못했습니다.", description: message(cause) });
       setSources((current) => current.filter((found) => found.key !== key));
@@ -184,11 +137,36 @@ export function SourceStep() {
     }
   }
 
-  async function rescan(key: string) {
-    const scanId = sources.find((found) => found.key === key)?.scan?.scan_id;
+  /**
+   * 스캔 취소. 이미 종료된 스캔은 결과를 즉시 조회.
+   *
+   * @remarks
+   * 스캔이 짧으면 버튼을 누른 시점에 이미 완료. 취소 성공 여부와 무관하게 상태와
+   * 항목을 무효화하므로 다음 렌더에 결과 반영.
+   */
+  async function stopScan(key: string) {
+    const scanId = sources.find((found) => found.key === key)?.scanId;
     if (scanId === undefined) return;
+
     try {
-      patch(key, { scan: await rerunScan(scanId) });
+      await cancelScan.mutateAsync(scanId);
+    } catch (cause) {
+      toast({ type: "error", title: "Scan 을 멈추지 못했습니다.", description: message(cause) });
+    }
+  }
+
+  /** 재스캔. 새 `scan_id` 를 받아 Source 에 반영. */
+  async function rescan(key: string) {
+    const scanId = sources.find((found) => found.key === key)?.scanId;
+    if (scanId === undefined) return;
+
+    try {
+      const fresh = await rerunScan.mutateAsync(scanId);
+      setSources((current) =>
+        current.map((source) =>
+          source.key === key ? { ...source, scanId: fresh.scan_id } : source,
+        ),
+      );
     } catch (cause) {
       toast({
         type: "error",
@@ -198,81 +176,48 @@ export function SourceStep() {
     }
   }
 
-  function selectSource(key: string) {
-    const scanId = sources.find((found) => found.key === key)?.scan?.scan_id;
-    setActiveKey(key);
-    setPage(1);
-    setQuery("");
-    setSettled("");
-    if (scanId !== undefined) void loadItems(scanId, 1, "");
-  }
-
   function removeSource(key: string) {
     const remaining = sources.filter((source) => source.key !== key);
     setSources(remaining);
     if (key !== activeKey) return;
 
-    const next = scannedSources(remaining)[0] ?? null;
-    setActiveKey(next?.key ?? null);
-    setPage(1);
-    setQuery("");
-    setSettled("");
-    if (next) {
-      void loadItems(next.scan.scan_id, 1, "");
-    } else {
-      setItems([]);
-      setTotal(0);
-      setSelectedCount(0);
+    const next = remaining.find((source) => sourceState(scanOf(source)) === "done") ?? null;
+    focus(next?.key ?? null);
+  }
+
+  /** 선택 변경. 실패 시 서버 값으로 복구. */
+  async function changeSelection(input: Parameters<typeof updateSelection.mutateAsync>[0]) {
+    if (active?.scanId === undefined) return;
+    try {
+      await updateSelection.mutateAsync(input);
+    } catch (cause) {
+      toast({ type: "error", title: "선택을 바꾸지 못했습니다.", description: message(cause) });
     }
   }
 
   /** 항목 하나의 선택 변경. */
-  async function toggle(item: ScanItem, selected: boolean) {
-    const scanId = active?.scan?.scan_id;
-    if (scanId === undefined) return;
-
-    setItems((current) =>
-      current.map((row) =>
-        row.item_id === item.item_id ? { ...row, is_selected: selected } : row,
-      ),
-    );
-    try {
-      const result = await updateSelection(scanId, {
-        item_ids: [item.item_id],
-        is_selected: selected,
-        all: false,
-        include_archives: false,
-        // item_ids 지정 시 미사용. 계약상 필수.
-        q: "",
-      });
-      setSelectedCount(result.selected_count);
-    } catch (cause) {
-      toast({ type: "error", title: "선택을 바꾸지 못했습니다.", description: message(cause) });
-      void loadItems(scanId, page, settled);
-    }
+  function toggle(item: ScanItem, selected: boolean) {
+    void changeSelection({
+      item_ids: [item.item_id],
+      is_selected: selected,
+      all: false,
+      include_archives: false,
+      // item_ids 지정 시 미사용. 계약상 필수.
+      q: "",
+    });
   }
 
   /** 현재 검색 조건에 해당하는 항목 전체의 선택 변경. */
-  async function toggleVisible(selected: boolean) {
-    const scanId = active?.scan?.scan_id;
-    if (scanId === undefined) return;
-
-    setItems((current) => current.map((row) => ({ ...row, is_selected: selected })));
-    try {
-      const result = await updateSelection(scanId, {
-        is_selected: selected,
-        all: true,
-        q: settled,
-        include_archives: false,
-      });
-      setSelectedCount(result.selected_count);
-    } catch (cause) {
-      toast({ type: "error", title: "선택을 바꾸지 못했습니다.", description: message(cause) });
-      void loadItems(scanId, page, settled);
-    }
+  function toggleVisible(selected: boolean) {
+    void changeSelection({
+      is_selected: selected,
+      all: true,
+      q: settled,
+      include_archives: false,
+    });
   }
 
-  const ready = canProceed(sources, jobName, selectedCount);
+  const ready = canProceed(states, jobName, selectedCount);
 
   return (
     <>
@@ -311,8 +256,9 @@ export function SourceStep() {
 
               <SourceTable
                 sources={sources}
+                scanOf={scanOf}
                 activeKey={activeKey}
-                onSelect={selectSource}
+                onSelect={focus}
                 onRemove={removeSource}
                 onRescan={(key) => void rescan(key)}
               />
@@ -329,21 +275,12 @@ export function SourceStep() {
                   query={query}
                   scanning={scanning}
                   // 입력 반영 전에도 대기 상태 표시.
-                  busy={loadingItems || query !== settled}
+                  busy={itemsQuery.isFetching || query !== settled}
                   onQuery={setQuery}
-                  onPage={(value) => {
-                    setPage(value);
-                    if (active.scan) void loadItems(active.scan.scan_id, value, settled);
-                  }}
-                  onToggle={(item, selected) => void toggle(item, selected)}
-                  onToggleVisible={(selected) => void toggleVisible(selected)}
-                  onCancelScan={() => {
-                    if (active.scan) {
-                      void cancelScan(active.scan.scan_id).then((next) =>
-                        patch(active.key, { scan: next }),
-                      );
-                    }
-                  }}
+                  onPage={setPage}
+                  onToggle={toggle}
+                  onToggleVisible={toggleVisible}
+                  onCancelScan={() => void stopScan(active.key)}
                   onRescan={() => void rescan(active.key)}
                 />
               </section>
@@ -352,7 +289,7 @@ export function SourceStep() {
         </Card>
 
         <div className="flex items-center justify-end gap-3">
-          {isScanning(sources) ? (
+          {isScanning(states) ? (
             <p className="text-muted-foreground mr-auto text-sm">
               스캔이 끝나야 다음 단계로 넘어갈 수 있습니다.
             </p>

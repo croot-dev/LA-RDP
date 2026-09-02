@@ -6,13 +6,11 @@ import type { Scan } from "@/lib/api/scans";
 import {
   canProceed,
   defaultPathFor,
+  displayPathOf,
   isDuplicateSource,
   isScanning,
-  isSettled,
-  joinPath,
   normalizePath,
   pathPrefixOf,
-  scannedSources,
   sourceState,
   sourceSummary,
   usesSchemaPath,
@@ -43,7 +41,7 @@ function source(overrides: Partial<JobSource> = {}): JobSource {
     key: "k1",
     connection,
     path: "/data/consulting",
-    scan: scan(),
+    scanId: 1,
     ...overrides,
   };
 }
@@ -52,70 +50,46 @@ const size = (bytes: number) => `${bytes} B`;
 
 describe("source state", () => {
   it("is pending before a scan starts", () => {
-    expect(sourceState(source({ scan: null }))).toBe("pending");
+    expect(sourceState(undefined)).toBe("pending");
   });
 
   it("maps the scan state onto the row", () => {
-    expect(sourceState(source({ scan: scan({ status: "running" }) }))).toBe("scanning");
-    expect(sourceState(source({ scan: scan({ status: "failed" }) }))).toBe("failed");
-    expect(sourceState(source({ scan: scan({ status: "cancelled" }) }))).toBe("cancelled");
-    expect(sourceState(source())).toBe("done");
+    expect(sourceState(scan({ status: "running" }))).toBe("scanning");
+    expect(sourceState(scan({ status: "failed" }))).toBe("failed");
+    expect(sourceState(scan({ status: "cancelled" }))).toBe("cancelled");
+    expect(sourceState(scan())).toBe("done");
   });
 
   // 서버는 `done` 을 준다.
   it("reads every spelling of a finished scan", () => {
     for (const status of ["done", "succeeded", "success", "completed", "DONE"]) {
-      expect(sourceState(source({ scan: scan({ status }) }))).toBe("done");
+      expect(sourceState(scan({ status }))).toBe("done");
     }
   });
 
   it("keeps waiting on a status it does not know", () => {
-    expect(sourceState(source({ scan: scan({ status: "whatever" }) }))).toBe("scanning");
-  });
-});
-
-describe("settled scans", () => {
-  // done 을 못 알아보면 폴링이 영원히 돈다.
-  it("stops for anything that will not change again", () => {
-    for (const status of ["done", "failed", "cancelled"]) {
-      expect(isSettled(source({ scan: scan({ status }) }))).toBe(true);
-    }
-  });
-
-  it("keeps going while a scan runs or has not started", () => {
-    expect(isSettled(source({ scan: scan({ status: "running" }) }))).toBe(false);
-    expect(isSettled(source({ scan: null }))).toBe(false);
+    expect(sourceState(scan({ status: "whatever" }))).toBe("scanning");
   });
 });
 
 describe("source summary", () => {
   it("counts files once the scan is done", () => {
-    expect(sourceSummary(source(), size)).toBe("237개 항목 (1288490188 B)");
+    expect(sourceSummary(scan(), size)).toBe("237개 항목 (1288490188 B)");
   });
 
-  // 시안의 실패 행은 요약이 «-» 지만 실패 이유를 표시한다.
+  // 시안의 실패 행은 요약이 `-` 지만 실패 이유를 표시한다.
   it("shows why a scan failed", () => {
-    const failed = source({ scan: scan({ status: "failed", error: "경로를 읽지 못했습니다" }) });
+    const failed = scan({ status: "failed", error: "경로를 읽지 못했습니다" });
 
     expect(sourceSummary(failed, size)).toBe("경로를 읽지 못했습니다");
   });
 
   it("falls back when the failure has no reason", () => {
-    expect(sourceSummary(source({ scan: scan({ status: "failed" }) }), size)).toBe("스캔 실패");
+    expect(sourceSummary(scan({ status: "failed" }), size)).toBe("스캔 실패");
   });
 
   it("has nothing to summarise before a scan", () => {
-    expect(sourceSummary(source({ scan: null }), size)).toBe("-");
-  });
-});
-
-describe("scanned sources", () => {
-  it("keeps only the ones that can offer files", () => {
-    const ready = source({ key: "ready" });
-    const running = source({ key: "running", scan: scan({ status: "running" }) });
-    const never = source({ key: "never", scan: null });
-
-    expect(scannedSources([ready, running, never]).map((found) => found.key)).toEqual(["ready"]);
+    expect(sourceSummary(undefined, size)).toBe("-");
   });
 });
 
@@ -188,21 +162,38 @@ describe("path prefix", () => {
   });
 });
 
-describe("joining a path onto its prefix", () => {
-  it("puts one slash between them", () => {
-    expect(joinPath("/policies", "2026")).toBe("/policies/2026");
-    expect(joinPath("/policies", "/2026")).toBe("/policies/2026");
+describe("the path shown in the source list", () => {
+  const withType = (connectionType: string, config: Record<string, unknown>) =>
+    ({ connection_id: 1, connection_type: connectionType, config }) as ConnectionRow;
+
+  const source = (connection: ConnectionRow, path: string): JobSource => ({
+    key: "source-1",
+    connection,
+    path,
+  });
+
+  it("puts the prefix in front of what was typed", () => {
+    const ftp = withType("ftp", { base_path: "/policies" });
+    expect(displayPathOf(source(ftp, "2026"))).toBe("/policies/2026");
+    expect(displayPathOf(source(ftp, "/2026"))).toBe("/policies/2026");
   });
 
   // 접두사만으로 스캔한다 — 그 아래 전부가 대상이다.
-  it("keeps the prefix alone when nothing is typed", () => {
-    expect(joinPath("/policies", "")).toBe("/policies");
-    expect(joinPath("/policies", "   ")).toBe("/policies");
+  it("shows the prefix alone when nothing was typed", () => {
+    const ftp = withType("ftp", { base_path: "/policies" });
+    expect(displayPathOf(source(ftp, ""))).toBe("/policies");
+    expect(displayPathOf(source(ftp, "   "))).toBe("/policies");
   });
 
-  it("passes the typed path through when there is no prefix", () => {
-    expect(joinPath("", "/data/share")).toBe("/data/share");
-    expect(joinPath("", "public")).toBe("public");
+  it("shows the typed path as it is when there is no prefix", () => {
+    expect(displayPathOf(source(withType("ftp", {}), "/data/share"))).toBe("/data/share");
+    expect(displayPathOf(source(withType("postgres", { base_path: "/x" }), "public"))).toBe(
+      "public",
+    );
+  });
+
+  it("reads an empty path with no prefix as the root", () => {
+    expect(displayPathOf(source(withType("ftp", {}), ""))).toBe("/");
   });
 });
 
@@ -223,31 +214,26 @@ describe("normalize path", () => {
 
 describe("proceeding to the next step", () => {
   it("needs a job name", () => {
-    expect(canProceed([source()], "  ", 1)).toBe(false);
+    expect(canProceed(["done"], "  ", 1)).toBe(false);
   });
 
   it("needs at least one selected file", () => {
-    expect(canProceed([source()], "고객 상담", 0)).toBe(false);
+    expect(canProceed(["done"], "고객 상담", 0)).toBe(false);
   });
 
   // 스캔 중에 넘어가면 이후 발견된 파일이 선택에서 빠진다.
   it("waits while any source is still scanning", () => {
-    const sources = [source(), source({ key: "k2", scan: scan({ status: "running" }) })];
-
-    expect(isScanning(sources)).toBe(true);
-    expect(canProceed(sources, "고객 상담", 3)).toBe(false);
+    expect(isScanning(["done", "scanning"])).toBe(true);
+    expect(canProceed(["done", "scanning"], "고객 상담", 3)).toBe(false);
   });
 
   it("needs a source that finished scanning", () => {
-    const failed = [source({ scan: scan({ status: "failed" }) })];
-
-    expect(canProceed(failed, "고객 상담", 3)).toBe(false);
+    expect(canProceed(["failed"], "고객 상담", 3)).toBe(false);
+    expect(canProceed(["pending"], "고객 상담", 3)).toBe(false);
   });
 
   // 실패한 Source 를 지우지 않아도 진행할 수 있다.
   it("proceeds when a good source sits beside a failed one", () => {
-    const sources = [source(), source({ key: "k2", scan: scan({ status: "failed" }) })];
-
-    expect(canProceed(sources, "고객 상담", 3)).toBe(true);
+    expect(canProceed(["done", "failed"], "고객 상담", 3)).toBe(true);
   });
 });
