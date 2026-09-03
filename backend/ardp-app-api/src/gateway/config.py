@@ -18,7 +18,7 @@ class GatewaySettings(BaseSettings):
     governance_prefix: str
     packager_url: str
     packager_prefix: str
-    orchestrator_url: str
+    orchestrator_callback_url: str
     orchestrator_prefix: str
     outsourced_timeout_s: float
     component_spec_timeout_s: float = 1.5
@@ -39,7 +39,7 @@ _COMPONENT_FIELDS: tuple[tuple[str, str, str], ...] = (
     ("connector", "connector_url", "connector_prefix"),
     ("governance", "governance_url", "governance_prefix"),
     ("packager", "packager_url", "packager_prefix"),
-    ("orchestrator", "orchestrator_url", "orchestrator_prefix"),
+    ("orchestrator", "orchestrator_callback_url", "orchestrator_prefix"),
 )
 
 
