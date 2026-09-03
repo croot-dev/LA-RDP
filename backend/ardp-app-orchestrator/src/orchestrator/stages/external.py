@@ -134,14 +134,14 @@ def _sender(
         for run in batch:
             try:
                 request = ExecuteRequest(
-                    input_uri=_container_uri(run.input_uri, settings),
-                    #: **산출물 위치를 «우리가» 정함.** 저장하지 않는다 — `run_id` 로
-                    #: 계산되므로 (규칙 ②). 재시도해도 같은 자리 → 「두 번 써도 안전」.
-                    output_uri=uri.to_http(
-                        uri.run_prefix(
-                            settings.s3_bucket, run.job_id, run.component_id, run.run_id
-                        ),
-                        settings.s3_filer_url,
+                    #: 우리 스토리지(`s3://`)든 원천 경로(`/upload/a.pdf`)든 그대로 넘긴다.
+                    #: 앞엣것은 컴포넌트가 자격증명으로 직접 읽고, 뒤엣것은 그 커넥션을
+                    #: 소유한 커넥터만 해석할 수 있다 (ADR 0014).
+                    input_uri=run.input_uri,
+                    #: 산출물 위치를 우리가 정한다. 저장하지 않는다. `run_id` 로
+                    #: 계산되므로 재시도해도 같은 자리이고, 두 번 써도 안전하다.
+                    output_uri=uri.run_prefix(
+                        settings.s3_bucket, run.job_id, run.component_id, run.run_id
                     ),
                     #: 신원은 이 주소가 짐 — 경로의 `run_id` 와 쿼리의 토큰.
                     #: 토큰은 저장돼 있지 않다. 여기서도 검증에서도 «계산»한다.
@@ -163,16 +163,6 @@ def _sender(
             yield run, None
 
     return work
-
-
-def _container_uri(value: str, settings: OrchestratorSettings) -> str:
-    """컨테이너에 넘길 입력 주소.
-
-    - 우리 스토리지(`s3://`)면 HTTP 로 편다 — 컨테이너는 SDK 도 자격증명도 없다
-    - 그 밖(`nas://` 등 connection 어휘)이면 **그대로** 넘긴다 — 원천 위치는
-      그 connection 을 소유한 담당(connector)만 해석할 수 있다 (ADR 0014)
-    """
-    return uri.to_http(value, settings.s3_filer_url) if value.startswith("s3://") else value
 
 
 def _parameters(repo: Transitions, run: Run) -> dict:

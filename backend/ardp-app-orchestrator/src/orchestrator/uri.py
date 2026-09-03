@@ -6,7 +6,7 @@
 - 계보는 「지금 설정으로 계산하면 어디일 것」이 아니라 **「실제로 여기에 썼다」**
 - authority 의 뜻은 컬럼마다 다름 — `source_uri`·`delivered_uri` 는 커넥션 이름,
   run 의 `output_uri` 는 버킷
-- 계보에는 `s3://`, 컨테이너에는 `http(s)://` (`to_http` · `from_http`)
+- 계보에도 컨테이너에도 `s3://` 다. 컴포넌트가 자격증명으로 S3 게이트웨이에 직접 접근한다
 """
 
 from __future__ import annotations
@@ -146,41 +146,9 @@ def bundle_uri(bucket: str, job_id: int) -> str:
 
 
 # ── 컨테이너가 보는 주소 ─────────────────────────────────────────────
-# **계보에는 `s3://` 를, 컨테이너에는 `http(s)://` 를 준다**.
-#
-# SeaweedFS 의 S3 게이트웨이는 filer 네임스페이스 «위»에 있어서 두 주소는 같은
-# 바이트를 가리킨다 — 그래서 이 변환은 «복사»가 아니라 문자열 변환이다.
-#
-# 컨테이너에 `s3://` 를 주면 그때부터 엔드포인트·액세스키·리전·SDK 를 알아야 하고,
-# 지금 자격증명은 버킷 «전부»를 여는 열쇠다. 반대로 계보에 호스트가 박힌 주소를
-# 남기면 그 행은 「그때 그 환경에서만」 뜻이 통한다.
-
-
-def to_http(uri: str, filer_base: str) -> str:
-    """`s3://` 를 컨테이너가 받을 HTTP 주소로 편다.
-
-    `filer_base` 는 `http://seaweedfs:8888/buckets` 형태다 — 버킷 «위»까지다.
-    """
-    parsed = parse(uri)
-    if parsed.scheme != "s3":
-        raise MalformedUri(f"s3 URI 가 아니다: {uri!r}")
-    return f"{filer_base.rstrip('/')}/{parsed.bucket}{parsed.path}"
-
-
-def from_http(url: str, filer_base: str) -> str:
-    """컨테이너가 돌려준 HTTP 주소를 `s3://` 로 접는다.
-
-    **뿌리를 벗어난 주소는 거절한다.** 컨테이너가 엉뚱한 자리에 쓰고 그 주소를
-    돌려주는 것을 여기서 막는다 — 자격증명을 안 넘기는 대신 이 검사가 있다.
-    """
-    base = filer_base.rstrip("/")
-    if not url.startswith(base + "/"):
-        raise MalformedUri(f"우리가 준 자리 밖이다: {url!r} (뿌리: {base!r})")
-    rest = url[len(base) + 1 :]
-    bucket, _, key = rest.partition("/")
-    if not bucket or not key:
-        raise MalformedUri(f"버킷과 키를 못 뽑았다: {url!r}")
-    return build("s3", bucket, key)
+# 계보에도 컨테이너에도 같은 `s3://` 를 준다. 컴포넌트는 다른 서버에 있을 수 있어
+# (2026-09-03 결정) 자격증명 없는 filer HTTP 읽기를 전제할 수 없다. 각 컴포넌트가
+# `ARDP_S3_*` 자격증명으로 S3 게이트웨이에 직접 읽고 쓴다.
 
 
 def under(prefix: str, uri: str) -> bool:
@@ -197,10 +165,8 @@ __all__ = [
     "connection_path",
     "connection_uri",
     "filename_of",
-    "from_http",
     "job_prefix",
     "parse",
     "run_prefix",
-    "to_http",
     "under",
 ]

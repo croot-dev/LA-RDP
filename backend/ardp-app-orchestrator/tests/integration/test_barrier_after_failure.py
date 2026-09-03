@@ -18,7 +18,6 @@ def _settings(postgres_dsn: str) -> OrchestratorSettings:
         pg_dsn=postgres_dsn,
         orchestrator_callback_url="http://orchestrator.test:3071",
         callback_secret="s",
-        s3_filer_url="http://filer.test/buckets",
         _env_file=None,
     )
 

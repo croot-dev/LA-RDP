@@ -33,7 +33,7 @@ from orchestrator.settings import OrchestratorSettings
 from orchestrator.stages import external
 from orchestrator.stages.table import PIPELINE, first_stage
 from orchestrator.state import Run, RunStatus
-from orchestrator.uri import MalformedUri, from_http, under
+from orchestrator.uri import MalformedUri, under
 
 COMPONENT = "ardp-app-orchestrator"
 
@@ -140,10 +140,10 @@ def create_app(
             result_uri = result.output_uri
             if result_uri:
                 try:
-                    #: 컨테이너는 HTTP 주소로 답함. 접어서 `s3://` 로 저장하고,
-                    #: 접는 김에 **우리가 준 자리 밑인지** 확인. 프리픽스는
-                    #: 저장돼 있지 않다 — `run_id` 로 다시 계산한다 (규칙 ②).
-                    result_uri = from_http(result_uri, config.s3_filer_url)
+                    #: 컨테이너는 `s3://` 로 답한다. 형식을 확인하고 우리가 준 자리 밑인지
+                    #: 검사한다. 프리픽스는 저장돼 있지 않다. `run_id` 로 다시 계산한다.
+                    if uri.parse(result_uri).scheme != "s3":
+                        raise MalformedUri(f"s3:// 가 아니다: {result_uri!r}")
                 except MalformedUri as exc:
                     return _refuse(422, str(exc))
                 prefix = uri.run_prefix(config.s3_bucket, run.job_id, run.component_id, run.run_id)
