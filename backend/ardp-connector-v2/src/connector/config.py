@@ -19,14 +19,24 @@ from pathlib import Path
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-#: 저장소 루트의 `.env`. 소스 체크아웃에서만 존재하고, 없으면 조용히 건너뛴다.
-_ROOT_ENV = Path(__file__).resolve().parents[4] / ".env"
+
+def _env_files(here: Path = Path(__file__)) -> tuple[Path | str, ...]:
+    """읽을 `.env` 파일들. 뒤엣것이 앞엣것을 덮어쓴다.
+
+    저장소 루트의 `.env` 는 소스 체크아웃에서만 존재한다. 컨테이너에서는 이 파일이
+    `/app/src/connector/config.py` 라 위로 올라갈 곳이 없고, 그때는 환경변수와
+    작업 디렉터리의 `.env` 만 읽는다. 없는 파일은 pydantic-settings 가 건너뛴다.
+    """
+    parents = here.resolve().parents
+    if len(parents) > 4:
+        return (parents[4] / ".env", ".env")
+    return (".env",)
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="CONNECTOR_",
-        env_file=(_ROOT_ENV, ".env"),
+        env_file=_env_files(),
         extra="ignore",
         #: 테스트가 `Settings(pg_dsn=…)` 처럼 필드 이름으로 넣을 수 있게 한다.
         populate_by_name=True,
