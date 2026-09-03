@@ -177,11 +177,13 @@ def _parameters(repo: Transitions, run: Run) -> dict:
     """run 실행 옵션 (interface.md §2.2). `job.parameters` 를 그대로 넘김.
 
     `deliver` 만 목적지가 «있어야» 함 — 없으면 팩을 만들어 놓고 안 보내게 됨.
+    그 판정은 `run.job_connection_id` 로 한다. 배리어가 열 때 목적지 사본을
+    가리키게 해 두므로, 여기서 다시 조회할 이유가 없다.
     """
     job = repo.job(run.job_id)
     if job is None:
         raise ValueError(f"{run.run_id}: Job 이 없다")
-    if run.module_nm == "deliver" and job.destination_connection_id is None:
+    if run.module_nm == "deliver" and run.job_connection_id is None:
         #: 여기까지 왔으면 `open_next` 가 이미 걸렀어야 함. 그래도 조용히 안 보냄.
         raise ValueError(f"{run.run_id}: deliver 인데 목적지 connection 이 없다")
     #: **해석하지 않고 전달만 한다.** 안에 든 것은 «남의» 어휘다.
@@ -230,13 +232,14 @@ def _open_barrier(
     if repo.open_in_stage(run.job_id, run.module_id) > 0:
         return None  # 아직 남음. 마지막 콜백이 이 자리를 맡음
 
-    if stage.module_nm == "deliver":
-        job = repo.job(run.job_id)
-        if job is None or job.destination_connection_id is None:
-            #: **조용히 건너뛰지 않음** (`OR-203`). 팩을 만들어 놓고 안 보내면
-            #: 화면은 `DONE` 인데 고객에게는 아무것도 안 간 상태가 됨.
-            repo.abort_job(run.job_id, "목적지 connection 이 없음 — deliver 를 시작할 수 없다")
-            return None
+    #: `deliver` 만 접속 정보를 갖는다 — 목적지 사본이 그것이다.
+    #: 나머지 배리어 단계는 우리 스토리지를 읽으므로 `None` 이고 그것이 정상이다.
+    destination = repo.destination_of(run.job_id) if stage.module_nm == "deliver" else None
+    if stage.module_nm == "deliver" and destination is None:
+        #: **조용히 건너뛰지 않음** (`OR-203`). 팩을 만들어 놓고 안 보내면
+        #: 화면은 `DONE` 인데 고객에게는 아무것도 안 간 상태가 됨.
+        repo.abort_job(run.job_id, "목적지 connection 이 없음 — deliver 를 시작할 수 없다")
+        return None
 
     return _open(
         repo,
@@ -244,6 +247,7 @@ def _open_barrier(
         stage,
         job_id=run.job_id,
         input_uri=_barrier_input(settings, run.job_id, stage),
+        job_connection_id=destination.job_connection_id if destination else None,
     )
 
 
@@ -260,16 +264,27 @@ def _barrier_input(settings: OrchestratorSettings, job_id: int, stage: Stage) ->
 
 
 def _open(
-    repo: Transitions, module: ModuleRef, stage: Stage, *, job_id: int, input_uri: str
+    repo: Transitions,
+    module: ModuleRef,
+    stage: Stage,
+    *,
+    job_id: int,
+    input_uri: str,
+    job_connection_id: int | None = None,
 ) -> str | None:
-    """run 1개를 «계산해서» 생성. 이미 있으면 `None`."""
-    rid = identity.run_id(job_id, module.module_id, input_uri)
+    """run 1개를 «계산해서» 생성. 이미 있으면 `None`.
+
+    `job_connection_id` 는 `deliver` 만 채운다. `run_id` 재료이기도 해서,
+    같은 프리픽스라도 목적지가 다르면 다른 run 이 된다.
+    """
+    rid = identity.run_id(job_id, module.module_id, job_connection_id, input_uri)
     created = repo.open_run(
         run_id=rid,
         job_id=job_id,
         module_id=module.module_id,
         run_type=stage.run_type,
         input_uri=input_uri,
+        job_connection_id=job_connection_id,
     )
     return rid if created else None
 

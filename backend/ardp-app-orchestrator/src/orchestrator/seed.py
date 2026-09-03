@@ -89,7 +89,8 @@ def _pipeline(conn) -> list[dict]:
 
 def _finished_job(conn, stage) -> int:
     """5단계가 전부 끝난 Job. `deliver` 의 `output_uri` 가 「팩이 어디로 갔나」."""
-    job_id = _job(conn, "7월 정기 배포", "RUNNING", {"destination_connection_id": 7})
+    job_id = _job(conn, "7월 정기 배포", "RUNNING", {"domain_code": "insurance"})
+    source_id, destination_id = _connections(conn, job_id)
     made = 0
     inputs = _sources(job_id, ["2026_07_약관_생명.pdf", "2026_07_약관_손해.pdf"])
 
@@ -99,7 +100,15 @@ def _finished_job(conn, stage) -> int:
             inputs = [_bundle(job_id) if st["module_nm"] == "deliver" else _job_prefix(job_id)]
         outputs = []
         for source in inputs:
-            run_id = _run(conn, job_id, st, source, status="COMPLETED", minutes=600 - i * 90)
+            run_id = _run(
+                conn,
+                job_id,
+                st,
+                source,
+                status="COMPLETED",
+                minutes=600 - i * 90,
+                job_connection_id=_conn_for(st, source_id, destination_id),
+            )
             outputs.append(_result(job_id, st, run_id))
             made += 1
         inputs = outputs
@@ -113,7 +122,8 @@ def _finished_job(conn, stage) -> int:
 
 def _running_job(conn, stage) -> int:
     """돌고 있는 Job. 1건이 확정 실패했고, 배리어가 접혀 analyze 1건이 RUNNING."""
-    job_id = _job(conn, "8월 정기 배포", "RUNNING", {"destination_connection_id": 7})
+    job_id = _job(conn, "8월 정기 배포", "RUNNING", {"domain_code": "insurance"})
+    source_id, destination_id = _connections(conn, job_id)
     made = 0
 
     ingest = stage[0]
@@ -121,7 +131,15 @@ def _running_job(conn, stage) -> int:
     for source in _sources(
         job_id, ["2026_08_약관_생명.pdf", "2026_08_약관_손해.pdf", "2026_08_특약.pdf"]
     ):
-        run_id = _run(conn, job_id, ingest, source, status="COMPLETED", minutes=95)
+        run_id = _run(
+            conn,
+            job_id,
+            ingest,
+            source,
+            status="COMPLETED",
+            minutes=95,
+            job_connection_id=source_id,
+        )
         extracted.append(_result(job_id, ingest, run_id))
         made += 1
 
@@ -165,9 +183,10 @@ def _draft_job(conn, stage) -> int:
     별도 원장 테이블을 두지 않은 이유가 여기 보인다.
     """
     job_id = _job(conn, "9월 정기 배포 (초안)", "DRAFT", {"domain_code": "insurance"})
+    source_id, _ = _connections(conn, job_id)
     sources = _sources(job_id, ["2026_09_약관_초안.pdf", "2026_09_특약_초안.pdf"])
     for source in sources:
-        _run(conn, job_id, stage[0], source, status="REGISTERED")
+        _run(conn, job_id, stage[0], source, status="REGISTERED", job_connection_id=source_id)
     return len(sources)
 
 
@@ -182,9 +201,48 @@ def _job(conn, title: str, status: str, parameters: dict) -> int:
     return int(row["job_id"])
 
 
+def _conn_for(stage: dict, source_id: int, destination_id: int) -> int | None:
+    """그 단계가 가리킬 사본. **커넥터의 두 단계만 갖는다.**
+
+    extractor 부터는 원천이 우리 스토리지라 커넥션이 없다.
+    """
+    if stage["component_nm"] != "ardp-connector":
+        return None
+    return destination_id if stage["module_nm"] == "deliver" else source_id
+
+
+def _connections(conn, job_id: int) -> tuple[int, int]:
+    """접속 정보 사본 둘 — 원천과 목적지. `(source_id, destination_id)` 반환.
+
+    **Job 등록 시점에 굳는 값이다.** 커넥션 관리에서 원본을 고치거나 지워도
+    진행 중인 Job 이 끝까지 도는 것이 이 표가 사는 이유다.
+    """
+    made = []
+    for role, origin, nm, config in (
+        ("source", 3, "nas-archive", {"host": "10.253.9.190", "port": 15002}),
+        ("destination", None, "10.253.9.190:15002", {"host": "10.253.9.190", "port": 15002}),
+    ):
+        row = conn.execute(
+            """
+            INSERT INTO ardp.job_connection
+                (job_id, role, origin_connection_id, connection_nm, connection_type,
+                 config, secret)
+                 VALUES (%s, %s, %s, %s, 'ftp', %s, 'seed')
+              RETURNING job_connection_id
+            """,
+            (job_id, role, origin, nm, Json(config)),
+        ).fetchone()
+        made.append(int(row["job_connection_id"]))
+    return made[0], made[1]
+
+
 def _sources(job_id: int, names: list[str]) -> list[str]:
-    """원천 파일의 완전한 URI. **1단계 run 의 `input_uri` 가 되고 그것이 신원이다.**"""
-    return [f"nas://nas-archive/{job_id}/{name}" for name in names]
+    """원천 «안»의 경로. **1단계 run 의 `input_uri` 가 되고 그것이 신원 재료다.**
+
+    URI 가 아니다 — 어느 서버인지는 `run.job_connection_id` 가 말한다. 유형마다
+    모양이 달라서(FTP 는 경로, PostgreSQL 은 `schema.table`) 감싸지 않는다.
+    """
+    return [f"/archive/{job_id}/{name}" for name in names]
 
 
 def _job_prefix(job_id: int) -> str:
@@ -214,17 +272,23 @@ def _run(
     minutes: int = 0,
     attempt_seq: int = 1,
     status_msg: str | None = None,
+    job_connection_id: int | None = None,
 ) -> str:
-    """run 1행. `run_id` 는 «계산»한다 — 뽑지 않는다."""
-    run_id = identity.run_id(job_id, stage["module_id"], input_uri)
+    """run 1행. `run_id` 는 «계산»한다 — 뽑지 않는다.
+
+    `job_connection_id` 는 커넥터의 두 단계만 채운다. 재료이기도 해서, 빼면
+    다른 서버의 같은 경로가 같은 run 이 된다.
+    """
+    run_id = identity.run_id(job_id, stage["module_id"], job_connection_id, input_uri)
     now = datetime.now(UTC)
     registered = status == "REGISTERED"
     conn.execute(
         """
         INSERT INTO ardp.run (run_id, job_id, module_id, run_type, status,
                               input_uri, output_uri, attempt_seq, status_msg,
+                              job_connection_id,
                               created_at, requested_at, completed_at)
-             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (run_id, attempt_seq) DO NOTHING
         """,
         (
@@ -237,6 +301,7 @@ def _run(
             _result(job_id, stage, run_id) if status == "COMPLETED" else None,
             attempt_seq,
             status_msg,
+            job_connection_id,
             now - timedelta(minutes=minutes + 5),
             None if registered else now - timedelta(minutes=minutes),
             now - timedelta(minutes=max(0, minutes - 5)) if status in _TERMINAL else None,

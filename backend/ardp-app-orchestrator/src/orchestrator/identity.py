@@ -1,13 +1,18 @@
 """`run_id` 와 콜백 토큰 — 뽑지 않고 «계산»
 
-    run_id = uuid5(NAMESPACE, f"{job_id}:{module_id}:{input_uri}")
+    run_id = uuid5(NAMESPACE, f"{job_id}:{module_id}:{job_connection_id}:{input_uri}")
     token  = uuid5(NAMESPACE, f"{secret}:{run_id}").hex
 
-- 재료 셋이 전부 run 을 만들기 «전»에 정해져 있다 —
-  어느 지시서로(`job_id`), 어느 모듈에(`module_id`), 무엇을 주고(`input_uri`)
+- 재료 넷이 전부 run 을 만들기 «전»에 정해져 있다 — 어느 지시서로(`job_id`),
+  어느 모듈에(`module_id`), 어디에서(`job_connection_id`), 무엇을 주고(`input_uri`)
 - 결정론이라 산출물 자리(`s3://…/{run_id}/`)가 재시도마다 같다
 - 덤으로 중복 제출 방지가 **PK 자체** — 두 번째 INSERT 는 `ON CONFLICT DO NOTHING`
 - 토큰은 저장하지 않는다. 검증할 때 다시 계산한다
+
+⚠️ **같은 값을 내는 곳이 하나 더 있다** — `schema/002_run_identity.sql` 의
+   `ardp.run_identity()`. 대상 수만 건을 한 문장으로 넣으려고 둔 것이다.
+   어긋나면 같은 파일이 다른 run 이 되고 산출물 자리가 갈린다.
+   `tests/integration/test_run_identity_agrees_with_python.py` 가 그것을 지킨다.
 """
 
 from __future__ import annotations
@@ -19,18 +24,27 @@ import uuid
 NAMESPACE = uuid.UUID("6f9b5c4e-2a71-5d3f-9c8a-1e0b7d4a3c25")
 
 
-def run_id(job_id: int, module_id: int, input_uri: str) -> str:
-    """같은 재료 셋 → 항상 같은 `run_id`.
+def run_id(job_id: int, module_id: int, job_connection_id: int | None, input_uri: str) -> str:
+    """같은 재료 넷 → 항상 같은 `run_id`.
 
     | 재료 | 무엇을 가른다 |
     |---|---|
     | `job_id` | 어느 배포 지시서인가 |
     | `module_id` | 어느 컴포넌트의 어느 API 인가 (`component_module` 한 줄) |
-    | `input_uri` | **어느 대상인가** — 파일이든 Job 프리픽스든 |
+    | `job_connection_id` | **어디에서 가져오나** — 커넥터 단계가 아니면 `None` |
+    | `input_uri` | **어느 대상인가** — 원천 경로든 Job 프리픽스든 |
+
+    ── `job_connection_id` 가 재료인 이유 ──────────────────────────
+    커넥터 단계의 `input_uri` 는 원천 «경로»다(`/upload/a.pdf` · `ardp.scans`).
+    커넥션이 재료에 없으면 **서로 다른 서버의 같은 경로가 같은 `run_id`** 가 되고,
+    `ON CONFLICT DO NOTHING` 이 파일 하나를 조용히 버린다.
+
+    `None` 을 0 으로 접는 것은 식을 하나로 유지하려는 것이다. 단계마다 다른 식을
+    쓰면 어느 것이 쓰였는지 값만 보고는 알 수 없다.
 
     `run_type` 은 재료가 아니다 — 묶는 규칙을 바꾸면 산출물 자리가 달라진다.
     """
-    return str(uuid.uuid5(NAMESPACE, f"{job_id}:{module_id}:{input_uri}"))
+    return str(uuid.uuid5(NAMESPACE, f"{job_id}:{module_id}:{job_connection_id or 0}:{input_uri}"))
 
 
 def callback_token(run_id_value: str, secret: str) -> str:

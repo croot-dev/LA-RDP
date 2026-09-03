@@ -26,6 +26,10 @@ next-env.d.ts
 .env
 .env.*
 !.env.example
+# 예외 — `.env.test` 는 통합 테스트가 쓰는 «로컬» DB 주소뿐이라 커밋한다.
+# 비밀이 없고, 커밋하지 않으면 저장소를 새로 받은 사람의 테스트가 조용히 skip 된다.
+# `backend/ardp-connector-v2/.env.test` 가 이미 그렇게 들어와 있다.
+!backend/*/.env.test
 
 # ADR 0004 정리 대기함. 확인 후 통째로 지운다
 _to_delete/
