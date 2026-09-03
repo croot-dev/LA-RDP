@@ -1,9 +1,11 @@
 """공용 인프라 키는 루트와 같은 ARDP_ 이름이고, 나머지는 CONNECTOR_ 접두사다."""
 
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
-from connector.config import Settings
+from connector.config import Settings, _env_files
 
 
 def test_settings_read_required_values_from_env(monkeypatch):
@@ -113,3 +115,23 @@ def test_collect_defaults_match_the_design(monkeypatch):
     assert s.collect_requeue_after_minutes == 5
     assert s.collect_claim_refresh_seconds == 60
     assert s.s3_region == "us-east-1"
+
+
+def test_a_shallow_install_reads_only_the_working_directory_env():
+    """컨테이너에서는 `/app/src/connector/config.py` 라 저장소 루트가 없다.
+
+    2026-09-03 개발서버에서 `parents[4]` 가 IndexError 로 기동을 막았다. 위로 올라갈
+    곳이 없으면 루트 `.env` 를 건너뛰고 작업 디렉터리의 `.env` 만 읽어야 한다.
+    """
+    assert _env_files(Path("/app/src/connector/config.py")) == (".env",)
+
+
+def test_a_source_checkout_reads_the_repo_root_env_first():
+    """소스 체크아웃에서는 저장소 루트의 `.env` 를 먼저 읽고 이 폴더의 `.env` 가 덮어쓴다."""
+    here = Path("/repo/backend/ardp-connector-v2/src/connector/config.py")
+
+    files = _env_files(here)
+
+    # Windows 는 resolve() 가 드라이브를 붙이므로 같은 방식으로 계산한 값과 비교한다.
+    assert files == (here.resolve().parents[4] / ".env", ".env")
+    assert files[0].parent.name == "repo"
