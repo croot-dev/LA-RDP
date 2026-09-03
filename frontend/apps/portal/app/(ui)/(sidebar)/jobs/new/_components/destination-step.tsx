@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Eye, EyeOff, LoaderCircle, Plus, XCircle } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { useToast } from "@/components/ardp/toast-provider";
@@ -57,6 +58,7 @@ export function DestinationStep({
   onBack: () => void;
 }) {
   const { toast } = useToast();
+  const router = useRouter();
   const [draft, setDraft] = useState<ConnectionDraft>(emptyConnectionDraft);
   const [errors, setErrors] = useState<ConnectionDraftErrors>({});
   const [showPassword, setShowPassword] = useState(false);
@@ -137,20 +139,20 @@ export function DestinationStep({
     setRegistering(true);
     try {
       const response = await createJob(payload);
-      console.log("[ARDP] Job 생성 Mock API 응답", response);
       toast({
         type: "success",
-        title: "Job 생성 Mock API를 호출했습니다.",
-        description: "서버와 브라우저 콘솔에서 JSON을 확인할 수 있습니다.",
+        title: "Job을 등록했습니다.",
+        description: `Job #${response.job_id} · 대상 ${response.file_count.toLocaleString()}건`,
       });
+      // 이동 중에도 버튼은 잠근 채로 둔다. 여기서 풀면 등록이 두 번 눌린다.
+      router.push("/jobs");
     } catch (cause) {
+      setRegistering(false);
       toast({
         type: "error",
-        title: "Job 생성 Mock API 호출에 실패했습니다.",
+        title: "Job 등록에 실패했습니다.",
         description: cause instanceof Error ? cause.message : String(cause),
       });
-    } finally {
-      setRegistering(false);
     }
   }
 
