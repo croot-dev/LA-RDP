@@ -34,7 +34,6 @@ def _collection_is_unconfigured(postgres_dsn: str) -> Settings:
         s3_endpoint="",
         s3_access_key="",
         s3_secret_key="",
-        s3_filer_url="",
     )
 
 
@@ -118,7 +117,6 @@ def test_a_database_we_cannot_reach_makes_doctor_red(monkeypatch, capsys) -> Non
         s3_endpoint="",
         s3_access_key="",
         s3_secret_key="",
-        s3_filer_url="",
     )
     monkeypatch.setattr("connector.__main__.get_settings", lambda: dead)
 

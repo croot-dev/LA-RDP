@@ -16,8 +16,6 @@ from fastapi.testclient import TestClient
 from connector.api.app import create_app
 from connector.config import Settings
 
-_FILER = "http://filer.test/buckets"
-
 
 @pytest.fixture()
 def ready_settings(settings: Settings) -> Settings:
@@ -27,7 +25,6 @@ def ready_settings(settings: Settings) -> Settings:
             "s3_endpoint": "http://127.0.0.1:5000",
             "s3_access_key": "k",
             "s3_secret_key": "v",
-            "s3_filer_url": _FILER,
         }
     )
 
@@ -54,7 +51,7 @@ async def _job_connection(pool: asyncpg.Pool) -> int:
 def _body(run_id: str, job_connection_id: int) -> dict:
     return {
         "input_uri": "/upload/a.pdf",
-        "output_uri": f"{_FILER}/ardp/job/42/3/{run_id}/",
+        "output_uri": f"s3://ardp/job/42/3/{run_id}/",
         "callback_url": f"http://orchestrator.test/callback/{run_id}?t=token",
         "parameters": {"domain_code": "DOM-001", "job_connection_id": job_connection_id},
     }
@@ -84,7 +81,6 @@ async def test_a_request_is_accepted_and_queued(client: TestClient, pool: asyncp
     assert row["status"] == "queued"
     assert row["job_connection_id"] == jc
     assert row["source_path"] == "/upload/a.pdf"
-    # HTTP 프리픽스를 s3:// 로 접어 둔다. 워커가 쓰는 것은 이것이다.
     assert row["output_prefix"] == f"s3://ardp/job/42/3/{run_id}/"
 
 
@@ -144,7 +140,7 @@ async def test_an_output_uri_that_is_not_a_prefix_is_422(client: TestClient, poo
     """슬래시로 끝나지 않으면 파일 이름을 그쪽이 정한 것이다. 계약과 다르다."""
     run_id = str(uuid4())
     body = _body(run_id, await _job_connection(pool))
-    body["output_uri"] = f"{_FILER}/ardp/job/42/3/{run_id}/a.pdf"
+    body["output_uri"] = f"s3://ardp/job/42/3/{run_id}/a.pdf"
 
     response = client.post("/main/execute", json=body)
 
@@ -152,10 +148,10 @@ async def test_an_output_uri_that_is_not_a_prefix_is_422(client: TestClient, poo
     assert response.json()["code"] == "invalid_execute_request"
 
 
-async def test_an_output_uri_outside_the_filer_is_422(client: TestClient, pool: asyncpg.Pool):
-    """우리가 아는 스토리지 뿌리 밖이면 어디에 쓰라는 것인지 모른다."""
+async def test_an_output_uri_that_is_not_s3_is_422(client: TestClient, pool: asyncpg.Pool):
+    """스킴은 s3 하나다. HTTP 주소를 받으면 어느 스토리지의 어디인지 모른다."""
     body = _body(str(uuid4()), await _job_connection(pool))
-    body["output_uri"] = "http://elsewhere.test/buckets/ardp/job/42/3/x/"
+    body["output_uri"] = "http://filer.test/buckets/ardp/job/42/3/x/"
 
     response = client.post("/main/execute", json=body)
 

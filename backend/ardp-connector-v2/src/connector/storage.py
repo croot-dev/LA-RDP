@@ -36,28 +36,6 @@ def parse_s3_uri(uri: str) -> tuple[str, str]:
     return bucket, key
 
 
-def from_http(url: str, filer_base: str) -> str:
-    """오케스트레이터가 준 HTTP 주소를 `s3://버킷/키` 로 접는다.
-
-    `filer_base` 는 `http://seaweedfs:8888/buckets` 형태로 버킷 위까지다. 그 뿌리를
-    벗어난 주소는 ValueError 다. 뿌리가 다르면 어느 스토리지인지 모른다.
-    """
-    base = filer_base.rstrip("/")
-    if not url.startswith(base + "/"):
-        raise ValueError(f"{url!r}: 스토리지 뿌리 {base!r} 아래가 아니다")
-    rest = url[len(base) + 1 :]
-    bucket, _, key = rest.partition("/")
-    if not bucket or not key:
-        raise ValueError(f"{url!r}: 버킷과 키가 모두 있어야 한다")
-    return f"{SCHEME}{bucket}/{key}"
-
-
-def to_http(uri: str, filer_base: str) -> str:
-    """`s3://버킷/키` 를 콜백에 실을 HTTP 주소로 편다. `from_http` 의 반대다."""
-    bucket, key = parse_s3_uri(uri)
-    return f"{filer_base.rstrip('/')}/{bucket}/{key}"
-
-
 class ObjectStore:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings

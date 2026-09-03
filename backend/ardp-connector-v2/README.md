@@ -71,7 +71,7 @@ cp .env.example .env
 ```
 
 **반드시 채워야 하는 것은 `ARDP_PG_DSN` 하나**이고, 수집까지 쓰려면 오브젝트 스토리지
-4개가 더 필요합니다. 나머지는 기본값으로 동작합니다. 각 설정이 무엇인지는
+3개가 더 필요합니다. 나머지는 기본값으로 동작합니다. 각 설정이 무엇인지는
 [`.env.example`](.env.example) 에 항목마다 적어 두었습니다.
 
 키는 두 갈래입니다. DB 와 오브젝트 스토리지처럼 컴포넌트가 공용으로 쓰는 인프라는
@@ -105,7 +105,6 @@ docker compose up -d postgres
 ```ini
 # .env
 ARDP_S3_ENDPOINT=http://10.240.1.10:8333
-ARDP_S3_FILER_URL=http://10.240.1.10:8888/buckets
 ARDP_S3_BUCKET=ardp
 ARDP_S3_ACCESS_KEY=ardp
 ARDP_S3_SECRET_KEY=ardp-secret
@@ -114,8 +113,7 @@ ARDP_S3_REGION=us-east-1
 
 **전송 위치는 설정이 아니라 요청이 정합니다.** 오케스트레이터가 `output_uri` 로 자리를
 주고 커넥터는 그 아래에 씁니다. `ARDP_S3_BUCKET` 은 `doctor` 가 버킷이 실제로 있는지
-확인하고 `demo` 가 쓰는 데만 씁니다. `ARDP_S3_FILER_URL` 은 오케스트레이터가 주는 HTTP
-주소의 뿌리이고 그쪽 설정과 같은 값이어야 합니다.
+확인하고 `demo` 가 쓰는 데만 씁니다.
 
 ##### 임시 디스크가 얼마나 필요한가
 

@@ -44,9 +44,6 @@ class Settings(BaseSettings):
     #: 전송 위치는 `output_uri` 가 정하므로 전송에는 안 쓴다. `doctor` 가 이 버킷이
     #: 실제로 있는지 확인하고 `demo` 가 여기에 쓴다.
     s3_bucket: str = Field(default="ardp", validation_alias="ARDP_S3_BUCKET")
-    #: 오케스트레이터가 `output_uri` 로 주는 HTTP 주소의 뿌리다. 버킷 위까지이며
-    #: `http://seaweedfs:8888/buckets` 형태다. 비우면 수집 API 가 503 을 낸다.
-    s3_filer_url: str = Field(default="", validation_alias="ARDP_S3_FILER_URL")
 
     # ── 이 서비스 고유 ───────────────────────────────────────────────
     #: asyncpg 는 0 을 허용한다. 필요할 때만 연결을 여는 설정이다.

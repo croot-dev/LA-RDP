@@ -18,7 +18,7 @@ from connector.errors import InvalidExecuteRequest, UnknownJobConnection
 from connector.repositories.collect_runs import CollectRunRepository
 from connector.schemas import ExecuteAcceptedOut, ExecuteIn
 from connector.services.collect import CollectRunner, component_version
-from connector.storage import from_http
+from connector.storage import parse_s3_uri
 
 # 스토리지 확인을 라우터에 한 번만 건다. 라우트마다 if 를 두면 하나를 빠뜨린다.
 router = APIRouter(prefix="/main", tags=["main"], dependencies=[Depends(require_storage)])
@@ -36,18 +36,20 @@ def run_id_of(callback_url: str) -> str:
         ) from None
 
 
-def output_prefix_of(output_uri: str, filer_url: str) -> str:
-    """HTTP 프리픽스를 `s3://버킷/키/` 로 접는다. 슬래시로 끝나지 않으면 프리픽스가 아니다."""
+def output_prefix_of(output_uri: str) -> str:
+    """`s3://버킷/키/` 프리픽스인지 확인해 그대로 돌려준다.
+
+    슬래시로 끝나지 않으면 프리픽스가 아니다.
+    """
     if not output_uri.endswith("/"):
         raise InvalidExecuteRequest(
             f"output_uri 는 슬래시로 끝나는 프리픽스여야 한다: {output_uri!r}"
         )
     try:
-        return from_http(output_uri, filer_url)
+        parse_s3_uri(output_uri)
     except ValueError as exc:
-        raise InvalidExecuteRequest(
-            f"output_uri 를 스토리지 위치로 해석하지 못했다: {exc}"
-        ) from None
+        raise InvalidExecuteRequest(f"output_uri 가 s3://버킷/키/ 형태가 아니다: {exc}") from None
+    return output_uri
 
 
 @router.post(
@@ -76,18 +78,18 @@ async def execute(
     - 실패로 끝난 run 이면 다시 큐에 넣습니다. 오케스트레이터가 재시도를 만든 것입니다.
     - 성공으로 끝난 run 이면 전송하지 않고 콜백만 다시 보냅니다. 콜백이 유실된 것입니다.
 
-    `output_uri` 는 슬래시로 끝나는 프리픽스입니다. 그 안의 파일 이름은 커넥터가
-    정합니다. FTP 는 원본 이름 그대로이고, PostgreSQL 테이블은 `schema.table.csv` 입니다.
+    `output_uri` 는 슬래시로 끝나는 `s3://버킷/키/` 프리픽스입니다. 그 안의 파일 이름은
+    커넥터가 정합니다. FTP 는 원본 이름 그대로이고, PostgreSQL 테이블은 `schema.table.csv` 입니다.
 
     거절하는 경우입니다.
 
-    - `callback_url` 에 run_id 가 없거나 `output_uri` 가 프리픽스가 아니면 422 입니다.
+    - `callback_url` 에 run_id 가 없거나 `output_uri` 가 `s3://` 프리픽스가 아니면 422 입니다.
     - `parameters.job_connection_id` 로 접속 정보를 찾지 못하면 400 입니다.
     - 접속 정보를 조회하는 것 자체가 실패하면 503 입니다. 다시 보내면 됩니다.
     - 오브젝트 스토리지 설정이 없으면 503 입니다.
     """
     run_id = run_id_of(payload.callback_url)
-    output_prefix = output_prefix_of(payload.output_uri, settings.s3_filer_url)
+    output_prefix = output_prefix_of(payload.output_uri)
     job_connection_id = payload.parameters.job_connection_id
 
     # 워커가 쓰는 것과 같은 조회다. 여기서만 다르게 해석하면 접수는 통과하고

@@ -470,7 +470,7 @@ PostgreSQL 은 `too many connections for role` 같은 메시지입니다. 이 �
 POST /main/execute
 {
   "input_uri":    "/upload/SFTP-SFTP.jpg",
-  "output_uri":   "http://filer:8888/buckets/ardp/job/42/3/8ba298ae-…/",
+  "output_uri":   "s3://ardp/job/42/3/8ba298ae-…/",
   "callback_url": "http://orchestrator:3071/callback/8ba298ae-…?t=…",
   "parameters":   { "domain_code": "…", "job_connection_id": 17 }
 }
@@ -497,7 +497,7 @@ POST /main/execute
 
 | 상황 | 응답 | 오케스트레이터가 하는 일 |
 |---|---|---|
-| `callback_url` 에 run_id 가 없거나 `output_uri` 가 프리픽스가 아님 | 422 | 영구 실패로 닫습니다. 다시 보내도 같습니다 |
+| `callback_url` 에 run_id 가 없거나 `output_uri` 가 `s3://` 프리픽스가 아님 | 422 | 영구 실패로 닫습니다. 다시 보내도 같습니다 |
 | `job_connection_id` 행이 없음 | 400 | 같습니다 |
 | 사본 표를 읽지 못함 (DB 에 못 닿거나 표가 없음) | 503 | 선점만 풀고 다음 주기에 다시 보냅니다 |
 | 오브젝트 스토리지 설정이 없음 | 503 | 같습니다 |
@@ -529,7 +529,7 @@ SELECT run_id, callback_url, status, output_uri, size_bytes, source_hash, error_
 POST {callback_url}
 { "status": "COMPLETED",
   "status_msg": "{\"size_bytes\": 284719, \"source_hash\": \"sha256:…\"}",
-  "output_uri": "http://filer:8888/buckets/ardp/job/42/3/8ba298ae-…/SFTP-SFTP.jpg",
+  "output_uri": "s3://ardp/job/42/3/8ba298ae-…/SFTP-SFTP.jpg",
   "component_version": "0.1.0" }
 ```
 
@@ -540,9 +540,10 @@ POST {callback_url}
 주기에 다시 잡힙니다. **콜백이 유실돼도 묻힌 채로 끝나지 않습니다.** 한 주소에 닿지
 못해도 나머지 run 의 보고는 그 주기에 나갑니다.
 
-**`output_uri` 를 받은 것과 같은 HTTP 형태로 돌려줍니다.** 오케스트레이터가 그것을
-`s3://` 로 접어 자기가 준 프리픽스 아래인지 확인합니다. 자격증명을 넘기지 않는 대신
-두는 검사입니다.
+**`output_uri` 는 실제로 쓴 `s3://` 위치 그대로입니다.** 오케스트레이터가 자기가 준
+프리픽스 아래인지 확인합니다. 처음에는 filer HTTP 주소로 주고받았는데, 컴포넌트가
+다른 서버에 있을 수 있어 자격증명 없는 읽기를 전제할 수 없다는 이유로 `s3://` 로
+바꿨습니다 (2026-09-03).
 
 **`status_msg` 는 JSON 문자열입니다.** 성공이면 크기와 해시, 실패면 `error_code` 와
 메시지입니다. 받는 쪽이 문자열로 저장하므로 객체로 보내지 않습니다.
@@ -618,8 +619,8 @@ POST {callback_url}
 
 ## 11. 설정
 
-수집이 `CONNECTOR_COLLECT_*` 11개와 공용 인프라 키 6개를 더합니다. 값을 채워야 하는
-것은 `ARDP_S3_ENDPOINT` · `ACCESS_KEY` · `SECRET_KEY` · `FILER_URL` 4개이고, 나머지는
+수집이 `CONNECTOR_COLLECT_*` 11개와 공용 인프라 키 5개를 더합니다. 값을 채워야 하는
+것은 `ARDP_S3_ENDPOINT` · `ACCESS_KEY` · `SECRET_KEY` 3개이고, 나머지는
 기본값으로 동작합니다.
 
 **키는 두 갈래입니다.** DB 와 오브젝트 스토리지처럼 컴포넌트가 공용으로 쓰는 인프라는
@@ -641,7 +642,6 @@ POST {callback_url}
 | `CONNECTOR_COLLECT_REPORT_BATCH_SIZE` | 200 | 보고 한 주기에 보내는 콜백 수의 상한입니다 |
 | `CONNECTOR_COLLECT_SHUTDOWN_GRACE_SECONDS` | 30 | 종료 신호를 받은 뒤 진행 중인 전송을 기다리는 시간입니다 |
 | `ARDP_S3_ENDPOINT` | 없음 | 오브젝트 스토리지 주소입니다 |
-| `ARDP_S3_FILER_URL` | 없음 | 오케스트레이터가 `output_uri` 로 주는 HTTP 주소의 뿌리입니다. 그쪽 설정과 같은 값이어야 합니다 |
 | `ARDP_S3_BUCKET` | `ardp` | 전송에는 쓰지 않습니다. `doctor` 가 있는지 확인하고 `demo` 가 씁니다 |
 | `ARDP_S3_ACCESS_KEY` | 없음 | |
 | `ARDP_S3_SECRET_KEY` | 없음 | |

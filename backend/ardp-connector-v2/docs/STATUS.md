@@ -41,13 +41,12 @@ uv run python -m connector serve       # http://localhost:8110/docs
 `.env` 는 커밋되지 않습니다. 공용 인프라(DB · 오브젝트 스토리지)는 루트 `.env` 와 같은
 `ARDP_` 키를 쓰고, 이 서비스 고유 설정은 `CONNECTOR_` 접두사입니다. 루트 `.env` 를 먼저
 읽고 이 폴더의 `.env` 가 있으면 덮어씁니다. **반드시 채워야 하는 것은 `ARDP_PG_DSN`
-하나**이고, 수집을 쓰려면 오브젝트 스토리지 4개가 더 필요합니다.
+하나**이고, 수집을 쓰려면 오브젝트 스토리지 3개가 더 필요합니다.
 
 ```ini
 # .env — 개발서버를 볼 때
 ARDP_PG_DSN=postgresql://ardp:비밀번호@10.240.1.10:5500/ardp
 ARDP_S3_ENDPOINT=http://10.240.1.10:8333
-ARDP_S3_FILER_URL=http://10.240.1.10:8888/buckets
 ARDP_S3_BUCKET=ardp
 ARDP_S3_ACCESS_KEY=ardp
 ARDP_S3_SECRET_KEY=ardp-secret
@@ -174,7 +173,6 @@ from connector.repositories.scans import ...   ← 패키지
 | 개발서버에 마이그레이션 002 적용 | `python -m connector migrate`. 옛 `collections` · `collection_items` 를 지우고 `collect_runs` 를 만듭니다. 두 옛 표는 개발서버에 적용된 적이 없어 잃는 데이터가 없습니다 |
 | 오케스트레이터 `migrate` 가 먼저 돌았는지 | `ardp.job_connection` 이 없으면 접수가 전부 503 입니다. `doctor` 가 표시합니다 |
 | `ARDP_CONNECTOR_URL` 이 v2(8110)를 가리키는지 | 옛 커넥터(8100)에는 `/main/execute` 가 없어 404 이고, 오케스트레이터는 그것을 영구 실패로 기록합니다 |
-| `ARDP_S3_FILER_URL` 이 오케스트레이터와 같은 값인지 | 다르면 접수가 422 로 거절됩니다 |
 
 ### 2. 아직 안 만든 것
 
