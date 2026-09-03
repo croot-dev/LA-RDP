@@ -11,11 +11,11 @@ import pytest
 from moto import mock_aws
 
 from connector.config import Settings
-from connector.domain import CollectionItem
+from connector.domain import CollectRun
 from connector.drivers.ftp import FtpConfig, FtpDriver
 from connector.enums import RETRYABLE_ERROR_CODES, CollectErrorCode
 from connector.errors import CollectFailure
-from connector.services.collections import _Hashing, transfer_one
+from connector.services.collect import _Hashing, transfer_one
 from connector.storage import ObjectStore
 
 #: moto 는 기본적으로 실제 AWS 엔드포인트 패턴만 가로챈다. 임의의 호스트를
@@ -42,13 +42,13 @@ def _item(
     *,
     source_path: str = "/a.csv",
     ticket_id: int = 1,
-) -> CollectionItem:
-    return CollectionItem(
-        ticket_id=ticket_id,
-        collection_id=1,
-        file_ref="f-1",
+) -> CollectRun:
+    """run 하나. 이 테스트군은 파일 이름 결정을 보지 않으므로 완전한 키를 프리픽스 자리에 둔다."""
+    return CollectRun(
+        run_id=str(ticket_id),
+        job_connection_id=1,
         source_path=source_path,
-        output_uri=output_uri,
+        output_prefix=output_uri,
         retry_count=0,
     )
 
@@ -86,7 +86,9 @@ async def test_a_transferred_file_lands_in_storage_with_its_hash(ftp_server, tmp
         work = _work_dir(tmp_path)
 
         async with driver.open_session(_ftp_config(ftp_server), ftp_server.password) as session:
-            size, digest = await transfer_one(session, store, item, temp_dir=work)
+            size, digest = await transfer_one(
+                session, store, item, output_uri=item.output_prefix, temp_dir=work
+            )
 
         assert size == 14
         assert digest == "sha256:" + hashlib.sha256(b"id,name\n1,kim\n").hexdigest()
@@ -110,7 +112,7 @@ async def test_the_temp_file_is_gone_afterwards(ftp_server, tmp_path: Path):
         work = _work_dir(tmp_path)
 
         async with driver.open_session(_ftp_config(ftp_server), ftp_server.password) as session:
-            await transfer_one(session, store, item, temp_dir=work)
+            await transfer_one(session, store, item, output_uri=item.output_prefix, temp_dir=work)
 
         assert list(work.iterdir()) == []
 
@@ -128,7 +130,9 @@ async def test_the_temp_file_is_gone_after_a_failure(ftp_server, tmp_path: Path)
 
         async with driver.open_session(_ftp_config(ftp_server), ftp_server.password) as session:
             with pytest.raises(CollectFailure) as caught:
-                await transfer_one(session, store, item, temp_dir=work)
+                await transfer_one(
+                    session, store, item, output_uri=item.output_prefix, temp_dir=work
+                )
 
         # 세션이 낸 CollectFailure 가 그대로 올라온다. 여기서 되살리거나
         # 다른 코드로 감싸지 않는다.
@@ -149,7 +153,9 @@ async def test_the_temp_file_is_gone_after_an_upload_failure(ftp_server, tmp_pat
 
         async with driver.open_session(_ftp_config(ftp_server), ftp_server.password) as session:
             with pytest.raises(CollectFailure) as caught:
-                await transfer_one(session, store, item, temp_dir=work)
+                await transfer_one(
+                    session, store, item, output_uri=item.output_prefix, temp_dir=work
+                )
 
         # 버킷이 없는 것은 연결은 됐는데 거절당한 경우다. 다시 보내도 결과가 같다.
         assert caught.value.code is CollectErrorCode.STORAGE_FAILED
@@ -187,7 +193,9 @@ async def test_a_transfer_that_fails_partway_does_not_upload(
 
         async with driver.open_session(_ftp_config(ftp_server), ftp_server.password) as session:
             with pytest.raises(CollectFailure):
-                await transfer_one(session, store, item, temp_dir=work)
+                await transfer_one(
+                    session, store, item, output_uri=item.output_prefix, temp_dir=work
+                )
 
         listing = boto3.client("s3", region_name="us-east-1").list_objects_v2(
             Bucket="ardp", Prefix="jobs/8/a.csv"
@@ -243,7 +251,14 @@ async def test_two_transfers_of_the_same_ticket_do_not_share_a_temp_file(
                     # 두 전송이 정말 겹쳤다면 여기서 두 이름이 같이 보인다.
                     seen.update(path.name for path in work.iterdir())
 
-                return await transfer_one(session, store, item, temp_dir=work, on_progress=note)
+                return await transfer_one(
+                    session,
+                    store,
+                    item,
+                    output_uri=item.output_prefix,
+                    temp_dir=work,
+                    on_progress=note,
+                )
 
         (left_size, left_hash), (right_size, right_hash) = await asyncio.gather(
             run("/left.csv", "jobs/8/left.csv"), run("/right.csv", "jobs/8/right.csv")
@@ -329,7 +344,9 @@ async def test_no_space_at_the_final_flush_is_a_retryable_disk_full(
 
         async with driver.open_session(_ftp_config(ftp_server), ftp_server.password) as session:
             with pytest.raises(CollectFailure) as caught:
-                await transfer_one(session, store, item, temp_dir=work)
+                await transfer_one(
+                    session, store, item, output_uri=item.output_prefix, temp_dir=work
+                )
 
         assert caught.value.code is CollectErrorCode.DISK_FULL
         assert CollectErrorCode.DISK_FULL in RETRYABLE_ERROR_CODES
@@ -363,7 +380,9 @@ async def test_an_errno_less_oserror_at_the_final_flush_stays_unknown(
 
         async with driver.open_session(_ftp_config(ftp_server), ftp_server.password) as session:
             with pytest.raises(CollectFailure) as caught:
-                await transfer_one(session, store, item, temp_dir=work)
+                await transfer_one(
+                    session, store, item, output_uri=item.output_prefix, temp_dir=work
+                )
 
         assert caught.value.code is CollectErrorCode.UNKNOWN
         assert CollectErrorCode.UNKNOWN not in RETRYABLE_ERROR_CODES

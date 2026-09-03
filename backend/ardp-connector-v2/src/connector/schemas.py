@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from connector.domain import Collection, Connection, ItemReport, Scan, ScanItem
+from connector.domain import Connection, Scan, ScanItem
 from connector.drivers.base import ConnectionInfo
 
 
@@ -345,212 +345,60 @@ class SelectionResult(BaseModel):
 # **입력 모델은 `extra="forbid"` 다.** 오케스트레이터가 `callbackUrl` 처럼 이름을
 # 틀리면 그 값은 조용히 버려지고, 콜백이 오지 않는데 아무도 그 이유를 모르게 된다.
 # 거절하면 그 자리에서 드러난다.
-class CollectItemIn(BaseModel):
-    """수집할 파일 하나입니다.
+class MainParameters(BaseModel):
+    """`POST /main/execute` 의 `parameters` 입니다. 커넥터가 읽는 것은 하나뿐이고
+    나머지 키는 그대로 통과합니다.
+    """
 
-    `output_uri` 를 부르는 쪽이 정해서 넘깁니다. 중복 제출이 생겨도 같은
-    자리에 같은 결과가 쓰이므로 멱등키를 따로 요구하지 않아도 됩니다.
+    model_config = ConfigDict(extra="allow")
+
+    job_connection_id: int = Field(
+        description=(
+            "어느 접속 정보로 원천에 접속할지입니다. "
+            "오케스트레이터 ardp.job_connection 의 PK 입니다"
+        )
+    )
+
+
+class ExecuteIn(BaseModel):
+    """수집 요청 본문입니다. 모양은 모든 컴포넌트가 같습니다.
+
+    정본은 루트 `contracts/interface.md` 2.2절입니다.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    file_ref: str = Field(
+    input_uri: str = Field(
         min_length=1,
-        description="부르는 쪽의 식별자입니다. 해석하지 않고 그대로 돌려줍니다",
-    )
-    source_path: str = Field(
-        min_length=1,
-        description="원천 안에서의 주소입니다. 파일이면 경로, 테이블이면 schema.table 입니다",
+        description="원천 안의 주소입니다. FTP 는 경로, PostgreSQL 은 schema.table 입니다",
     )
     output_uri: str = Field(
         min_length=1,
-        description="적재할 위치입니다. s3://버킷/키 형태여야 합니다",
-    )
-
-
-class CollectRequestIn(BaseModel):
-    """수집 요청 하나입니다. 커넥션 하나와 소스 위치 하나, 그리고 파일 목록입니다."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    job_connection_ref: str = Field(
-        min_length=1,
         description=(
-            "어느 커넥션으로 가져올지입니다. "
-            "이번 마일스톤에서는 커넥터의 connection_id 로 해석합니다"
+            "산출물을 놓을 자리입니다. 슬래시로 끝나는 HTTP 프리픽스이고 "
+            "파일 이름은 커넥터가 정합니다"
         ),
     )
-    source_path: str = Field(
+    callback_url: str = Field(
         min_length=1,
-        description="이 요청이 바라보는 원천 위치입니다. 화면과 조회 응답에 그대로 보입니다",
+        description="끝났을 때 결과를 보낼 주소입니다. 경로의 마지막 세그먼트가 run_id 입니다",
     )
-    callback_url: str | None = Field(
-        default=None,
-        description="완료를 알릴 주소입니다. 안 주면 폴링으로만 알립니다",
+    parameters: MainParameters
+
+
+class ExecuteAcceptedOut(BaseModel):
+    """접수 결과입니다. 받았다는 뜻이지 끝났다는 뜻이 아닙니다."""
+
+    accepted: bool = Field(default=True, description="접수했습니다. 202 와 함께 항상 true 입니다")
+    component_version: str = Field(description="이 요청을 접수한 커넥터의 버전입니다")
+
+
+class HealthOut(BaseModel):
+    """헬스 체크 응답입니다. 모든 컴포넌트가 같은 모양입니다 (contracts/interface.md 2.1절)."""
+
+    status: str
+    component: str
+    component_version: str
+    runs: list[str] = Field(
+        description="이 컴포넌트가 여는 모듈 이름입니다. POST /{이름}/execute 로 부릅니다"
     )
-    #: 중복은 collection 안에서만 판정된다. 이어 붙이려면 앞서 받은 번호가 필요하다.
-    #: **끊긴 응답의 대비책이 아니다.** 그 번호가 바로 그 응답 안에 있었다.
-    collection_id: int | None = Field(
-        default=None,
-        description=(
-            "한 요청을 의도적으로 나눠 보낼 때, 앞서 받은 collection_id 입니다. "
-            "주면 그 요청에 이어 붙이고 같은 file_ref 는 duplicate_count 로 셉니다. "
-            "이때 job_connection_ref, source_path, callback_url 은 저장된 값과 "
-            "같아야 합니다. 안 주면 새 요청으로 접수합니다"
-        ),
-    )
-    items: list[CollectItemIn] = Field(
-        description="가져올 파일 목록입니다. 비어 있거나 상한을 넘으면 400 입니다",
-    )
-
-
-class CollectAcceptedOut(BaseModel):
-    """접수 결과입니다. **티켓 목록을 싣지 않습니다.**
-
-    티켓은 콜백과 조회 응답에 `file_ref` 와 나란히 실려 갑니다. 여기에 전부
-    실으면 응답이 중간에 끊겼을 때 삽입은 끝났는데 부르는 쪽이 티켓을 모르는
-    상태가 됩니다.
-    """
-
-    collection_id: int = Field(description="이 요청의 번호입니다. 조회와 취소에 씁니다")
-    accepted_count: int = Field(description="실제로 티켓이 만들어진 파일 수입니다")
-    duplicate_count: int = Field(
-        description="이미 티켓이 있어서 다시 만들지 않은 파일 수입니다",
-    )
-
-
-class ItemReportOut(BaseModel):
-    """파일 하나의 결과입니다. 콜백과 폴링이 같은 값을 씁니다.
-
-    `size_bytes` 와 `source_hash` 가 `null` 인 것은 아직 안 옮겼다는 뜻입니다.
-    0 으로 채우면 0 바이트 파일과 구분되지 않습니다.
-    """
-
-    ticket_id: int = Field(description="커넥터가 발행한 티켓 번호입니다")
-    file_ref: str = Field(description="접수할 때 받은 식별자를 그대로 돌려줍니다")
-    state: str = Field(
-        description=(
-            "queued · running · succeeded · failed · cancelled 중 하나입니다. "
-            "모르는 값을 받으면 진행 중으로 다루세요. 값은 앞으로 늘어날 수 있습니다"
-        )
-    )
-    output_uri: str | None = Field(
-        description="적재된 위치입니다. 아직 안 옮겼으면 접수 때 받은 값입니다"
-    )
-    size_bytes: int | None = Field(description="옮긴 바이트 수입니다. 아직 안 옮겼으면 null 입니다")
-    source_hash: str | None = Field(
-        description="받으면서 계산한 sha256 입니다. 아직 안 옮겼으면 null 입니다"
-    )
-    error_code: str | None = Field(
-        description=(
-            "실패 사유입니다. source_busy · unreachable · timeout · disk_full · "
-            "auth_failed · source_not_found · source_unreadable · storage_failed · "
-            "connection_not_found · unknown 중 하나이며, 실패가 아니면 null 입니다"
-        )
-    )
-    error: str | None = Field(description="사람이 읽는 실패 설명입니다. 분기 조건으로 쓰지 마세요")
-    component_version: str = Field(
-        description="이 결과를 만든 커넥터의 버전입니다. 계보를 사후 추정하지 않기 위한 값입니다",
-    )
-
-    @classmethod
-    def of(cls, report: ItemReport, component_version: str) -> ItemReportOut:
-        return cls(
-            ticket_id=report.ticket_id,
-            file_ref=report.file_ref,
-            state=str(report.state),
-            output_uri=report.output_uri,
-            size_bytes=report.size_bytes,
-            source_hash=report.source_hash,
-            error_code=report.error_code,
-            error=report.error,
-            component_version=component_version,
-        )
-
-
-class StatusQueryIn(BaseModel):
-    """상태를 물을 대상입니다. `file_refs` 나 `ticket_ids` 중 하나만 씁니다."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    file_refs: list[str] | None = Field(
-        default=None,
-        description="부르는 쪽의 식별자로 묻습니다. 자기 키로 되짚을 수 있게 하는 자리입니다",
-    )
-    ticket_ids: list[int] | None = Field(
-        default=None,
-        description="커넥터가 발행한 티켓 번호로 묻습니다",
-    )
-
-    @model_validator(mode="after")
-    def _needs_exactly_one_key(self) -> StatusQueryIn:
-        """**둘 중 하나는 있어야 하고, 둘 다 지정할 수는 없다.**
-
-        둘 다 없으면 전부 달라는 요청으로 읽히는 자리이고, 그것은 10만 건짜리 응답이 된다.
-        둘 다 있으면 어느 쪽을 쓸지 우리가 고르게 되는데 그것은 부르는 쪽의
-        의도를 짐작하는 일이다. `SelectionUpdate` 와 같은 이유로 거절한다.
-        """
-        if bool(self.file_refs) == bool(self.ticket_ids):
-            raise ValueError("file_refs 나 ticket_ids 중 하나만 비어 있지 않아야 한다")
-        return self
-
-
-class StatusOut(BaseModel):
-    """물은 것들의 결과입니다. 없는 키는 응답에서 빠집니다."""
-
-    reports: list[ItemReportOut] = Field(description="찾은 항목의 결과 목록입니다")
-
-
-class CollectionOut(BaseModel):
-    """수집 요청 하나의 진행 상황입니다.
-
-    `callback_url` 은 응답에 싣지 않습니다. 그 주소에 토큰이 들어 있는 경우가
-    있고, 보낸 쪽은 이미 자기가 무엇을 보냈는지 압니다.
-    """
-
-    collection_id: int = Field(description="이 요청의 번호입니다")
-    job_connection_ref: str = Field(description="접수할 때 받은 커넥션 참조를 그대로 돌려줍니다")
-    source_path: str = Field(description="이 요청이 바라보는 원천 위치입니다")
-    status: str = Field(
-        description=(
-            "running · done · cancelled 중 하나입니다. 실패한 항목이 있어도 "
-            "요청 단위로는 실패가 아닙니다"
-        )
-    )
-    item_count: int = Field(description="티켓이 만들어진 파일 수입니다")
-    succeeded_count: int = Field(description="옮기기를 마친 파일 수입니다")
-    failed_count: int = Field(description="실패로 끝난 파일 수입니다")
-    created_at: datetime
-    updated_at: datetime
-
-    @classmethod
-    def of(cls, collection: Collection) -> CollectionOut:
-        return cls(
-            collection_id=collection.collection_id,
-            job_connection_ref=collection.job_connection_ref,
-            source_path=collection.source_path,
-            status=str(collection.status),
-            item_count=collection.item_count,
-            succeeded_count=collection.succeeded_count,
-            failed_count=collection.failed_count,
-            created_at=collection.created_at,
-            updated_at=collection.updated_at,
-        )
-
-
-# 취소가 몇 개를 바꿨는지는 저장소가 이미 세어서 반환한다. 그 값을 버리면
-# 부르는 쪽은 앞뒤로 두 번 조회해서 빼야 알 수 있다. RerunOut 과 같은 형태다.
-class CollectionCancelOut(CollectionOut):
-    """취소 결과입니다. 대기 중이던 항목만 바뀝니다."""
-
-    cancelled_count: int = Field(description="이번 취소로 cancelled 가 된 항목 수입니다")
-
-
-class CollectionItemPage(BaseModel):
-    """수집 요청 하나의 항목 목록입니다."""
-
-    items: list[ItemReportOut]
-    page: int
-    size: int
-    total: int
-    total_pages: int

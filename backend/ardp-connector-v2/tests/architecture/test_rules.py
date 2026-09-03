@@ -85,12 +85,34 @@ def test_nobody_reads_the_environment_directly():
     assert offenders == [], f"pydantic-settings 로만 읽는다: {offenders}"
 
 
-def test_the_env_file_is_this_folder_not_the_repo_root():
-    """루트 `.env` 를 읽으면 그 순간 독립이 아니다."""
+#: 루트 `.env` 와 이름을 같이 쓰는 공용 인프라 키다. 이 밖의 키는 CONNECTOR_ 접두사다.
+SHARED_ENV_KEYS = frozenset(
+    {
+        "ARDP_PG_DSN",
+        "ARDP_S3_ENDPOINT",
+        "ARDP_S3_BUCKET",
+        "ARDP_S3_ACCESS_KEY",
+        "ARDP_S3_SECRET_KEY",
+        "ARDP_S3_REGION",
+        "ARDP_S3_FILER_URL",
+    }
+)
+
+
+def test_shared_infra_keys_use_the_root_names_and_nothing_else_does():
+    """공용 인프라(DB · 오브젝트 스토리지)만 루트 `.env` 의 `ARDP_` 이름을 쓴다.
+
+    커넥터 고유 키까지 `ARDP_` 로 두면 루트 `.env` 에서 어느 컴포넌트의 포트인지
+    알 수 없게 된다. 반대로 공용 키를 `CONNECTOR_` 로 두면 같은 값을 두 이름으로
+    적게 되고 한쪽만 고쳐진다 (2026-09-03 결정).
+    """
     config = read(SRC / "config.py")
 
-    assert 'env_file=".env"' in config
-    assert "../" not in config
+    assert 'env_prefix="CONNECTOR_"' in config
+    aliases = set(re.findall(r'validation_alias="([A-Z0-9_]+)"', config))
+    assert aliases == SHARED_ENV_KEYS, (
+        f"ARDP_ 별칭이 목록과 다르다. 실제={sorted(aliases)} 목록={sorted(SHARED_ENV_KEYS)}"
+    )
 
 
 # ── 규칙 3: DDL 은 .sql 파일 ──────────────────────────────────────────
@@ -820,8 +842,7 @@ def test_the_design_document_has_a_ddl_block():
         "connections",
         "scans",
         "scan_items",
-        "collections",
-        "collection_items",
+        "collect_runs",
     }, f"설계서 DDL 에 핵심 테이블이 빠졌다: {sorted(tables)}"
 
 

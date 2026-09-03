@@ -57,26 +57,17 @@ def status_from_probe(connected: bool, latency_ms: int, warn_latency_ms: int) ->
     return ConnectionStatus.OK
 
 
-class CollectionStatus(StrEnum):
-    """수집 요청 하나의 상태입니다. 실패한 항목이 있어도 done 입니다."""
-
-    RUNNING = "running"
-    DONE = "done"
-    CANCELLED = "cancelled"
-
-
 class ItemStatus(StrEnum):
-    """파일 하나의 상태입니다. 오케스트레이터에 보고하는 값과 같습니다."""
+    """수집 run 하나의 상태다. 콜백의 `status` 는 여기서 COMPLETED · FAILED 로 옮긴다."""
 
     QUEUED = "queued"  # 재시도 대기도 여기다
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
-    CANCELLED = "cancelled"
 
 
-#: 더 이상 바뀌지 않는 상태. 보고 대상이자 요청 완료 판정의 근거다.
-TERMINAL_ITEM_STATUS = frozenset({ItemStatus.SUCCEEDED, ItemStatus.FAILED, ItemStatus.CANCELLED})
+#: 더 이상 바뀌지 않는 상태. 보고 대상이다.
+TERMINAL_ITEM_STATUS = frozenset({ItemStatus.SUCCEEDED, ItemStatus.FAILED})
 
 
 class CollectErrorCode(StrEnum):

@@ -56,36 +56,46 @@ class InvalidQuery(ConnectorError):
     status = 422
 
 
-class InvalidCollectRequest(ConnectorError):
-    """수집 접수와 조회의 목록이 규격을 벗어났다. 개수 상한, 빈 목록, output_uri 형식이 해당한다.
+class InvalidExecuteRequest(ConnectorError):
+    """수집 요청의 값이 계약을 벗어났다. `callback_url` 에 run_id 가 없거나
+    `output_uri` 가 프리픽스가 아닌 경우다.
 
-    422 가 아니라 400 인 이유는 이 셋이 pydantic 스키마로는 통과하는 요청이기
-    때문이다. 스키마가 잡는 것(`invalid_request`)과 우리 규칙이 잡는 것을 같은
-    코드로 두면, 호출하는 쪽이 본문 형식을 고쳐야 하는 경우와 나눠 보내야 하는
-    경우를 구분하지 못한다.
+    422 인 이유는 다시 보내도 같기 때문이다. 오케스트레이터는 4xx 를 영구 실패로
+    해석해 그 run 을 1회에 닫는다 (루트 설계문서 0001 의 어긋나는 흐름 C).
     """
 
-    code = "invalid_collect_request"
+    code = "invalid_execute_request"
+    status = 422
+
+
+class UnknownJobConnection(ConnectorError):
+    """`job_connection_id` 로 접속 정보 사본을 찾지 못했다. 조회는 됐는데 행이 없다.
+
+    400 인 이유는 없는 것이 경로가 아니라 본문 안의 값이기 때문이다. Job 이 삭제됐거나
+    번호가 틀린 것이라 다시 보내도 같다.
+    """
+
+    code = "unknown_job_connection"
     status = 400
 
 
-class UnknownConnectionRef(ConnectorError):
-    """`job_connection_ref` 로 커넥션을 찾지 못했다.
+class JobConnectionUnavailable(ConnectorError):
+    """접속 정보 사본을 조회하는 것 자체가 실패했다. DB 에 못 닿거나 표가 없다.
 
-    위 `InvalidCollectRequest` 와 다른 코드를 쓰는 이유는 고쳐야 할 것이 다르기 때문이다.
-    앞엣것은 요청을 나눠 보내면 되고, 이것은 그 커넥션이 사라졌다는 뜻이라
-    부르는 쪽이 job 자체를 다시 봐야 한다.
-
-    404 가 아니라 400 인 이유는 없는 것이 경로가 아니라 본문 안의 값이기 때문이다
-    (설계문서 0002 8장).
+    400 이 아니라 503 인 이유가 있다. 400 은 다시 보내도 같다는 뜻이라 오케스트레이터가
+    그 배치를 통째로 영구 실패로 닫는다. 설정 문제 하나가 데이터 손실이 되면 안 된다
+    (루트 설계문서 0001 의 설계에서 막아야 하는 것 1번).
     """
 
-    code = "unknown_connection_ref"
-    status = 400
+    code = "job_connection_unavailable"
+    status = 503
 
 
 class StorageNotConfigured(ConnectorError):
     """오브젝트 스토리지 설정이 없다. 옮길 곳이 없으므로 수집만 하지 못한다.
+
+    `s3_filer_url` 이 비어 있어도 같다. 오케스트레이터가 준 HTTP 주소를 `s3://` 로
+    바꿀 수 없으면 어디에 써야 하는지 모른다.
 
     503 인 이유는 요청은 옳은데 우리가 받을 수 없는 상태이기 때문이다. 서비스는 떠 있고 커넥션
     관리와 스캔은 정상 동작한다 (설계문서 0002 4장).

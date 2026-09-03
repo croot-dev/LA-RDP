@@ -12,7 +12,7 @@ import pytest
 from moto import mock_aws
 
 from connector.config import Settings
-from connector.storage import ObjectStore, parse_s3_uri
+from connector.storage import ObjectStore, from_http, parse_s3_uri, to_http
 
 #: moto 는 기본적으로 실제 AWS 엔드포인트 패턴만 가로챈다. SeaweedFS 흉내를 내려고
 #: 임의의 호스트(http://127.0.0.1:5000)를 endpoint_url 로 주면, 그 호스트를 미리
@@ -32,9 +32,36 @@ def test_a_uri_we_cannot_write_to_is_rejected(bad: str):
         parse_s3_uri(bad)
 
 
+_FILER = "http://filer.test:8888/buckets"
+
+
+def test_folding_an_http_prefix_into_an_s3_uri():
+    """오케스트레이터가 준 HTTP 자리를 우리가 쓰는 `s3://` 로 접는다."""
+    assert from_http(f"{_FILER}/ardp/job/42/3/run/", _FILER) == "s3://ardp/job/42/3/run/"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "http://elsewhere/buckets/ardp/job/42/",
+        "http://filer.test:8888/buckets",
+        "http://filer.test:8888/buckets/ardp",
+    ],
+)
+def test_an_address_outside_the_filer_is_rejected(bad: str):
+    """뿌리가 다르면 어느 스토리지인지 모른다. 조용히 엉뚱한 곳에 쓰지 않는다."""
+    with pytest.raises(ValueError):
+        from_http(bad, _FILER)
+
+
+def test_to_http_is_the_inverse_of_from_http():
+    uri = "s3://ardp/job/42/3/run/a.csv"
+    assert from_http(to_http(uri, _FILER), _FILER) == uri
+
+
 def test_an_unconfigured_store_says_so():
     """설정이 없으면 수집 API 가 503 을 내야 합니다. 그 판단의 근거입니다."""
-    s = Settings(pg_dsn="postgresql://x:y@127.0.0.1:5432/z")
+    s = Settings(pg_dsn="postgresql://x:y@127.0.0.1:5432/z", _env_file=None)
     assert ObjectStore(s).is_configured() is False
 
 
