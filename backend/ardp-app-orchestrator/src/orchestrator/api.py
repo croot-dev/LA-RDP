@@ -45,6 +45,10 @@ RepoFactory = Callable[[], Any]
 #: 아직 run 이 하나도 없는 단계의 표시. 저장하지 않고 조회 때 만듦 (`OR-206`).
 PENDING = "PENDING"
 
+#: 커넥터 `ardp.scans.status` 의 「다 훑었다」. **남의 어휘라 여기 한 곳에만 적는다** —
+#: 저쪽이 값을 바꾸면 고칠 자리가 하나여야 한다.
+SCAN_DONE = "done"
+
 
 class CallbackBody(BaseModel):
     """§2.2 의 콜백 본문.
@@ -64,28 +68,37 @@ class CallbackBody(BaseModel):
     component_version: str | None = None
 
 
-class JobFileIn(BaseModel):
-    """Job 생성이 받는 대상 1줄.
+class DestinationIn(BaseModel):
+    """팩을 보낼 곳. **등록 요청 본문이 곧 원본이다.**
 
-    `source_uri` 하나다 — **대상이 무엇인지는 `input_uri` 가 말하고, 그것이
-    `run_id` 재료다** (schema 규칙 ①). 크기·수정시각·커넥션은 `ardp-connector` 의
-    scan 결과라 여기 없다 — 남의 개념을 복사하지 않는다.
+    목적지는 미리 등록해 두는 것이 아니라 Job 마다 정해진다. 그래서 커넥터의
+    `connections` 에 없고, 여기 온 값을 `ardp.job_connection` 에 그대로 굳힌다.
+
+    `config` 의 모양은 유형이 정한다 — **우리는 검증하지 않는다.** 유형별 스키마를
+    아는 곳은 커넥터의 드라이버뿐이고, 여기서 흉내 내면 두 곳이 갈린다.
     """
 
-    source_uri: str
+    connection_type: str
+    config: dict = Field(default_factory=dict)
+    #: 비밀번호. `ardp.job_connection` 에만 들어가고 `job.parameters` 에는 안 담긴다 —
+    #: 담으면 `GET /jobs` 응답과 로그로 그대로 나간다.
+    secret: str | None = None
 
 
 class JobIn(BaseModel):
     """`POST /jobs` 본문 (`OR-IF-003`).
 
-    `parameters` 는 컴포넌트의 `parameters` 로 **그대로** 넘어감 (§2.2).
-    `destination_connection_id` · `domain_code` 가 여기 담긴다 —
-    둘 다 «남의» 어휘라 우리 컬럼으로 박지 않는다.
+    - 대상은 **`scan_ids` 로 받는다.** 선택의 정본이 커넥터의
+      `scan_items.is_selected` 라, 화면이 그것을 내려받아 되올릴 이유가 없다.
+      수만 줄짜리 요청 본문도 사라진다
+    - `parameters` 는 컴포넌트의 `parameters` 로 **그대로** 넘어감 (§2.2).
+      `domain_code` 같은 «남의» 어휘가 여기 담긴다
     """
 
-    title: str
+    job_name: str
+    scan_ids: list[int] = Field(min_length=1)
+    destination: DestinationIn
     parameters: dict = Field(default_factory=dict)
-    files: list[JobFileIn] = Field(default_factory=list)
 
 
 def create_app(
@@ -170,6 +183,9 @@ def create_app(
 
         **그 run 들이 곧 대상 목록이다** — 별도 원장 테이블이 없다 (schema 참고).
         `REGISTERED` 는 대기열이 아니라서 저장만 하고 닫은 Job 이 밤사이 돌지 않는다.
+
+        접속 정보는 이때 `ardp.job_connection` 에 **사본으로 굳는다.** 사용자가
+        나중에 커넥션을 고치거나 지워도 이 Job 은 등록할 때 고른 그 정보로 끝까지 돈다.
         """
         stage = first_stage()
         with open_repo() as repo:
@@ -180,19 +196,33 @@ def create_app(
                     f"카탈로그에 {stage.component_nm}/{stage.module_nm} 이 없다 — "
                     "migrate 가 안 돌았다",
                 )
-            job_id = repo.create_job(title=body.title, parameters=body.parameters)
-            for f in body.files:
-                repo.open_run(
-                    run_id=identity.run_id(job_id, module.module_id, f.source_uri),
-                    job_id=job_id,
-                    module_id=module.module_id,
-                    run_type=stage.run_type,
-                    input_uri=f.source_uri,
-                    status=RunStatus.REGISTERED,
-                )
+            refused = _check_scans(repo, body.scan_ids)
+            if refused is not None:
+                return refused
+
+            #: **순서가 규칙이다.** 사본을 먼저 굳히고 그 사본을 조인해 run 을 만든다.
+            #: 뒤집으면 run 이 가리킬 `job_connection_id` 가 아직 없다.
+            job_id = repo.create_job(title=body.job_name, parameters=body.parameters)
+            repo.snapshot_sources(job_id, body.scan_ids)
+            repo.snapshot_destination(
+                job_id,
+                connection_nm=_destination_nm(body.destination),
+                connection_type=body.destination.connection_type,
+                config=body.destination.config,
+                secret=body.destination.secret,
+            )
+            made = repo.register_targets(
+                job_id=job_id,
+                module_id=module.module_id,
+                run_type=stage.run_type,
+                scan_ids=body.scan_ids,
+                namespace=str(identity.NAMESPACE),
+            )
+            #: **한 트랜잭션이다.** 나뉘면 사본은 있는데 대상이 없는 Job 이 남고,
+            #: 사용자는 시작을 누를 수 있다.
             repo.commit()
         #: `file_count` 는 우리가 방금 등록한 대상 수다 — 컬럼을 읽은 값이 아니다.
-        return {"job_id": job_id, "status": "DRAFT", "file_count": len(body.files)}
+        return {"job_id": job_id, "status": "DRAFT", "file_count": made}
 
     @app.post("/jobs/{job_id}/start", tags=["job"])
     def start_job(job_id: int) -> Any:
@@ -366,9 +396,42 @@ def _refuse(code: int, reason: str) -> JSONResponse:
     return JSONResponse(status_code=code, content={"ok": False, "error": reason})
 
 
+def _check_scans(repo: Any, scan_ids: list[int]) -> JSONResponse | None:
+    """등록 «전»에 거절할 것. 통과하면 `None`.
+
+    **여기서 안 거르면 사용자가 이유를 두 번 찾는다.** 저장은 됐는데 시작을 눌러도
+    아무 일이 안 일어나고, 사유는 `job.status_msg` 에만 남는다.
+    """
+    found = {s.scan_id: s for s in repo.scans_for_registration(scan_ids)}
+    missing = [i for i in scan_ids if i not in found]
+    if missing:
+        return _refuse(404, f"모르는 스캔: {missing}")
+
+    unfinished = sorted(s.scan_id for s in found.values() if s.status != SCAN_DONE)
+    if unfinished:
+        #: 진행 중인 스캔의 목록은 아직 확정이 아니다. 지금 펼치면 그 뒤에 찾은
+        #: 파일이 이 Job 에 안 들어가고, 아무도 그것을 모른다.
+        return _refuse(400, f"아직 끝나지 않은 스캔: {unfinished}")
+
+    if not sum(s.selected_count for s in found.values()):
+        return _refuse(400, "선택된 항목이 0건 — 대상 없는 Job 은 만들지 않는다")
+    return None
+
+
+def _destination_nm(destination: DestinationIn) -> str:
+    """목적지의 표시용 이름. 등록해 둔 것이 아니라 요청으로 오므로 이름이 없다.
+
+    **조회에 안 쓴다** — 목적지는 Job 당 하나라 `role` 로 찾는다. 화면과 로그에서
+    「어디로 보냈나」를 사람이 읽게 하는 값이고, 그래서 못 만들면 유형으로 접는다.
+    """
+    host = destination.config.get("host")
+    port = destination.config.get("port")
+    return f"{host}:{port}" if host and port else destination.connection_type
+
+
 #: 모듈 수준 `app` 을 두지 않음 — 만들려면 import 시점에 `.env` 를 읽어야 하고,
 #: 그러면 설정이 없는 환경에서 **import 만으로** 죽음.
 #: 기동은 `python -m orchestrator serve` 담당.
 
 
-__all__ = ["CallbackBody", "JobFileIn", "JobIn", "create_app"]
+__all__ = ["CallbackBody", "DestinationIn", "JobIn", "create_app"]

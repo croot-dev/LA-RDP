@@ -31,8 +31,8 @@ from orchestrator.stages.table import PIPELINE, next_stage
 #: 네이티브 아티팩트에서 그 계산이 깨짐 (규칙 5 · `test_08`).
 SCHEMA_DIR = files("orchestrator") / "schema"
 
-#: `doctor` 가 있는지 확인하는 테이블 — 카탈로그 셋 · 지시서 · 실행.
-EXPECTED_TABLES = ("component", "component_module", "run_type", "job", "run")
+#: `doctor` 가 있는지 확인하는 테이블 — 카탈로그 셋 · 지시서 · 접속 정보 사본 · 실행.
+EXPECTED_TABLES = ("component", "component_module", "run_type", "job", "job_connection", "run")
 
 #: 핵심 축 넷 + 그 축이 실제로 서려면 있어야 하는 컬럼.
 #: 마이그레이션이 덜 돌았으면 첫 SQL 에서 죽으므로 미리 확인한다.
@@ -45,6 +45,9 @@ EXPECTED_COLUMNS = (
     ("run", "attempt_seq"),  # 시도가 행이다
     ("run", "status_msg"),
     ("job", "status_msg"),
+    #: 003 이 안 돌았으면 등록이 첫 INSERT 에서 죽는다. 배포 뒤에 알 일이 아니다.
+    ("run", "job_connection_id"),
+    ("job_connection", "secret"),
 )
 
 #: **돌아오면 안 되는 것.** 있는지만 보고 없는지를 안 보면
