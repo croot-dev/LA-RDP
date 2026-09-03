@@ -7,6 +7,7 @@
     demo     대표 동작을 한 번 — 판정 셋을 근거와 함께
     migrate  소유 테이블의 DDL 적용 (CLAUDE.md 8장)
     seed     Governance 3화면의 내용을 행으로
+    release  지금의 판정 기준을 한 판으로 봉인 — job 이 무는 policy_version
 """
 
 from __future__ import annotations
@@ -32,11 +33,17 @@ EXPECTED_TABLES = (
     "rule_policy",
     "rule_type",
     "origin",
+    #: 근거가 가리키는 자리의 종류 (`008`).
+    "ref_type",
     "term",
     "term_expression",
     "rule",
     "evidence",
     "change_log",
+    #: 봉인된 판 (`007`). job 이 시작할 때 무는 기준이 여기 있다.
+    "policy_version",
+    "policy_rule",
+    "policy_expression",
 )
 
 #: **뷰도 확인한다.** 판정은 표가 아니라 `active_*` 뷰만 읽고(003), 화면은
@@ -152,7 +159,7 @@ def _check_storage() -> bool:
                 "SELECT (SELECT count(*) FROM governance.term WHERE status = 'ACTIVE'),"
                 "       (SELECT count(*) FROM governance.active_rule),"
                 "       (SELECT count(*) FROM governance.candidate"
-                "         WHERE review_status = 'PENDING'),"
+                "         WHERE status = 'CANDIDATE'),"
                 "       (SELECT count(*) FROM governance.change_log)"
             ).fetchone()
             #: 판정의 «재료»가 비어 있는가. **실패가 아니다** — 갓 만든 DB 는
@@ -161,10 +168,59 @@ def _check_storage() -> bool:
             line("판정 재료", f"ACTIVE 표준용어 {counts[0]} · 실제로 쓰는 기준 {counts[1]}")
             line("검토 대기", f"승인 기다리는 후보 {counts[2]}건")
             line("변경 이력", f"{counts[3]}건 — 「누가 언제 무엇을」이 남는다")
+
+            #: **판정은 마스터가 아니라 «봉인된 판»을 볼 것이다** (`007`).
+            #: 판이 없으면 job 이 물 것이 없다.
+            #:
+            #: **아직 실패로 만들지 않는다** — `bundle.py` 는 YAML 규칙
+            #: (`when.matches`)을 쓰고 `governance.rule`(`rule_type`·`pattern`)을
+            #: 읽은 적이 없다. 둘은 아직 안 이어진 «두 규칙 모델»이라 이 봉인을
+            #: 읽는 코드가 없다. 안 읽는 것이 없다고 「설 수 없다」를 내면
+            #: 이 명령이 «진짜 못 서는 상태»를 말할 때의 무게를 깎는다.
+            sealed = conn.execute(
+                "SELECT governance.current_policy_version(),"
+                "       (SELECT count(*) FROM governance.policy_version)"
+            ).fetchone()
+            line(
+                "정책 판",
+                f"{sealed[0]} — 지금 시작하는 job 이 무는 판 (봉인 {sealed[1]}개)"
+                if sealed[0]
+                else "봉인된 판이 없다 — `release` 를 한 번 돌린다",
+                bool(sealed[0]),
+            )
             return True
     except Exception as exc:  # noqa: BLE001
         line("Postgres", f"{type(exc).__name__}: {exc}", False)
         return False
+
+
+def release() -> int:
+    """지금의 판정 기준을 한 판으로 «봉인»한다 — `--note` 는 필수다.
+
+    마스터는 승인이 날 때마다 바뀌지만 판정은 이 판 위에서 일어난다.
+    그래서 **진행 중인 job 이 승인 한 건에 흔들리지 않는다** (`007`).
+    """
+    if "--note" not in sys.argv:
+        #: 「무엇이 달라졌나」가 없는 판은 목록에서 서로 구별되지 않는다.
+        line("release", '--note "무엇이 달라졌나" 가 필요하다', False)
+        return 1
+    note = sys.argv[sys.argv.index("--note") + 1]
+    actor = sys.argv[sys.argv.index("--by") + 1] if "--by" in sys.argv else "cli"
+
+    settings = GovernanceSettings()
+    with psycopg.connect(settings.pg_dsn) as conn:
+        conn.execute("SELECT set_config('governance.actor', %s, true)", (actor,))
+        version = conn.execute("SELECT governance.seal_policy(%s)", (note,)).fetchone()[0]
+        made = conn.execute(
+            "SELECT rule_count, expression_count, sealed_at, sealed_by"
+            "  FROM governance.policy_version WHERE policy_version = %s",
+            (version,),
+        ).fetchone()
+        conn.commit()
+    #: 내용이 이미 봉인된 판과 같으면 새 판을 안 만들고 그 판을 돌려준다 —
+    #: 그때는 `sealed_by` 가 지금 부른 사람이 아니라 «처음 봉인한» 사람이다.
+    line(version, f"기준 {made[0]} · 표현 {made[1]} — {made[2]:%Y-%m-%d %H:%M} {made[3]}", True)
+    return 0
 
 
 def migrate() -> int:
@@ -210,6 +266,12 @@ if __name__ == "__main__":
     raise SystemExit(
         run(
             "ardp-governance",
-            {"doctor": doctor, "demo": demo, "migrate": migrate, "seed": _seed},
+            {
+                "doctor": doctor,
+                "demo": demo,
+                "migrate": migrate,
+                "seed": _seed,
+                "release": release,
+            },
         )
     )

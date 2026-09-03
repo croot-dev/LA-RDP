@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(export PYTHONIOENCODING=utf-8)",
+      "Bash(uv run *)",
+      "Bash(uv sync *)"
+    ]
+  }
+}

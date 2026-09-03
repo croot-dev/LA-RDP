@@ -4,7 +4,7 @@
 
     용어 관리        표준용어 6(ACTIVE) + 후보 2 + 무시 1
     Rule 관리        기준 5(ACTIVE 4 · INACTIVE 1) + 후보 1
-    Candidate 검토   PENDING 3 · APPROVED 1 · IGNORED 1  — **뷰가 만든다**
+    Candidate 검토   CANDIDATE 4 · ACTIVE 1 · REJECTED 1  — **뷰가 만든다**
     변경 이력        위 전부가 change_log 에 남는다 (누가 = admin)
 
 코드표(`domain` · `expression_type` · `rule_policy` · `rule_type` ·
@@ -58,7 +58,24 @@ def _at(text: str) -> datetime:
 #: `change_log` 는 없다 — **이력은 지우지 않는다.** 지우려 해도 트리거가 막는다.
 SEEDED_TABLES = ("evidence", "rule", "term_expression", "term")
 
+#: `--reset` 이 되돌리는 시퀀스. **id 가 시드마다 달라지면 안 된다** —
+#: `evidence.ref_id` 에 그 값이 문자열로 들어가므로 눈으로 못 따라간다.
+RESET_SEQUENCES = (
+    "evidence_evidence_id_seq",
+    "rule_rule_id_seq",
+    "term_expression_expression_id_seq",
+)
+
 TERM_SEQ_AFTER_SEED = 100
+
+#: EXPERT 로 들어온 줄이 «어느 패치에서» 왔는지 (`004`). 전문가 집단의 산출물은
+#: 한 번이 아니라 v1 · v2 로 반복해서 들어오므로, 그 지목이 없으면 되돌릴 수도
+#: 두 번 돌렸는지 확인할 수도 없다. **DDL 의 CHECK 가 EXPERT 에 이것을 요구한다.**
+SEED_EXPERT_PATCH = "expert-2026-08"
+
+#: 어느 층이 더 «정밀»한가. 원문 조각(`context`)을 붙일 한 행을 고르는 데만 쓴다 —
+#: DB 는 층의 순서를 모르고, 알 필요도 없다 (`008`).
+REF_DEPTH = {"doc": 0, "section": 1, "page": 2, "block": 3, "chunk": 4}
 
 # ── 표준용어 ────────────────────────────────────────────────────────
 # ACTIVE 여섯은 「용어 관리」 목록, 나머지 셋은 「Candidate 검토」 목록에 나온다.
@@ -71,7 +88,7 @@ TERMS = (
         "장비ID",
         "장비를 식별하는 고유 식별자",
         "ACTIVE",
-        "IMPORT",
+        "EXPERT",
         "2026-08-27 14:30",
         {},
     ),
@@ -81,19 +98,19 @@ TERMS = (
         "장비코드",
         "장비 분류 및 식별 코드",
         "ACTIVE",
-        "IMPORT",
+        "EXPERT",
         "2026-08-27 11:05",
         {},
     ),
-    (21, "COMMON", "계약번호", "계약 문서 식별 번호", "ACTIVE", "IMPORT", "2026-08-26 17:40", {}),
-    (22, "COMMON", "계약일자", "계약 체결 기준 일자", "ACTIVE", "IMPORT", "2026-08-26 09:12", {}),
+    (21, "COMMON", "계약번호", "계약 문서 식별 번호", "ACTIVE", "EXPERT", "2026-08-26 17:40", {}),
+    (22, "COMMON", "계약일자", "계약 체결 기준 일자", "ACTIVE", "EXPERT", "2026-08-26 09:12", {}),
     (
         35,
         "DEFENSE",
         "보안등급",
         "문서에 부여하는 데이터 보안 분류",
         "ACTIVE",
-        "IMPORT",
+        "EXPERT",
         "2026-08-25 15:20",
         {},
     ),
@@ -103,7 +120,7 @@ TERMS = (
         "문서번호",
         "문서를 식별하는 일련번호",
         "ACTIVE",
-        "IMPORT",
+        "EXPERT",
         "2026-08-22 10:00",
         {},
     ),
@@ -116,7 +133,7 @@ TERMS = (
         "CANDIDATE",
         "AGENT",
         "2026-08-27 13:40",
-        {"discovery_reason": "표준용어에 없는 말이 다섯 문서에서 반복 사용됨", "confidence": 0.81},
+        {},
     ),
     # **RULE 후보가 가리키는 대상.** 옛 모양에서는 「없는 용어를 가리키는 제안」이라
     # FK 를 걸 수 없었다. 이제는 «용어 후보를 먼저» 만들면 그만이다.
@@ -128,7 +145,7 @@ TERMS = (
         "CANDIDATE",
         "AGENT",
         "2026-08-27 12:20",
-        {"discovery_reason": "MNT- 로 시작하는 코드가 정비 문서 전반에 나타남", "confidence": 0.79},
+        {},
     ),
     (
         None,
@@ -139,8 +156,6 @@ TERMS = (
         "AGENT",
         "2026-08-26 14:03",
         {
-            "discovery_reason": "표준용어에 없는 말이 세 문서에서 사용됨",
-            "confidence": 0.62,
             "review_comment": "기존 표준용어 「작전계획」과 중복되어 등록하지 않음",
             "reviewed_by": "admin",
             "reviewed_at": "2026-08-26 16:12",
@@ -153,8 +168,8 @@ TERMS = (
 # EXPRESSION 제안이다 — **한 줄이 두 화면에 나온다.**
 EXPRESSIONS = (
     # 용어명, 표현, 유형, status, origin, 시각, 부가
-    ("장비ID", "장비번호", "SYNONYM", "ACTIVE", "IMPORT", "2026-08-27 14:30", {}),
-    ("장비ID", "EQUIP_ID", "FIELD_NAME", "ACTIVE", "IMPORT", "2026-08-27 14:30", {}),
+    ("장비ID", "장비번호", "SYNONYM", "ACTIVE", "EXPERT", "2026-08-27 14:30", {}),
+    ("장비ID", "EQUIP_ID", "FIELD_NAME", "ACTIVE", "EXPERT", "2026-08-27 14:30", {}),
     (
         "장비ID",
         "장비 식별번호",
@@ -162,21 +177,21 @@ EXPRESSIONS = (
         "CANDIDATE",
         "AGENT",
         "2026-08-27 13:55",
-        {"discovery_reason": "장비ID의 표기 변형으로 사용됨", "confidence": 0.93},
+        {},
     ),
-    ("장비코드", "장비분류코드", "SYNONYM", "ACTIVE", "IMPORT", "2026-08-27 11:05", {}),
-    ("장비코드", "EQUIP_CD", "FIELD_NAME", "ACTIVE", "IMPORT", "2026-08-27 11:05", {}),
-    ("계약번호", "계약No", "SYNONYM", "ACTIVE", "IMPORT", "2026-08-26 17:40", {}),
-    ("계약번호", "계약 일련번호", "SYNONYM", "ACTIVE", "IMPORT", "2026-08-26 17:40", {}),
-    ("계약번호", "CONTRACT_NO", "FIELD_NAME", "ACTIVE", "IMPORT", "2026-08-26 17:40", {}),
-    ("계약번호", "CNTR_NO", "ABBREVIATION", "ACTIVE", "IMPORT", "2026-08-26 17:40", {}),
-    ("계약일자", "계약체결일", "SYNONYM", "ACTIVE", "IMPORT", "2026-08-26 09:12", {}),
-    ("계약일자", "CONTRACT_DT", "FIELD_NAME", "ACTIVE", "IMPORT", "2026-08-26 09:12", {}),
-    ("보안등급", "보안분류", "SYNONYM", "ACTIVE", "IMPORT", "2026-08-25 15:20", {}),
-    ("보안등급", "비밀등급", "SYNONYM", "ACTIVE", "IMPORT", "2026-08-25 15:20", {}),
-    ("보안등급", "SEC_LEVEL", "FIELD_NAME", "ACTIVE", "IMPORT", "2026-08-25 15:20", {}),
-    ("문서번호", "문서 일련번호", "SYNONYM", "ACTIVE", "IMPORT", "2026-08-22 10:00", {}),
-    ("문서번호", "DOC_NO", "FIELD_NAME", "ACTIVE", "IMPORT", "2026-08-22 10:00", {}),
+    ("장비코드", "장비분류코드", "SYNONYM", "ACTIVE", "EXPERT", "2026-08-27 11:05", {}),
+    ("장비코드", "EQUIP_CD", "FIELD_NAME", "ACTIVE", "EXPERT", "2026-08-27 11:05", {}),
+    ("계약번호", "계약No", "SYNONYM", "ACTIVE", "EXPERT", "2026-08-26 17:40", {}),
+    ("계약번호", "계약 일련번호", "SYNONYM", "ACTIVE", "EXPERT", "2026-08-26 17:40", {}),
+    ("계약번호", "CONTRACT_NO", "FIELD_NAME", "ACTIVE", "EXPERT", "2026-08-26 17:40", {}),
+    ("계약번호", "CNTR_NO", "ABBREVIATION", "ACTIVE", "EXPERT", "2026-08-26 17:40", {}),
+    ("계약일자", "계약체결일", "SYNONYM", "ACTIVE", "EXPERT", "2026-08-26 09:12", {}),
+    ("계약일자", "CONTRACT_DT", "FIELD_NAME", "ACTIVE", "EXPERT", "2026-08-26 09:12", {}),
+    ("보안등급", "보안분류", "SYNONYM", "ACTIVE", "EXPERT", "2026-08-25 15:20", {}),
+    ("보안등급", "비밀등급", "SYNONYM", "ACTIVE", "EXPERT", "2026-08-25 15:20", {}),
+    ("보안등급", "SEC_LEVEL", "FIELD_NAME", "ACTIVE", "EXPERT", "2026-08-25 15:20", {}),
+    ("문서번호", "문서 일련번호", "SYNONYM", "ACTIVE", "EXPERT", "2026-08-22 10:00", {}),
+    ("문서번호", "DOC_NO", "FIELD_NAME", "ACTIVE", "EXPERT", "2026-08-22 10:00", {}),
     # 검토 화면의 APPROVED 행 — **승인됐어도 같은 표의 같은 줄이다.**
     # 승인이 행을 옮기지 않으므로 아래 evidence 가 그대로 붙어 있다.
     (
@@ -187,8 +202,6 @@ EXPRESSIONS = (
         "AGENT",
         "2026-08-27 11:18",
         {
-            "discovery_reason": "문서번호와 같은 자리에 같은 형식으로 나타남",
-            "confidence": 0.88,
             "review_comment": "표기 변형으로 확인. 문서번호의 동의어로 등록",
             "reviewed_by": "admin",
             "reviewed_at": "2026-08-27 11:30",
@@ -208,7 +221,7 @@ RULES = (
         r"^[A-Z]{3}-[0-9]{4}$",
         "장비코드는 영문 3자리 - 숫자 4자리 형식을 사용",
         "ACTIVE",
-        "HUMAN",
+        "LEGACY",
         "2026-08-27 11:05",
         {},
     ),
@@ -221,7 +234,7 @@ RULES = (
         r"^\d{4}-\d{2}-\d{2}$",
         "계약일자는 YYYY-MM-DD 형식을 사용",
         "ACTIVE",
-        "HUMAN",
+        "LEGACY",
         "2026-08-26 09:12",
         {},
     ),
@@ -234,7 +247,7 @@ RULES = (
         "^(공개|대외비|비밀|극비)$",
         "보안등급은 정해진 네 값 중 하나만 사용",
         "ACTIVE",
-        "HUMAN",
+        "LEGACY",
         "2026-08-25 15:20",
         {},
     ),
@@ -247,7 +260,7 @@ RULES = (
         r"^DOC-[0-9]{6}$",
         "문서번호는 DOC- 뒤에 숫자 6자리",
         "INACTIVE",
-        "HUMAN",
+        "LEGACY",
         "2026-08-22 10:00",
         {},
     ),
@@ -262,7 +275,7 @@ RULES = (
         None,
         "국방 도메인 문서는 보안등급이 반드시 표기되어야 한다",
         "ACTIVE",
-        "HUMAN",
+        "LEGACY",
         "2026-08-25 15:25",
         {},
     ),
@@ -278,31 +291,56 @@ RULES = (
         "CANDIDATE",
         "AGENT",
         "2026-08-27 12:22",
-        {
-            "discovery_reason": "정비코드 표기가 MNT- 숫자 4자리로 일관되게 나타남",
-            "confidence": 0.76,
-        },
+        {},
     ),
 )
 
 # ── 근거 — 대상 «그 자체»에 붙는다 ──────────────────────────────────
 #   (종류, 대상 이름, source_ref, block_ref, page_no, context)
 # 「운물번호」의 근거가 승인 «뒤»에도 남아 있는 것이 003 의 요점이다.
+#: 근거 하나가 «어느 문서의 어느 블록」인지는 층마다 한 행으로 쌓는다 (`008`).
+#: 종류가 늘어도 컬럼이 아니라 행이 늘어난다.
+#:
+#:     kind · 대상이름 · [(ref_type, ref_id), …] · 원문조각 · 이유 · 확신
+#:
+#: `context` 는 **가장 정밀한 층에만** 붙는다 — 세 층에 복사하면 같은 문장이
+#: 세 벌이 되고 하나를 고칠 때 갈린다.
 EVIDENCE = (
-    ("EXPRESSION", "장비 식별번호", "FILE-001", "BLOCK-102", 3, "장비 식별번호 ABC-001"),
+    # 대상 · ref_type · ref_id · 이유 · 확신
+    #
+    # **한 줄 = 한 이유다** (`008`). 「이 블록에서 봤다」가 한 건이고, 같은 대상에
+    # 이유가 둘이면 두 줄이다 — `장비 식별번호` 가 그렇다(다른 문서에서 각각).
+    #
+    # `ref_type` 은 그 이유의 «종류»다. 문서 통째를 근거로 들면 `doc` 이고
+    # ref_id 는 완전한 URI 다 — 조립해야 아는 위치는 나중에 어디였는지 잃는다.
+    ("EXPRESSION", "장비 식별번호", "block", "BLOCK-102", "장비ID의 표기 변형으로 사용됨", 0.93),
+    ("EXPRESSION", "장비 식별번호", "block", "BLOCK-043", "같은 문서군에서 반복 사용됨", 0.90),
     (
         "EXPRESSION",
-        "장비 식별번호",
-        "FILE-007",
-        "BLOCK-043",
-        11,
-        "각 장비 식별번호를 명세에 기재한다",
+        "운물번호",
+        "block",
+        "BLOCK-021",
+        "문서번호와 같은 자리에 같은 형식으로 나타남",
+        0.88,
     ),
-    ("EXPRESSION", "운물번호", "FILE-003", "BLOCK-021", 1, "운물번호 DOC-000412"),
-    ("TERM", "작전구역", "FILE-012", "BLOCK-008", 2, "해당 작전구역 내 이동은 통제된다"),
-    ("TERM", "정비코드", "FILE-019", "BLOCK-055", 7, "정비코드 MNT-0142 확인"),
-    ("TERM", "임무계획", "FILE-024", "BLOCK-011", 4, "임무계획 수립 후 승인을 받는다"),
-    ("RULE", "정비코드 형식", "FILE-019", "BLOCK-056", 7, "정비코드는 MNT- 뒤 4자리를 사용한다"),
+    (
+        "TERM",
+        "작전구역",
+        "doc",
+        "s3://ardp/job/12/4/2146512.pdf",
+        "표준용어에 없는 말이 다섯 문서에서 반복 사용됨",
+        0.81,
+    ),
+    (
+        "TERM",
+        "정비코드",
+        "block",
+        "BLOCK-055",
+        "MNT- 로 시작하는 코드가 정비 문서 전반에 나타남",
+        0.79,
+    ),
+    ("TERM", "임무계획", "block", "BLOCK-011", "표준용어에 없는 말이 세 문서에서 사용됨", 0.62),
+    ("RULE", "정비코드 형식", "block", "BLOCK-056", "정비 문서에서 형식이 일관되게 관찰됨", 0.76),
 )
 
 
@@ -320,6 +358,14 @@ def seed(reset: bool = False) -> int:
         if reset:
             for table in SEEDED_TABLES:
                 conn.execute(f"DELETE FROM governance.{table}")
+            #: **시퀀스도 되돌린다.** 안 하면 재시드마다 id 가 계속 올라가서
+            #: 같은 시드가 어제는 `expression 17`, 오늘은 `expression 357` 이 된다 —
+            #: 표를 열어 보는 사람이 그 숫자를 읽을 수 없고, `evidence.ref_id` 에
+            #: 그 값이 문자열로 들어가 있어서 더 헷갈린다.
+            #: `term` 은 빠진다 — 장표의 `TERM-001`·`TERM-014` 를 맞추려고
+            #: id 를 못 박고 `TERM_SEQ_AFTER_SEED` 로 따로 옮긴다.
+            for seq in RESET_SEQUENCES:
+                conn.execute(f"ALTER SEQUENCE governance.{seq} RESTART WITH 1")
             print(f"  이전 시드 삭제 — {len(SEEDED_TABLES)}개 표를 비웠다 (이력은 남는다)")
         elif conn.execute("SELECT count(*) FROM governance.term").fetchone()[0]:
             print("  이미 데이터가 있다 — 다시 넣으려면 `seed --reset`")
@@ -345,11 +391,10 @@ def _terms(conn: psycopg.Connection) -> dict[str, int]:
     for term_id, domain_cd, term_nm, description, status, origin, at, extra in TERMS:
         row = conn.execute(
             "INSERT INTO governance.term"
-            " (term_id, domain_cd, term_nm, description, status, origin,"
-            "  discovery_reason, confidence, review_comment, reviewed_by, reviewed_at,"
-            "  created_at, updated_at)"
+            " (term_id, domain_cd, term_nm, description, status, origin, source_ref,"
+            "  review_comment, reviewed_by, reviewed_at, updated_at)"
             " VALUES (coalesce(%s, nextval('governance.term_term_id_seq')),"
-            "         %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+            "         %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
             " RETURNING term_id",
             (
                 term_id,
@@ -358,6 +403,7 @@ def _terms(conn: psycopg.Connection) -> dict[str, int]:
                 description,
                 status,
                 origin,
+                _ref(origin),
                 *_extra(extra),
                 *_when(at, extra),
             ),
@@ -375,10 +421,9 @@ def _expressions(conn: psycopg.Connection, terms: dict[str, int]) -> dict[str, i
     for term_nm, expression, expression_type, status, origin, at, extra in EXPRESSIONS:
         row = conn.execute(
             "INSERT INTO governance.term_expression"
-            " (term_id, expression, expression_type, status, origin,"
-            "  discovery_reason, confidence, review_comment, reviewed_by, reviewed_at,"
-            "  created_at, updated_at)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+            " (term_id, expression, expression_type, status, origin, source_ref,"
+            "  review_comment, reviewed_by, reviewed_at, updated_at)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
             " RETURNING expression_id",
             (
                 terms[term_nm],
@@ -386,6 +431,7 @@ def _expressions(conn: psycopg.Connection, terms: dict[str, int]) -> dict[str, i
                 expression_type,
                 status,
                 origin,
+                _ref(origin),
                 *_extra(extra),
                 *_when(at, extra),
             ),
@@ -412,9 +458,9 @@ def _rules(conn: psycopg.Connection, terms: dict[str, int]) -> dict[str, int]:
         row = conn.execute(
             "INSERT INTO governance.rule"
             " (domain_cd, rule_nm, rule_policy, rule_type, term_id, pattern, description,"
-            "  status, origin, discovery_reason, confidence, review_comment, reviewed_by,"
-            "  reviewed_at, created_at, updated_at)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+            "  status, origin, source_ref, review_comment, reviewed_by, reviewed_at,"
+            "  updated_at)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
             " RETURNING rule_id",
             (
                 domain_cd,
@@ -426,6 +472,7 @@ def _rules(conn: psycopg.Connection, terms: dict[str, int]) -> dict[str, int]:
                 desc,
                 status,
                 origin,
+                _ref(origin),
                 *_extra(extra),
                 *_when(at, extra),
             ),
@@ -440,27 +487,48 @@ def _evidence(
     expressions: dict[str, int],
     rules: dict[str, int],
 ) -> int:
-    """근거는 셋 중 «하나»를 가리킨다. 어느 칸을 채우는지가 곧 종류다."""
+    """제안의 «이유». **대상은 컬럼, 이유의 종류는 값** (`008`).
+
+    한 줄이 한 이유다. 대상은 `term_id`·`expression_id`·`rule_id` 셋 중 하나로
+    가리키고(진짜 FK), 이유의 종류는 `ref_type` 이 말한다 — 종류가 늘어도
+    컬럼이 아니라 행이 는다.
+    """
     by_kind = {
         "TERM": ("term_id", terms),
         "EXPRESSION": ("expression_id", expressions),
         "RULE": ("rule_id", rules),
     }
-    for kind, name, source_ref, block_ref, page_no, context in EVIDENCE:
+    for kind, name, ref_type, ref_id, reason, confidence in EVIDENCE:
         column, table = by_kind[kind]
         conn.execute(
             f"INSERT INTO governance.evidence"
-            f" ({column}, source_ref, block_ref, page_no, context) VALUES (%s, %s, %s, %s, %s)",
-            (table[name], source_ref, block_ref, page_no, context),
+            f" ({column}, ref_type, ref_id, ref_reason, ref_confidence)"
+            f" VALUES (%s, %s, %s, %s, %s)",
+            (table[name], ref_type, ref_id, reason, confidence),
         )
     return len(EVIDENCE)
 
 
+def _ref(origin: str) -> str | None:
+    """`source_ref` — 그 집단의 «어느» 산출물인가 (`004`).
+
+    이름이 `evidence.source_ref` 와 같은 것은 우연이 아니다 — 둘 다
+    「이 스키마 밖의 무언가를 가리키는 식별자」이고, **같은 논리에는
+    같은 물리명을 쓴다.**
+
+    EXPERT 만 필수다. LEGACY 는 이 시드에서 «사람이 화면에서 등록한» 줄이므로
+    가리킬 배치가 없고, 그 NULL 이 곧 「일괄로 들어온 것이 아니다」를 뜻한다.
+    """
+    return SEED_EXPERT_PATCH if origin == "EXPERT" else None
+
+
 def _extra(extra: dict) -> tuple:
-    """제안·검토 다섯 칸. 없으면 전부 NULL — 사람이 직접 넣은 줄이 그렇다."""
+    """검토 세 칸. 없으면 전부 NULL — 사람이 직접 넣은 줄이 그렇다.
+
+    **「왜 그렇게 봤나」는 여기 없다** — `discovery_reason` · `confidence` 는
+    대상이 아니라 «근거»에 붙는다 (`008`). `EVIDENCE` 를 본다.
+    """
     return (
-        extra.get("discovery_reason"),
-        extra.get("confidence"),
         extra.get("review_comment"),
         extra.get("reviewed_by"),
         _at(extra["reviewed_at"]) if extra.get("reviewed_at") else None,
@@ -468,12 +536,13 @@ def _extra(extra: dict) -> tuple:
 
 
 def _when(at: str, extra: dict) -> tuple:
-    """`created_at` 과 `updated_at`.
+    """`updated_at` 하나. **감사 컬럼은 `updated_*` 둘뿐이다** —
+    `created_at` 을 없앴고, 생성 시각은 `change_log` 의 INSERT 이력이 갖는다.
 
     **마지막 변화는 「검토」다** — 검토됐으면 그 시각, 아니면 만들어진 그대로.
     기본값에 맡기면 2026-08-27 에 올라온 제안이 「오늘 고쳐졌다」고 말한다.
     """
-    return (_at(at), _at(extra.get("reviewed_at") or at))
+    return (_at(extra.get("reviewed_at") or at),)
 
 
 def _report(settings: GovernanceSettings) -> None:
@@ -492,13 +561,12 @@ def _report(settings: GovernanceSettings) -> None:
             " ORDER BY r.status, r.updated_at DESC"
         ).fetchall()
         tabs = conn.execute(
-            "SELECT review_status, count(*) FROM governance.candidate"
-            " GROUP BY review_status ORDER BY 1"
+            "SELECT status, count(*) FROM governance.candidate GROUP BY status ORDER BY 1"
         ).fetchall()
         pending = conn.execute(
-            "SELECT candidate_type, discovered_text, domain_cd, confidence"
-            "  FROM governance.candidate WHERE review_status = 'PENDING'"
-            " ORDER BY created_at DESC"
+            "SELECT candidate_type, discovered_text, domain_cd, origin"
+            "  FROM governance.candidate WHERE status = 'CANDIDATE'"
+            " ORDER BY updated_at DESC"
         ).fetchall()
         log = conn.execute(
             "SELECT action, changed_by, count(*) FROM governance.change_log"
@@ -518,8 +586,8 @@ def _report(settings: GovernanceSettings) -> None:
     print("  Candidate 검토 — **표가 아니라 뷰다** (세 표의 한 상태)")
     for status, count in tabs:
         line(status, f"{count}건")
-    for candidate_type, text, domain_cd, confidence in pending:
-        line(f"  {candidate_type:11}", f"{text:14} {domain_cd:8} confidence {confidence}")
+    for candidate_type, text, domain_cd, origin in pending:
+        line(f"  {candidate_type:11}", f"{text:14} {domain_cd:8} {origin}")
 
     print()
     print("  변경 이력 — 누가 무엇을 했나 (트리거가 남긴다)")

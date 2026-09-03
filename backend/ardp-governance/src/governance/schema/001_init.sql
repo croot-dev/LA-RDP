@@ -74,9 +74,7 @@ CREATE TABLE IF NOT EXISTS governance.domain (
 
     -- 쓰지 않기로 한 도메인. **지우지 않는다** — 지우면 그 도메인의
     -- 용어·기준이 가리킬 곳을 잃는다.
-    is_enabled   boolean     NOT NULL DEFAULT true,
-
-    created_at   timestamptz NOT NULL DEFAULT now()
+    is_enabled   boolean     NOT NULL DEFAULT true
 );
 
 INSERT INTO governance.domain (domain_cd, domain_nm, description) VALUES
@@ -91,9 +89,7 @@ ON CONFLICT (domain_cd) DO NOTHING;
 CREATE TABLE IF NOT EXISTS governance.expression_type (
     expression_type  text        PRIMARY KEY,
 
-    description      text        NOT NULL,
-
-    created_at       timestamptz NOT NULL DEFAULT now()
+    description      text        NOT NULL
 );
 
 INSERT INTO governance.expression_type (expression_type, description) VALUES
@@ -110,9 +106,7 @@ ON CONFLICT (expression_type) DO NOTHING;
 CREATE TABLE IF NOT EXISTS governance.rule_policy (
     rule_policy  text        PRIMARY KEY,
 
-    description  text        NOT NULL,
-
-    created_at   timestamptz NOT NULL DEFAULT now()
+    description  text        NOT NULL
 );
 
 INSERT INTO governance.rule_policy (rule_policy, description) VALUES
@@ -127,9 +121,7 @@ ON CONFLICT (rule_policy) DO NOTHING;
 CREATE TABLE IF NOT EXISTS governance.rule_type (
     rule_type    text        PRIMARY KEY,
 
-    description  text        NOT NULL,
-
-    created_at   timestamptz NOT NULL DEFAULT now()
+    description  text        NOT NULL
 );
 
 INSERT INTO governance.rule_type (rule_type, description) VALUES
@@ -175,8 +167,6 @@ CREATE TABLE IF NOT EXISTS governance.term (
     -- 가리킬 곳을 잃는다.
     status       text        NOT NULL DEFAULT 'ACTIVE',
 
-    created_at   timestamptz NOT NULL DEFAULT now(),
-
     -- 화면 「수정 정보」의 두 줄. **누가 고쳤나가 없으면 기준의 변경이
     -- 기록이 아니라 소문이 된다.**
     updated_at   timestamptz NOT NULL DEFAULT now(),
@@ -211,9 +201,7 @@ CREATE TABLE IF NOT EXISTS governance.term_expression (
     -- ACTIVE | INACTIVE. 화면의 「활성 / 비활성」.
     -- 오탐이 나는 표현을 **지우지 않고** 끄는 자리다 — 지우면 왜 껐는지가 사라지고
     -- 다음 달에 같은 표현이 다시 제안된다.
-    status           text        NOT NULL DEFAULT 'ACTIVE',
-
-    created_at       timestamptz NOT NULL DEFAULT now()
+    status           text        NOT NULL DEFAULT 'ACTIVE'
 );
 
 -- **같은 용어에 같은 표현이 두 줄일 이유가 없다.** 이 인덱스가 없으면
@@ -268,7 +256,6 @@ CREATE TABLE IF NOT EXISTS governance.rule (
     -- 내려진 과거 판정의 근거가 사라진다.
     status       text        NOT NULL DEFAULT 'ACTIVE',
 
-    created_at   timestamptz NOT NULL DEFAULT now(),
     updated_at   timestamptz NOT NULL DEFAULT now(),
     updated_by   text        NOT NULL DEFAULT 'system',
 
