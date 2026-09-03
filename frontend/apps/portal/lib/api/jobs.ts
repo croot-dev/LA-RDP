@@ -177,10 +177,13 @@ export async function listJobs(filter: JobFilter): Promise<JobPage> {
   };
 }
 
-/** 실제 Job 생성 계약이 확정되기 전 사용하는 Mock API. */
+/** Job 등록. 게이트웨이가 `/api/v1/jobs/definitions/*` 를 오케스트레이터로 중계. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createJob(input: any): Promise<any> {
-  const { data, error } = await apiClient.POST("/api/mock/orchestrator/jobs", { body: input });
+  const { data, error } = await apiClient.POST("/api/v1/jobs/definitions/{rest}", {
+    params: { path: { rest: "jobs" } },
+    body: input,
+  });
   if (error || !data) throw new Error(`Job 생성 실패: ${formatApiError(error)}`);
   return data;
 }
