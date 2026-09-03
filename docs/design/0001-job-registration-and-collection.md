@@ -180,7 +180,7 @@ POST /jobs/42/start      →  job.status = RUNNING
 POST http://connector:8110/main/execute
 {
   "input_uri":  "/upload/SFTP-SFTP.jpg",
-  "output_uri": "http://seaweedfs:8888/buckets/ardp/job/42/3/8ba298ae-.../",
+  "output_uri": "s3://ardp/job/42/3/8ba298ae-.../",
   "callback_url": "http://orchestrator:3071/callback/8ba298ae-...?t=fe296dba...",
   "parameters": { "overwrite": false, "domain_code": "...", "job_connection_id": 17 }
 }
@@ -192,7 +192,7 @@ POST http://connector:8110/main/execute
 ```json
 {
   "input_uri":  "ardp.scan_items",
-  "output_uri": "http://seaweedfs:8888/buckets/ardp/job/42/3/bd2274b4-.../",
+  "output_uri": "s3://ardp/job/42/3/bd2274b4-.../",
   "callback_url": "http://orchestrator:3071/callback/bd2274b4-...?t=...",
   "parameters": { "overwrite": false, "domain_code": "...", "job_connection_id": 18 }
 }
@@ -224,7 +224,7 @@ POST http://connector:8110/main/execute
 2. job_connection_id 로 ardp.job_connection 을 조회합니다.
      → connection_type · config · secret
 
-3. output_uri 프리픽스를 s3://ardp/job/42/3/{run_id}/ 로 변환합니다.
+3. output_uri 가 s3://버킷/키/ 프리픽스인지 확인합니다.
 
 4. 큐에 행 하나를 queued 로 만들고 워커를 깨웁니다.
 ```
@@ -279,20 +279,22 @@ POST http://orchestrator:3071/callback/bd2274b4-...?t=...
 {
   "status": "COMPLETED",
   "status_msg": "{\"size_bytes\": 284719, \"source_hash\": \"sha256:...\"}",
-  "output_uri": "http://seaweedfs:8888/buckets/ardp/job/42/3/bd2274b4-.../ardp.scan_items.csv",
+  "output_uri": "s3://ardp/job/42/3/bd2274b4-.../ardp.scan_items.csv",
   "component_version": "0.1.0"
 }
 ```
 
-`output_uri` 를 HTTP 형태로 돌려주는 것이 중요합니다. 오케스트레이터가 `s3://` 로
-변환하면서 자기가 전달한 프리픽스 하위인지 확인하고, 벗어나면 422 를 반환합니다.
+`output_uri` 는 실제로 쓴 `s3://` 위치 그대로입니다. 오케스트레이터가 자기가 전달한
+프리픽스 하위인지 확인하고, 벗어나면 422 를 반환합니다. 처음에는 filer HTTP 주소로
+주고받았는데, 컴포넌트가 다른 서버에 있을 수 있다는 전제가 확인되어 `s3://` 와
+자격증명으로 바꿨습니다 (2026-09-03).
 
 오케스트레이터가 한 트랜잭션에서 처리합니다.
 
 ```
 1. 토큰을 다시 계산해 비교합니다.        틀리면 404
 2. status 가 COMPLETED 나 FAILED 인가.   아니면 422
-3. output_uri 가 전달한 위치 하위인가.   아니면 422
+3. output_uri 가 s3:// 이고 전달한 위치 하위인가.   아니면 422
 4. run 을 COMPLETED 로 확정합니다.
 5. 같은 트랜잭션에서 2단계 run 을 생성합니다.
 ```
@@ -344,8 +346,8 @@ Job 이 다음 단계 없이 `DONE` 으로 닫혔습니다. 이제 run 이 termi
 ```json
 POST http://connector:8110/deliver/execute
 {
-  "input_uri":  "http://seaweedfs:8888/buckets/ardp/job/42/bundle.tar.gz",
-  "output_uri": "http://seaweedfs:8888/buckets/ardp/job/42/7/{run_id}/",
+  "input_uri":  "s3://ardp/job/42/bundle.tar.gz",
+  "output_uri": "s3://ardp/job/42/7/{run_id}/",
   "callback_url": "...",
   "parameters": { "domain_code": "...", "job_connection_id": 19 }
 }
@@ -395,7 +397,7 @@ Dagster 런 이력과 `run.status_msg` 에, 커넥터가 감지한 것은 큐 �
 | 커넥터가 `main` 이나 `deliver` 를 열지 않는다 | 커넥터 | 404 를 받은 오케스트레이터 | 1회에 `FAILED` 입니다. 사유에 `stages/table.py` 를 확인하라는 안내가 붙습니다 | 파이프라인 표와 커넥터의 라우트가 어긋난 것입니다. 두 컴포넌트의 배포 버전을 확인합니다 |
 | 커넥터가 202 대신 200 이나 201 을 반환한다 | 커넥터 | 오케스트레이터 (`ContractViolation`) | 1회에 `FAILED` 입니다 | 계약 위반입니다. 200 은 처리를 기다렸다는 뜻이라서 실행 슬롯이 점유됩니다 |
 | 콜백 토큰이 틀렸다 | 커넥터에서 오케스트레이터로 | 오케스트레이터가 404 | 아무 행도 변경하지 않습니다. 커넥터는 실패로 보고 다음 주기에 다시 보냅니다 | `ARDP_CALLBACK_SECRET` 이 진행 중에 변경됐는지 확인합니다. 변경하면 **전달된 모든 콜백 주소가 무효가 됩니다** |
-| 콜백의 `output_uri` 가 전달한 위치 밖이다 | 커넥터 | 오케스트레이터가 422 | 아무 행도 변경하지 않습니다 | 커넥터가 프리픽스 밖에 기록했습니다. 자격증명을 전달하지 않는 대신 두는 검사입니다 |
+| 콜백의 `output_uri` 가 전달한 위치 밖이다 | 커넥터 | 오케스트레이터가 422 | 아무 행도 변경하지 않습니다 | 커넥터가 프리픽스 밖에 기록했습니다 |
 | `COMPLETED` 인데 `output_uri` 가 없다 | 커넥터 | 오케스트레이터가 422 | 같습니다 | 성공을 주장하면서 산출물 위치를 기록하지 못한 상태는 받지 않습니다 |
 
 ### D. 사람이 처리해야 하거나, 알고만 있으면 되는 것
