@@ -118,6 +118,14 @@ class Driver(Protocol):
         """커넥션 목록의 두 줄."""
         ...
 
+    def output_name(self, source_path: str) -> str:
+        """`source_path` 를 옮겼을 때 산출물의 파일 이름이다. 프리픽스 뒤에 붙는다.
+
+        이름을 드라이버가 정하는 이유는 유형마다 다르기 때문이다. FTP 는 원본 이름
+        그대로이고 PostgreSQL 은 확장자가 붙는다. extractor 는 이름으로 무엇을 받았는지 판단한다.
+        """
+        ...
+
     def resolve_path(self, config: BaseModel, path: str | None) -> str:
         """요청 경로를 실제로 어디로 볼지 답한다.
 

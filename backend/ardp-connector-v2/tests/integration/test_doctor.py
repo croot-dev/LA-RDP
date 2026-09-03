@@ -7,12 +7,21 @@
 
 from __future__ import annotations
 
+import asyncio
+
+import asyncpg
 import pytest
 
 from connector.__main__ import _FAILED, _MISSING, _OK, main
 from connector.config import Settings
 
-_ITEMS = ("설정", "데이터베이스", "오브젝트 스토리지", "오케스트레이터 DB", "임시 디렉터리")
+_ITEMS = (
+    "설정",
+    "데이터베이스",
+    "오브젝트 스토리지",
+    "오케스트레이터 job_connection",
+    "임시 디렉터리",
+)
 
 #: 아무도 듣고 있지 않은 포트.
 _NOBODY_LISTENS = "127.0.0.1:1"
@@ -25,7 +34,7 @@ def _collection_is_unconfigured(postgres_dsn: str) -> Settings:
         s3_endpoint="",
         s3_access_key="",
         s3_secret_key="",
-        orchestrator_pg_dsn=None,
+        s3_filer_url="",
     )
 
 
@@ -36,10 +45,12 @@ def _no_collection_settings(monkeypatch, postgres_dsn: str) -> None:
     )
 
 
-def test_doctor_reports_each_new_dependency_separately(_no_collection_settings, capsys) -> None:
-    """연결 실패 한 줄로 끝내면 셋 중 무엇이 문제인지 알 수 없습니다.
+def test_doctor_reports_each_new_dependency_separately(
+    _no_collection_settings, pool, capsys
+) -> None:
+    """연결 실패 한 줄로 끝내면 셋 중 무엇이 문제인지 알 수 없다.
 
-    그러면 설정을 세 번 고치게 됩니다.
+    그러면 설정을 세 번 고치게 된다. `pool` 은 `job_connection` 표를 만들어 둔다.
     """
     code = main(["doctor"])
     out = capsys.readouterr().out
@@ -51,12 +62,37 @@ def test_doctor_reports_each_new_dependency_separately(_no_collection_settings, 
     # 항목을 나눈 값이 없다. 상태가 실제로 나뉘어 있어야 한다.
     assert f"[{_OK}] 데이터베이스" in out
     assert f"[{_MISSING}] 오브젝트 스토리지" in out
-    assert f"[{_MISSING}] 오케스트레이터 DB" in out
+    assert f"[{_OK}] 오케스트레이터 job_connection" in out
     assert f"[{_OK}] 임시 디렉터리" in out
 
 
+def test_a_missing_job_connection_table_is_reported_but_not_a_failure(
+    _no_collection_settings, pool, postgres_dsn, capsys
+) -> None:
+    """오케스트레이터 migrate 가 안 돌았으면 미설정으로 표시한다. 혼자 뜨는 것은 맞다.
+
+    `main` 이 `asyncio.run` 을 부르므로 이 테스트는 동기여야 하고, 표는 별도 루프에서 지운다.
+    """
+
+    async def _drop() -> None:
+        conn = await asyncpg.connect(postgres_dsn)
+        try:
+            await conn.execute("DROP TABLE ardp.job_connection")
+        finally:
+            await conn.close()
+
+    asyncio.run(_drop())
+
+    code = main(["doctor"])
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert f"[{_MISSING}] 오케스트레이터 job_connection" in out
+    assert "migrate" in out
+
+
 def test_doctor_does_not_fail_when_collection_is_not_configured(
-    _no_collection_settings, capsys
+    _no_collection_settings, pool, capsys
 ) -> None:
     """수집 설정이 없어도 doctor 가 빨개지지 않습니다.
 
@@ -82,7 +118,7 @@ def test_a_database_we_cannot_reach_makes_doctor_red(monkeypatch, capsys) -> Non
         s3_endpoint="",
         s3_access_key="",
         s3_secret_key="",
-        orchestrator_pg_dsn=None,
+        s3_filer_url="",
     )
     monkeypatch.setattr("connector.__main__.get_settings", lambda: dead)
 
@@ -91,6 +127,8 @@ def test_a_database_we_cannot_reach_makes_doctor_red(monkeypatch, capsys) -> Non
 
     assert code == 1
     assert f"[{_FAILED}] 데이터베이스" in out
-    assert "1개 항목이 실패했다" in out
+    # job_connection 항목도 같은 DB 라 같이 실패한다. 둘이 각자 표시된다.
+    assert f"[{_FAILED}] 오케스트레이터 job_connection" in out
+    assert "2개 항목이 실패했다" in out
     # 미설정 항목은 여전히 미설정이다. 하나가 실패했다고 나머지까지 실패가 되지 않는다.
     assert f"[{_MISSING}] 오브젝트 스토리지" in out

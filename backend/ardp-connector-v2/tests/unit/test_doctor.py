@@ -17,7 +17,7 @@ from connector.__main__ import (
     _FAILED,
     _MISSING,
     _OK,
-    _check_orchestrator_db,
+    _check_job_connection_table,
     _check_storage,
     _check_temp_dir,
 )
@@ -29,6 +29,8 @@ os.environ["MOTO_S3_CUSTOM_ENDPOINTS"] = "http://127.0.0.1:5000"
 
 #: 아무도 듣고 있지 않은 포트다. 연결이 즉시 거절되므로 테스트가 느려지지 않는다.
 _NOBODY_LISTENS = "127.0.0.1:1"
+
+_FILER = "http://127.0.0.1:8888/buckets"
 
 
 def _settings(**overrides: object) -> Settings:
@@ -42,7 +44,7 @@ def _settings(**overrides: object) -> Settings:
         "s3_endpoint": "",
         "s3_access_key": "",
         "s3_secret_key": "",
-        "orchestrator_pg_dsn": None,
+        "s3_filer_url": "",
     }
     base.update(overrides)
     return Settings(**base)  # type: ignore[arg-type]
@@ -61,7 +63,9 @@ async def test_storage_we_cannot_reach_says_so():
     """**미설정과는 다른 내용을 말해야 한다.** 고칠 곳이 다르기 때문이다.
     앞엣것은 `.env` 에 값을 넣는 일이고 이것은 주소가 틀렸거나 서버가 죽은 것이다.
     """
-    check = await _check_storage(_settings(s3_endpoint=f"http://{_NOBODY_LISTENS}"))
+    check = await _check_storage(
+        _settings(s3_endpoint=f"http://{_NOBODY_LISTENS}", s3_filer_url=_FILER)
+    )
 
     assert check.state == _FAILED
     assert "연결하지 못했다" in check.detail
@@ -80,7 +84,9 @@ async def test_storage_that_rejects_us_is_told_apart_from_storage_we_cannot_reac
         raise denied
 
     monkeypatch.setattr("connector.storage.ObjectStore.list_buckets", _raise)
-    check = await _check_storage(_settings(s3_endpoint="http://127.0.0.1:5000"))
+    check = await _check_storage(
+        _settings(s3_endpoint="http://127.0.0.1:5000", s3_filer_url=_FILER)
+    )
 
     assert check.state == _FAILED
     assert "거절했다" in check.detail
@@ -100,44 +106,65 @@ async def test_a_slow_storage_is_not_reported_as_a_credential_problem(monkeypatc
         raise ReadTimeoutError(endpoint_url="http://127.0.0.1:5000")
 
     monkeypatch.setattr("connector.storage.ObjectStore.list_buckets", _raise)
-    check = await _check_storage(_settings(s3_endpoint="http://127.0.0.1:5000"))
+    check = await _check_storage(
+        _settings(s3_endpoint="http://127.0.0.1:5000", s3_filer_url=_FILER)
+    )
 
     assert check.state == _FAILED
     assert "연결하지 못했다" in check.detail
     assert "거절했다" not in check.detail
 
 
-async def test_storage_that_answers_reports_what_it_found():
-    """정상이라는 사실만 알리고 끝내지 않는다. 버킷 수가 보이면 자격증명까지 맞았다는 뜻이다."""
+async def test_storage_without_a_filer_url_is_not_configured():
+    """엔드포인트만 있고 filer 주소가 없으면 오케스트레이터가 준 주소를 해석하지 못한다."""
+    check = await _check_storage(_settings(s3_endpoint="http://127.0.0.1:5000"))
+
+    assert check.state == _MISSING
+    assert "FILER_URL" in check.detail
+
+
+async def test_storage_that_answers_reports_the_bucket():
+    """정상이라는 사실만 알리고 끝내지 않는다. 버킷이 보이면 자격증명까지 맞았다는 뜻이다."""
     with mock_aws():
         boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ardp")
 
         check = await _check_storage(
             _settings(
                 s3_endpoint="http://127.0.0.1:5000",
+                s3_filer_url=_FILER,
                 s3_access_key="k",
                 s3_secret_key="v",  # noqa: S106 (moto 가 검증하는 실제 값이 아니라 자리 채움용이다)
             )
         )
 
     assert check.state == _OK
-    assert "버킷 1개" in check.detail
+    assert "버킷 ardp" in check.detail
+    assert "1개" in check.detail
 
 
-# ── 오케스트레이터 DB ────────────────────────────────────────────────
-async def test_an_empty_orchestrator_dsn_is_the_expected_state_for_now():
-    """이번 마일스톤에서는 비워 두는 것이 정상이다 (설계문서 0002 13장)."""
-    check = await _check_orchestrator_db(_settings())
+async def test_a_missing_bucket_is_a_failure():
+    """버킷이 없으면 전송이 전부 storage_failed 로 끝나고 그것은 되돌릴 수 없다."""
+    with mock_aws():
+        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="other")
 
-    assert check.state == _MISSING
-    assert "connections" in check.detail
+        check = await _check_storage(
+            _settings(
+                s3_endpoint="http://127.0.0.1:5000",
+                s3_filer_url=_FILER,
+                s3_bucket="ardp",
+                s3_access_key="k",
+                s3_secret_key="v",  # noqa: S106 (moto 가 검증하는 실제 값이 아니라 자리 채움용이다)
+            )
+        )
+
+    assert check.state == _FAILED
+    assert "'ardp'" in check.detail
 
 
-async def test_an_orchestrator_dsn_that_does_not_answer_is_a_failure():
-    """**적어 두고 안 붙는 것이 가장 나쁘다.** 미설정과 같은 말을 하면 안 된다."""
-    check = await _check_orchestrator_db(
-        _settings(orchestrator_pg_dsn=f"postgresql://x:y@{_NOBODY_LISTENS}/z")
-    )
+# ── 오케스트레이터 job_connection ───────────────────────────────────
+async def test_a_job_connection_check_on_a_dead_database_is_a_failure():
+    """표가 있는지 묻기 전에 DB 부터 못 닿으면 실패다. 미설정과 같은 말을 하면 안 된다."""
+    check = await _check_job_connection_table(_settings())
 
     assert check.state == _FAILED
     assert "연결하지 못했다" in check.detail

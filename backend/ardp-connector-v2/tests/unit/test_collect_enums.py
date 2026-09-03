@@ -31,4 +31,4 @@ def test_terminal_statuses_do_not_include_queued_or_running():
     """대기와 진행 중을 종료로 다루면 보고가 두 번 나갑니다."""
     assert ItemStatus.QUEUED not in TERMINAL_ITEM_STATUS
     assert ItemStatus.RUNNING not in TERMINAL_ITEM_STATUS
-    assert len(TERMINAL_ITEM_STATUS) == 3
+    assert len(TERMINAL_ITEM_STATUS) == 2

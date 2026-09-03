@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from connector.enums import CollectionStatus, ConnectionStatus, ItemStatus, ScanStatus
+from connector.enums import ConnectionStatus, ItemStatus, ScanStatus
 
 
 @dataclass(frozen=True)
@@ -76,50 +76,30 @@ class Page:
 
 
 @dataclass(frozen=True, slots=True)
-class NewItem:
-    """접수할 때 받는 파일 하나. 아직 티켓이 없다."""
+class CollectRun:
+    """워커가 선점한 수집 run 하나. 옮기는 데 필요한 것만 담는다.
 
-    file_ref: str
+    `output_prefix` 는 오케스트레이터가 준 자리(`s3://…/{run_id}/`)다. 그 안의
+    파일 이름은 드라이버가 정한다.
+    """
+
+    run_id: str
+    job_connection_id: int
     source_path: str
-    output_uri: str
-
-
-@dataclass(frozen=True, slots=True)
-class Collection:
-    collection_id: int
-    job_connection_ref: str
-    source_path: str
-    callback_url: str | None
-    status: CollectionStatus
-    item_count: int
-    succeeded_count: int
-    failed_count: int
-    created_at: datetime
-    updated_at: datetime
-
-
-@dataclass(frozen=True, slots=True)
-class CollectionItem:
-    """워커가 집어 온 항목. 옮기는 데 필요한 것만 담는다."""
-
-    ticket_id: int
-    collection_id: int
-    file_ref: str
-    source_path: str
-    output_uri: str
+    output_prefix: str
     retry_count: int
 
 
 @dataclass(frozen=True, slots=True)
-class ItemReport:
-    """밖으로 나가는 결과 하나. 콜백과 폴링이 같은 것을 쓴다.
+class RunReport:
+    """밖으로 나가는 결과 하나. 보고 루프가 `callback_url` 로 보낸다.
 
     size_bytes 와 source_hash 가 None 인 것은 아직 안 옮겼다는 뜻이다.
     0 으로 채우면 0 바이트 파일과 구분되지 않는다.
     """
 
-    ticket_id: int
-    file_ref: str
+    run_id: str
+    callback_url: str
     state: ItemStatus
     output_uri: str | None
     size_bytes: int | None

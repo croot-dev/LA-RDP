@@ -5,20 +5,32 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 
 from connector.repositories.health import ping
+from connector.schemas import HealthOut
+from connector.services.collect import component_version
 
 router = APIRouter(tags=["system"])
 
+#: 계약(루트 contracts/interface.md)이 부르는 이름이다. 패키지 이름과 다르다.
+COMPONENT = "ardp-connector"
 
-@router.get("/health", summary="헬스 체크")
-def health() -> dict[str, str]:
+#: 이 컴포넌트가 여는 모듈이다. 오케스트레이터가 파이프라인 표와 대조한다.
+RUNS = ["main"]
+
+
+@router.get("/health", summary="헬스 체크", response_model=HealthOut)
+def health() -> HealthOut:
     """프로세스가 살아 있는지 확인합니다.
 
     저장소 등 의존 자원의 상태는 보지 않고 프로세스 생존만 답합니다. 여기서
     DB 연결까지 확인하면 DB가 잠깐 끊기는 순간 정상 동작 중인 프로세스가
     재시작 대상으로 오인될 수 있습니다. 요청을 실제로 처리할 수 있는지는
     `GET /ready` 로 확인하세요.
+
+    `runs` 는 이 컴포넌트가 여는 모듈 이름입니다. `POST /{이름}/execute` 로 부릅니다.
     """
-    return {"status": "ok", "service": "ardp-connector-v2"}
+    return HealthOut(
+        status="ok", component=COMPONENT, component_version=component_version(), runs=RUNS
+    )
 
 
 @router.get("/ready", summary="준비 상태 확인")

@@ -120,7 +120,7 @@
 | `OR-IF-001` | 작업 완료 콜백 | `ardp-app-orchestrator` | 컨테이너가 「끝났다」를 알리는 자리 | HTTP | POST | `POST /callback/{run_id}?t={token}` (:3071). §2.2 참조. 이미 끝난 run 도 **200** |
 | `OR-IF-002` | 헬스 체크 | `ardp-app-orchestrator` | 자기 자신만 말한다 | HTTP | GET | `GET /health` (:3071). 뒤쪽 컴포넌트의 건강을 모아 보여주지 않는다 |
 | `OR-IF-003` | Job 생성 | `ardp-app-orchestrator` | 배포 지시서 등록 (`DRAFT`) | HTTP | POST | `POST /jobs`. 대상은 `scan_ids[]` 로 받는다. 커넥터의 스캔에서 선택된 항목이 1단계 run 으로 생성되고, **그 행들이 대상 목록이다.** 접속 정보는 등록 시점에 사본으로 고정한다. §4 참조 |
-| `CN-IF-002` | 수집 요청 | `ardp-connector` | 원천에서 1건을 가져와 스토리지에 적재한다 | HTTP | POST | `POST /main/execute`. §2.2 의 공통 본문에 **`job_connection_id` 를 1개 더 받는다.** 어느 접속 정보로 접속할지를 뜻한다. **미구현** (설계: [`docs/design/0001`](../docs/design/0001-job-registration-and-collection.md)) |
+| `CN-IF-002` | 수집 요청 | `ardp-connector` | 원천에서 1건을 가져와 스토리지에 적재한다 | HTTP | POST | `POST /main/execute`. §2.2 의 공통 본문 그대로이고 `parameters.job_connection_id` 가 필수다. 어느 접속 정보로 접속할지를 뜻한다 (설계: [`docs/design/0001`](../docs/design/0001-job-registration-and-collection.md)) |
 | `OR-IF-004` | Job 시작 | `ardp-app-orchestrator` | `DRAFT` → `RUNNING` | HTTP | POST | `POST /jobs/{job_id}/start`. 상태만 옮긴다. run 생성은 센서가 한다 |
 | `OR-IF-005` | Job 진행 조회 | `ardp-app-orchestrator` | Job 1건 + **5단계 진행** · run 목록 | HTTP | GET | `GET /jobs/{job_id}` · `GET /jobs/{job_id}/runs`. 진행은 **저장하지 않고 조회 때 만든다** — 표 × run 집계 |
 | `OR-IF-006` | run 계보 조회 | `ardp-app-orchestrator` | run 1건 + 시도 이력 | HTTP | GET | `GET /runs/{run_id}`. 계보 정본은 `ardp.run` 의 시도 행 자체 — 재시도가 «새 행»이라(`attempt_seq`) 별도 이력 테이블이 없다 |
@@ -181,19 +181,27 @@
 
 ---
 
-### `CN-IF-002` — 수집 요청  request  **(미구현)**
+### `CN-IF-002` — 수집 요청  request
 
-`POST /main/execute`. §2.2 의 공통 4개 필드에 1개를 더 받는다.
+`POST /main/execute`. 본문은 §2.2 의 공통 4개 필드 그대로이고, `parameters` 안에 아래 키가 더 있다.
 
 | 필드 | 타입 | 필수 | 설명 |
 |---|---|---|---|
-| `job_connection_id` | `integer` | ✅ | 어느 접속 정보로 원천에 접속할지. `ardp.job_connection` 의 PK |
+| `parameters.job_connection_id` | `integer` | ✅ | 어느 접속 정보로 원천에 접속할지. `ardp.job_connection` 의 PK |
 
 - **비밀번호가 요청에 포함되지 않는다.** 커넥터가 이 번호로 사본을 조회한다.
+- `parameters` 의 나머지 키는 `job.parameters` 가 그대로 넘어온 것이다. 오케스트레이터가
+  `job_connection_id` 를 그 위에 얹으며, 사용자 `parameters` 에 같은 키가 있으면 오케스트레이터 값이 이긴다.
 - `input_uri` 는 그 커넥션 안의 주소다. FTP 는 경로(`/upload/a.pdf`)이고
   PostgreSQL 은 `schema.table`(`ardp.scan_items`)이라서 URI 로 감싸지 않는다.
 - `output_uri` 는 슬래시로 끝나는 **프리픽스**이고, 그 안의 파일명은 커넥터가 정한다.
+  FTP 는 원본 이름 그대로, PostgreSQL 은 `schema.table.csv` 다.
+- 콜백의 `status_msg` 는 JSON 문자열이다. 성공이면 `{"size_bytes", "source_hash"}`,
+  실패면 `{"error_code", "error"}` 다.
+- 접수 응답의 뜻: 4xx 는 다시 보내도 같다(오케스트레이터가 영구 실패로 닫는다), 503 은
+  지금은 못 받는다(다음 주기에 재제출). 사본 조회 자체가 실패하면 503 이고, 조회는 됐는데
+  행이 없을 때만 400 이다.
 - 목적지 전송(`POST /deliver/execute`)도 같은 필드를 받는다. 가리키는 사본이
-  `role = 'destination'` 인 행이라는 점만 다르다.
+  `role = 'destination'` 인 행이라는 점만 다르다. **`deliver` 는 미구현이다.**
 
 설계는 [`docs/design/0001-job-registration-and-collection.md`](../docs/design/0001-job-registration-and-collection.md) 에 있다.

@@ -157,6 +157,12 @@ class PostgresDriver:
             secondary=f"Database: {config.database}",
         )
 
+    def output_name(self, source_path: str) -> str:
+        """`schema.table` 에 `.csv` 를 붙인다. 스키마 이름을 남겨야 다른 스키마의 같은
+        이름 테이블이 같은 자리에 덮어쓰지 않는다 (루트 설계문서 0001 5장).
+        """
+        return f"{source_path}.csv"
+
     def resolve_path(self, config: BaseModel, path: str | None) -> str:
         assert isinstance(config, PostgresConfig)
         return path or _DEFAULT_SCHEMA

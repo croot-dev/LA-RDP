@@ -24,8 +24,9 @@ async def test_apply_all_creates_every_table(pool: asyncpg.Pool) -> None:
         "connections",
         "scans",
         "scan_items",
-        "collections",
-        "collection_items",
+        "collect_runs",
+        # 우리 마이그레이션이 아니라 `pool` 픽스처가 만든다. 오케스트레이터의 표다.
+        "job_connection",
     }
 
 

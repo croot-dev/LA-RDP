@@ -8,14 +8,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from connector.api import collections, connection_types, connections, health, problem, scans
+from connector.api import connection_types, connections, execute, health, problem, scans
+from connector.api.deps import storage_ready
 from connector.config import Settings, get_settings
 from connector.db import create_pool
 from connector.logging import configure, request_id_middleware
 from connector.repositories.scans import ScanRepository
-from connector.services.collections import CollectRunner
+from connector.services.collect import CollectRunner
 from connector.services.scans import ScanRunner
-from connector.storage import ObjectStore
 
 _log = logging.getLogger("connector.api")
 
@@ -46,11 +46,11 @@ _DESCRIPTION = """데이터 원천에 접속해 **무엇이 있는지 목록을 
 
 ### 수집
 
-`POST /collections` 로 파일 목록을 넘기면 파일마다 티켓이 발행되고, 워커가
-원천에서 읽어 오브젝트 스토리지에 올립니다. 결과는 `POST /collections/status`
-로 묻거나 접수할 때 준 `callback_url` 로 받습니다.
+오케스트레이터가 `POST /main/execute` 로 항목 1건씩 요청하면 워커가 원천에서
+읽어 오브젝트 스토리지에 올리고, 끝나면 접수할 때 받은 `callback_url` 로 결과를
+1번 보냅니다. 화면이 직접 부르는 API 가 아닙니다.
 
-**오브젝트 스토리지 설정이 없으면 `/collections` 만 503 입니다.** 커넥션
+**오브젝트 스토리지 설정이 없으면 `/main/execute` 만 503 입니다.** 커넥션
 관리와 스캔은 그대로 동작합니다.
 """
 
@@ -81,7 +81,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # 되돌릴 수 없다. 접수도 같은 판단(require_storage)으로 막혀 있으므로
         # 큐가 늘지도 않는다. 기다리는 편이 옳다.
         app.state.collect_runner = CollectRunner(app.state.pool, resolved)
-        if ObjectStore(resolved).is_configured():
+        if storage_ready(resolved):
             await app.state.collect_runner.start()
         else:
             _log.warning(
@@ -111,5 +111,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(connection_types.router)
     app.include_router(connections.router)
     app.include_router(scans.router)
-    app.include_router(collections.router)
+    app.include_router(execute.router)
     return app

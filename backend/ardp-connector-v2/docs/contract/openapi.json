@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ARDP Connector",
-    "description": "데이터 원천에 접속해 **무엇이 있는지 목록을 만들고,\n고른 것을 옮겨 주는 서비스**입니다.\n\n스캔은 이름 · 경로 · 크기 · 수정일 같은 **목록 정보만** 모읍니다. 파일이나\n테이블의 내용을 실제로 옮기는 것은 수집(`/collections`)입니다.\n\n### 쓰는 순서\n\n1. `GET /connection-types` 로 등록 폼에 어떤 입력칸이 필요한지 받아옵니다.\n2. `POST /connections/test` 로 등록하기 전에 접속이 되는지 확인합니다.\n3. `POST /connections` 로 커넥션을 등록합니다.\n4. `POST /scans` 로 스캔을 요청합니다. 즉시 응답하고 수집은 백그라운드에서 진행합니다.\n5. `GET /scans/{scan_id}` 로 진행 상태를 주기적으로 조회합니다.\n6. `GET /scans/{scan_id}/items` 로 수집된 항목 목록을 조회합니다.\n\n### 알아 둘 것\n\n- **연결 테스트는 실패해도 200 입니다.** 성공 여부는 응답의 `connected` 로 판단하세요.\n- **오류 응답은 RFC 9457 형식입니다.** 화면은 `code` 로 분기하세요.\n  `detail` 문구는 예고 없이 바뀔 수 있습니다.\n- **스캔 실패는 HTTP 응답으로 오지 않습니다.** 백그라운드에서 일어나므로\n  `GET /scans/{scan_id}` 의 `status` 와 `error` 로 확인합니다.\n\n### 수집\n\n`POST /collections` 로 파일 목록을 넘기면 파일마다 티켓이 발행되고, 워커가\n원천에서 읽어 오브젝트 스토리지에 올립니다. 결과는 `POST /collections/status`\n로 묻거나 접수할 때 준 `callback_url` 로 받습니다.\n\n**오브젝트 스토리지 설정이 없으면 `/collections` 만 503 입니다.** 커넥션\n관리와 스캔은 그대로 동작합니다.\n",
+    "description": "데이터 원천에 접속해 **무엇이 있는지 목록을 만들고,\n고른 것을 옮겨 주는 서비스**입니다.\n\n스캔은 이름 · 경로 · 크기 · 수정일 같은 **목록 정보만** 모읍니다. 파일이나\n테이블의 내용을 실제로 옮기는 것은 수집(`/collections`)입니다.\n\n### 쓰는 순서\n\n1. `GET /connection-types` 로 등록 폼에 어떤 입력칸이 필요한지 받아옵니다.\n2. `POST /connections/test` 로 등록하기 전에 접속이 되는지 확인합니다.\n3. `POST /connections` 로 커넥션을 등록합니다.\n4. `POST /scans` 로 스캔을 요청합니다. 즉시 응답하고 수집은 백그라운드에서 진행합니다.\n5. `GET /scans/{scan_id}` 로 진행 상태를 주기적으로 조회합니다.\n6. `GET /scans/{scan_id}/items` 로 수집된 항목 목록을 조회합니다.\n\n### 알아 둘 것\n\n- **연결 테스트는 실패해도 200 입니다.** 성공 여부는 응답의 `connected` 로 판단하세요.\n- **오류 응답은 RFC 9457 형식입니다.** 화면은 `code` 로 분기하세요.\n  `detail` 문구는 예고 없이 바뀔 수 있습니다.\n- **스캔 실패는 HTTP 응답으로 오지 않습니다.** 백그라운드에서 일어나므로\n  `GET /scans/{scan_id}` 의 `status` 와 `error` 로 확인합니다.\n\n### 수집\n\n오케스트레이터가 `POST /main/execute` 로 항목 1건씩 요청하면 워커가 원천에서\n읽어 오브젝트 스토리지에 올리고, 끝나면 접수할 때 받은 `callback_url` 로 결과를\n1번 보냅니다. 화면이 직접 부르는 API 가 아닙니다.\n\n**오브젝트 스토리지 설정이 없으면 `/main/execute` 만 503 입니다.** 커넥션\n관리와 스캔은 그대로 동작합니다.\n",
     "version": "0.1.0"
   },
   "paths": {
@@ -12,7 +12,7 @@
           "system"
         ],
         "summary": "헬스 체크",
-        "description": "프로세스가 살아 있는지 확인합니다.\n\n저장소 등 의존 자원의 상태는 보지 않고 프로세스 생존만 답합니다. 여기서\nDB 연결까지 확인하면 DB가 잠깐 끊기는 순간 정상 동작 중인 프로세스가\n재시작 대상으로 오인될 수 있습니다. 요청을 실제로 처리할 수 있는지는\n`GET /ready` 로 확인하세요.",
+        "description": "프로세스가 살아 있는지 확인합니다.\n\n저장소 등 의존 자원의 상태는 보지 않고 프로세스 생존만 답합니다. 여기서\nDB 연결까지 확인하면 DB가 잠깐 끊기는 순간 정상 동작 중인 프로세스가\n재시작 대상으로 오인될 수 있습니다. 요청을 실제로 처리할 수 있는지는\n`GET /ready` 로 확인하세요.\n\n`runs` 는 이 컴포넌트가 여는 모듈 이름입니다. `POST /{이름}/execute` 로 부릅니다.",
         "operationId": "health_health_get",
         "responses": {
           "200": {
@@ -20,11 +20,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "type": "object",
-                  "title": "Response Health Health Get"
+                  "$ref": "#/components/schemas/HealthOut"
                 }
               }
             }
@@ -895,230 +891,31 @@
         }
       }
     },
-    "/collections": {
+    "/main/execute": {
       "post": {
         "tags": [
-          "collections"
+          "main"
         ],
         "summary": "수집 요청 접수",
-        "description": "파일 목록을 받아 파일마다 티켓을 발행하고 큐에 넣습니다.\n\n요청을 접수하면 즉시 응답하고, 실제 전송은 백그라운드 워커가 진행합니다.\n파일 하나에 수 시간이 걸릴 수 있어 동기로 처리할 수 없습니다.\n\n**응답에 티켓 목록을 싣지 않습니다.** 티켓은 콜백과 조회 응답에 `file_ref`\n와 나란히 실려 갑니다. 여기에 전부 실으면 응답이 중간에 끊겼을 때 티켓은\n발행됐는데 부르는 쪽은 그것을 모르는 상태가 됩니다.\n\n`output_uri` 는 부르는 쪽이 정해서 넘깁니다. 같은 요청이 두 번 처리돼도\n같은 자리에 같은 결과가 쓰이므로 멱등키를 따로 요구하지 않습니다.\n\n**응답을 못 받았을 때는 `POST /collections/status` 를 `file_refs` 로 물어\n되짚습니다.** 접수된 파일에는 이미 티켓이 있으므로 거기서 보입니다.\n\n`collection_id` 는 부르는 쪽이 **의도적으로** 한 요청을 나눠 보낼 때 씁니다.\n주면 그 요청에 이어 붙이고, 이미 티켓이 있는 `file_ref` 는\n`duplicate_count` 로 세고 다시 만들지 않습니다. 이때 `job_connection_ref`,\n`source_path`, `callback_url` 은 저장된 값과 같아야 합니다.\n\n거절하는 경우입니다.\n\n- `items` 가 비어 있거나 상한을 넘으면 400 입니다. 조용히 자르지 않습니다.\n- `output_uri` 가 `s3://버킷/키` 형태가 아니면 400 입니다.\n- `job_connection_ref` 로 커넥션을 찾지 못하면 400 입니다.\n- `collection_id` 를 주면서 나머지 값을 다르게 보내면 400 입니다.\n- `collection_id` 가 가리키는 요청이 없으면 404 입니다.\n- 오브젝트 스토리지 설정이 없으면 503 입니다.",
-        "operationId": "accept_collection_collections_post",
+        "description": "원천의 항목 1건을 오브젝트 스토리지로 옮겨 달라는 요청을 접수합니다.\n\n접수하면 즉시 202 로 응답하고, 실제 전송은 백그라운드 워커가 진행합니다.\n끝나면 `callback_url` 로 결과를 1번 보냅니다. 본문은\n`{status, status_msg, output_uri, component_version}` 이고 `status` 는\n`COMPLETED` 또는 `FAILED` 입니다.\n\n**같은 run 을 다시 보내도 안전합니다.** `callback_url` 의 run_id 로 판단합니다.\n\n- 처음 온 run 이면 큐에 넣습니다.\n- 대기 중이거나 전송 중이면 아무것도 하지 않습니다.\n- 실패로 끝난 run 이면 다시 큐에 넣습니다. 오케스트레이터가 재시도를 만든 것입니다.\n- 성공으로 끝난 run 이면 전송하지 않고 콜백만 다시 보냅니다. 콜백이 유실된 것입니다.\n\n`output_uri` 는 슬래시로 끝나는 프리픽스입니다. 그 안의 파일 이름은 커넥터가\n정합니다. FTP 는 원본 이름 그대로이고, PostgreSQL 테이블은 `schema.table.csv` 입니다.\n\n거절하는 경우입니다.\n\n- `callback_url` 에 run_id 가 없거나 `output_uri` 가 프리픽스가 아니면 422 입니다.\n- `parameters.job_connection_id` 로 접속 정보를 찾지 못하면 400 입니다.\n- 접속 정보를 조회하는 것 자체가 실패하면 503 입니다. 다시 보내면 됩니다.\n- 오브젝트 스토리지 설정이 없으면 503 입니다.",
+        "operationId": "execute_main_execute_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CollectRequestIn"
+                "$ref": "#/components/schemas/ExecuteIn"
               }
             }
           },
           "required": true
         },
         "responses": {
-          "201": {
+          "202": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CollectAcceptedOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/collections/status": {
-      "post": {
-        "tags": [
-          "collections"
-        ],
-        "summary": "수집 상태 벌크 조회",
-        "description": "여러 파일의 상태를 한 번에 조회합니다.\n\n`file_refs` 나 `ticket_ids` 중 하나만 보냅니다. 둘 다 보내거나 둘 다\n비우면 422 입니다. 부르는 쪽은 자기가 붙인 `file_ref` 로 모든 것을 되짚을\n수 있으므로 티켓 대응표를 따로 만들지 않아도 됩니다.\n\n건당 조회를 두지 않은 이유는 규모입니다. 파일 10만 개를 2분마다 물으면\n초당 800 요청이 됩니다.\n\n한 번에 물을 수 있는 개수에 상한이 있고, 넘기면 400 입니다.\n\n**이 조회는 콜백을 대신하지 않습니다.** 여기서 읽었다고 그 항목을 보고한\n것으로 치지 않으므로, 콜백은 콜백대로 갑니다.",
-        "operationId": "query_status_collections_status_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StatusQueryIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StatusOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/collections/{collection_id}": {
-      "get": {
-        "tags": [
-          "collections"
-        ],
-        "summary": "수집 요청 단건 조회",
-        "description": "수집 요청 하나의 진행 상황과 건수를 조회합니다.\n\n`item_count` 는 티켓이 만들어진 파일 수이고, `succeeded_count` 와\n`failed_count` 는 끝난 파일 수입니다. 셋을 빼면 아직 진행 중인 수가\n나옵니다.\n\n원천에 닿지 못하는 동안 항목은 `queued` 로 남습니다. 그동안 여기 건수는\n늘지 않고, 그 상태가 실제 상태입니다.\n\n존재하지 않는 `collection_id` 를 요청하면 404를 반환합니다.",
-        "operationId": "get_collection_collections__collection_id__get",
-        "parameters": [
-          {
-            "name": "collection_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Collection Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CollectionOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/collections/{collection_id}/items": {
-      "get": {
-        "tags": [
-          "collections"
-        ],
-        "summary": "수집 항목 목록 조회",
-        "description": "수집 요청 하나에 딸린 항목을 페이지 단위로 조회합니다.\n\n항목 하나의 모양은 `POST /collections/status` 의 결과와 같습니다. 티켓\n번호 순서로 정렬합니다.\n\n`page` 와 `size` 는 공통 페이지네이션 규칙을 따릅니다. 존재하지 않는\n`collection_id` 를 요청하면 404를 반환합니다.",
-        "operationId": "list_collection_items_collections__collection_id__items_get",
-        "parameters": [
-          {
-            "name": "collection_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Collection Id"
-            }
-          },
-          {
-            "name": "page",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "default": 1,
-              "title": "Page"
-            }
-          },
-          {
-            "name": "size",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer",
-                  "minimum": 1
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Size"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CollectionItemPage"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/collections/{collection_id}/cancel": {
-      "post": {
-        "tags": [
-          "collections"
-        ],
-        "summary": "수집 요청 취소",
-        "description": "수집 요청을 취소합니다.\n\n**대기 중인 항목만 바뀝니다.** 이미 전송 중인 항목은 건드리지 않습니다.\n전송을 중간에 끊으면 오브젝트 스토리지에 잘린 파일이 남기 때문입니다.\n워커는 그 파일을 다 옮긴 뒤 다음 항목을 집을 때 멈춥니다. 그래서 취소\n반응 시간은 가장 큰 파일 하나를 옮기는 시간입니다.\n\n**이미 적재한 파일은 지우지 않습니다.** 지우는 것은 되돌릴 수 없고, 같은\n자리에 다른 실행의 결과가 있을 수도 있습니다.\n\n`cancelled_count` 는 이번 호출로 `cancelled` 가 된 항목 수입니다. 이미\n취소된 요청에 다시 호출하면 0 입니다. 존재하지 않는 `collection_id` 를\n요청하면 404를 반환합니다.",
-        "operationId": "cancel_collection_collections__collection_id__cancel_post",
-        "parameters": [
-          {
-            "name": "collection_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Collection Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CollectionCancelOut"
+                  "$ref": "#/components/schemas/ExecuteAcceptedOut"
                 }
               }
             }
@@ -1139,290 +936,6 @@
   },
   "components": {
     "schemas": {
-      "CollectAcceptedOut": {
-        "properties": {
-          "collection_id": {
-            "type": "integer",
-            "title": "Collection Id",
-            "description": "이 요청의 번호입니다. 조회와 취소에 씁니다"
-          },
-          "accepted_count": {
-            "type": "integer",
-            "title": "Accepted Count",
-            "description": "실제로 티켓이 만들어진 파일 수입니다"
-          },
-          "duplicate_count": {
-            "type": "integer",
-            "title": "Duplicate Count",
-            "description": "이미 티켓이 있어서 다시 만들지 않은 파일 수입니다"
-          }
-        },
-        "type": "object",
-        "required": [
-          "collection_id",
-          "accepted_count",
-          "duplicate_count"
-        ],
-        "title": "CollectAcceptedOut",
-        "description": "접수 결과입니다. **티켓 목록을 싣지 않습니다.**\n\n티켓은 콜백과 조회 응답에 `file_ref` 와 나란히 실려 갑니다. 여기에 전부\n실으면 응답이 중간에 끊겼을 때 삽입은 끝났는데 부르는 쪽이 티켓을 모르는\n상태가 됩니다."
-      },
-      "CollectItemIn": {
-        "properties": {
-          "file_ref": {
-            "type": "string",
-            "minLength": 1,
-            "title": "File Ref",
-            "description": "부르는 쪽의 식별자입니다. 해석하지 않고 그대로 돌려줍니다"
-          },
-          "source_path": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Source Path",
-            "description": "원천 안에서의 주소입니다. 파일이면 경로, 테이블이면 schema.table 입니다"
-          },
-          "output_uri": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Output Uri",
-            "description": "적재할 위치입니다. s3://버킷/키 형태여야 합니다"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "file_ref",
-          "source_path",
-          "output_uri"
-        ],
-        "title": "CollectItemIn",
-        "description": "수집할 파일 하나입니다.\n\n`output_uri` 를 부르는 쪽이 정해서 넘깁니다. 중복 제출이 생겨도 같은\n자리에 같은 결과가 쓰이므로 멱등키를 따로 요구하지 않아도 됩니다."
-      },
-      "CollectRequestIn": {
-        "properties": {
-          "job_connection_ref": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Job Connection Ref",
-            "description": "어느 커넥션으로 가져올지입니다. 이번 마일스톤에서는 커넥터의 connection_id 로 해석합니다"
-          },
-          "source_path": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Source Path",
-            "description": "이 요청이 바라보는 원천 위치입니다. 화면과 조회 응답에 그대로 보입니다"
-          },
-          "callback_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Callback Url",
-            "description": "완료를 알릴 주소입니다. 안 주면 폴링으로만 알립니다"
-          },
-          "collection_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Collection Id",
-            "description": "한 요청을 의도적으로 나눠 보낼 때, 앞서 받은 collection_id 입니다. 주면 그 요청에 이어 붙이고 같은 file_ref 는 duplicate_count 로 셉니다. 이때 job_connection_ref, source_path, callback_url 은 저장된 값과 같아야 합니다. 안 주면 새 요청으로 접수합니다"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/CollectItemIn"
-            },
-            "type": "array",
-            "title": "Items",
-            "description": "가져올 파일 목록입니다. 비어 있거나 상한을 넘으면 400 입니다"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "job_connection_ref",
-          "source_path",
-          "items"
-        ],
-        "title": "CollectRequestIn",
-        "description": "수집 요청 하나입니다. 커넥션 하나와 소스 위치 하나, 그리고 파일 목록입니다."
-      },
-      "CollectionCancelOut": {
-        "properties": {
-          "collection_id": {
-            "type": "integer",
-            "title": "Collection Id",
-            "description": "이 요청의 번호입니다"
-          },
-          "job_connection_ref": {
-            "type": "string",
-            "title": "Job Connection Ref",
-            "description": "접수할 때 받은 커넥션 참조를 그대로 돌려줍니다"
-          },
-          "source_path": {
-            "type": "string",
-            "title": "Source Path",
-            "description": "이 요청이 바라보는 원천 위치입니다"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status",
-            "description": "running · done · cancelled 중 하나입니다. 실패한 항목이 있어도 요청 단위로는 실패가 아닙니다"
-          },
-          "item_count": {
-            "type": "integer",
-            "title": "Item Count",
-            "description": "티켓이 만들어진 파일 수입니다"
-          },
-          "succeeded_count": {
-            "type": "integer",
-            "title": "Succeeded Count",
-            "description": "옮기기를 마친 파일 수입니다"
-          },
-          "failed_count": {
-            "type": "integer",
-            "title": "Failed Count",
-            "description": "실패로 끝난 파일 수입니다"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updated At"
-          },
-          "cancelled_count": {
-            "type": "integer",
-            "title": "Cancelled Count",
-            "description": "이번 취소로 cancelled 가 된 항목 수입니다"
-          }
-        },
-        "type": "object",
-        "required": [
-          "collection_id",
-          "job_connection_ref",
-          "source_path",
-          "status",
-          "item_count",
-          "succeeded_count",
-          "failed_count",
-          "created_at",
-          "updated_at",
-          "cancelled_count"
-        ],
-        "title": "CollectionCancelOut",
-        "description": "취소 결과입니다. 대기 중이던 항목만 바뀝니다."
-      },
-      "CollectionItemPage": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/ItemReportOut"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "page": {
-            "type": "integer",
-            "title": "Page"
-          },
-          "size": {
-            "type": "integer",
-            "title": "Size"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total"
-          },
-          "total_pages": {
-            "type": "integer",
-            "title": "Total Pages"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items",
-          "page",
-          "size",
-          "total",
-          "total_pages"
-        ],
-        "title": "CollectionItemPage",
-        "description": "수집 요청 하나의 항목 목록입니다."
-      },
-      "CollectionOut": {
-        "properties": {
-          "collection_id": {
-            "type": "integer",
-            "title": "Collection Id",
-            "description": "이 요청의 번호입니다"
-          },
-          "job_connection_ref": {
-            "type": "string",
-            "title": "Job Connection Ref",
-            "description": "접수할 때 받은 커넥션 참조를 그대로 돌려줍니다"
-          },
-          "source_path": {
-            "type": "string",
-            "title": "Source Path",
-            "description": "이 요청이 바라보는 원천 위치입니다"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status",
-            "description": "running · done · cancelled 중 하나입니다. 실패한 항목이 있어도 요청 단위로는 실패가 아닙니다"
-          },
-          "item_count": {
-            "type": "integer",
-            "title": "Item Count",
-            "description": "티켓이 만들어진 파일 수입니다"
-          },
-          "succeeded_count": {
-            "type": "integer",
-            "title": "Succeeded Count",
-            "description": "옮기기를 마친 파일 수입니다"
-          },
-          "failed_count": {
-            "type": "integer",
-            "title": "Failed Count",
-            "description": "실패로 끝난 파일 수입니다"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updated At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "collection_id",
-          "job_connection_ref",
-          "source_path",
-          "status",
-          "item_count",
-          "succeeded_count",
-          "failed_count",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "CollectionOut",
-        "description": "수집 요청 하나의 진행 상황입니다.\n\n`callback_url` 은 응답에 싣지 않습니다. 그 주소에 토큰이 들어 있는 경우가\n있고, 보낸 쪽은 이미 자기가 무엇을 보냈는지 압니다."
-      },
       "ColumnOut": {
         "properties": {
           "field": {
@@ -1724,6 +1237,62 @@
         "title": "ConnectionUpdate",
         "description": "커넥션 수정 요청입니다. 보낸 필드만 반영되고 나머지는 그대로 남습니다.\n\n**`null` 은 보내지 마세요.** 바꾸지 않을 필드는 아예 빼는 것으로 표현합니다.\n값을 비우려면 빈 문자열을 보냅니다."
       },
+      "ExecuteAcceptedOut": {
+        "properties": {
+          "accepted": {
+            "type": "boolean",
+            "title": "Accepted",
+            "description": "접수했습니다. 202 와 함께 항상 true 입니다",
+            "default": true
+          },
+          "component_version": {
+            "type": "string",
+            "title": "Component Version",
+            "description": "이 요청을 접수한 커넥터의 버전입니다"
+          }
+        },
+        "type": "object",
+        "required": [
+          "component_version"
+        ],
+        "title": "ExecuteAcceptedOut",
+        "description": "접수 결과입니다. 받았다는 뜻이지 끝났다는 뜻이 아닙니다."
+      },
+      "ExecuteIn": {
+        "properties": {
+          "input_uri": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Input Uri",
+            "description": "원천 안의 주소입니다. FTP 는 경로, PostgreSQL 은 schema.table 입니다"
+          },
+          "output_uri": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Output Uri",
+            "description": "산출물을 놓을 자리입니다. 슬래시로 끝나는 HTTP 프리픽스이고 파일 이름은 커넥터가 정합니다"
+          },
+          "callback_url": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Callback Url",
+            "description": "끝났을 때 결과를 보낼 주소입니다. 경로의 마지막 세그먼트가 run_id 입니다"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/MainParameters"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "input_uri",
+          "output_uri",
+          "callback_url",
+          "parameters"
+        ],
+        "title": "ExecuteIn",
+        "description": "수집 요청 본문입니다. 모양은 모든 컴포넌트가 같습니다.\n\n정본은 루트 `contracts/interface.md` 2.2절입니다."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1737,103 +1306,54 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
-      "ItemReportOut": {
+      "HealthOut": {
         "properties": {
-          "ticket_id": {
-            "type": "integer",
-            "title": "Ticket Id",
-            "description": "커넥터가 발행한 티켓 번호입니다"
-          },
-          "file_ref": {
+          "status": {
             "type": "string",
-            "title": "File Ref",
-            "description": "접수할 때 받은 식별자를 그대로 돌려줍니다"
+            "title": "Status"
           },
-          "state": {
+          "component": {
             "type": "string",
-            "title": "State",
-            "description": "queued · running · succeeded · failed · cancelled 중 하나입니다. 모르는 값을 받으면 진행 중으로 다루세요. 값은 앞으로 늘어날 수 있습니다"
-          },
-          "output_uri": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output Uri",
-            "description": "적재된 위치입니다. 아직 안 옮겼으면 접수 때 받은 값입니다"
-          },
-          "size_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Size Bytes",
-            "description": "옮긴 바이트 수입니다. 아직 안 옮겼으면 null 입니다"
-          },
-          "source_hash": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Hash",
-            "description": "받으면서 계산한 sha256 입니다. 아직 안 옮겼으면 null 입니다"
-          },
-          "error_code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error Code",
-            "description": "실패 사유입니다. source_busy · unreachable · timeout · disk_full · auth_failed · source_not_found · source_unreadable · storage_failed · connection_not_found · unknown 중 하나이며, 실패가 아니면 null 입니다"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error",
-            "description": "사람이 읽는 실패 설명입니다. 분기 조건으로 쓰지 마세요"
+            "title": "Component"
           },
           "component_version": {
             "type": "string",
-            "title": "Component Version",
-            "description": "이 결과를 만든 커넥터의 버전입니다. 계보를 사후 추정하지 않기 위한 값입니다"
+            "title": "Component Version"
+          },
+          "runs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Runs",
+            "description": "이 컴포넌트가 여는 모듈 이름입니다. POST /{이름}/execute 로 부릅니다"
           }
         },
         "type": "object",
         "required": [
-          "ticket_id",
-          "file_ref",
-          "state",
-          "output_uri",
-          "size_bytes",
-          "source_hash",
-          "error_code",
-          "error",
-          "component_version"
+          "status",
+          "component",
+          "component_version",
+          "runs"
         ],
-        "title": "ItemReportOut",
-        "description": "파일 하나의 결과입니다. 콜백과 폴링이 같은 값을 씁니다.\n\n`size_bytes` 와 `source_hash` 가 `null` 인 것은 아직 안 옮겼다는 뜻입니다.\n0 으로 채우면 0 바이트 파일과 구분되지 않습니다."
+        "title": "HealthOut",
+        "description": "헬스 체크 응답입니다. 모든 컴포넌트가 같은 모양입니다 (contracts/interface.md 2.1절)."
+      },
+      "MainParameters": {
+        "properties": {
+          "job_connection_id": {
+            "type": "integer",
+            "title": "Job Connection Id",
+            "description": "어느 접속 정보로 원천에 접속할지입니다. 오케스트레이터 ardp.job_connection 의 PK 입니다"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "job_connection_id"
+        ],
+        "title": "MainParameters",
+        "description": "`POST /main/execute` 의 `parameters` 입니다. 커넥터가 읽는 것은 하나뿐이고\n나머지 키는 그대로 통과합니다."
       },
       "ProbeOut": {
         "properties": {
@@ -2343,62 +1863,6 @@
           "is_selected"
         ],
         "title": "SelectionUpdate"
-      },
-      "StatusOut": {
-        "properties": {
-          "reports": {
-            "items": {
-              "$ref": "#/components/schemas/ItemReportOut"
-            },
-            "type": "array",
-            "title": "Reports",
-            "description": "찾은 항목의 결과 목록입니다"
-          }
-        },
-        "type": "object",
-        "required": [
-          "reports"
-        ],
-        "title": "StatusOut",
-        "description": "물은 것들의 결과입니다. 없는 키는 응답에서 빠집니다."
-      },
-      "StatusQueryIn": {
-        "properties": {
-          "file_refs": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "File Refs",
-            "description": "부르는 쪽의 식별자로 묻습니다. 자기 키로 되짚을 수 있게 하는 자리입니다"
-          },
-          "ticket_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "integer"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ticket Ids",
-            "description": "커넥터가 발행한 티켓 번호로 묻습니다"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "StatusQueryIn",
-        "description": "상태를 물을 대상입니다. `file_refs` 나 `ticket_ids` 중 하나만 씁니다."
       },
       "ValidationError": {
         "properties": {

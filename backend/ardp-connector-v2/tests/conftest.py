@@ -38,6 +38,21 @@ from connector.migrate import apply_all
 
 _DSN_ENV = "CONNECTOR_TEST_PG_DSN"
 
+#: 오케스트레이터의 접속 정보 사본 표다. 남의 표라 우리 마이그레이션에는 없고,
+#: 커넥터가 읽는 컬럼만 픽스처로 만든다 (설계문서 0002 13장). 실제 표와
+#: 컬럼이 어긋나는지는 계약 테스트의 몫이고 아직 없다.
+JOB_CONNECTION_DDL = """
+CREATE TABLE IF NOT EXISTS ardp.job_connection (
+    job_connection_id  bigserial PRIMARY KEY,
+    job_id             bigint    NOT NULL,
+    role               text      NOT NULL,
+    connection_nm      text      NOT NULL,
+    connection_type    text      NOT NULL,
+    config             jsonb     NOT NULL,
+    secret             text
+)
+"""
+
 #: 지금은 이 셋만 명백한 테스트용으로 본다. testcontainers 가 내주는 주소도
 #: 도커가 로컬 포트에 매핑한 것이라 언제나 이 안에 들어오므로 따로 처리할 필요가 없다.
 #: 원격 테스트 DB 가 필요해지면 그때 넓힌다. 지금은 좁게 막는다.
@@ -134,7 +149,10 @@ def postgres_dsn() -> Iterator[str]:
 
 @pytest.fixture()
 def settings(postgres_dsn: str) -> Settings:
-    return Settings(pg_dsn=postgres_dsn)
+    """`.env` 를 읽지 않는다. 루트 `.env` 의 개발서버 스토리지 값이 흘러들면
+    테스트가 실제 스토리지에 붙는다.
+    """
+    return Settings(pg_dsn=postgres_dsn, _env_file=None)
 
 
 @pytest_asyncio.fixture()
@@ -144,6 +162,8 @@ async def pool(settings: Settings) -> AsyncIterator[asyncpg.Pool]:
     async with created.acquire() as conn:
         await conn.execute("DROP SCHEMA IF EXISTS ardp CASCADE")
     await apply_all(created)
+    async with created.acquire() as conn:
+        await conn.execute(JOB_CONNECTION_DDL)
     try:
         yield created
     finally:

@@ -143,3 +143,15 @@ def test_every_registered_driver_satisfies_the_contract():
         assert isinstance(driver, Driver), connection_type
         assert driver.connection_type == connection_type, "레지스트리 키와 드라이버가 어긋난다"
         assert issubclass(driver.config_model, BaseModel), connection_type
+
+
+def test_ftp_output_name_keeps_the_original_file_name():
+    """FTP 는 원본 이름 그대로다. extractor 가 확장자로 무엇인지 판단한다."""
+    assert FtpDriver().output_name("/upload/reports/2026/a.pdf") == "a.pdf"
+
+
+def test_postgres_output_name_keeps_the_schema_and_adds_csv():
+    """스키마를 남겨야 다른 스키마의 같은 이름 테이블이 같은 자리에 덮어쓰지 않는다."""
+    from connector.drivers.postgres import PostgresDriver
+
+    assert PostgresDriver().output_name("ardp.scan_items") == "ardp.scan_items.csv"

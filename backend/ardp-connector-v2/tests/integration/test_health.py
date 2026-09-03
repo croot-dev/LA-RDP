@@ -18,7 +18,13 @@ def test_health_answers_without_touching_the_database():
     response = client.get("/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "ardp-connector-v2"}
+    body = response.json()
+    # 모든 컴포넌트가 같은 모양이다 (루트 contracts/interface.md 2.1절). 오케스트레이터가
+    # `runs` 로 파이프라인 표와 대조한다.
+    assert body["status"] == "ok"
+    assert body["component"] == "ardp-connector"
+    assert body["component_version"]
+    assert body["runs"] == ["main"]
 
 
 def test_ready_needs_the_database(settings: Settings, pool: asyncpg.Pool):
