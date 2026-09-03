@@ -1,6 +1,7 @@
 # Job 등록부터 수집까지
 
-> **상태: 제안.** 아직 구현되지 않았고 회의 확정 전입니다.
+> **상태: 구현됨.** 등록은 PR #28, 수집 입구는 `feat/connector-main-execute`, 오케스트레이터
+> 배선과 배리어 결함 수정은 `feat/orchestrator-execute-parameters` 에 있습니다 (2026-09-03).
 > 작성 2026-09-02. 대상은 `ardp-app-orchestrator` 와 `ardp-connector-v2` 입니다.
 >
 > 계약의 정본은 [`contracts/interface.md`](../../contracts/interface.md) 이고,
@@ -30,6 +31,9 @@
 | `run_id` 재료에 `job_connection_id` 를 넣습니다 | 경로만으로는 서로 다른 커넥션의 같은 경로가 같은 `run_id` 가 되어 **파일 하나가 조용히 누락됩니다** |
 | `run_id` 계산을 DB 의 `uuid_generate_v5` 로도 합니다 | 대상 수만 건을 한 문장으로 INSERT 하기 위해서입니다. 파이썬과 같은 값이 나오는 것을 실제 DB 에서 확인했습니다 |
 | 커넥터에 `job_connection_id` 만 전달합니다 | 비밀번호가 HTTP 요청과 로그에 포함되지 않습니다. 커넥터가 `ardp.job_connection` 을 읽기 전용으로 조회합니다 |
+| `job_connection_id` 는 `parameters` 안에 싣습니다 | 계약 §2.2 의 공통 본문 4개 필드를 그대로 두기 위해서입니다. 카탈로그의 `component_module.parameters` 가 모듈별 파라미터를 선언하는 자리라 거기에 적습니다. 사용자 `parameters` 와 키가 겹치면 오케스트레이터 값이 이깁니다 (2026-09-03) |
+| 배리어는 열린 run 이 0이고 성공이 1건 이상이면 엽니다 | 마지막으로 끝난 run 이 실패여도 열립니다. 전부 실패면 `abort_job` 으로 사유를 남기고 닫습니다. run 이 terminal 이 되는 모든 경로가 `external.close_run` 하나를 지납니다 (2026-09-03) |
+| 커넥터는 별도 DSN 없이 자기 풀로 `job_connection` 을 읽습니다 | 같은 DB 의 같은 스키마입니다. 공용 인프라 키(`ARDP_PG_DSN` · `ARDP_S3_*`)는 루트 `.env` 와 같은 이름을 씁니다 (2026-09-03) |
 | 티켓 번호를 새로 만들지 않습니다 | `run_id` 가 그 역할을 대신합니다. 결정론적이라서 타임아웃 재제출이 자동으로 중복 처리됩니다 |
 
 ---
@@ -178,8 +182,7 @@ POST http://connector:8110/main/execute
   "input_uri":  "/upload/SFTP-SFTP.jpg",
   "output_uri": "http://seaweedfs:8888/buckets/ardp/job/42/3/8ba298ae-.../",
   "callback_url": "http://orchestrator:3071/callback/8ba298ae-...?t=fe296dba...",
-  "job_connection_id": 17,
-  "parameters": { "overwrite": false, "domain_code": "..." }
+  "parameters": { "overwrite": false, "domain_code": "...", "job_connection_id": 17 }
 }
 → 202 { "accepted": true, "component_version": "0.1.0" }
 ```
@@ -191,8 +194,7 @@ POST http://connector:8110/main/execute
   "input_uri":  "ardp.scan_items",
   "output_uri": "http://seaweedfs:8888/buckets/ardp/job/42/3/bd2274b4-.../",
   "callback_url": "http://orchestrator:3071/callback/bd2274b4-...?t=...",
-  "job_connection_id": 18,
-  "parameters": { "overwrite": false, "domain_code": "..." }
+  "parameters": { "overwrite": false, "domain_code": "...", "job_connection_id": 18 }
 }
 → 202
 ```
@@ -204,7 +206,7 @@ POST http://connector:8110/main/execute
 - **파일 1건에 요청 1번**입니다. 8건이면 8번이고 묶이지 않습니다.
 - `output_uri` 는 슬래시로 끝나는 **프리픽스**입니다. 그 안의 이름은 커넥터가
   결정합니다.
-- **비밀번호가 요청에 포함되지 않습니다.** `job_connection_id` 만 전달됩니다.
+- **비밀번호가 요청에 포함되지 않습니다.** `parameters.job_connection_id` 만 전달됩니다.
 - **202 를 받은 뒤에야** run 이 `RUNNING` 이 됩니다. 여기서 HTTP 연결이 종료되고
   오케스트레이터는 다음 건을 보냅니다.
 
@@ -323,9 +325,17 @@ POST http://orchestrator:3071/callback/bd2274b4-...?t=...
 5단계 connector/deliver  1건, n-file    job_connection_id = 19
 ```
 
-`n-file` 단계는 배리어입니다. 마지막 형제 콜백이 그 역할을 맡아 다음 단계를
+`n-file` 단계는 배리어입니다. 마지막으로 끝나는 형제가 그 역할을 맡아 다음 단계를
 생성합니다. 판정 전에 단계를 잠그지 않으면 형제 콜백들이 서로의 미커밋 전이를 보지
 못하고 전원이 아직 남았다고 답해서 아무도 생성하지 않습니다.
+
+**마지막으로 끝나는 run 이 실패여도 배리어는 열립니다.** 실패는 재시도로 늦게
+끝나므로 실패가 섞인 Job 은 거의 항상 실패가 마지막입니다. 처음 구현은 실패 확정
+경로 3곳(콜백 · 타임아웃 회수 · 제출 중 영구 실패)이 배리어를 시도하지 않아, 그런
+Job 이 다음 단계 없이 `DONE` 으로 닫혔습니다. 이제 run 이 terminal 이 되는 모든
+경로가 `external.close_run` 하나를 지나고, 그 함수가 배리어 시도와 Job 종료를
+함께 맡습니다. 성공이 0건이면 빈 프리픽스로 다음 단계를 열지 않고 사유를 남겨
+`FAILED` 로 닫습니다 (2026-09-03).
 
 ---
 
@@ -337,8 +347,7 @@ POST http://connector:8110/deliver/execute
   "input_uri":  "http://seaweedfs:8888/buckets/ardp/job/42/bundle.tar.gz",
   "output_uri": "http://seaweedfs:8888/buckets/ardp/job/42/7/{run_id}/",
   "callback_url": "...",
-  "job_connection_id": 19,
-  "parameters": { "domain_code": "..." }
+  "parameters": { "domain_code": "...", "job_connection_id": 19 }
 }
 ```
 
@@ -421,7 +430,7 @@ Dagster 런 이력과 `run.status_msg` 에, 커넥터가 감지한 것은 큐 �
 
 ---
 
-## 만들어야 하는 것
+## 만들어야 하는 것 (2026-09-03 완료 표시)
 
 ### 오케스트레이터
 
@@ -432,8 +441,10 @@ Dagster 런 이력과 `run.status_msg` 에, 커넥터가 감지한 것은 큐 �
 | `identity.py` | `run_id` 재료에 `job_connection_id` 를 넣습니다 |
 | `api.py` 의 `JobIn` 과 `create_job` | `job_name`, `scan_ids`, `destination` 을 받고 등록을 한 트랜잭션으로 처리합니다 |
 | `adapters/transitions.py` | `job_connection` 쓰기와, `claim` 이 조인해 같이 반환하도록 합니다 |
-| `adapters/protocol.py` 의 `ExecuteRequest` | `job_connection_id` 필드를 추가합니다 |
-| `stages/external.py` 의 `_sender` | `run.job_connection_id` 를 요청에 포함합니다 |
+| `adapters/protocol.py` 의 `ExecuteRequest` | 바꾸지 않았습니다. `job_connection_id` 는 `parameters` 안에 싣기로 했습니다 |
+| `stages/external.py` 의 `_parameters` | `run.job_connection_id` 를 `parameters` 위에 얹습니다. 완료 |
+| `schema/004_module_parameters.sql` | 카탈로그의 커넥터 `main` · `deliver` 행에 `job_connection_id` 파라미터를 선언합니다. 완료. 개발서버는 수동 적용 |
+| `stages/external.py` 의 `close_run` | run 이 terminal 이 되는 모든 경로의 뒤처리. 실패가 마지막이어도 배리어를 시도합니다. 완료 |
 | `stages/external.py` 의 `_parameters` · `_open_barrier` | `destination_connection_id` 검사를 `role='destination'` 행의 유무로 변경합니다 |
 | `state.py` | `Run.job_connection_id` 를 추가하고 `Job.destination_connection_id` 프로퍼티를 삭제합니다 |
 | 마이그레이션 | 모듈 카탈로그의 `deliver` 파라미터 선언을 정리합니다 |
@@ -443,15 +454,15 @@ Dagster 런 이력과 `run.status_msg` 에, 커넥터가 감지한 것은 큐 �
 | 자리 | 할 일 |
 |---|---|
 | `POST /main/execute` | 새 라우트입니다. 202 를 반환합니다 |
-| `POST /deliver/execute` | 새 라우트입니다. 쓰기 방향 드라이버가 필요합니다 |
+| `POST /deliver/execute` | 새 라우트입니다. 쓰기 방향 드라이버가 필요합니다. **미구현** |
 | `GET /health` | `status`, `component`, `component_version`, `runs` 형식으로 변경합니다 |
 | 접수 처리 | `run_id` 단위 멱등 처리입니다. 상태에 따라 4가지로 나뉩니다 |
 | 접수 처리의 실패 구분 | `job_connection` 조회 자체가 실패하면 503, 조회는 성공했는데 행이 없으면 400 입니다 (`설계에서 막아야 하는 것` 1번) |
-| 원천 미도달의 종착 | 일정 횟수 뒤 사유를 붙여 `FAILED` 를 보고합니다 (같은 절 2번) |
+| 원천 미도달의 종착 | 일정 횟수 뒤 사유를 붙여 `FAILED` 를 보고합니다 (같은 절 2번). **미구현** |
 | 큐 테이블 | 티켓 번호 대신 `run_id` 를 키로 사용하고 `collections` 계층을 제거합니다 |
 | 드라이버 | `output_name(source_path)` 를 추가합니다 |
 | `drivers/base.py` | 쓰기 방향(`copy_from`)을 추가합니다 |
-| 설정 | `CONNECTOR_ORCHESTRATOR_PG_DSN` 을 채우는 것이 전환점입니다 |
+| 설정 | 별도 DSN 을 두지 않았습니다. 같은 DB 라 `ARDP_PG_DSN` 풀로 읽습니다 |
 
 ---
 
@@ -489,7 +500,6 @@ SELECT 권한을 주고 테이블에는 주지 않으면 약속이 아니라 실
 | `deliver` 의 목적지 경로 | `config.base_path` 와 카탈로그의 `remote_path` 가 겹칩니다. 어느 것이 우선인지 정해야 합니다 |
 | `deliver` 의 `output_uri` | 산출물이 외부로 나가므로 우리 스토리지의 그 프리픽스에 무엇을 둘지 정해야 합니다 |
 | Job 취소를 컴포넌트에 알리는 경로 | 지금은 없습니다. 취소해도 전송이 계속됩니다. 커넥터에 `POST /main/cancel/{run_id}` 같은 자리를 둘지, 아니면 취소가 전송을 중단하지 않는다는 것을 화면에 안내할지 정해야 합니다 |
-| 큐를 DB 에 둘지 메모리에 둘지 | 메모리면 재기동 시 최대 50건이 120분 지연됩니다 |
 | run 단위 `component_version` | 지금은 `ardp.component.version` 만 갱신됩니다. 이 run 을 어느 버전이 처리했는지가 남지 않습니다 |
 | `size_bytes` 와 `source_hash` 를 어디에 남길지 | `status_msg` 문자열로만 남습니다. 읽을 화면이 생기면 컬럼이 필요합니다 |
 | extractor 가 CSV 를 받는 것 | PostgreSQL 원천의 결과물이 CSV 입니다. 외주 컴포넌트의 입력 범위에 들어 있는지 확인이 필요합니다 |

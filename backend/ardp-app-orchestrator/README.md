@@ -161,6 +161,8 @@ uv run pytest tests -q
 | 10 — `attempt` 는 run 의 것 | `tests/test_attempt_is_scoped_to_the_run.py` |
 | 10 — 어떤 실패도 무한 재시도되지 않는다 | `tests/test_failure_is_bounded.py` |
 | — Job 은 네 경로 전부에서 닫힌다 | `tests/test_job_closes_on_every_path.py` |
+| — 마지막으로 끝난 run 이 실패여도 배리어가 열린다. terminal 경로는 전부 `close_run` 을 지난다 | `tests/unit/test_barrier_opens_after_a_failed_last_run.py` · `tests/integration/test_barrier_after_failure.py` |
+| — 커넥터 단계의 요청은 `parameters.job_connection_id` 로 사본을 가리킨다 | `tests/unit/test_execute_carries_the_job_connection.py` |
 | — `run_type` 은 key 가 아니다 | `tests/test_run_type_is_not_a_key.py` |
 | — 파이썬과 DB 가 같은 `run_id` 를 만든다 | `tests/integration/test_run_identity_agrees_with_python.py` |
 | — 등록이 접속 정보를 고정하고 대상을 생성한다 | `tests/integration/test_job_registration.py` |

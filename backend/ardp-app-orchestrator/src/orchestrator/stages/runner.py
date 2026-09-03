@@ -35,12 +35,15 @@ def run_stage(
     stale_claim_minutes: int = 30,
     max_attempt: int = 3,
     batch: Sequence[Run] | None = None,
+    on_closed: Callable[[Run], None],
 ) -> StageResult:
     """단계 1개를 1회 실행. **다음 단계를 호출하지 않음.**
 
     - 연결은 코드가 아니라 DB 안에 있음
     - 이 함수가 끝나면 보낸 run 은 컨테이너가 처리 중
     - 그게 끝나면 **콜백이** 다음 단계 run 을 생성. 누가 언제 집어가든 무관
+    - `on_closed` 는 제출 중 실패가 확정된 run 의 뒤처리다. 이 함수는 설정도 표도
+      모르므로 호출자가 넘긴다 (`external.close_run`)
     """
     if batch is None:
         batch = repo.claim(module, limit=limit, stale_minutes=stale_claim_minutes)
@@ -51,7 +54,7 @@ def run_stage(
 
     for run, outcome in work(batch):
         try:
-            _apply(repo, run, outcome, result, max_attempt)
+            _apply(repo, run, outcome, result, max_attempt, on_closed)
         except Exception:
             #: 반영 자체가 깨지면 그 run 의 트랜잭션만 롤백하고 런을 세움.
             #: 조용히 넘어가면 상태와 이력이 갈라진 채로 남음.
@@ -66,6 +69,7 @@ def _apply(
     outcome: None | Exception,
     result: StageResult,
     max_attempt: int,
+    on_closed: Callable[[Run], None],
 ) -> None:
     # ── 일시적 — 실패가 «아님» ───────────────────────────────────────
     # 429(바쁘다) · 연결 거부(없다) · health 비정상이 여기로 옴.
@@ -94,9 +98,9 @@ def _apply(
             permanent=isinstance(outcome, Permanent),
         )
         if confirmed:
-            #: **run 이 terminal 이 되는 네 경로 중 하나** (`OR-101`).
+            #: run 이 terminal 이 되는 경로 중 하나 (`OR-101`). 뒤처리는 한 함수가 맡는다.
             #: 여기가 없으면 마지막 run 이 제출 중 실패한 Job 이 영원히 `RUNNING`.
-            repo.settle_job(run.job_id)
+            on_closed(run)
         repo.commit()
         result.failed += 1
         return

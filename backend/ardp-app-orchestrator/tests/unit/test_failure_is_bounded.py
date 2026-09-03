@@ -176,6 +176,7 @@ def _cycle(repo: CountingRepo, outcome) -> None:
         stale_claim_minutes=30,
         max_attempt=repo.max_attempt,
         batch=[run],
+        on_closed=lambda closed: repo.settle_job(closed.job_id),
     )
 
 
