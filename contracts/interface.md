@@ -88,12 +88,19 @@
 ### 2.2 작업 등록 및 콜백 
 ```
 ① 작업등록   POST /module_id(전체작업(main), 개별작업1(main에 포함한 개별실행모듈), 개별작업2,...)/execute
-           { "input_uri": "http:/.../{job_id}/{component_id}/{module_id}/{run_id}/2146252.pdf", 또는 "http:/.../{job_id}/{component_id}/{module_id}/{run_id}/"
-             "output_uri": "http:/.../{job_id}/{component_id}/{module_id}/{run_id}/result_2146252.pdf", 또는 "http:/.../{job_id}/{component_id}/{run_id}/"
+           { "input_uri": "s3://ardp/job/{job_id}/{component_id}/{run_id}/2146252.pdf", 또는 "s3://ardp/job/{job_id}/{component_id}/{run_id}/"
+             "output_uri": "s3://ardp/job/{job_id}/{component_id}/{run_id}/",
              "callback_url": "http://orchestrator:3071/callback/{run_id}?t={token}",
              "parameters": {run 실행시 필요한 옵션 조정} }
         →  202 Accepted   { "accepted": true, "component_version": "0.1.0" }
 ```
+
+**`input_uri` · `output_uri` 의 스킴은 `s3` 다.** 컴포넌트는 다른 서버에 있을 수 있어
+자격증명 없는 filer HTTP 읽기를 전제할 수 없다 (2026-09-03 결정). 각 컴포넌트가
+`ARDP_S3_ENDPOINT` · `ARDP_S3_ACCESS_KEY` · `ARDP_S3_SECRET_KEY` · `ARDP_S3_REGION` 을
+환경으로 받아 S3 게이트웨이에 직접 읽고 쓴다. `output_uri` 는 슬래시로 끝나는 프리픽스이고
+그 안의 파일 이름은 컴포넌트가 정한다. 예외는 커넥터 1단계의 `input_uri` 하나로, 원천
+경로(`/upload/a.pdf` · `ardp.scans`)를 그대로 받는다 (`CN-IF-002`).
 
 **본문 4개 필드는 모든 컴포넌트가 공통으로 받는다.** 여기에 필드를 더하는 것은
 컴포넌트 1개의 사정이므로, 이 공통 본문이 아니라 그 컴포넌트의 명세(§3, §4)에 적는다.
@@ -104,7 +111,7 @@
 ② 콜백   POST {callback_url}          ← 작업이 «끝났을 때» 컨테이너가 부른다
            { "status": (COMPLETED, FAILED),
              "status_msg": {LINEAGE_INFO, FAILED_MSG}
-             "output_uri": "http:/.../{job_id}/{component_id}/{run_id}/result_2146252.pdf", 또는 "http:/.../{job_id}/{component_id}/{run_id}/",
+             "output_uri": "s3://ardp/job/{job_id}/{component_id}/{run_id}/result_2146252.pdf",
              "component_version": "0.1.0"
             }
         →  200   { "ok": true }                    
@@ -194,8 +201,9 @@
   `job_connection_id` 를 그 위에 얹으며, 사용자 `parameters` 에 같은 키가 있으면 오케스트레이터 값이 이긴다.
 - `input_uri` 는 그 커넥션 안의 주소다. FTP 는 경로(`/upload/a.pdf`)이고
   PostgreSQL 은 `schema.table`(`ardp.scan_items`)이라서 URI 로 감싸지 않는다.
-- `output_uri` 는 슬래시로 끝나는 **프리픽스**이고, 그 안의 파일명은 커넥터가 정한다.
-  FTP 는 원본 이름 그대로, PostgreSQL 은 `schema.table.csv` 다.
+- `output_uri` 는 슬래시로 끝나는 `s3://` **프리픽스**이고, 그 안의 파일명은 커넥터가 정한다.
+  FTP 는 원본 이름 그대로, PostgreSQL 은 `schema.table.csv` 다. 콜백의 `output_uri` 는
+  실제로 쓴 `s3://` 위치 그대로이고, 오케스트레이터가 준 프리픽스 아래여야 한다.
 - 콜백의 `status_msg` 는 JSON 문자열이다. 성공이면 `{"size_bytes", "source_hash"}`,
   실패면 `{"error_code", "error"}` 다.
 - 접수 응답의 뜻: 4xx 는 다시 보내도 같다(오케스트레이터가 영구 실패로 닫는다), 503 은

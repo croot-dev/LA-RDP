@@ -1203,7 +1203,7 @@ Content-Type: application/json
 ```json
 {
   "input_uri": "/upload/SFTP-SFTP.jpg",
-  "output_uri": "http://10.240.1.10:8888/buckets/ardp/job/42/3/8ba298ae-bde5-5589-950a-675ae9943658/",
+  "output_uri": "s3://ardp/job/42/3/8ba298ae-bde5-5589-950a-675ae9943658/",
   "callback_url": "http://10.240.1.10:3071/callback/8ba298ae-bde5-5589-950a-675ae9943658?t=fe296dba…",
   "parameters": { "domain_code": "DOM-001", "job_connection_id": 17 }
 }
@@ -1212,7 +1212,7 @@ Content-Type: application/json
 | 필드 | 설명 |
 |---|---|
 | `input_uri` | 원천 안의 주소입니다. FTP 는 경로, PostgreSQL 은 `schema.table` 입니다. URI 로 감싸지 않습니다 |
-| `output_uri` | 산출물을 놓을 자리입니다. 슬래시로 끝나는 HTTP 프리픽스이고, 그 안의 파일 이름은 커넥터가 정합니다. FTP 는 원본 이름 그대로, PostgreSQL 은 `schema.table.csv` 입니다 |
+| `output_uri` | 산출물을 놓을 자리입니다. 슬래시로 끝나는 `s3://버킷/키/` 프리픽스이고, 그 안의 파일 이름은 커넥터가 정합니다. FTP 는 원본 이름 그대로, PostgreSQL 은 `schema.table.csv` 입니다 |
 | `callback_url` | 끝났을 때 결과를 보낼 주소입니다. 경로의 마지막 세그먼트가 run_id 이고 그것이 이 요청의 신원입니다 |
 | `parameters.job_connection_id` | 어느 접속 정보로 원천에 접속할지입니다. 오케스트레이터 `ardp.job_connection` 의 PK 이고 **비밀번호는 요청에 실리지 않습니다** |
 | `parameters` 의 다른 키 | 오케스트레이터 어휘입니다. 커넥터는 읽지 않고 거절하지도 않습니다 |
@@ -1240,7 +1240,7 @@ Content-Type: application/json
 |---|---|---|
 | `parameters.job_connection_id` 가 없거나 정수가 아닙니다 | 422 | `invalid_request` |
 | `callback_url` 의 마지막 경로 세그먼트가 UUID 가 아닙니다 | 422 | `invalid_execute_request` |
-| `output_uri` 가 슬래시로 끝나지 않거나 우리 스토리지 뿌리 밖입니다 | 422 | `invalid_execute_request` |
+| `output_uri` 가 슬래시로 끝나지 않거나 `s3://버킷/키/` 형태가 아닙니다 | 422 | `invalid_execute_request` |
 | `job_connection_id` 에 해당하는 행이 없습니다 | 400 | `unknown_job_connection` |
 | 접속 정보를 조회하는 것 자체가 실패했습니다 (DB 에 못 닿거나 표가 없음) | 503 | `job_connection_unavailable` |
 | 오브젝트 스토리지 설정이 없습니다 | 503 | `storage_not_configured` |
@@ -1260,13 +1260,13 @@ Content-Type: application/json
 {
   "status": "COMPLETED",
   "status_msg": "{\"size_bytes\": 284719, \"source_hash\": \"sha256:…\"}",
-  "output_uri": "http://10.240.1.10:8888/buckets/ardp/job/42/3/8ba298ae-…/SFTP-SFTP.jpg",
+  "output_uri": "s3://ardp/job/42/3/8ba298ae-…/SFTP-SFTP.jpg",
   "component_version": "0.1.0"
 }
 ```
 
-`output_uri` 는 접수할 때 받은 프리픽스 아래의 파일 하나이고, 받은 것과 같은 HTTP
-형태입니다. 오케스트레이터가 그것을 `s3://` 로 접어 자기가 준 자리 아래인지 확인합니다.
+`output_uri` 는 접수할 때 받은 프리픽스 아래의 파일 하나이고, 실제로 쓴 `s3://`
+위치 그대로입니다. 오케스트레이터가 자기가 준 자리 아래인지 확인합니다.
 
 **실패**
 

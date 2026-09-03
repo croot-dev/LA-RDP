@@ -94,7 +94,6 @@ SHARED_ENV_KEYS = frozenset(
         "ARDP_S3_ACCESS_KEY",
         "ARDP_S3_SECRET_KEY",
         "ARDP_S3_REGION",
-        "ARDP_S3_FILER_URL",
     }
 )
 

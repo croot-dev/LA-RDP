@@ -42,7 +42,6 @@ from orchestrator.stages.table import PIPELINE, first_stage  # noqa: E402
 from orchestrator.state import JobStatus, RunStatus  # noqa: E402
 
 SECRET = "contract-secret"
-FILER = "http://seaweedfs-unused:8888/buckets"
 
 
 # ── 인프라 ───────────────────────────────────────────────────────────
@@ -61,7 +60,6 @@ def dsn() -> str:
         settings = OrchestratorSettings(
             orchestrator_callback_url="http://unused",
             callback_secret=SECRET,
-            s3_filer_url=FILER,
         )
     except Exception as exc:  # noqa: BLE001
         pytest.skip(f"설정을 못 읽었다 ({type(exc).__name__}) — 루트 .env 를 만든다")
@@ -154,7 +152,6 @@ def settings(dsn: str, components: dict[str, str], callback_url: str) -> Orchest
         pg_dsn=dsn,
         orchestrator_callback_url=callback_url,
         callback_secret=SECRET,
-        s3_filer_url=FILER,
         connector_url=components["connector"],
         extractor_url=components["extractor"],
         domain_agent_url=components["domain_agent"],
@@ -518,7 +515,7 @@ def test_the_same_callback_twice_transitions_once(settings, listening, job, monk
         {
             "status": "COMPLETED",
             "status_msg": "again",
-            "output_uri": uri.to_http(done.output_uri, settings.s3_filer_url),
+            "output_uri": done.output_uri,
             "component_version": "fake-0.1.0",
         }
     ).encode()

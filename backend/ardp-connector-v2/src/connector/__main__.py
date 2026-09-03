@@ -110,10 +110,6 @@ async def _check_storage(settings: Settings) -> _Check:
         return _Check(
             name, _MISSING, "수집 API 가 503 을 냅니다. 커넥션 관리와 스캔은 그대로입니다"
         )
-    if not settings.s3_filer_url:
-        # 엔드포인트만 있고 filer 주소가 없으면 오케스트레이터가 준 HTTP 주소를
-        # 해석할 수 없다. 접수가 503 이다.
-        return _Check(name, _MISSING, "ARDP_S3_FILER_URL 이 비어 있어 수집 API 가 503 을 냅니다")
 
     endpoint = settings.s3_endpoint
     try:

@@ -17,8 +17,6 @@ from connector.services.collect import CollectRunner
 
 pytestmark = pytest.mark.asyncio
 
-_FILER = "http://filer.test/buckets"
-
 
 def _callback(run_id: str) -> str:
     return f"http://orchestrator.test/callback/{run_id}?t=token"
@@ -79,13 +77,8 @@ def _mock_client_factory(
     return factory
 
 
-@pytest.fixture()
-def report_settings(settings):
-    return settings.model_copy(update={"s3_filer_url": _FILER})
-
-
 # ── 콜백 ────────────────────────────────────────────────────────────
-async def test_a_finished_run_is_sent_to_its_own_callback(pool, report_settings, monkeypatch):
+async def test_a_finished_run_is_sent_to_its_own_callback(pool, settings, monkeypatch):
     """종료된 run 이 자기 `callback_url` 로 계약 모양 그대로 나간다."""
     repository = CollectRunRepository(pool)
     sent: list[tuple[str, dict]] = []
@@ -97,7 +90,7 @@ async def test_a_finished_run_is_sent_to_its_own_callback(pool, report_settings,
     monkeypatch.setattr(collect_service, "_new_http_client", _mock_client_factory(handler))
     (run_id,) = await _seed_succeeded(repository, count=1)
 
-    runner = CollectRunner(pool, report_settings)
+    runner = CollectRunner(pool, settings)
     dispatched = await runner.report_once()
 
     assert len(sent) == 1, "콜백이 실제로 나갔는지부터 본다"
@@ -106,16 +99,15 @@ async def test_a_finished_run_is_sent_to_its_own_callback(pool, report_settings,
     assert url == _callback(run_id)
     assert body["status"] == "COMPLETED"
     assert json.loads(body["status_msg"]) == {"size_bytes": 10, "source_hash": "sha256:x"}
-    # 오케스트레이터가 준 것과 같은 HTTP 형태로 돌려준다.
-    # 그쪽이 s3:// 로 접어 프리픽스 하위인지 본다.
-    assert body["output_uri"] == f"{_FILER}/ardp/job/1/3/{run_id}/f-0.csv"
+    # 실제로 쓴 s3:// 위치 그대로다. 오케스트레이터가 자기가 준 프리픽스 하위인지 본다.
+    assert body["output_uri"] == f"s3://ardp/job/1/3/{run_id}/f-0.csv"
     assert body["component_version"] == pkg_version("ardp-connector-v2")
 
     (reported_at,) = await _reported_ats(pool, [run_id])
     assert reported_at is not None
 
 
-async def test_each_run_goes_to_a_different_address(pool, report_settings, monkeypatch):
+async def test_each_run_goes_to_a_different_address(pool, settings, monkeypatch):
     """묶어 보내지 않는다. 주소가 run 마다 다르다."""
     repository = CollectRunRepository(pool)
     urls: list[str] = []
@@ -127,13 +119,13 @@ async def test_each_run_goes_to_a_different_address(pool, report_settings, monke
     monkeypatch.setattr(collect_service, "_new_http_client", _mock_client_factory(handler))
     run_ids = await _seed_succeeded(repository, count=3)
 
-    dispatched = await CollectRunner(pool, report_settings).report_once()
+    dispatched = await CollectRunner(pool, settings).report_once()
 
     assert dispatched == 3
     assert sorted(urls) == sorted(_callback(run_id) for run_id in run_ids)
 
 
-async def test_a_failed_callback_is_retried_next_time(pool, report_settings, monkeypatch):
+async def test_a_failed_callback_is_retried_next_time(pool, settings, monkeypatch):
     """2xx 를 못 받으면 reported_at 을 안 채운다. 다음 주기에 다시 잡힌다."""
     repository = CollectRunRepository(pool)
     sent: list[dict] = []
@@ -145,7 +137,7 @@ async def test_a_failed_callback_is_retried_next_time(pool, report_settings, mon
 
     monkeypatch.setattr(collect_service, "_new_http_client", _mock_client_factory(handler))
     (run_id,) = await _seed_succeeded(repository, count=1)
-    runner = CollectRunner(pool, report_settings)
+    runner = CollectRunner(pool, settings)
 
     first = await runner.report_once()
     assert first == 0, "500 을 받았으니 보낸 것으로 치면 안 된다"
@@ -160,7 +152,7 @@ async def test_a_failed_callback_is_retried_next_time(pool, report_settings, mon
     assert reported_at is not None
 
 
-async def test_a_cycle_sends_at_most_the_batch_size(pool, report_settings, monkeypatch):
+async def test_a_cycle_sends_at_most_the_batch_size(pool, settings, monkeypatch):
     """한 주기에 보내는 수에 상한이 있다. 상한이 한 주기의 길이를 정한다."""
     repository = CollectRunRepository(pool)
     sent: list[dict] = []
@@ -171,9 +163,7 @@ async def test_a_cycle_sends_at_most_the_batch_size(pool, report_settings, monke
 
     monkeypatch.setattr(collect_service, "_new_http_client", _mock_client_factory(handler))
     run_ids = await _seed_succeeded(repository, count=7)
-    runner = CollectRunner(
-        pool, report_settings.model_copy(update={"collect_report_batch_size": 3})
-    )
+    runner = CollectRunner(pool, settings.model_copy(update={"collect_report_batch_size": 3}))
 
     assert [await runner.report_once() for _ in range(3)] == [3, 3, 1]
     assert await runner.report_once() == 0
@@ -182,7 +172,7 @@ async def test_a_cycle_sends_at_most_the_batch_size(pool, report_settings, monke
 
 
 # ── 회복 ────────────────────────────────────────────────────────────
-async def test_a_connection_failure_does_not_stop_the_others(pool, report_settings, monkeypatch):
+async def test_a_connection_failure_does_not_stop_the_others(pool, settings, monkeypatch):
     """한 주소에 닿지 못해도 나머지 run 의 보고는 나간다."""
     repository = CollectRunRepository(pool)
     dead, alive = await _seed_succeeded(repository, count=2)
@@ -196,7 +186,7 @@ async def test_a_connection_failure_does_not_stop_the_others(pool, report_settin
 
     monkeypatch.setattr(collect_service, "_new_http_client", _mock_client_factory(handler))
 
-    dispatched = await CollectRunner(pool, report_settings).report_once()
+    dispatched = await CollectRunner(pool, settings).report_once()
 
     assert dispatched == 1
     assert delivered == [_callback(alive)]
@@ -205,7 +195,7 @@ async def test_a_connection_failure_does_not_stop_the_others(pool, report_settin
     assert alive_at is not None
 
 
-async def test_a_failed_run_reports_its_error(pool, report_settings, monkeypatch):
+async def test_a_failed_run_reports_its_error(pool, settings, monkeypatch):
     """실패한 run 은 FAILED 와 사유를 싣고, 산출물 위치는 비어 있다."""
     repository = CollectRunRepository(pool)
     sent: list[dict] = []
@@ -230,7 +220,7 @@ async def test_a_failed_run_reports_its_error(pool, report_settings, monkeypatch
         run_id, code=CollectErrorCode.SOURCE_NOT_FOUND, message="원본을 찾지 못했다"
     )
 
-    dispatched = await CollectRunner(pool, report_settings).report_once()
+    dispatched = await CollectRunner(pool, settings).report_once()
     assert dispatched == 1
 
     (body,) = sent

@@ -94,9 +94,6 @@ class JobConnectionUnavailable(ConnectorError):
 class StorageNotConfigured(ConnectorError):
     """오브젝트 스토리지 설정이 없다. 옮길 곳이 없으므로 수집만 하지 못한다.
 
-    `s3_filer_url` 이 비어 있어도 같다. 오케스트레이터가 준 HTTP 주소를 `s3://` 로
-    바꿀 수 없으면 어디에 써야 하는지 모른다.
-
     503 인 이유는 요청은 옳은데 우리가 받을 수 없는 상태이기 때문이다. 서비스는 떠 있고 커넥션
     관리와 스캔은 정상 동작한다 (설계문서 0002 4장).
     """

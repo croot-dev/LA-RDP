@@ -39,7 +39,7 @@ from connector.drivers.registry import get_driver
 from connector.enums import RETRYABLE_ERROR_CODES, CollectErrorCode, ItemStatus
 from connector.errors import CollectFailure, ConnectorError, JobConnectionUnavailable
 from connector.repositories.collect_runs import CollectRunRepository
-from connector.storage import ObjectStore, to_http
+from connector.storage import ObjectStore
 
 #: 함수 안에서 만들지 않는다. 호출할 때마다 조회가 발생한다.
 _log = logging.getLogger("connector.collect")
@@ -110,13 +110,11 @@ def component_version() -> str:
         return "unknown"
 
 
-def callback_payload(
-    report: RunReport, component_version: str, filer_url: str
-) -> dict[str, object]:
+def callback_payload(report: RunReport, component_version: str) -> dict[str, object]:
     """콜백 본문이다. 모양은 계약 2.2절이 정한다.
 
     `status_msg` 는 JSON 문자열이다. 성공이면 크기와 해시, 실패면 사유 코드와 메시지다.
-    `output_uri` 는 오케스트레이터가 준 것과 같은 HTTP 형태로 돌려준다.
+    `output_uri` 는 실제로 쓴 `s3://` 위치 그대로다.
     """
     if report.state is ItemStatus.SUCCEEDED:
         return {
@@ -124,7 +122,7 @@ def callback_payload(
             "status_msg": json.dumps(
                 {"size_bytes": report.size_bytes, "source_hash": report.source_hash}
             ),
-            "output_uri": to_http(report.output_uri, filer_url) if report.output_uri else None,
+            "output_uri": report.output_uri,
             "component_version": component_version,
         }
     return {
@@ -301,7 +299,7 @@ class CollectRunner:
                 if self._stopping.is_set():
                     break
                 try:
-                    payload = callback_payload(report, current_version, self._settings.s3_filer_url)
+                    payload = callback_payload(report, current_version)
                     response = await client.post(report.callback_url, json=payload)
                     if not response.is_success:
                         _log.warning(

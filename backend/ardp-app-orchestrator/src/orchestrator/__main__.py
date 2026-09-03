@@ -93,7 +93,6 @@ def doctor() -> int:
         f" (:{settings.orchestrator_callback_port} 에서 듣는다)",
         bool(settings.orchestrator_callback_url),
     )
-    line("산출물 주소 뿌리", settings.s3_filer_url, bool(settings.s3_filer_url))
 
     #: **값을 찍지 않는다.** 비밀값이 로그·터미널 기록에 남으면 토큰이 계산 가능해짐.
     line(

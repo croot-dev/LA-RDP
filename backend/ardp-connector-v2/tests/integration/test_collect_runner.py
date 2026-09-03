@@ -35,7 +35,6 @@ _S3_ENDPOINT = "http://127.0.0.1:5000"
 os.environ["MOTO_S3_CUSTOM_ENDPOINTS"] = _S3_ENDPOINT
 
 _BUCKET = "ardp"
-_FILER = "http://filer.test/buckets"
 
 pytestmark = pytest.mark.asyncio
 
@@ -56,7 +55,6 @@ def _settings(postgres_dsn: str, tmp_path: Path, **overrides: object) -> Setting
         "s3_access_key": "k",
         "s3_secret_key": "v",  # noqa: S106 (moto 가 검증하는 실제 값이 아니다)
         "s3_bucket": _BUCKET,
-        "s3_filer_url": _FILER,
         "collect_temp_dir": str(work),
         "collect_max_concurrent_transfers": 8,
         "collect_max_transfers_per_connection": 2,

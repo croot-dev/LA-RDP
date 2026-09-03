@@ -52,12 +52,8 @@ def get_collect_runner(request: Request) -> CollectRunner | None:
 
 
 def storage_ready(settings: Settings) -> bool:
-    """수집이 동작할 수 있는가. 엔드포인트와 filer 주소가 둘 다 있어야 한다.
-
-    앞엣것이 없으면 올릴 곳이 없고, 뒤엣것이 없으면 오케스트레이터가 준 HTTP
-    주소를 어디에 쓰라는 것인지 해석하지 못한다.
-    """
-    return ObjectStore(settings).is_configured() and bool(settings.s3_filer_url)
+    """수집이 동작할 수 있는가. 오브젝트 스토리지 엔드포인트가 있어야 한다."""
+    return ObjectStore(settings).is_configured()
 
 
 def require_storage(request: Request) -> None:
@@ -69,5 +65,5 @@ def require_storage(request: Request) -> None:
     settings: Settings = request.app.state.settings
     if not storage_ready(settings):
         raise StorageNotConfigured(
-            "오브젝트 스토리지가 설정되지 않았다. ARDP_S3_ENDPOINT 와 ARDP_S3_FILER_URL 을 채운다"
+            "오브젝트 스토리지가 설정되지 않았다. ARDP_S3_ENDPOINT 를 채운다"
         )

@@ -30,8 +30,6 @@ os.environ["MOTO_S3_CUSTOM_ENDPOINTS"] = "http://127.0.0.1:5000"
 #: 아무도 듣고 있지 않은 포트다. 연결이 즉시 거절되므로 테스트가 느려지지 않는다.
 _NOBODY_LISTENS = "127.0.0.1:1"
 
-_FILER = "http://127.0.0.1:8888/buckets"
-
 
 def _settings(**overrides: object) -> Settings:
     """`.env` 에 무엇이 있든 이 테스트가 정한 값으로 돈다.
@@ -44,7 +42,6 @@ def _settings(**overrides: object) -> Settings:
         "s3_endpoint": "",
         "s3_access_key": "",
         "s3_secret_key": "",
-        "s3_filer_url": "",
     }
     base.update(overrides)
     return Settings(**base)  # type: ignore[arg-type]
@@ -63,9 +60,7 @@ async def test_storage_we_cannot_reach_says_so():
     """**미설정과는 다른 내용을 말해야 한다.** 고칠 곳이 다르기 때문이다.
     앞엣것은 `.env` 에 값을 넣는 일이고 이것은 주소가 틀렸거나 서버가 죽은 것이다.
     """
-    check = await _check_storage(
-        _settings(s3_endpoint=f"http://{_NOBODY_LISTENS}", s3_filer_url=_FILER)
-    )
+    check = await _check_storage(_settings(s3_endpoint=f"http://{_NOBODY_LISTENS}"))
 
     assert check.state == _FAILED
     assert "연결하지 못했다" in check.detail
@@ -84,9 +79,7 @@ async def test_storage_that_rejects_us_is_told_apart_from_storage_we_cannot_reac
         raise denied
 
     monkeypatch.setattr("connector.storage.ObjectStore.list_buckets", _raise)
-    check = await _check_storage(
-        _settings(s3_endpoint="http://127.0.0.1:5000", s3_filer_url=_FILER)
-    )
+    check = await _check_storage(_settings(s3_endpoint="http://127.0.0.1:5000"))
 
     assert check.state == _FAILED
     assert "거절했다" in check.detail
@@ -106,21 +99,11 @@ async def test_a_slow_storage_is_not_reported_as_a_credential_problem(monkeypatc
         raise ReadTimeoutError(endpoint_url="http://127.0.0.1:5000")
 
     monkeypatch.setattr("connector.storage.ObjectStore.list_buckets", _raise)
-    check = await _check_storage(
-        _settings(s3_endpoint="http://127.0.0.1:5000", s3_filer_url=_FILER)
-    )
+    check = await _check_storage(_settings(s3_endpoint="http://127.0.0.1:5000"))
 
     assert check.state == _FAILED
     assert "연결하지 못했다" in check.detail
     assert "거절했다" not in check.detail
-
-
-async def test_storage_without_a_filer_url_is_not_configured():
-    """엔드포인트만 있고 filer 주소가 없으면 오케스트레이터가 준 주소를 해석하지 못한다."""
-    check = await _check_storage(_settings(s3_endpoint="http://127.0.0.1:5000"))
-
-    assert check.state == _MISSING
-    assert "FILER_URL" in check.detail
 
 
 async def test_storage_that_answers_reports_the_bucket():
@@ -131,7 +114,6 @@ async def test_storage_that_answers_reports_the_bucket():
         check = await _check_storage(
             _settings(
                 s3_endpoint="http://127.0.0.1:5000",
-                s3_filer_url=_FILER,
                 s3_access_key="k",
                 s3_secret_key="v",  # noqa: S106 (moto 가 검증하는 실제 값이 아니라 자리 채움용이다)
             )
@@ -150,7 +132,6 @@ async def test_a_missing_bucket_is_a_failure():
         check = await _check_storage(
             _settings(
                 s3_endpoint="http://127.0.0.1:5000",
-                s3_filer_url=_FILER,
                 s3_bucket="ardp",
                 s3_access_key="k",
                 s3_secret_key="v",  # noqa: S106 (moto 가 검증하는 실제 값이 아니라 자리 채움용이다)
