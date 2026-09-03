@@ -241,24 +241,68 @@ def status() -> int:
 
 
 def migrate() -> int:
-    """`schema/*.sql` 을 순서대로 적용.
+    """`schema/*.sql` 중 아직 안 돌린 것만 순서대로 적용.
 
     인프라 담당자가 먼저 뭘 해줘야 서는 컴포넌트는 독립 가동이 아님.
-    배포 전에 이 이미지로 이것을 돌림.
+    배포 전에 이 이미지로 이것을 돌림. compose 가 `up` 마다 돌려도 안전하다.
     """
-    scripts = sorted(
-        (p for p in SCHEMA_DIR.iterdir() if p.name.endswith(".sql")), key=lambda p: p.name
-    )
+    scripts = pending_scripts(applied=set())
     if not scripts:
         line("DDL", "패키지에 .sql 이 없다 — 빌드에서 빠졌다", False)
         return 1
     settings = OrchestratorSettings()
     with psycopg.connect(settings.pg_dsn) as conn:
-        for path in scripts:
-            conn.execute(path.read_text(encoding="utf-8"))
-            line(path.name, "적용", True)
-        conn.commit()
+        applied = apply_pending(conn)
+    if not applied:
+        line("DDL", "이미 최신. 적용할 마이그레이션이 없다", True)
+    for name in applied:
+        line(name, "적용", True)
     return 0
+
+
+#: 적용한 파일 이름을 기억하는 표. 이것이 없으면 카탈로그 INSERT 가 `up` 마다
+#: 다시 돌아 같은 이름의 컴포넌트가 쌓인다 (2026-09-03 개발서버, 005 참고).
+#: 커넥터의 `ardp.schema_migrations` 와 같은 스키마에 있으므로 이름을 달리 한다.
+#: 저쪽에도 `001_init.sql` 이 있어서 같은 표를 쓰면 이름이 겹친다.
+_MIGRATIONS = "ardp.orchestrator_migrations"
+
+#: 두 프로세스가 같은 순간에 migrate 를 돌려도 한 줄로 세운다. 값은 고정이면 된다.
+_LOCK_KEY = 3071_0001
+
+
+def pending_scripts(applied: set[str]) -> list:
+    """번호 순서로 정렬한 아직 안 돌린 .sql. 문자열 정렬이면 010 이 002 앞에 온다."""
+    found = [p for p in SCHEMA_DIR.iterdir() if p.name.endswith(".sql") and p.name not in applied]
+    return sorted(found, key=lambda p: int(p.name.split("_", 1)[0]))
+
+
+def apply_pending(conn: psycopg.Connection) -> list[str]:
+    """아직 안 돌린 파일만 적용하고 이름을 기록한다. 파일 하나가 한 트랜잭션이다.
+
+    두 번째 호출은 빈 목록이다. 이미 카탈로그가 쌓인 DB 에서는 001 이 기록에 없어
+    한 번 더 돌지만, 그다음 005 가 중복을 지우고 유니크 인덱스를 걸어 결과가 같다.
+    """
+    conn.execute("SELECT pg_advisory_lock(%s)", (_LOCK_KEY,))
+    try:
+        conn.execute("CREATE SCHEMA IF NOT EXISTS ardp")
+        conn.execute(
+            f"CREATE TABLE IF NOT EXISTS {_MIGRATIONS} ("
+            " filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"
+        )
+        conn.commit()
+        rows = conn.execute(f"SELECT filename FROM {_MIGRATIONS}").fetchall()
+        applied = {r["filename"] if isinstance(r, dict) else r[0] for r in rows}
+
+        done: list[str] = []
+        for path in pending_scripts(applied):
+            conn.execute(path.read_text(encoding="utf-8"))
+            conn.execute(f"INSERT INTO {_MIGRATIONS} (filename) VALUES (%s)", (path.name,))
+            conn.commit()
+            done.append(path.name)
+        return done
+    finally:
+        conn.execute("SELECT pg_advisory_unlock(%s)", (_LOCK_KEY,))
+        conn.commit()
 
 
 def _seed() -> int:
