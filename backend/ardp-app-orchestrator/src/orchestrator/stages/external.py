@@ -4,7 +4,7 @@
 
     start_jobs()       RUNNING Job 의 REGISTERED run → REQUESTED (대기열 진입)
     run_submit(단계)   health 확인 → 컨테이너로
-    open_next(run)     콜백 성공 → 다음 단계 run 생성
+    close_run(run)     run 1건이 terminal 이 된 뒤처리. 다음 단계를 열고 Job 을 닫는다
     run_sweep()        만료된 run 회수
 
 - 폴링 없음. `RUNNING → COMPLETED` 는 콜백 담당 (`api.py`, :3071)
@@ -117,6 +117,8 @@ def run_submit(component_nm: str, module_nm: str, *, run_ref: str) -> StageResul
             limit=size,
             stale_claim_minutes=settings.stale_claim_minutes,
             max_attempt=settings.max_attempt_count,
+            #: 제출 중 확정 실패도 콜백 실패와 같은 뒤처리를 지난다.
+            on_closed=lambda run: close_run(repo, settings, run, completed=False),
         )
 
 
@@ -176,7 +178,7 @@ def _container_uri(value: str, settings: OrchestratorSettings) -> str:
 def _parameters(repo: Transitions, run: Run) -> dict:
     """run 실행 옵션 (interface.md §2.2). `job.parameters` 위에 접속 정보 참조를 얹는다.
 
-    `deliver` 만 목적지가 «있어야» 함 — 없으면 팩을 만들어 놓고 안 보내게 됨.
+    `deliver` 만 목적지가 있어야 한다. 없으면 팩을 만들어 놓고 안 보내게 된다.
     그 판정은 `run.job_connection_id` 로 한다. 배리어가 열 때 목적지 사본을
     가리키게 해 두므로, 여기서 다시 조회할 이유가 없다.
     """
@@ -195,7 +197,38 @@ def _parameters(repo: Transitions, run: Run) -> dict:
     return parameters
 
 
-# ── ③ 다음 단계로 잇기 — 콜백이 부름 ────────────────────────────────
+# ── ③ run 이 끝났다 — 콜백 · 회수 · 제출 실패가 부름 ─────────────────
+
+
+def close_run(
+    repo: Transitions, settings: OrchestratorSettings, run: Run, *, completed: bool
+) -> None:
+    """run 1건이 terminal 이 된 뒤처리. run 이 terminal 이 되는 모든 경로가 여기를 지난다.
+
+    - 성공이면 다음 단계 run 을 연다 (`open_next`)
+    - 실패 확정이면 다음 단계가 배리어(`n-file`)일 때만 그것을 시도한다. 실패한 run 은
+      산출물이 없어 `1-file` 다음 단계를 열 수 없다. 배리어를 시도하는 이유는,
+      형제 중 마지막으로 끝난 run 이 실패이면 배리어를 열 콜백이 없어 Job 이 다음
+      단계 없이 닫히기 때문이다. 실패는 재시도로 늦게 끝나므로 그것이 정상 경로다
+    - 마지막에 Job 을 닫는다. 조건부 UPDATE 라 열린 run 이 남아 있으면 0행이다
+    - 커밋 안 함. 호출자의 트랜잭션에 실린다
+    """
+    if completed:
+        open_next(repo, settings, run)
+    else:
+        _open_barrier_after_failure(repo, settings, run)
+    #: run 이 terminal 이 되는 경로 전부가 여기서 Job 을 닫는다 (`OR-101`).
+    repo.settle_job(run.job_id)
+
+
+def _open_barrier_after_failure(
+    repo: Transitions, settings: OrchestratorSettings, run: Run
+) -> str | None:
+    """실패 확정된 run 의 다음 단계가 배리어이면 그 판정을 시도한다. 아니면 아무것도 안 한다."""
+    stage = next_stage(run.component_nm, run.module_nm)
+    if stage is None or stage.run_type != RunType.N_FILE:
+        return None
+    return _open_barrier(repo, settings, run, stage, _module_of(repo, stage))
 
 
 def open_next(repo: Transitions, settings: OrchestratorSettings, run: Run) -> str | None:
@@ -235,7 +268,15 @@ def _open_barrier(
     """
     repo.lock_stage(run.job_id, run.module_id)
     if repo.open_in_stage(run.job_id, run.module_id) > 0:
-        return None  # 아직 남음. 마지막 콜백이 이 자리를 맡음
+        return None  # 아직 남음. 마지막으로 끝나는 run 이 이 자리를 맡음
+    if repo.completed_in_stage(run.job_id, run.module_id) == 0:
+        #: 앞 단계가 전부 실패했다. 빈 프리픽스로 다음 단계를 여는 것은 뜻이 없고,
+        #: 조용히 DONE 으로 닫는 것은 더 나쁘다. 사유를 남기고 닫는다.
+        repo.abort_job(
+            run.job_id,
+            f"{run.component_nm}/{run.module_nm} 의 run 이 전부 실패해 다음 단계를 열지 않는다",
+        )
+        return None
 
     #: `deliver` 만 접속 정보를 갖는다 — 목적지 사본이 그것이다.
     #: 나머지 배리어 단계는 우리 스토리지를 읽으므로 `None` 이고 그것이 정상이다.
@@ -329,8 +370,7 @@ def run_sweep() -> int:
                 run.run_id, status_msg=reason, max_attempt=settings.max_attempt_count
             )
             if confirmed:
-                #: **run 이 terminal 이 되는 네 경로 중 하나** (`OR-101`).
-                repo.settle_job(run.job_id)
+                close_run(repo, settings, run, completed=False)
             repo.commit()
             swept += 1
     return swept
@@ -377,6 +417,7 @@ def _component_url(settings: OrchestratorSettings, stage: Stage) -> str:
 
 
 __all__ = [
+    "close_run",
     "has_jobs_to_start",
     "has_work",
     "open_next",

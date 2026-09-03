@@ -588,6 +588,18 @@ class Transitions:
         ).fetchone()
         return int(row["n"])
 
+    def completed_in_stage(self, job_id: int, module_id: int) -> int:
+        """그 Job 의 그 단계에서 성공한 run 수. 0 이면 배리어를 열지 않고 Job 을 닫는다.
+
+        `open_in_stage` 와 같이 `lock_stage()` 뒤에 세야 맞는 값이다.
+        """
+        row = self._conn.execute(
+            "SELECT count(*) AS n FROM ardp.run"
+            " WHERE job_id = %s AND module_id = %s AND status = %s",
+            (job_id, module_id, RunStatus.COMPLETED.value),
+        ).fetchone()
+        return int(row["n"])
+
     def stage_output(self, job_id: int, module_id: int) -> str | None:
         """그 Job 의 그 단계가 «실제로 쓴» 마지막 산출물 — `delivered_uri` 의 재료."""
         row = self._conn.execute(

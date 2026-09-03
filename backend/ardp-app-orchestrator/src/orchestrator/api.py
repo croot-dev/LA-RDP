@@ -161,15 +161,15 @@ def create_app(
                 max_attempt=config.max_attempt_count,
             )
 
-            #: **다음 단계 run 을 «같은 트랜잭션»에서 생성.**
-            #: 나뉘면 앞 run 은 끝났는데 다음 run 이 없는 자리가 생기고,
-            #: 그 대상은 조용히 멈춤 — 아무도 모르는 실패.
-            if outcome == "completed" and settled is not None:
-                _advance(repo, config, settled)
-            elif outcome == "failed" and settled is not None:
-                #: 한계 안이면 새 시도 행이 «열려» 있으므로 조건부 UPDATE 가 0행.
-                #: `FAILED` 로 확정된 경우에만 실제로 닫힌다.
-                repo.settle_job(settled.job_id)
+            #: 다음 단계 run 을 같은 트랜잭션에서 생성한다. 나뉘면 앞 run 은 끝났는데
+            #: 다음 run 이 없는 자리가 생기고, 그 대상은 조용히 멈춘다.
+            #: 실패는 확정됐을 때만 뒤처리한다. 한계 안이면 새 시도 행이 열려 있어
+            #: 배리어도 Job 종료도 0행이지만, 잠금을 잡을 이유가 없다.
+            if settled is not None and (
+                outcome == "completed"
+                or (outcome == "failed" and settled.status is RunStatus.FAILED)
+            ):
+                external.close_run(repo, config, settled, completed=outcome == "completed")
             repo.commit()
 
         #: `already` 도 200 — 위 모듈 주석 참고.
@@ -313,20 +313,6 @@ def create_app(
         )
 
     return app
-
-
-def _advance(repo: Any, config: OrchestratorSettings, settled: Run) -> None:
-    """앞 run 이 성공함 — 다음 단계를 열거나 Job 을 닫음.
-
-    **`deliver` 의 결과를 `job` 에 복사하지 않는다** — 그 run 의 `output_uri`
-    가 곧 「팩이 어디로 갔나」의 답이고, 두 곳에 두면 재시도 한 번에 갈린다.
-    """
-    opened = external.open_next(repo, config, settled)
-    if opened is None:
-        #: 더 갈 데 없음 → **run 이 terminal 이 되는 네 경로 중 하나** (`OR-101`).
-        #: 배리어가 「아직 남았다」로 `None` 을 준 경우에도 안전 — 그때는
-        #: 열린 run 이 있으므로 `settle_job` 의 조건부 UPDATE 가 0행.
-        repo.settle_job(settled.job_id)
 
 
 def _progress(counts: dict[tuple[str, str], dict[str, int]]) -> list[dict]:
