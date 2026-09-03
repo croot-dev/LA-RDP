@@ -174,7 +174,7 @@ def _container_uri(value: str, settings: OrchestratorSettings) -> str:
 
 
 def _parameters(repo: Transitions, run: Run) -> dict:
-    """run 실행 옵션 (interface.md §2.2). `job.parameters` 를 그대로 넘김.
+    """run 실행 옵션 (interface.md §2.2). `job.parameters` 위에 접속 정보 참조를 얹는다.
 
     `deliver` 만 목적지가 «있어야» 함 — 없으면 팩을 만들어 놓고 안 보내게 됨.
     그 판정은 `run.job_connection_id` 로 한다. 배리어가 열 때 목적지 사본을
@@ -186,8 +186,13 @@ def _parameters(repo: Transitions, run: Run) -> dict:
     if run.module_nm == "deliver" and run.job_connection_id is None:
         #: 여기까지 왔으면 `open_next` 가 이미 걸렀어야 함. 그래도 조용히 안 보냄.
         raise ValueError(f"{run.run_id}: deliver 인데 목적지 connection 이 없다")
-    #: **해석하지 않고 전달만 한다.** 안에 든 것은 «남의» 어휘다.
-    return dict(job.parameters)
+    #: 사용자 옵션은 해석하지 않고 전달만 한다. 안에 든 것은 남의 어휘다.
+    parameters = dict(job.parameters)
+    if run.job_connection_id is not None:
+        #: 커넥터 단계만 채워진다 (CN-IF-002). 사용자 키와 겹치면 우리 값이 이긴다.
+        #: 어느 사본으로 접속할지는 사용자가 아니라 등록이 정한 것이다.
+        parameters["job_connection_id"] = run.job_connection_id
+    return parameters
 
 
 # ── ③ 다음 단계로 잇기 — 콜백이 부름 ────────────────────────────────
