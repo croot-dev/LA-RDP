@@ -20,7 +20,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
-from governance.contract import Decision, Verdict
+from .contract import Decision, Verdict
 
 #: 등급의 «세기» 순서. 여러 규칙에 걸리면 가장 강한 것이 이긴다.
 SEVERITY = {"public": 0, "internal": 1, "confidential": 2, "restricted": 3}

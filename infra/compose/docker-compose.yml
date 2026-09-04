@@ -38,7 +38,7 @@ services:
       #    runc 1.2+ 는 처음부터 ro 로 붙인다 — 그래서 «되던 것»이 도커 업데이트에
       #    깨졌다. 마운트 지점은 초기화 폴더 «밖», 컨테이너 rootfs 에 둔다.
       - "../../backend/ardp-app-orchestrator/src/ardp/app/orchestrator/schema:/opt/ardp/component-schema/ardp-app-orchestrator:ro"
-      - "../../backend/ardp-governance/src/ardp/governance/schema:/opt/ardp/component-schema/ardp-governance:ro"
+      - "../../backend/ardp-governance/schema:/opt/ardp/component-schema/ardp-governance:ro"
     # dagster DB 까지 만들어졌을 때 healthy 가 되도록 «실제 접속»으로 확인한다.
     # pg_isready 는 서버가 떴다는 것만 말하고, init 스크립트가 끝났는지는 말하지 않는다.
     healthcheck:
