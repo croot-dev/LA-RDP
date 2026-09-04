@@ -2,16 +2,19 @@
 
 워크플로우 엔진 **어댑터**. 현재 구현은 Dagster.
 
-> **사실의 정본은 [`docs/components/ardp-app-orchestrator/`](../../docs/components/ardp-app-orchestrator/)** 다.
+> **컴포넌트 문서는 [`docs/`](docs/)** 에 있다.
 > 여기는 「이 폴더를 열었을 때 무엇이 보이는가」만 적는다 — 소유표·상태표·API 표면을
 > 여기 다시 적으면 정본이 둘이 되고, 어느 쪽이 이겼는지 실행해 봐야 알게 된다 (CLAUDE.md §8).
 
 ---
 
-## 무엇이 여기 있는가
+## 무엇이 여기 있는가 (백엔드 컴포넌트 공통 폴더 규약, 2026-09-04)
 
 ```
-src/ardp/app/orchestrator/
+docs/                      컴포넌트 문서 (architecture · operations · schema · testing)
+schema/
+└── ddl/                   DDL 정본 — migrate 가 번호 순서로 적용. 휠에 같이 실린다
+src/                       개발 소스. import 패키지명은 `src` (ardp-app-api 와 같은 규약)
 ├── definitions.py         배선 — dagster 를 import 하는 «유일한» 파일
 ├── stages/                전이 — 엔진 없이 도는 평범한 함수
 │   ├── table.py             PIPELINE: 순서 · 담당 컴포넌트 · 부를 모듈 · 묶음 단위
@@ -24,9 +27,14 @@ src/ardp/app/orchestrator/
 ├── identity.py            run_id 를 «계산»한다 (재료 4개) · 콜백 토큰
 ├── uri.py                 산출물 주소를 «우리가» 정한다 (output_uri)
 ├── api.py                 콜백 수신 (:3071) — dagster 를 모른다
-├── schema/                DDL 정본. 이미지에 같이 실린다
 └── workspace.yaml         Dagster 가 이 모듈을 찾는 지점
+tests/                     단위 테스트만 — DB 없이 돈다
+integration-tests/         실제 Postgres 가 필요한 검사 — 없으면 skip
 ```
+
+> ⚠️ import 패키지명이 `src` 라서 **루트 검사용 `.venv` 에는 설치되지 않는다**
+> (ardp-app-api 의 `src` 와 top-level 충돌). `make ui`·`doctor`·테스트는 전부
+> 모듈 `.venv` 에서 돈다. 실행: `uv run --package ardp-app-orchestrator python -m src <cmd>`.
 
 **셋의 경계가 이 컴포넌트 설계의 전부다.**
 

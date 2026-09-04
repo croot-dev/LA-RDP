@@ -7,8 +7,8 @@
 from __future__ import annotations
 
 import pytest
-from orchestrator.stages.external import _parameters
-from orchestrator.state import Job, JobStatus, Run, RunStatus, RunType
+from src.stages.external import _parameters
+from src.state import Job, JobStatus, Run, RunStatus, RunType
 
 
 class JobRepo:

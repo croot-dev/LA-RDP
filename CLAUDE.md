@@ -141,7 +141,7 @@ connector · extractor · domain-agent · packager  ──판정 요청──▶
 | `run_type` | 실행에 필요한 파일 구분 (1-file, n-file, api, block, section 등..)| 
 
 `run_type = (1-file, n-file, api, block, section, chunk..) 등 다양한 값을 가질 수 있다.`
-값을 **늘리는 방법은 `ardp.run_type` 에 INSERT**
+값을 **늘리는 방법은 `ardp.orc_run_type` 에 INSERT**
 
 ---
 

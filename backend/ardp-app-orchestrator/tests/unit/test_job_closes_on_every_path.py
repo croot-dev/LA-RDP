@@ -25,13 +25,13 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from orchestrator.adapters.component import Permanent  # noqa: E402
-from orchestrator.stages import external  # noqa: E402
-from orchestrator.stages.runner import run_stage  # noqa: E402
-from orchestrator.stages.table import stage_of  # noqa: E402
-from orchestrator.state import (  # noqa: E402
+from src.adapters.component import Permanent  # noqa: E402
+from src.stages import external  # noqa: E402
+from src.stages.runner import run_stage  # noqa: E402
+from src.stages.table import stage_of  # noqa: E402
+from src.state import (  # noqa: E402
     JobStatus,
     Run,
     RunStatus,
@@ -155,7 +155,7 @@ def test_an_unconfirmed_failure_does_not_close_the_job() -> None:
 
 def test_a_transient_signal_does_not_close_the_job() -> None:
     """일시적 신호에는 아무 일도 안 일어남 — 실패도 아니고 Job 도 안 닫힘."""
-    from orchestrator.adapters.component import Overloaded
+    from src.adapters.component import Overloaded
 
     repo = JobRepo(open_runs=1)
     _submit(repo, Overloaded(retry_after=5.0))
@@ -177,7 +177,7 @@ def test_the_job_is_closed_from_exactly_one_place() -> None:
     #: 실제로 부르는 것은 다른 사건이고, 문자열로 세면 설명 한 줄이 검사를 흔든다.
     import ast
 
-    module = Path(__file__).resolve().parents[2] / "src" / "orchestrator"
+    module = Path(__file__).resolve().parents[2] / "src"
     sites: list[str] = []
     for source in module.rglob("*.py"):
         tree = ast.parse(source.read_text(encoding="utf-8"))
@@ -200,7 +200,7 @@ def test_every_terminal_path_reaches_close_run() -> None:
 
     호출 수만 세면 한 파일에 두 번 있고 다른 파일에 없어도 통과한다.
     """
-    module = Path(__file__).resolve().parents[2] / "src" / "orchestrator"
+    module = Path(__file__).resolve().parents[2] / "src"
     where = {
         "콜백": (module / "api.py", "close_run("),
         "타임아웃 스윕": (

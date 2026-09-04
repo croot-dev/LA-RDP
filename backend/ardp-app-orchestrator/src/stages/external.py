@@ -17,24 +17,24 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 
-from orchestrator import identity, uri
-from orchestrator.adapters.component import (
+from src import identity, uri
+from src.adapters.component import (
     ComponentClient,
     ComponentUnreachable,
     Transient,
     budget,
 )
-from orchestrator.adapters.protocol import ExecuteRequest
-from orchestrator.adapters.transitions import ModuleRef, Transitions, connect
-from orchestrator.settings import OrchestratorSettings
-from orchestrator.stages.runner import run_stage
-from orchestrator.stages.table import (
+from src.adapters.protocol import ExecuteRequest
+from src.adapters.transitions import ModuleRef, Transitions, connect
+from src.settings import OrchestratorSettings
+from src.stages.runner import run_stage
+from src.stages.table import (
     Stage,
     StageResult,
     next_stage,
     stage_of,
 )
-from orchestrator.state import Run, RunType
+from src.state import Run, RunType
 
 # ── ① Job 시작 ──────────────────────────────────────────────────────
 
@@ -331,7 +331,7 @@ def _module_of(repo: Transitions, stage: Stage) -> ModuleRef:
     if module is None:
         raise ValueError(
             f"카탈로그에 없는 단계: {stage.component_nm}/{stage.module_nm} — "
-            "`python -m orchestrator migrate` 를 돌린다"
+            "`python -m src migrate` 를 돌린다"
         )
     return module
 

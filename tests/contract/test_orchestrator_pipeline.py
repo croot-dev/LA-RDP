@@ -33,13 +33,19 @@ FAKE = REPO / "tools" / "fake_processor.py"
 
 psycopg = pytest.importorskip("psycopg", reason="psycopg 가 없다 — make install")
 
-from orchestrator import identity, uri  # noqa: E402
-from orchestrator.adapters.transitions import Transitions, connect  # noqa: E402
-from orchestrator.api import create_app  # noqa: E402
-from orchestrator.settings import OrchestratorSettings  # noqa: E402
-from orchestrator.stages import external  # noqa: E402
-from orchestrator.stages.table import PIPELINE, first_stage  # noqa: E402
-from orchestrator.state import JobStatus, RunStatus  # noqa: E402
+#: 오케스트레이터는 루트 .venv 에 설치되지 않는다 — import 패키지명이 `src` 라
+#: app-api 와 한 환경에 못 산다 (컴포넌트 pyproject 참고). 소스를 직접 가리킨다.
+#: insert(0) 이므로 app-api 의 editable `src` 보다 먼저 잡힌다 — 이 pytest
+#: 프로세스(tests/contract)는 app-api 를 import 하지 않아서 안전하다.
+sys.path.insert(0, str(REPO / "backend" / "ardp-app-orchestrator"))
+
+from src import identity, uri  # noqa: E402
+from src.adapters.transitions import Transitions, connect  # noqa: E402
+from src.api import create_app  # noqa: E402
+from src.settings import OrchestratorSettings  # noqa: E402
+from src.stages import external  # noqa: E402
+from src.stages.table import PIPELINE, first_stage  # noqa: E402
+from src.state import JobStatus, RunStatus  # noqa: E402
 
 SECRET = "contract-secret"
 
@@ -75,8 +81,10 @@ def dsn() -> str:
     except Exception as exc:  # noqa: BLE001 — 어떤 연결 실패든 «없는 것»으로 본다
         pytest.skip(f"Postgres 에 닿지 못했다 ({type(exc).__name__}) — make infra-up")
 
-    if "run" not in have:
-        pytest.skip("ardp.run 이 없다 — python -m orchestrator migrate")
+    if "orc_run" not in have:
+        pytest.skip(
+            "ardp.orc_run 이 없다 — uv run --package ardp-app-orchestrator python -m src migrate"
+        )
     return settings.pg_dsn
 
 
@@ -217,13 +225,21 @@ def job(settings: OrchestratorSettings):
         repo = Transitions(conn)
         module = repo.module(stage.component_nm, stage.module_nm)
         assert module is not None, "카탈로그가 비었다 — migrate 를 돌린다"
-        job_id = repo.create_job(
-            title=title, parameters={"destination_connection_id": 7, "domain_code": "contract"}
+        job_id = repo.create_job(title=title, parameters={"domain_code": "contract"})
+        #: 목적지는 `parameters` 가 아니라 **접속 정보 사본**이다 (schema/ddl/003) —
+        #: 없으면 packager 완료 시점에 `open_next` 가 Job 을 ABORT 한다 (OR-203).
+        repo.snapshot_destination(
+            job_id,
+            connection_nm="contract-dest",
+            connection_type="ftp",
+            config={"host": "127.0.0.1", "port": 21},
+            secret=None,
         )
         for i in range(3):
             source = f"s3://ardp/source/{title}/{i}.pdf"
             repo.open_run(
-                run_id=identity.run_id(job_id, module.module_id, source),
+                #: 커넥션 사본이 없는 계약 픽스처 — `job_connection_id` 는 None(=0)이다.
+                run_id=identity.run_id(job_id, module.module_id, None, source),
                 job_id=job_id,
                 module_id=module.module_id,
                 run_type=stage.run_type,
@@ -235,13 +251,13 @@ def job(settings: OrchestratorSettings):
         repo.commit()
     yield job_id
     with connect(settings.pg_dsn) as conn:
-        conn.execute("DELETE FROM ardp.job WHERE job_id = %s", (job_id,))
+        conn.execute("DELETE FROM ardp.orc_job WHERE job_id = %s", (job_id,))
         conn.commit()
 
 
 def _dispatch(settings: OrchestratorSettings, monkeypatch, component_nm: str, module_nm: str):
     """`run_submit` 은 설정을 스스로 읽으므로 이 픽스처 값으로 바꿔 끼운다."""
-    monkeypatch.setattr("orchestrator.stages.external.OrchestratorSettings", lambda: settings)
+    monkeypatch.setattr("src.stages.external.OrchestratorSettings", lambda: settings)
     return external.run_submit(component_nm, module_nm, run_ref=f"contract-{uuid.uuid4().hex[:6]}")
 
 
@@ -315,7 +331,10 @@ def test_the_pipeline_runs_end_to_end(settings, listening, job, monkeypatch) -> 
     #: 모든 run 이 이 Job 의 것이고, 신원이 «계산»으로 재현된다.
     for run in runs:
         assert run.job_id == job
-        assert run.run_id == identity.run_id(job, run.module_id, run.input_uri)
+        #: `job_connection_id` 도 재료다 — deliver 는 목적지 사본 id, 나머지는 None(=0).
+        assert run.run_id == identity.run_id(
+            job, run.module_id, run.job_connection_id, run.input_uri
+        )
         #: 산출물이 우리가 «준» 자리 밑에 있다 — 그 자리도 계산이다.
         assert run.output_uri and run.output_uri.startswith(
             uri.run_prefix(settings.s3_bucket, job, run.component_id, run.run_id)
@@ -585,7 +604,7 @@ def test_a_job_with_no_targets_is_closed_once(settings) -> None:
             assert job_id not in repo.jobs_without_runs(limit=500), "닫혔는데 아직 후보다"
     finally:
         with connect(settings.pg_dsn) as conn:
-            conn.execute("DELETE FROM ardp.job WHERE job_id = %s", (job_id,))
+            conn.execute("DELETE FROM ardp.orc_job WHERE job_id = %s", (job_id,))
             conn.commit()
 
 

@@ -42,7 +42,7 @@ _DSN_ENV = "CONNECTOR_TEST_PG_DSN"
 #: 커넥터가 읽는 컬럼만 픽스처로 만든다 (설계문서 0002 13장). 실제 표와
 #: 컬럼이 어긋나는지는 계약 테스트의 몫이고 아직 없다.
 JOB_CONNECTION_DDL = """
-CREATE TABLE IF NOT EXISTS ardp.job_connection (
+CREATE TABLE IF NOT EXISTS ardp.orc_job_connection (
     job_connection_id  bigserial PRIMARY KEY,
     job_id             bigint    NOT NULL,
     role               text      NOT NULL,

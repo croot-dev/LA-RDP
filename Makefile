@@ -50,12 +50,14 @@ MODULES := ardp-app-api ardp-app-orchestrator ardp-governance ardp-packager
 # 선언한다. 여기 값은 그것과 같아야 하며, `tests/architecture/test_01` 의
 # `package_name()` 이 그 선언을 읽어 검사한다.
 PKG_ardp-app-api          := src
-PKG_ardp-app-orchestrator := orchestrator
+# ⚠️ 오케스트레이터도 `src` 다 — top-level `src` 는 한 환경에 하나만 설치되므로
+# 이 컴포넌트는 루트 .venv 에 «설치하지 않는다». ui·doctor·테스트 전부 모듈 venv.
+PKG_ardp-app-orchestrator := src
 PKG_ardp-governance       := governance
 PKG_ardp-packager         := packager
 
 install: env  ## 검사 환경 (루트 .venv) — 테스트·lint 가 여기서 돈다
-	uv sync --extra dev --extra orchestrator
+	uv sync --extra dev
 	cd frontend && pnpm install
 
 install-modules: ## 모듈별 런타임 환경 — 각자 «선언한 것만» 갖는다
@@ -111,8 +113,10 @@ test-e2e:  ## 수직 슬라이스 — 원천에서 DataPack 까지
 
 # check 에 «들어 있다». 여기 있는 것은 Job 이 안 닫히는 경로·무한 재시도처럼
 # 조용한 결함을 막는 테스트다 — check 밖에 두면 커밋 전 검사가 그것을 안 본다.
-test-orchestrator:  ## 실패 분류 · Job 종료 경로 (워크플로우 엔진 없이)
-	uv run pytest backend/ardp-app-orchestrator/tests -q
+test-orchestrator:  ## 실패 분류 · Job 종료 경로 (워크플로우 엔진 없이) — 자기 환경에서
+	UV_PROJECT_ENVIRONMENT="backend/ardp-app-orchestrator/.venv" \
+	  uv run --package ardp-app-orchestrator --with pytest pytest \
+	  backend/ardp-app-orchestrator/tests backend/ardp-app-orchestrator/integration-tests -q
 
 lint:
 	uv run ruff check backend tools && uv run ruff format --check backend tools
@@ -212,7 +216,8 @@ ui: env  ## 워크플로우 엔진 UI (오케스트레이터를 «켤» 때만)
 	 echo "  DAGSTER_HOME=$$DAGSTER_HOME  (dagster.yaml ← deploy/dagster/dagster-local.yaml)"; \
 	 echo "  스토리지     $${ARDP_DAGSTER_PG_DSN%%\?*}"; \
 	 echo "  UI  http://localhost:3070"; \
-	 DAGSTER_HOME="$$DAGSTER_HOME" uv run dagster dev -p 3070 \
+	 DAGSTER_HOME="$$DAGSTER_HOME" UV_PROJECT_ENVIRONMENT="backend/ardp-app-orchestrator/.venv" \
+	   uv run --package ardp-app-orchestrator --extra engine dagster dev -p 3070 \
 	   -m $(PKG_ardp-app-orchestrator).definitions
 
 # ── 아티팩트 — 개발 언어와 배포 형식은 다르다 ────────────────────

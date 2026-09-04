@@ -33,7 +33,7 @@ Job 등록부터 수집 완료까지의 흐름입니다. 전체는 루트 설계
 ```
 1. 오케스트레이터가 Job 을 등록합니다
       커넥터의 scans · scan_items 를 조인해 파일 1건마다 run 을 만들고,
-      그 시점의 접속 정보를 ardp.job_connection 에 사본으로 굳힙니다
+      그 시점의 접속 정보를 ardp.orc_job_connection 에 사본으로 굳힙니다
 
 2. 오케스트레이터가 커넥터에 수집을 요청합니다 (파일 1건에 1번)
       POST /main/execute { input_uri, output_uri, callback_url, parameters }
@@ -738,7 +738,7 @@ DB 나 원천 없이 도는 것입니다.
 
 | 정한 것 | 내용 |
 |---|---|
-| 접속 정보 사본 | 오케스트레이터의 `ardp.job_connection` 입니다. Job 등록 때 굳히고 그 뒤 바꾸지 않습니다 |
+| 접속 정보 사본 | 오케스트레이터의 `ardp.orc_job_connection` 입니다. Job 등록 때 굳히고 그 뒤 바꾸지 않습니다 |
 | 커넥터가 읽는 방법 | 같은 DB 의 같은 `ardp` 스키마에 있으므로 `ARDP_PG_DSN` 풀로 직접 읽습니다. 별도 DSN 이 없습니다 |
 | 읽는 컬럼 | `connection_type` · `config` · `secret` 3개입니다. 다른 컬럼은 저쪽이 자유롭게 바꿔도 됩니다 |
 | 요청이 가리키는 방법 | `parameters.job_connection_id` 입니다. 비밀번호는 요청에 실리지 않습니다 |

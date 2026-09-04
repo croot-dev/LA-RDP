@@ -135,14 +135,20 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         import psycopg
-        from orchestrator.settings import OrchestratorSettings
+        from pydantic_settings import BaseSettings, SettingsConfigDict
     except ImportError as exc:
         print(f"  {exc} — `make install` 뒤에 돌린다", file=sys.stderr)
         return 1
 
-    settings = OrchestratorSettings(
-        orchestrator_callback_url="-", callback_secret="-", s3_filer_url="-"
-    )
+    # 오케스트레이터 설정을 import 하지 않는다 — 그 패키지(`src`)는 루트 .venv 에
+    # 없다 (모듈 venv 전용, 컴포넌트 pyproject 참고). 필요한 것은 DSN 하나이고
+    # 소스는 어차피 루트 `.env` 하나다 (규칙 1).
+    class _ErdSettings(BaseSettings):
+        model_config = SettingsConfigDict(env_prefix="ARDP_", env_file=".env", extra="ignore")
+
+        pg_dsn: str
+
+    settings = _ErdSettings()
     try:
         with psycopg.connect(settings.pg_dsn, connect_timeout=3) as conn:
             diagram = render(conn)

@@ -45,7 +45,7 @@
 | `run_type` | 실행에 필요한 파일 구분 (1-file, n-file, api, block, section 등..)| 
 
 `run_type = (1-file, n-file, api, block, section, chunk..) 등 다양한 값을 가질 수 있다.`
-값을 **늘리는 방법은 `ardp.run_type` 에 INSERT**
+값을 **늘리는 방법은 `ardp.orc_run_type` 에 INSERT**
 
 ---
 
@@ -130,7 +130,7 @@
 | `CN-IF-002` | 수집 요청 | `ardp-connector` | 원천에서 1건을 가져와 스토리지에 적재한다 | HTTP | POST | `POST /main/execute`. §2.2 의 공통 본문 그대로이고 `parameters.job_connection_id` 가 필수다. 어느 접속 정보로 접속할지를 뜻한다 (설계: [`docs/design/0001`](../docs/design/0001-job-registration-and-collection.md)) |
 | `OR-IF-004` | Job 시작 | `ardp-app-orchestrator` | `DRAFT` → `RUNNING` | HTTP | POST | `POST /jobs/{job_id}/start`. 상태만 옮긴다. run 생성은 센서가 한다 |
 | `OR-IF-005` | Job 진행 조회 | `ardp-app-orchestrator` | Job 1건 + **5단계 진행** · run 목록 | HTTP | GET | `GET /jobs/{job_id}` · `GET /jobs/{job_id}/runs`. 진행은 **저장하지 않고 조회 때 만든다** — 표 × run 집계 |
-| `OR-IF-006` | run 계보 조회 | `ardp-app-orchestrator` | run 1건 + 시도 이력 | HTTP | GET | `GET /runs/{run_id}`. 계보 정본은 `ardp.run` 의 시도 행 자체 — 재시도가 «새 행»이라(`attempt_seq`) 별도 이력 테이블이 없다 |
+| `OR-IF-006` | run 계보 조회 | `ardp-app-orchestrator` | run 1건 + 시도 이력 | HTTP | GET | `GET /runs/{run_id}`. 계보 정본은 `ardp.orc_run` 의 시도 행 자체 — 재시도가 «새 행»이라(`attempt_seq`) 별도 이력 테이블이 없다 |
 
 
 ---
@@ -164,7 +164,7 @@
 | `destination` | `object` | ✅ | 팩을 보낼 곳. 미리 등록해 두는 것이 아니라 Job 마다 정한다 |
 | `destination.connection_type` | `enum` | ✅ | `ftp` · `postgres` 등. 어느 드라이버로 접속할지 |
 | `destination.config` | `object` | ✅ | 접속 정보. 모양은 유형이 정하고 **오케스트레이터는 해석하지 않는다** |
-| `destination.secret` | `string` | 조건부 | 비밀번호. `ardp.job_connection` 에만 저장하고 **어느 응답에도 포함하지 않는다** |
+| `destination.secret` | `string` | 조건부 | 비밀번호. `ardp.orc_job_connection` 에만 저장하고 **어느 응답에도 포함하지 않는다** |
 | `parameters` | `object` | | 컴포넌트로 그대로 넘어가는 실행 옵션. `domain_code` 등 |
 
 응답은 `201 { "job_id": …, "status": "DRAFT", "file_count": … }` 이고,
@@ -194,7 +194,7 @@
 
 | 필드 | 타입 | 필수 | 설명 |
 |---|---|---|---|
-| `parameters.job_connection_id` | `integer` | ✅ | 어느 접속 정보로 원천에 접속할지. `ardp.job_connection` 의 PK |
+| `parameters.job_connection_id` | `integer` | ✅ | 어느 접속 정보로 원천에 접속할지. `ardp.orc_job_connection` 의 PK |
 
 - **비밀번호가 요청에 포함되지 않는다.** 커넥터가 이 번호로 사본을 조회한다.
 - `parameters` 의 나머지 키는 `job.parameters` 가 그대로 넘어온 것이다. 오케스트레이터가

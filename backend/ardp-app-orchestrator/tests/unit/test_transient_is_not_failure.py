@@ -13,15 +13,15 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from orchestrator.adapters.component import (  # noqa: E402
+from src.adapters.component import (  # noqa: E402
     ComponentUnreachable,
     Overloaded,
 )
-from orchestrator.stages.runner import run_stage  # noqa: E402
-from orchestrator.stages.table import stage_of  # noqa: E402
-from orchestrator.state import Run, RunStatus, RunType  # noqa: E402
+from src.stages.runner import run_stage  # noqa: E402
+from src.stages.table import stage_of  # noqa: E402
+from src.state import Run, RunStatus, RunType  # noqa: E402
 
 
 class SpyRepo:

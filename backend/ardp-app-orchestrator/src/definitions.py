@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import dagster as dg
 
-from orchestrator.stages import external
+from src.stages import external
 
 #: executor — op 를 «어디서» 돌릴지.
 #: run_launcher = 「런 1개에 파드 1개」, executor = 「op 1개에 파드 1개」.

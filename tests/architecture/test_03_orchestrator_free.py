@@ -66,7 +66,11 @@ def test_the_engine_is_known_only_by_the_wiring() -> None:
     `stages/` 와 `adapters/` 에 `import dagster` 가 들어오는 순간, 그 함수를
     부르려면 엔진이 있어야 한다 — 그때 규칙 3 은 문장으로만 남는다.
     """
-    sources = [q for q in python_sources(ORCHESTRATOR) if "tests" not in q.parts]
+    sources = [
+        q
+        for q in python_sources(ORCHESTRATOR)
+        if not {"tests", "integration-tests"} & set(q.parts)
+    ]
     assert sources, "오케스트레이터에 소스가 없다 — 빈 집합 위에서 통과하는 검사다"
 
     offenders = [
@@ -80,34 +84,8 @@ def test_the_engine_is_known_only_by_the_wiring() -> None:
     )
 
 
-def test_the_transition_logic_is_not_empty() -> None:
-    """**빈 집합 위에서 통과하는 검사는 통과가 아니다.**
-
-    위 검사는 `stages/` 가 통째로 비어도 초록이다. 그래서 「무엇이 엔진 없이
-    도는가」를 여기서 같이 못 박는다.
-    """
-    from orchestrator.stages.external import open_next, run_submit, run_sweep
-    from orchestrator.stages.runner import run_stage
-    from orchestrator.stages.table import PIPELINE, next_stage
-
-    #: 엔진 없이 부를 수 있어야 하는 셋 — 보내기 · 잇기 · 만료 회수.
-    assert callable(run_stage)
-    assert callable(run_submit) and callable(open_next) and callable(run_sweep)
-
-    assert PIPELINE, "파이프라인 표가 비었다"
-
-    #: **사슬이 이어진다.** 마지막을 뺀 모든 단계에 다음이 있어야 한다 —
-    #: 중간이 끊기면 그 지점의 대상은 조용히 멈춘다.
-    #: 단계 신원은 `(component_nm, module_nm)` 짝이다.
-    for stage in PIPELINE[:-1]:
-        assert next_stage(stage.component_nm, stage.module_nm) is not None, (
-            f"사슬이 끊겼다: {stage.component_nm}/{stage.module_nm} 다음이 없다"
-        )
-    last = PIPELINE[-1]
-    assert next_stage(last.component_nm, last.module_nm) is None, (
-        "마지막 단계에 다음이 있다 — 파이프라인의 끝은 목적지 전송이다"
-    )
-
-    #: **담당이 없는 단계를 감추지 않는다.**
-    #: 빈 값은 「아직 없다」이고, 그것은 「깨졌다」와 다른 사건이다.
-    assert all(s.component_nm and s.module_nm for s in PIPELINE), "담당이나 모듈이 빈 단계가 있다"
+# 「전이 로직이 비어 있지 않은가」(test_the_transition_logic_is_not_empty)는
+# 컴포넌트로 이사했다 — backend/ardp-app-orchestrator/tests/unit/
+# test_stands_without_the_engine.py. 오케스트레이터의 import 패키지명이 `src` 가
+# 되면서(2026-09-04) 루트 검사용 .venv 에 설치되지 않아, import 가 필요한 검사는
+# 자기 테스트에서 돈다 (`make check` 의 test-orchestrator 가 그것을 돌린다).

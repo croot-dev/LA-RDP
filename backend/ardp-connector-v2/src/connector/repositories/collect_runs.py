@@ -153,7 +153,7 @@ _GET = "SELECT * FROM ardp.collect_runs WHERE run_id = $1::uuid"
 #: 우리 풀로 읽는다. 읽기 전용이다. 쓰면 그 표의 소유가 두 곳이 된다 (설계문서 0002 13장).
 _FETCH_JOB_CONNECTION = """
 SELECT connection_type, config, secret
-  FROM ardp.job_connection
+  FROM ardp.orc_job_connection
  WHERE job_connection_id = $1
 """
 

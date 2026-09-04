@@ -24,13 +24,13 @@
 |---|---|
 | Job 등록은 `job_name`, `scan_ids[]`, `destination` 을 받습니다 | 파일 목록을 화면이 내려받아 다시 올리면 수만 줄이 왕복합니다. 선택의 정본은 커넥터의 `scan_items.is_selected` 입니다 |
 | 오케스트레이터가 커넥터 테이블을 **직접 조회**합니다 | 두 컴포넌트가 이미 같은 DB 의 `ardp` 스키마를 씁니다. 등록이 한 트랜잭션으로 끝나고, 커서 페이징과 부분 실패가 없어집니다 |
-| 접속 정보 사본을 `ardp.job_connection` 에 보관합니다 | 커넥션 관리에서 원본을 수정하거나 삭제해도 진행 중인 Job 이 끝까지 실행되어야 합니다 |
+| 접속 정보 사본을 `ardp.orc_job_connection` 에 보관합니다 | 커넥션 관리에서 원본을 수정하거나 삭제해도 진행 중인 Job 이 끝까지 실행되어야 합니다 |
 | 목적지 접속 정보는 등록 요청 본문으로 받습니다 | 목적지는 미리 등록해 두는 것이 아니라 Job 마다 정해집니다. 커넥터에 `direction` 컬럼이 필요 없어집니다 |
 | `run.input_uri` 에 원천 경로를 **그대로** 담습니다 | URI 로 감쌌다가 다시 해제하면 유형별 변환이 하나 생깁니다. FTP 는 `/upload/a.txt`, PostgreSQL 은 `ardp.scan_items` 라서 모양이 다릅니다 |
 | `run.job_connection_id` 컬럼을 둡니다 | `connections.name` 에 형식 제약이 없어서, URI authority 에 넣으면 슬래시 하나로 경로가 조용히 잘못 해석됩니다 |
 | `run_id` 재료에 `job_connection_id` 를 넣습니다 | 경로만으로는 서로 다른 커넥션의 같은 경로가 같은 `run_id` 가 되어 **파일 하나가 조용히 누락됩니다** |
 | `run_id` 계산을 DB 의 `uuid_generate_v5` 로도 합니다 | 대상 수만 건을 한 문장으로 INSERT 하기 위해서입니다. 파이썬과 같은 값이 나오는 것을 실제 DB 에서 확인했습니다 |
-| 커넥터에 `job_connection_id` 만 전달합니다 | 비밀번호가 HTTP 요청과 로그에 포함되지 않습니다. 커넥터가 `ardp.job_connection` 을 읽기 전용으로 조회합니다 |
+| 커넥터에 `job_connection_id` 만 전달합니다 | 비밀번호가 HTTP 요청과 로그에 포함되지 않습니다. 커넥터가 `ardp.orc_job_connection` 을 읽기 전용으로 조회합니다 |
 | `job_connection_id` 는 `parameters` 안에 싣습니다 | 계약 §2.2 의 공통 본문 4개 필드를 그대로 두기 위해서입니다. 카탈로그의 `component_module.parameters` 가 모듈별 파라미터를 선언하는 자리라 거기에 적습니다. 사용자 `parameters` 와 키가 겹치면 오케스트레이터 값이 이깁니다 (2026-09-03) |
 | 배리어는 열린 run 이 0이고 성공이 1건 이상이면 엽니다 | 마지막으로 끝난 run 이 실패여도 열립니다. 전부 실패면 `abort_job` 으로 사유를 남기고 닫습니다. run 이 terminal 이 되는 모든 경로가 `external.close_run` 하나를 지납니다 (2026-09-03) |
 | 커넥터는 별도 DSN 없이 자기 풀로 `job_connection` 을 읽습니다 | 같은 DB 의 같은 스키마입니다. 공용 인프라 키(`ARDP_PG_DSN` · `ARDP_S3_*`)는 루트 `.env` 와 같은 이름을 씁니다 (2026-09-03) |
@@ -96,13 +96,13 @@ POST /jobs
 곳은 커넥터의 드라이버뿐입니다. 이 항목은 아직 정하지 못했고 마지막 절에 적어
 두었습니다.
 
-### 1-2. `ardp.job`
+### 1-2. `ardp.orc_job`
 
 | job_id | title | status | parameters |
 |---|---|---|---|
 | 42 | AAAAA | DRAFT | `{"domain_code": "..."}` |
 
-### 1-3. `ardp.job_connection`
+### 1-3. `ardp.orc_job_connection`
 
 접속 정보를 여기서 고정합니다. **3개 행은 이후 절대 UPDATE 하지 않습니다.**
 
@@ -114,7 +114,7 @@ POST /jobs
 
 17번과 18번은 `ardp.connections` 에서 복사한 것이고, 19번은 요청 본문 그대로입니다.
 
-### 1-4. `ardp.run`
+### 1-4. `ardp.orc_run`
 
 1단계 run 8행을 `REGISTERED` 로 생성합니다. `uuid_generate_v5` 로 한 문장에
 INSERT 합니다.
@@ -221,7 +221,7 @@ POST http://connector:8110/main/execute
      failed         → 다시 큐에 넣습니다 (오케스트레이터가 재시도를 생성한 것입니다)
      succeeded      → 전송하지 않고 콜백만 다시 보냅니다 (콜백이 유실된 경우입니다)
 
-2. job_connection_id 로 ardp.job_connection 을 조회합니다.
+2. job_connection_id 로 ardp.orc_job_connection 을 조회합니다.
      → connection_type · config · secret
 
 3. output_uri 가 s3://버킷/키/ 프리픽스인지 확인합니다.
@@ -438,14 +438,14 @@ Dagster 런 이력과 `run.status_msg` 에, 커넥터가 감지한 것은 큐 �
 
 | 자리 | 할 일 |
 |---|---|
-| `schema/002_run_identity.sql` | `uuid-ossp` 확장과 `ardp.run_identity()` 함수 |
-| `schema/003_job_connection.sql` | `ardp.job_connection` 테이블과 `ardp.run.job_connection_id` 컬럼 |
+| `schema/ddl/002_run_identity.sql` | `uuid-ossp` 확장과 `ardp.run_identity()` 함수 |
+| `schema/ddl/003_job_connection.sql` | `ardp.orc_job_connection` 테이블과 `ardp.orc_run.job_connection_id` 컬럼 |
 | `identity.py` | `run_id` 재료에 `job_connection_id` 를 넣습니다 |
 | `api.py` 의 `JobIn` 과 `create_job` | `job_name`, `scan_ids`, `destination` 을 받고 등록을 한 트랜잭션으로 처리합니다 |
 | `adapters/transitions.py` | `job_connection` 쓰기와, `claim` 이 조인해 같이 반환하도록 합니다 |
 | `adapters/protocol.py` 의 `ExecuteRequest` | 바꾸지 않았습니다. `job_connection_id` 는 `parameters` 안에 싣기로 했습니다 |
 | `stages/external.py` 의 `_parameters` | `run.job_connection_id` 를 `parameters` 위에 얹습니다. 완료 |
-| `schema/004_module_parameters.sql` | 카탈로그의 커넥터 `main` · `deliver` 행에 `job_connection_id` 파라미터를 선언합니다. 완료. 개발서버는 수동 적용 |
+| `schema/ddl/004_module_parameters.sql` | 카탈로그의 커넥터 `main` · `deliver` 행에 `job_connection_id` 파라미터를 선언합니다. 완료. 개발서버는 수동 적용 |
 | `stages/external.py` 의 `close_run` | run 이 terminal 이 되는 모든 경로의 뒤처리. 실패가 마지막이어도 배리어를 시도합니다. 완료 |
 | `stages/external.py` 의 `_parameters` · `_open_barrier` | `destination_connection_id` 검사를 `role='destination'` 행의 유무로 변경합니다 |
 | `state.py` | `Run.job_connection_id` 를 추가하고 `Job.destination_connection_id` 프로퍼티를 삭제합니다 |
@@ -502,7 +502,7 @@ SELECT 권한을 주고 테이블에는 주지 않으면 약속이 아니라 실
 | `deliver` 의 목적지 경로 | `config.base_path` 와 카탈로그의 `remote_path` 가 겹칩니다. 어느 것이 우선인지 정해야 합니다 |
 | `deliver` 의 `output_uri` | 산출물이 외부로 나가므로 우리 스토리지의 그 프리픽스에 무엇을 둘지 정해야 합니다 |
 | Job 취소를 컴포넌트에 알리는 경로 | 지금은 없습니다. 취소해도 전송이 계속됩니다. 커넥터에 `POST /main/cancel/{run_id}` 같은 자리를 둘지, 아니면 취소가 전송을 중단하지 않는다는 것을 화면에 안내할지 정해야 합니다 |
-| run 단위 `component_version` | 지금은 `ardp.component.version` 만 갱신됩니다. 이 run 을 어느 버전이 처리했는지가 남지 않습니다 |
+| run 단위 `component_version` | 지금은 `ardp.orc_component.version` 만 갱신됩니다. 이 run 을 어느 버전이 처리했는지가 남지 않습니다 |
 | `size_bytes` 와 `source_hash` 를 어디에 남길지 | `status_msg` 문자열로만 남습니다. 읽을 화면이 생기면 컬럼이 필요합니다 |
 | extractor 가 CSV 를 받는 것 | PostgreSQL 원천의 결과물이 CSV 입니다. 외주 컴포넌트의 입력 범위에 들어 있는지 확인이 필요합니다 |
 | 진행률의 크기 값 | 스캔은 `pg_total_relation_size` 를 기록하는데 CSV 크기와 다릅니다 |

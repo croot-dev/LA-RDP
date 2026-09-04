@@ -1,13 +1,13 @@
 """상태 기계 — 오케스트레이터가 소유하는 상태와 행
 
 - 관리 ID: `job_id` · `component_id` · `module_id` · `run_id` (interface.md §1)
-- 상태를 갖는 것은 `ardp.run` 하나. **이력도 `run` 하나다** — 재시도가 «새 행»이라
-  「몇 번째 시도가 무엇을 했나」가 별도 테이블 없이 남는다 (schema/001_init.sql)
+- 상태를 갖는 것은 `ardp.orc_run` 하나. **이력도 `run` 하나다** — 재시도가 «새 행»이라
+  「몇 번째 시도가 무엇을 했나」가 별도 테이블 없이 남는다 (schema/ddl/001_init.sql)
 - 다음 단계 = 행 INSERT. 앞 run 이 COMPLETED 되는 같은 트랜잭션에서 처리
 - `REQUESTED` 가 곧 대기열. 제출이 실패해도 되돌릴 것 없음
 - `parse_or_none()` 은 모르는 값에 `None`. 롤링 중 구·신 컴포넌트가 같이 뜸
 
-단계 순서·담당은 `stages/table.py`, 행의 정본은 `schema/001_init.sql`.
+단계 순서·담당은 `stages/table.py`, 행의 정본은 `schema/ddl/001_init.sql`.
 """
 
 from __future__ import annotations
@@ -83,7 +83,7 @@ class RunType:
     """`run.run_type` — run 1건의 묶음 단위
 
     - interface.md §1: 「`1-file, n-file, api, block, section` 등 다양한 값」·「key 아님」
-    - enum 아님. 그냥 `str`. 늘리는 방법은 `ardp.run_type` 에 INSERT 한 줄
+    - enum 아님. 그냥 `str`. 늘리는 방법은 `ardp.orc_run_type` 에 INSERT 한 줄
     - 아래 상수는 «지금 쓰는 값»이지 허용 목록 아님
     - enum 이던 시절 사고: 미등록 값 1개에 파싱이 터져 프로세스 정지
     """
@@ -144,7 +144,7 @@ class Job:
     #: **사용자가 고른 실행 옵션.** 컴포넌트의 `parameters` 로 그대로 넘어감.
     #: 우리는 해석하지 않고 전달만 함 — 안에 든 것은 «남의» 어휘.
     #:
-    #: **접속 정보는 여기 안 담긴다.** `ardp.job_connection` 이 그 자리다 —
+    #: **접속 정보는 여기 안 담긴다.** `ardp.orc_job_connection` 이 그 자리다 —
     #: 여기 두면 비밀번호가 `GET /jobs` 응답과 로그로 그대로 나간다.
     parameters: dict = field(default_factory=dict)
     created_at: datetime | None = None
@@ -152,7 +152,7 @@ class Job:
 
 @dataclass(frozen=True, slots=True)
 class JobConnection:
-    """등록 «시점»에 굳힌 접속 정보 사본 — `ardp.job_connection` 한 줄.
+    """등록 «시점»에 굳힌 접속 정보 사본 — `ardp.orc_job_connection` 한 줄.
 
     **만들고 나면 바뀌지 않는다.** 사용자가 커넥션 관리에서 원본을 고치거나
     지워도 진행 중인 Job 이 끝까지 도는 것이 이 표가 사는 이유다.
@@ -178,7 +178,7 @@ class JobConnection:
 
 @dataclass(slots=True)
 class Run:
-    """시도 1행 — `ardp.run` 의 한 줄. **재시도는 «새 행»이다.**
+    """시도 1행 — `ardp.orc_run` 의 한 줄. **재시도는 «새 행»이다.**
 
     - `run_id = uuid5(NS, "{job_id}:{module_id}:{job_connection_id}:{input_uri}")` (identity.py)
     - 결정론이라 산출물 자리가 재시도마다 같고, 중복 제출 방지가 PK 자체
@@ -209,7 +209,7 @@ class Run:
     status_msg: str | None = None
     #: 몇 번째 시도인가. 1부터. 재시도 한계는 `attempt_seq >= max` 로 잰다.
     attempt_seq: int = 1
-    #: 등록 시점에 굳힌 접속 정보 사본 (`ardp.job_connection`). `run_id` 재료다.
+    #: 등록 시점에 굳힌 접속 정보 사본 (`ardp.orc_job_connection`). `run_id` 재료다.
     #: **커넥터의 두 단계에서만 채워진다** — 그 밖은 `None` 이고 그것이 정상이다.
     job_connection_id: int | None = None
     #: ── 조인 결과 — `component_module` × `component` ────────────────

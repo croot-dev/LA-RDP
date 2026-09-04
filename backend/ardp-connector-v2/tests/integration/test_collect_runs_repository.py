@@ -38,7 +38,7 @@ async def _accept(repo: CollectRunRepository, *, job_connection_id: int, run_id:
 async def _register(pool, *, connection_type: str = "ftp", config: dict | None = None) -> int:
     async with pool.acquire() as conn:
         found: int = await conn.fetchval(
-            "INSERT INTO ardp.job_connection "
+            "INSERT INTO ardp.orc_job_connection "
             "(job_id, role, connection_nm, connection_type, config, secret) "
             "VALUES (1, 'source', 'test', $1, $2::jsonb, NULL) RETURNING job_connection_id",
             connection_type,
@@ -187,7 +187,7 @@ async def test_fetch_connection_raises_when_the_table_is_missing(pool):
     """
     repo = CollectRunRepository(pool)
     async with pool.acquire() as conn:
-        await conn.execute("DROP TABLE ardp.job_connection")
+        await conn.execute("DROP TABLE ardp.orc_job_connection")
 
     with pytest.raises(JobConnectionUnavailable):
         await repo.fetch_connection(1)

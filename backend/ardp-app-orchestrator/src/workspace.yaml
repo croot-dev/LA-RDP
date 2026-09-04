@@ -5,5 +5,5 @@
 
 load_from:
   - python_module:
-      module_name: ardp.app.orchestrator.definitions
+      module_name: src.definitions
       working_directory: /app

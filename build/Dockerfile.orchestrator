@@ -13,9 +13,10 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 COPY backend/ backend/
 
-# orchestrator extra 가 ardp-app-orchestrator 자체를 끌어온다 —
-# 워크플로우 엔진 라이브러리만 깔면 코드 로케이션 모듈이 import 되지 않는다.
-RUN uv sync --frozen --extra orchestrator \
+# 오케스트레이터 «만» 설치한다 (+ engine extra: dagster-postgres·webserver·k8s).
+# 루트 프로젝트를 sync 하면 ardp-app-api 가 딸려 오는데, 둘 다 import 이름이
+# `src` 라 한 환경에 못 산다 (컴포넌트 pyproject 참고).
+RUN uv sync --frozen --package ardp-app-orchestrator --extra engine \
     && useradd --system --uid 10002 ardp \
     && mkdir -p /app/dagster /app/config /app/product /app/customer \
     && chown -R 10002 /app/dagster
@@ -31,4 +32,4 @@ ENV DAGSTER_HOME=/app/dagster
 USER 10002
 ENTRYPOINT ["uv", "run", "dagster"]
 CMD ["api", "grpc", "--host", "0.0.0.0", "--port", "4000", \
-     "--module-name", "ardp.app.orchestrator.definitions"]
+     "--module-name", "src.definitions"]

@@ -7,7 +7,7 @@ import asyncpg
 _PING = "SELECT 1"
 
 #: 오케스트레이터의 접속 정보 사본 표가 있는가. `doctor` 가 배포 전에 확인한다.
-_JOB_CONNECTION_EXISTS = "SELECT to_regclass('ardp.job_connection') IS NOT NULL"
+_JOB_CONNECTION_EXISTS = "SELECT to_regclass('ardp.orc_job_connection') IS NOT NULL"
 
 
 async def ping(pool: asyncpg.Pool) -> None:

@@ -258,13 +258,6 @@ nuitka = [
     { name = "ordered-set" },
     { name = "zstandard" },
 ]
-orchestrator = [
-    { name = "ardp-app-orchestrator" },
-    { name = "dagster" },
-    { name = "dagster-k8s" },
-    { name = "dagster-postgres" },
-    { name = "dagster-webserver" },
-]
 otel = [
     { name = "opentelemetry-exporter-otlp-proto-grpc" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
@@ -277,13 +270,8 @@ otel = [
 [package.metadata]
 requires-dist = [
     { name = "ardp-app-api", editable = "backend/ardp-app-api" },
-    { name = "ardp-app-orchestrator", marker = "extra == 'orchestrator'", editable = "backend/ardp-app-orchestrator" },
     { name = "ardp-governance", editable = "backend/ardp-governance" },
     { name = "ardp-packager", editable = "backend/ardp-packager" },
-    { name = "dagster", marker = "extra == 'orchestrator'", specifier = ">=1.9" },
-    { name = "dagster-k8s", marker = "extra == 'orchestrator'", specifier = ">=0.25" },
-    { name = "dagster-postgres", marker = "extra == 'orchestrator'", specifier = ">=0.25" },
-    { name = "dagster-webserver", marker = "extra == 'orchestrator'", specifier = ">=1.9" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.27" },
     { name = "jsonschema", marker = "extra == 'dev'", specifier = ">=4.23" },
     { name = "nuitka", marker = "extra == 'nuitka'", specifier = ">=2.5" },
@@ -300,7 +288,7 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.8" },
     { name = "zstandard", marker = "extra == 'nuitka'", specifier = ">=0.23" },
 ]
-provides-extras = ["dev", "nuitka", "orchestrator", "otel"]
+provides-extras = ["dev", "nuitka", "otel"]
 
 [[package]]
 name = "ardp-app-api"
@@ -334,15 +322,26 @@ dependencies = [
     { name = "uvicorn" },
 ]
 
+[package.optional-dependencies]
+engine = [
+    { name = "dagster-k8s" },
+    { name = "dagster-postgres" },
+    { name = "dagster-webserver" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "dagster" },
+    { name = "dagster-k8s", marker = "extra == 'engine'", specifier = ">=0.25" },
+    { name = "dagster-postgres", marker = "extra == 'engine'", specifier = ">=0.25" },
+    { name = "dagster-webserver", marker = "extra == 'engine'", specifier = ">=1.9" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "psycopg", extras = ["binary", "pool"] },
     { name = "pydantic-settings" },
     { name = "uvicorn" },
 ]
+provides-extras = ["engine"]
 
 [[package]]
 name = "ardp-governance"

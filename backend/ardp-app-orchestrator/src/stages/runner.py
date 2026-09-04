@@ -15,8 +15,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
-from orchestrator.adapters.component import Permanent, Transient
-from orchestrator.state import Run
+from src.adapters.component import Permanent, Transient
+from src.state import Run
 
 from .table import Stage, StageResult
 

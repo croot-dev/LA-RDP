@@ -15,10 +15,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from orchestrator.adapters.transitions import ModuleRef
-from orchestrator.settings import OrchestratorSettings
-from orchestrator.stages import external
-from orchestrator.state import JobStatus, Run, RunStatus, RunType
+from src.adapters.transitions import ModuleRef
+from src.settings import OrchestratorSettings
+from src.stages import external
+from src.state import JobStatus, Run, RunStatus, RunType
 
 JOB = 42
 

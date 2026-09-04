@@ -1214,7 +1214,7 @@ Content-Type: application/json
 | `input_uri` | 원천 안의 주소입니다. FTP 는 경로, PostgreSQL 은 `schema.table` 입니다. URI 로 감싸지 않습니다 |
 | `output_uri` | 산출물을 놓을 자리입니다. 슬래시로 끝나는 `s3://버킷/키/` 프리픽스이고, 그 안의 파일 이름은 커넥터가 정합니다. FTP 는 원본 이름 그대로, PostgreSQL 은 `schema.table.csv` 입니다 |
 | `callback_url` | 끝났을 때 결과를 보낼 주소입니다. 경로의 마지막 세그먼트가 run_id 이고 그것이 이 요청의 신원입니다 |
-| `parameters.job_connection_id` | 어느 접속 정보로 원천에 접속할지입니다. 오케스트레이터 `ardp.job_connection` 의 PK 이고 **비밀번호는 요청에 실리지 않습니다** |
+| `parameters.job_connection_id` | 어느 접속 정보로 원천에 접속할지입니다. 오케스트레이터 `ardp.orc_job_connection` 의 PK 이고 **비밀번호는 요청에 실리지 않습니다** |
 | `parameters` 의 다른 키 | 오케스트레이터 어휘입니다. 커넥터는 읽지 않고 거절하지도 않습니다 |
 
 **응답: 202 Accepted**

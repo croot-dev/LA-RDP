@@ -3,7 +3,7 @@
 `contracts/interface.md` §1:
 
 > `run_type = (1-file, n-file, api, block, section, chunk..) 등 다양한 값을 가질 수 있다.`
-> 값을 **늘리는 방법은 `ardp.run_type` 에 INSERT**
+> 값을 **늘리는 방법은 `ardp.orc_run_type` 에 INSERT**
 
 「축이다」와 「key 다」는 다른 말이다. 여기서 넷을 못 박는다.
 
@@ -22,11 +22,11 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from orchestrator import identity  # noqa: E402
-from orchestrator.adapters.transitions import RUN_FIELDS, to_run  # noqa: E402
-from orchestrator.state import RunType  # noqa: E402
+from src import identity  # noqa: E402
+from src.adapters.transitions import RUN_FIELDS, to_run  # noqa: E402
+from src.state import RunType  # noqa: E402
 
 
 def _row(**over) -> dict:
@@ -133,10 +133,16 @@ def test_the_table_carries_both_columns() -> None:
 
 # ── 핵심 축 넷이 DDL 에 «있는» 모양 ─────────────────────────────────
 
-SCHEMA = Path(__file__).resolve().parents[2] / "src" / "orchestrator" / "schema"
+SCHEMA = Path(__file__).resolve().parents[2] / "schema" / "ddl"
 
 
 def _ddl() -> str:
+    """schema/*.sql 전체를 잇는다.
+
+    ⚠️ 아래 검사들의 테이블 이름은 **rename 전** 이름이다 — 001~005 는 이미
+    적용된 파일이라 옛 이름으로 만들고, 최종 이름(`orc_` 프리픽스)은 006 이
+    붙인다. 그 rename 은 `test_orc_prefix.py` 가 지킨다.
+    """
     files = sorted(SCHEMA.glob("*.sql"))
     assert files, "DDL 이 하나도 없다 — 빈 집합 위에서 통과하는 검사다"
     return "\n".join(f.read_text(encoding="utf-8") for f in files)
@@ -186,7 +192,7 @@ def test_run_type_is_never_part_of_an_identity() -> None:
 
     - **신원(금지)** — `run` 의 PK · UNIQUE. 넣으면 묶는 규칙을 바꾸는
       순간 기존 run 의 신원과 산출물 자리가 전부 달라진다
-    - **유효성(허용)** — 카탈로그(`ardp.run_type`)로 가는 FK. 오타를 막을 뿐
+    - **유효성(허용)** — 카탈로그(`ardp.orc_run_type`)로 가는 FK. 오타를 막을 뿐
       run 을 «가리키지» 않는다
     """
     body = _run_block(_ddl())
@@ -227,7 +233,7 @@ def test_the_catalog_covers_the_pipeline() -> None:
 
     없으면 첫 run 을 만드는 순간 FK 위반으로 죽는다 — 배포 뒤에 알 일이 아니다.
     """
-    from orchestrator.stages.table import PIPELINE
+    from src.stages.table import PIPELINE
 
     ddl = _ddl()
     for stage in PIPELINE:

@@ -1,7 +1,7 @@
 """`run_id` 를 계산하는 곳이 둘이다 — 파이썬과 DB. 두 값이 같아야 한다.
 
 대상 수만 건을 한 문장으로 넣으려고 DB 에도 같은 계산을 두었다
-(`schema/002_run_identity.sql`). 그 대가로 **재료를 잇는 규칙이 두 곳에 있다.**
+(`schema/ddl/002_run_identity.sql`). 그 대가로 **재료를 잇는 규칙이 두 곳에 있다.**
 
 어긋나면 같은 파일이 다른 run 이 되고, 산출물이 놓인 자리와 우리가 계산한 자리가
 갈린다. 그 사고는 조용하다 — 아무것도 실패하지 않고 계보만 틀린다.
@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import pytest
-from orchestrator import identity
+from src import identity
 
 #: 비ASCII 경로가 여기 있는 이유 — 두 구현이 갈릴 수 있는 자리가 인코딩뿐이다.
 #: `convert_to(name, 'utf8')` 과 파이썬의 `str.encode("utf-8")` 이 같은가를 본다.

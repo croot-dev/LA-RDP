@@ -97,7 +97,9 @@ def test_declared_commands_actually_exist() -> None:
         pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
         for command, target in pyproject.get("project", {}).get("scripts", {}).items():
             module, _, attribute = target.partition(":")
-            path = root / "src" / Path(*module.split("."))
+            #: 자리를 계산하지 않고 선언을 쓴다 (test_01.package_dir 와 같은 이유) —
+            #: `packages = ["src/governance"]` 면 `src/…`, `["src"]` 면 루트 바로 아래다.
+            path = package_dir(root).parent / Path(*module.split("."))
             source = path.with_suffix(".py")
             if not source.is_file():
                 offenders.append(f"{name}: {command} → {module} 모듈이 없다")

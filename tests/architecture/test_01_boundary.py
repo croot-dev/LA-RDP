@@ -123,7 +123,7 @@ def package_name(module_dir: Path) -> str:
 def package_dir(module_dir: Path) -> Path:
     """그 컴포넌트의 패키지가 «실제로 놓인 자리».
 
-    `packages = ["src/orchestrator"]` 면 `…/src/orchestrator`,
+    `packages = ["src/connector"]` 면 `…/src/connector`, `packages = ["orchestrator"]` 면 `…/orchestrator`,
     `packages = ["src"]` 면 `…/src` — 자리를 계산하지 않고 선언을 그대로 쓴다.
     """
     data = tomllib.loads((module_dir / "pyproject.toml").read_text(encoding="utf-8"))
@@ -140,11 +140,24 @@ def test_the_module_inventory_is_not_empty() -> None:
     assert len(MODULES) >= 2, f"컴포넌트를 찾지 못했다 — 목록의 출처를 확인한다: {sorted(MODULES)}"
 
 
+#: **루트 검사용 .venv 에 설치되지 않는 컴포넌트.** import 패키지명이 `src` 라
+#: `ardp-app-api` 의 `src` 와 한 환경에 못 산다 (2026-09-04 폴더 규약 — 컴포넌트
+#: pyproject 참고). ui·doctor·테스트가 전부 모듈 .venv 에서 돌고, 루트에서 도는
+#: 검사는 sys.path 로 소스를 직접 가리킨다. **여기 이름을 더하는 것은 결정이다** —
+#: 루트 venv 에 같이 설 수 없다는 선언이고, Makefile·Dockerfile 이 그에 맞아야 한다.
+NOT_IN_ROOT_VENV = {"ardp-app-orchestrator"}
+
+
 def test_every_module_declares_its_package_name() -> None:
-    """`package_name()` 이 모든 컴포넌트에서 답을 낸다 — 하나라도 못 내면 다른 검사가 눈이 먼다."""
+    """`package_name()` 이 모든 컴포넌트에서 답을 낸다 — 하나라도 못 내면 다른 검사가 눈이 먼다.
+
+    최상위 패키지 이름이 겹치면 루트 venv 에서 서로를 덮어쓴다 — 겹침이 허용되는
+    것은 «루트 venv 에 설치되지 않는다»고 선언한 컴포넌트(`NOT_IN_ROOT_VENV`)뿐이다.
+    """
     named = {name: package_name(path) for name, path in MODULES.items()}
     assert all(named.values()), f"import 이름을 못 읽은 컴포넌트가 있다: {named}"
-    duplicated = [p for p in named.values() if list(named.values()).count(p) > 1]
+    installed = {name: pkg for name, pkg in named.items() if name not in NOT_IN_ROOT_VENV}
+    duplicated = [p for p in installed.values() if list(installed.values()).count(p) > 1]
     assert not duplicated, (
         f"두 컴포넌트가 같은 최상위 패키지 이름을 쓴다 — 루트 venv 에서 서로를 덮어쓴다:\n  {named}"
     )

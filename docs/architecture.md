@@ -167,7 +167,7 @@ sequenceDiagram
 
 ### 2.3 ERD — 오케스트레이터가 소유하는 다섯 테이블
 
-**DDL 정본은 [`schema/001_init.sql`](../backend/ardp-app-orchestrator/src/ardp/app/orchestrator/schema/001_init.sql)**
+**DDL 정본은 [`schema/001_init.sql`](../backend/ardp-app-orchestrator/schema/ddl/001_init.sql)**
 이고, 이 그림은 그것의 요약이다. 어긋나면 `.sql` 이 옳다.
 
 ```mermaid
@@ -440,7 +440,7 @@ flowchart LR
     O -. "읽기만" .-> T1
 ```
 
-**컬럼 정의는 §2.3 의 ERD 와 [`schema/001_init.sql`](../backend/ardp-app-orchestrator/src/ardp/app/orchestrator/schema/001_init.sql) 에 있다.**
+**컬럼 정의는 §2.3 의 ERD 와 [`schema/001_init.sql`](../backend/ardp-app-orchestrator/schema/ddl/001_init.sql) 에 있다.**
 
 **DDL 정본은 컴포넌트 «안»**(패키지 안 `schema/`)이다.
 컴포넌트를 교체하면 스키마 변경이 **같이** 와야 하기 때문이다.
