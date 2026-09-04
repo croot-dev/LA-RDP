@@ -9,6 +9,7 @@ const nextConfig = {
     NEXT_PUBLIC_API_HOST: apiHost,
     NEXT_PUBLIC_API_PORT: apiPort,
   },
+  allowedDevOrigins: [apiHost],
 };
 
 export default nextConfig;

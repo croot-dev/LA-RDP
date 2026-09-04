@@ -33,7 +33,7 @@ def test_an_unclassified_error_is_not_silently_a_success():
 
 
 def test_a_wrong_password_is_permanent():
-    """probe 와 «같은» 판단입니다 — 비밀번호를 고쳐야 합니다.
+    """probe 와 같은 판단입니다. 비밀번호를 고쳐야 합니다.
 
     분류를 안 붙이면 이것이 unknown 으로 나가고, 화면은 원인 문장을 그대로
     보여줄 뿐 무엇을 고치라고 말하지 못합니다.

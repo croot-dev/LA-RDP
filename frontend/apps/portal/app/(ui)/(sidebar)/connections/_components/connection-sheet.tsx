@@ -2,10 +2,12 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, LoaderCircle, XCircle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { DetailPageContainer } from "@/components/ardp/detail-page-container";
 import { Button } from "@/components/ui/button";
+import { useFieldErrors } from "@/hooks/use-field-errors";
+import { useFormSubmit } from "@/hooks/use-form-submit";
 import {
   createConnection,
   testConnection,
@@ -28,7 +30,6 @@ import {
   updateFromDraft,
   validateConnectionDraft,
   type ConnectionDraft,
-  type ConnectionDraftErrors,
 } from "./connection-form";
 
 type TestState = { ok: boolean; message: string } | null;
@@ -46,62 +47,73 @@ export function ConnectionSheet({
 }) {
   const editing = row !== null;
   const [draft, setDraft] = useState<ConnectionDraft>(emptyConnectionDraft);
-  const [errors, setErrors] = useState<ConnectionDraftErrors>({});
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testState, setTestState] = useState<TestState>(null);
   const [showPassword, setShowPassword] = useState(false);
   const { data: types = [] } = useQuery(connectionTypesQueryOptions);
   const testGuard = useRef(createRequestGuard());
-  const sessionGuard = useRef(createRequestGuard());
+
+  // 비밀번호 필수 여부가 등록·수정에 따라 갈리므로 row 에 맞춰 검증기를 만든다.
+  const validator = useCallback(
+    (value: ConnectionDraft) => validateConnectionDraft(value, { passwordRequired: !editing }),
+    [editing],
+  );
+  const { errors, validate, clearField, clearAll, setFieldError } =
+    useFieldErrors<ConnectionDraft>(validator);
+
+  const {
+    submitting: busy,
+    error,
+    handleSubmit,
+    clearError,
+  } = useFormSubmit(async () => {
+    const valid = validate(draft);
+    if (!valid) return;
+
+    if (row) await updateConnection(row.connection_id, updateFromDraft(valid));
+    else await createConnection(createFromDraft(valid));
+
+    onSaved();
+    onClose();
+  });
 
   useEffect(() => {
     testGuard.current.invalidate();
-    sessionGuard.current.invalidate();
     if (!open) return;
     setDraft(row ? draftFromRow(row) : emptyConnectionDraft());
-    setErrors({});
-    setError("");
+    clearAll();
+    clearError();
     setTestState(null);
     setShowPassword(false);
     setTesting(false);
-    setBusy(false);
-  }, [open, row]);
+  }, [open, row, clearAll, clearError]);
 
   function setField<K extends keyof ConnectionDraft>(key: K, value: ConnectionDraft[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
-    setErrors((current) => ({ ...current, [key]: undefined }));
+    clearField(key);
     setTestState(null);
-    setError("");
+    clearError();
     testGuard.current.invalidate();
     setTesting(false);
   }
 
-  /** 검증을 통과하면 그대로, 아니면 null. 통과 여부만 판단한다 */
-  function validDraft(): ConnectionDraft | null {
-    const found = validateConnectionDraft(draft, { passwordRequired: !editing });
-    setErrors(found);
-    return Object.keys(found).length > 0 ? null : draft;
-  }
-
   async function runTest() {
-    const valid = validDraft();
+    const valid = validate(draft);
     if (!valid) return;
 
     // 접속 정보를 고쳤다면 고친 값으로 시험해야 한다. 커넥터에는 「고친 config +
     // 저장된 secret」 경로가 없어 비밀번호를 받아야 한다.
     const plan = testPlanFor(valid, row);
     if (plan === "needs-password") {
-      setErrors((current) => ({
-        ...current,
-        password: "접속 정보를 바꿨습니다. 수정한 값으로 시험하려면 비밀번호를 입력해 주세요.",
-      }));
+      setFieldError(
+        "password",
+        "접속 정보를 바꿨습니다. 수정한 값으로 시험하려면 비밀번호를 입력해 주세요.",
+      );
       return;
     }
 
     setTesting(true);
-    setError("");
+    clearError();
     setTestState(null);
     const requestGeneration = testGuard.current.begin();
     try {
@@ -136,38 +148,14 @@ export function ConnectionSheet({
     }
   }
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    const valid = validDraft();
-    if (!valid) return;
-    setBusy(true);
-    setError("");
-    const requestGeneration = sessionGuard.current.begin();
-    try {
-      if (row) await updateConnection(row.connection_id, updateFromDraft(valid));
-      else await createConnection(createFromDraft(valid));
-      if (sessionGuard.current.isCurrent(requestGeneration)) {
-        onSaved();
-        closeSheet(true);
-      }
-    } catch (cause) {
-      if (sessionGuard.current.isCurrent(requestGeneration)) {
-        setError(cause instanceof Error ? cause.message : String(cause));
-      }
-    } finally {
-      if (sessionGuard.current.isCurrent(requestGeneration)) setBusy(false);
-    }
-  }
-
   // 접속 정보를 바꿨다면 연결 테스트를 통과해야 저장할 수 있다. 이름·설명만 고쳤으면
   // 그대로 저장된다. 값을 다시 건드리면 `setField` 가 `testState` 를 지워 다시 잠긴다.
   const mustTest = connectionChanged(draft, row);
   const canSave = !mustTest || Boolean(testState?.ok);
 
-  function closeSheet(force = false) {
-    if (busy && !force) return;
+  function closeSheet() {
+    if (busy) return;
     testGuard.current.invalidate();
-    sessionGuard.current.invalidate();
     onClose();
   }
 
@@ -177,7 +165,7 @@ export function ConnectionSheet({
       onClose={() => closeSheet()}
       busy={busy}
       closeOnBackdropClick={false}
-      onSubmit={(event) => void submit(event)}
+      onSubmit={handleSubmit}
       title={editing ? "Connection 수정" : "Connection 등록"}
       description={
         editing
@@ -204,9 +192,9 @@ export function ConnectionSheet({
         onFieldChange={setField}
         onTypeChange={(type) => {
           setDraft((current) => resetDraftForType(current, type));
-          setErrors({});
+          clearAll();
+          clearError();
           setTestState(null);
-          setError("");
           testGuard.current.invalidate();
           setTesting(false);
         }}

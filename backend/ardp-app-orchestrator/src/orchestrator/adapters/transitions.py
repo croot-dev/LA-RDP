@@ -17,7 +17,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -31,6 +31,7 @@ from orchestrator.state import (
     RUN_ACTIVE,
     RUN_OPEN,
     Job,
+    JobConnection,
     JobStatus,
     Run,
     RunStatus,
@@ -64,6 +65,8 @@ RUN_FIELDS = (
     "output_uri",
     "status",
     "status_msg",
+    #: 등록 시점에 굳힌 접속 정보 사본. 커넥터 단계만 채워지고 나머지는 NULL 이다.
+    "job_connection_id",
     "created_at",
     "requested_at",
     "completed_at",
@@ -100,6 +103,30 @@ class ModuleRef:
     component_nm: str
 
 
+@dataclass(frozen=True, slots=True)
+class ScanRef:
+    """커넥터의 `ardp.scans` 한 줄 중 **등록이 실제로 읽는 것만**.
+
+    남의 테이블이므로 컬럼을 다 끌어오지 않는다. 여기 없는 컬럼은 저쪽이
+    자유롭게 바꿔도 우리가 안 깨진다.
+    """
+
+    scan_id: int
+    status: str
+    #: 이 스캔이 어느 커넥션을 봤나. 사본을 뜰 대상이다.
+    connection_id: int
+    #: 선택된 항목 수. 0 이면 등록을 거절한다 — 대상 없는 Job 은 열어 둘 이유가 없다.
+    selected_count: int
+
+
+#: 사본을 읽는 자리는 이 한 줄뿐이다. 컬럼을 늘리면 여기만 고친다.
+_JOB_CONNECTION_COLUMNS = """
+    SELECT job_connection_id, job_id, role, origin_connection_id,
+           connection_nm, connection_type, config, secret
+      FROM ardp.job_connection
+"""
+
+
 class SchemaMissing(RuntimeError):
     """`ardp` 스키마 없음. 조용히 빈 결과를 돌려주지 않음."""
 
@@ -131,6 +158,7 @@ def to_run(row: dict[str, Any]) -> Run:
         input_uri=row["input_uri"],
         output_uri=row.get("output_uri"),
         status_msg=row.get("status_msg"),
+        job_connection_id=row.get("job_connection_id"),
         component_id=row.get("component_id") or 0,
         component_nm=row.get("component_nm") or "",
         module_nm=row.get("module_nm") or "",
@@ -148,6 +176,20 @@ def to_job(row: dict[str, Any]) -> Job:
         status_msg=row.get("status_msg"),
         parameters=row.get("parameters") or {},
         created_at=row.get("created_at"),
+    )
+
+
+def to_job_connection(row: dict[str, Any]) -> JobConnection:
+    """DB 행 → `JobConnection`. `config` 와 `secret` 은 해석하지 않고 그대로 나른다."""
+    return JobConnection(
+        job_connection_id=int(row["job_connection_id"]),
+        job_id=int(row["job_id"]),
+        role=str(row["role"]),
+        connection_nm=str(row["connection_nm"]),
+        connection_type=str(row["connection_type"]),
+        config=row.get("config") or {},
+        secret=row.get("secret"),
+        origin_connection_id=row.get("origin_connection_id"),
     )
 
 
@@ -204,6 +246,7 @@ class Transitions:
         run_type: str,
         input_uri: str,
         status: RunStatus = RunStatus.REQUESTED,
+        job_connection_id: int | None = None,
     ) -> bool:
         """1차 시도 행을 INSERT. 이미 있으면 아무 일도 안 함.
 
@@ -215,9 +258,9 @@ class Transitions:
         row = self._conn.execute(
             """
             INSERT INTO ardp.run (run_id, attempt_seq, job_id, module_id,
-                                  run_type, status, input_uri)
+                                  run_type, status, input_uri, job_connection_id)
                  VALUES (%(run_id)s, 1, %(job_id)s, %(module_id)s,
-                         %(run_type)s, %(status)s, %(input_uri)s)
+                         %(run_type)s, %(status)s, %(input_uri)s, %(job_connection_id)s)
             ON CONFLICT DO NOTHING
               RETURNING run_id
             """,
@@ -228,6 +271,8 @@ class Transitions:
                 "run_type": run_type,
                 "status": status.value,
                 "input_uri": input_uri,
+                #: `deliver` 만 채운다. 그 밖의 다음 단계는 우리 스토리지를 읽으므로 없다.
+                "job_connection_id": job_connection_id,
             },
         ).fetchone()
         return row is not None
@@ -330,7 +375,7 @@ class Transitions:
             UPDATE ardp.run
                SET status = %(failed)s, status_msg = %(msg)s, completed_at = now()
              WHERE run_id = %(run_id)s AND status = ANY(%(active)s)
-         RETURNING attempt_seq, job_id, module_id, run_type, input_uri
+         RETURNING attempt_seq, job_id, module_id, run_type, input_uri, job_connection_id
             """,
             {
                 "failed": RunStatus.FAILED.value,
@@ -350,9 +395,9 @@ class Transitions:
         self._conn.execute(
             """
             INSERT INTO ardp.run (run_id, attempt_seq, job_id, module_id,
-                                  run_type, status, input_uri)
+                                  run_type, status, input_uri, job_connection_id)
                  VALUES (%(run_id)s, %(seq)s, %(job_id)s, %(module_id)s,
-                         %(run_type)s, %(requested)s, %(input_uri)s)
+                         %(run_type)s, %(requested)s, %(input_uri)s, %(job_connection_id)s)
             ON CONFLICT DO NOTHING
             """,
             {
@@ -363,6 +408,9 @@ class Transitions:
                 "run_type": row["run_type"],
                 "requested": RunStatus.REQUESTED.value,
                 "input_uri": row["input_uri"],
+                #: **재시도 행이 접속 정보를 잃으면 안 된다.** 앞 시도의 값을
+                #: 그대로 옮긴다 — 사본은 Job 이 사는 동안 바뀌지 않으므로 같은 값이다.
+                "job_connection_id": row["job_connection_id"],
             },
         )
         return False
@@ -540,6 +588,18 @@ class Transitions:
         ).fetchone()
         return int(row["n"])
 
+    def completed_in_stage(self, job_id: int, module_id: int) -> int:
+        """그 Job 의 그 단계에서 성공한 run 수. 0 이면 배리어를 열지 않고 Job 을 닫는다.
+
+        `open_in_stage` 와 같이 `lock_stage()` 뒤에 세야 맞는 값이다.
+        """
+        row = self._conn.execute(
+            "SELECT count(*) AS n FROM ardp.run"
+            " WHERE job_id = %s AND module_id = %s AND status = %s",
+            (job_id, module_id, RunStatus.COMPLETED.value),
+        ).fetchone()
+        return int(row["n"])
+
     def stage_output(self, job_id: int, module_id: int) -> str | None:
         """그 Job 의 그 단계가 «실제로 쓴» 마지막 산출물 — `delivered_uri` 의 재료."""
         row = self._conn.execute(
@@ -632,6 +692,167 @@ class Transitions:
             (title, JobStatus.DRAFT.value, Json(parameters or {})),
         ).fetchone()
         return int(row["job_id"])
+
+    # ── 등록 — 사본을 굳히고 대상을 펼친다 ──────────────────────────
+    #
+    # 아래 넷은 **커넥터 소유 테이블을 읽는다** (`scans` · `scan_items` ·
+    # `connections`). 두 컴포넌트가 같은 `ardp` 스키마를 쓰기로 한 결정이고,
+    # 그 대가로 등록이 왕복 없이 한 트랜잭션에서 끝난다.
+    #
+    # **읽기 전용이다.** 저쪽 테이블에 쓰지 않는다 — 소유가 두 곳이 되면
+    # 어느 쪽이 마지막에 썼는지 알 수 없게 된다.
+
+    def scans_for_registration(self, scan_ids: Sequence[int]) -> list[ScanRef]:
+        """등록 «전» 검증에 필요한 것만 — 상태와 선택 건수, 그리고 어느 커넥션인가.
+
+        여기서 안 거르면 대상 0건짜리 Job 이 저장됐다가 시작한 뒤에 닫힌다.
+        사용자는 이유를 두 번 찾게 된다.
+        """
+        rows = self._conn.execute(
+            """
+            SELECT s.scan_id, s.status, s.connection_id,
+                   count(*) FILTER (WHERE i.is_selected) AS selected_count
+              FROM ardp.scans s
+              LEFT JOIN ardp.scan_items i ON i.scan_id = s.scan_id
+             WHERE s.scan_id = ANY(%(scan_ids)s)
+             GROUP BY s.scan_id, s.status, s.connection_id
+            """,
+            {"scan_ids": list(scan_ids)},
+        ).fetchall()
+        return [
+            ScanRef(
+                scan_id=int(r["scan_id"]),
+                status=str(r["status"]),
+                connection_id=int(r["connection_id"]),
+                selected_count=int(r["selected_count"]),
+            )
+            for r in rows
+        ]
+
+    def snapshot_sources(self, job_id: int, scan_ids: Sequence[int]) -> int:
+        """스캔들이 쓰는 커넥션을 Job 사본으로 굳힌다. 만든 행 수 반환.
+
+        - **커넥션당 한 행**이다. 스캔 셋이 같은 서버를 봐도 사본은 하나다 —
+          `DISTINCT` 와 부분 유니크 인덱스가 함께 지킨다
+        - 두 번 불러도 안전하다. 이미 있으면 `ON CONFLICT DO NOTHING`
+        - **커밋 안 함.** 등록 한 트랜잭션에 같이 실린다
+        """
+        rows = self._conn.execute(
+            """
+            INSERT INTO ardp.job_connection
+                (job_id, role, origin_connection_id, connection_nm, connection_type, config, secret)
+            SELECT DISTINCT %(job_id)s, 'source', c.connection_id, c.name,
+                            c.connection_type, c.config, c.secret
+              FROM ardp.scans s
+              JOIN ardp.connections c ON c.connection_id = s.connection_id
+             WHERE s.scan_id = ANY(%(scan_ids)s)
+            ON CONFLICT DO NOTHING
+              RETURNING job_connection_id
+            """,
+            {"job_id": job_id, "scan_ids": list(scan_ids)},
+        ).fetchall()
+        return len(rows)
+
+    def snapshot_destination(
+        self,
+        job_id: int,
+        *,
+        connection_nm: str,
+        connection_type: str,
+        config: dict,
+        secret: str | None,
+    ) -> int:
+        """목적지 접속 정보를 Job 사본으로 굳힌다. `job_connection_id` 반환.
+
+        원천과 달리 복사할 원본이 없다 — 등록 요청 본문이 곧 원본이다. 목적지는
+        미리 등록해 두는 것이 아니라 Job 마다 정해지기 때문이다.
+        """
+        row = self._conn.execute(
+            """
+            INSERT INTO ardp.job_connection
+                (job_id, role, connection_nm, connection_type, config, secret)
+                 VALUES (%(job_id)s, 'destination', %(nm)s, %(type)s, %(config)s, %(secret)s)
+              RETURNING job_connection_id
+            """,
+            {
+                "job_id": job_id,
+                "nm": connection_nm,
+                "type": connection_type,
+                "config": Json(config),
+                "secret": secret,
+            },
+        ).fetchone()
+        return int(row["job_connection_id"])
+
+    def register_targets(
+        self,
+        *,
+        job_id: int,
+        module_id: int,
+        run_type: str,
+        scan_ids: Sequence[int],
+        namespace: str,
+    ) -> int:
+        """선택된 항목을 1단계 run 으로 펼친다. 만든 run 수 반환.
+
+        **한 문장이다.** 대상이 수만 건이라 행마다 파이썬을 왕복하면 등록 요청
+        하나가 그만큼 걸리고, 중간에 끊기면 run 이 일부만 생긴 Job 이 남는다.
+        `run_id` 를 DB 가 계산하는 이유가 이것이다 (`schema/002_run_identity.sql`).
+
+        - `input_uri` 는 `scan_items.source_path` **그대로**다. FTP 는 경로,
+          PostgreSQL 은 `schema.table` 이라 감쌌다 벗기면 유형별 변환이 하나 생긴다
+        - `DISTINCT` 는 두 스캔에 같은 파일이 겹치는 경우다. 같은 `run_id` 가 되므로
+          `ON CONFLICT` 도 접지만, 접힌다는 사실을 문장에 드러내 둔다
+        - `snapshot_sources()` 를 **먼저** 불러야 한다. 사본이 없으면 조인이 비어
+          run 이 0건이 된다
+        - **커밋 안 함.** 등록 한 트랜잭션에 같이 실린다
+        """
+        rows = self._conn.execute(
+            """
+            INSERT INTO ardp.run (run_id, attempt_seq, job_id, module_id,
+                                  run_type, status, input_uri, job_connection_id)
+            SELECT DISTINCT
+                   ardp.run_identity(%(ns)s::uuid, %(job_id)s, %(module_id)s,
+                                     jc.job_connection_id, i.source_path),
+                   1, %(job_id)s, %(module_id)s,
+                   %(run_type)s, %(registered)s, i.source_path, jc.job_connection_id
+              FROM ardp.scan_items i
+              JOIN ardp.scans s ON s.scan_id = i.scan_id
+              JOIN ardp.job_connection jc
+                ON jc.job_id = %(job_id)s
+               AND jc.role = 'source'
+               AND jc.origin_connection_id = s.connection_id
+             WHERE i.scan_id = ANY(%(scan_ids)s)
+               AND i.is_selected
+            ON CONFLICT DO NOTHING
+              RETURNING run_id
+            """,
+            {
+                "ns": namespace,
+                "job_id": job_id,
+                "module_id": module_id,
+                "run_type": run_type,
+                "registered": RunStatus.REGISTERED.value,
+                "scan_ids": list(scan_ids),
+            },
+        ).fetchall()
+        return len(rows)
+
+    def job_connection(self, job_connection_id: int) -> JobConnection | None:
+        """사본 한 줄. 없으면 `None` — 「없다」와 「고장」은 별개다."""
+        row = self._conn.execute(
+            _JOB_CONNECTION_COLUMNS + " WHERE job_connection_id = %s",
+            (job_connection_id,),
+        ).fetchone()
+        return to_job_connection(row) if row else None
+
+    def destination_of(self, job_id: int) -> JobConnection | None:
+        """그 Job 의 목적지 사본. `deliver` 를 열어도 되는지가 이것으로 갈린다."""
+        row = self._conn.execute(
+            _JOB_CONNECTION_COLUMNS + " WHERE job_id = %s AND role = 'destination'",
+            (job_id,),
+        ).fetchone()
+        return to_job_connection(row) if row else None
 
     def start_job(self, job_id: int) -> bool:
         """`DRAFT` → `RUNNING` (`OR-IF-004`). 조건부 UPDATE 라 두 번 눌러도 1행."""
@@ -750,9 +971,11 @@ __all__ = [
     "RUN_FIELDS",
     "ConnectionSettings",
     "ModuleRef",
+    "ScanRef",
     "SchemaMissing",
     "Transitions",
     "connect",
     "to_job",
+    "to_job_connection",
     "to_run",
 ]

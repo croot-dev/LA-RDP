@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import type { JobPipelineDetails, JobStageSummary } from "@/lib/api/job-list";
+import type { JobPipelineDetails, JobStageSummary } from "@/lib/api/jobs";
 
 import { STAGE_LABEL } from "../_lib/job-view";
 import { JobStageStrip } from "./job-stage-strip";

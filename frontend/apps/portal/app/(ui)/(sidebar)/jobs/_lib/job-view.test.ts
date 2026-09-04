@@ -6,7 +6,7 @@ import {
   type JobPipelineStage,
   type JobRow,
   type JobStageSummary,
-} from "@/lib/api/job-list";
+} from "@/lib/api/jobs";
 
 import {
   connectorKind,

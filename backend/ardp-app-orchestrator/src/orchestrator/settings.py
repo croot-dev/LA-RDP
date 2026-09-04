@@ -74,11 +74,6 @@ class OrchestratorSettings(BaseSettings):
     #: 산출물이 사는 버킷. URI 의 authority (`s3://{bucket}/…`).
     s3_bucket: str = "ardp"
 
-    #: **컨테이너에 줄 HTTP 주소의 뿌리** — `s3://` 를 그리로 폄 (`uri.to_http`).
-    #: filer 포트(8888)는 S3 게이트웨이 포트(8333)에서 파생 불가라 별도 키.
-    #: 컨테이너에 자격증명을 안 넘기기 위해 내는 값이 이 한 줄.
-    s3_filer_url: str
-
     # ── 담당 컴포넌트 주소 — **이 줄들이 교체 지점** (규칙 2) ───────────
     #
     # 필드 이름이 `stages/table.py` 의 `Stage.component` 와 «같아야» 함 —

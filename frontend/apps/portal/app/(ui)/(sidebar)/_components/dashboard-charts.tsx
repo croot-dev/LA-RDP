@@ -1,17 +1,8 @@
 "use client";
 
 import type { EChartsOption } from "echarts";
-import { BarChart, LineChart } from "echarts/charts";
-import {
-  AriaComponent,
-  GridComponent,
-  LegendComponent,
-  TooltipComponent,
-} from "echarts/components";
-import * as echarts from "echarts/core";
-import { SVGRenderer } from "echarts/renderers";
-import ReactEChartsCore from "echarts-for-react/lib/core";
 
+import { EChart } from "@/components/ardp/echarts";
 import {
   Card,
   CardContent,
@@ -20,58 +11,41 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { ECHARTS_THEME } from "@/lib/charts/theme";
 
-echarts.use([
-  BarChart,
-  LineChart,
-  GridComponent,
-  TooltipComponent,
-  LegendComponent,
-  AriaComponent,
-  SVGRenderer,
-]);
-
-const CHART_COLORS = {
-  primary: "var(--primary)",
-  mutedForeground: "var(--muted-foreground)",
-  destructive: "var(--destructive)",
-  border: "var(--border)",
-  card: "var(--card)",
-  foreground: "var(--foreground)",
-} as const;
 
 export function createThroughputChartOption(): EChartsOption {
   return {
     animationDuration: 500,
-    color: [CHART_COLORS.primary, CHART_COLORS.mutedForeground, CHART_COLORS.foreground],
+    color: [ECHARTS_THEME.primary, ECHARTS_THEME.mutedForeground, ECHARTS_THEME.foreground],
     aria: { enabled: true, decal: { show: true } },
     grid: { top: 36, right: 44, bottom: 28, left: 40 },
-    legend: { top: 0, right: 0, textStyle: { color: CHART_COLORS.mutedForeground } },
+    legend: { top: 0, right: 0, textStyle: { color: ECHARTS_THEME.mutedForeground } },
     tooltip: {
       trigger: "axis",
-      backgroundColor: CHART_COLORS.card,
-      borderColor: CHART_COLORS.border,
-      textStyle: { color: CHART_COLORS.foreground },
+      backgroundColor: ECHARTS_THEME.card,
+      borderColor: ECHARTS_THEME.border,
+      textStyle: { color: ECHARTS_THEME.foreground },
     },
     xAxis: {
       type: "category",
       data: ["08/22", "08/23", "08/24", "08/25", "08/26", "08/27", "08/28"],
-      axisLine: { lineStyle: { color: CHART_COLORS.border } },
-      axisLabel: { color: CHART_COLORS.mutedForeground },
+      axisLine: { lineStyle: { color: ECHARTS_THEME.border } },
+      axisLabel: { color: ECHARTS_THEME.mutedForeground },
       axisTick: { show: false },
     },
     yAxis: [
       {
         type: "value",
         minInterval: 1,
-        axisLabel: { color: CHART_COLORS.mutedForeground },
-        splitLine: { lineStyle: { color: CHART_COLORS.border } },
+        axisLabel: { color: ECHARTS_THEME.mutedForeground },
+        splitLine: { lineStyle: { color: ECHARTS_THEME.border } },
       },
       {
         type: "value",
         min: 80,
         max: 100,
-        axisLabel: { color: CHART_COLORS.mutedForeground, formatter: "{value}%" },
+        axisLabel: { color: ECHARTS_THEME.mutedForeground, formatter: "{value}%" },
         splitLine: { show: false },
       },
     ],
@@ -90,7 +64,7 @@ export function createThroughputChartOption(): EChartsOption {
         stack: "jobs",
         barMaxWidth: 24,
         data: [1, 0, 1, 2, 1, 0, 1],
-        itemStyle: { color: CHART_COLORS.destructive, borderRadius: [3, 3, 0, 0] },
+        itemStyle: { color: ECHARTS_THEME.destructive, borderRadius: [3, 3, 0, 0] },
       },
       {
         name: "완료율",
@@ -112,14 +86,7 @@ export function PipelineThroughputChart() {
         <CardDescription>일별 완료·실패 건수와 완료율 변화를 함께 확인합니다.</CardDescription>
       </CardHeader>
       <CardContent>
-        <ReactEChartsCore
-          echarts={echarts}
-          option={createThroughputChartOption()}
-          opts={{ renderer: "svg" }}
-          notMerge
-          lazyUpdate
-          style={{ height: 300 }}
-        />
+        <EChart option={createThroughputChartOption()} />
       </CardContent>
       <CardFooter className="block border-t pt-5">
         <p className="text-muted-foreground mb-3 text-xs font-medium">운영 Metrics</p>

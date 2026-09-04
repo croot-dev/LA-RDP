@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { JobCounts } from "@/lib/api/job-list";
+import type { JobCounts } from "@/lib/api/jobs";
 
 import { ALL, CHIPS, isFiltered, toQuery, type JobFilterState } from "./job-filter";
 

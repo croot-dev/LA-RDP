@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import type { JobPipelineDetails, JobRow } from "@/lib/api/job-list";
+import type { JobPipelineDetails, JobRow } from "@/lib/api/jobs";
 
 import { STAGE_LABEL } from "../_lib/job-view";
 import { JobCard } from "./job-card";
@@ -161,7 +161,7 @@ describe("JobCard", () => {
 
     // 머리줄과 진행 막대는 양쪽 공통. 펼쳐도 다시 그려지지 않는다.
     for (const markup of [collapsed, expanded]) {
-      expect(markup).toContain("Connection 3개 · 경과 12분");
+      expect(markup).toContain("경과 12분");
       expect(markup).toContain("ardp-scan-sweep");
       // 박스는 하나. 상세가 와도 요약 아래에 절이 새로 붙지 않는다.
       expect(markup.match(/bg-muted\/40/g)).toHaveLength(1);
@@ -215,7 +215,7 @@ describe("JobCard", () => {
 
     // 스캔 중에는 진행률도 단계도 없다. summary 의 scan 이 없으면 제목만 남는 카드가 된다.
     expect(markup).toContain(">2,140<");
-    expect(markup).toContain("Connection 3개 · 경과 12분");
+    expect(markup).toContain("경과 12분");
     expect(markup).toContain("ardp-scan-sweep");
   });
 

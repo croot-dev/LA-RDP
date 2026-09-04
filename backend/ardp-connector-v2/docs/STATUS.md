@@ -5,23 +5,23 @@
 [`design/0001-connection-management.md`](design/0001-connection-management.md) 와
 [`design/0002-collection.md`](design/0002-collection.md) 에 있습니다.
 
-마지막 갱신: 2026-08-28
+마지막 갱신: 2026-09-03
 
 ---
 
 ## 한 줄 요약
 
 원천(FTP · PostgreSQL)에 접속해 **무엇이 있는지 목록을 만들고, 고른 것을 오브젝트
-스토리지로 옮겨 주는** 서비스입니다. 마일스톤 1(커넥션 관리 + 스캔)과 마일스톤 2(수집)의
-기능이 다 붙었고, 테스트 346개가 통과합니다.
+스토리지로 옮겨 주는** 서비스입니다. 마일스톤 1(커넥션 관리 + 스캔)과 마일스톤 2(수집)에
+더해, 오케스트레이터가 부르는 입구(`POST /main/execute`)까지 붙었습니다.
 
 | | |
 |---|---|
-| 마일스톤 1 | **`main` 에 머지됨** (PR #15, 2026-08-26). 커밋 3개로 합쳐 올렸습니다 |
-| 마일스톤 2 | **`feat/connector-v2-collection` 브랜치.** Task 하나에 커밋 하나로 쌓았습니다 |
-| 검사 | `uv run --extra dev pytest -q` 346 passed, 158초 · 경고 0 · `ruff` clean · `mypy src` clean |
-| 기존 코드에 닿는 곳 | 루트 `pyproject.toml` 한 줄(워크스페이스 제외)뿐 |
-| 다음 | **입구와 미정.** 아래 `다음에 할 것` 절 참고 |
+| 마일스톤 1 | **`main` 에 머지됨** (PR #15, 2026-08-26) |
+| 마일스톤 2 | **`main` 에 머지됨.** 엔진(큐 · 워커 · 전송 · 보고) |
+| 입구 | **`feat/connector-main-execute` 브랜치.** 큐를 `run_id` 단위로 바꾸고 `/main/execute` 와 run 단위 콜백을 붙였습니다 (2026-09-03) |
+| 검사 | `uv run --no-sync --extra dev pytest -q` · `ruff` clean · `mypy src` clean |
+| 다음 | `deliver` 와 미정 항목. 아래 `다음에 할 것` 절 참고 |
 
 ---
 
@@ -38,19 +38,21 @@ uv run python -m connector doctor      # 의존하는 것에 하나씩 닿아 �
 uv run python -m connector serve       # http://localhost:8110/docs
 ```
 
-`.env` 는 커밋되지 않습니다. 설정은 33개이고 **반드시 채워야 하는 것은 다섯 개**입니다.
-`CONNECTOR_PG_DSN` 하나와 오브젝트 스토리지 네 개이며, 나머지 28개는 기본값으로 돕니다.
+`.env` 는 커밋되지 않습니다. 공용 인프라(DB · 오브젝트 스토리지)는 루트 `.env` 와 같은
+`ARDP_` 키를 쓰고, 이 서비스 고유 설정은 `CONNECTOR_` 접두사입니다. 루트 `.env` 를 먼저
+읽고 이 폴더의 `.env` 가 있으면 덮어씁니다. **반드시 채워야 하는 것은 `ARDP_PG_DSN`
+하나**이고, 수집을 쓰려면 오브젝트 스토리지 3개가 더 필요합니다.
 
 ```ini
 # .env — 개발서버를 볼 때
-CONNECTOR_PG_DSN=postgresql://ardp:비밀번호@10.240.1.10:5500/ardp
-CONNECTOR_S3_ENDPOINT=http://10.240.1.10:8333
-CONNECTOR_S3_ACCESS_KEY=ardp
-CONNECTOR_S3_SECRET_KEY=ardp-secret
-CONNECTOR_S3_REGION=us-east-1
+ARDP_PG_DSN=postgresql://ardp:비밀번호@10.240.1.10:5500/ardp
+ARDP_S3_ENDPOINT=http://10.240.1.10:8333
+ARDP_S3_BUCKET=ardp
+ARDP_S3_ACCESS_KEY=ardp
+ARDP_S3_SECRET_KEY=ardp-secret
 ```
 
-**오브젝트 스토리지를 비워 두어도 서비스는 뜹니다.** `/collections` 만 503 을 반환하고
+**오브젝트 스토리지를 비워 두어도 서비스는 뜹니다.** `/main/execute` 만 503 을 반환하고
 커넥션 관리와 스캔은 그대로 동작합니다. `doctor` 는 그것을 실패가 아니라 미설정으로
 표시하고 종료 코드 0 을 냅니다.
 
@@ -73,9 +75,10 @@ uv run --extra dev pytest -q
 DB       10.240.1.10:5500 / ardp
 스토리지  http://10.240.1.10:8333 (SeaweedFS)
 
-ardp      우리 테이블 6개 (connections · scans · scan_items · collections · collection_items · schema_migrations)
-          2026-08-28 현재 개발서버에는 앞의 셋과 schema_migrations 만 있습니다.
-          수집 테이블은 migrate 를 아직 안 돌렸습니다
+ardp      우리 테이블 5개 (connections · scans · scan_items · collect_runs · schema_migrations)
+          오케스트레이터의 job · run · job_connection 도 같은 스키마에 있고,
+          커넥터는 그중 job_connection 을 읽기 전용으로 조회합니다.
+          2026-09-03 현재 개발서버에는 마이그레이션 002(collect_runs)를 아직 안 돌렸습니다
 ardp_bak  팀의 기존 테이블 7개 (job · source_connection · source_scan · …)
 ```
 
@@ -119,6 +122,8 @@ from connector.repositories.scans import ...   ← 패키지
 | 스키마 이름 | `ardp` | |
 | **커넥션에 DB 스키마를 두지 않습니다** | 스캔 요청의 `source_path` 로 받습니다 | 이 DB 에 이 계정으로 붙는다와 그 안의 어느 스키마를 볼 것인가는 다른 질문입니다. 커넥션에 두면 스키마 하나당 커넥션이 하나씩 생기고, 비밀번호가 바뀔 때 몇 개를 고쳐야 하는지 모르게 됩니다 |
 | 스캔이 `source_path` 를 생략하면 | PostgreSQL 은 `public`, FTP 는 커넥션의 `base_path` | |
+| FTP 가 `source_path` 를 받으면 | `base_path` 를 대체하지 않고 그 아래로 합성합니다(`resolve_path`) | 디렉터리 경계 하나만 남기고 양쪽 슬래시를 정리합니다. `base_path` 밖으로 벗어나는 경로(`../..`)는 아직 막지 않습니다 — 미정 |
+| PostgreSQL 이 `source_path` 를 받으면 | 그 스키마 이름을 그대로 씁니다(대체) | 스키마는 디렉터리가 아니라서 합성할 상위 개념이 없습니다 |
 | 스키마 없이 하는 연결 테스트 | **스키마를 보지 않습니다** | 대신 `public` 을 확인하면 public 이 없는 DB 가 못 닿는다로 보고되고, 화면은 그것을 접속 정보 오류로 읽습니다 |
 | 연결 테스트 결과 필드 | `reachable` 이 아니라 `connected` | `reachable` 은 네트워크 도달성만 뜻합니다. 비밀번호가 틀리거나 경로가 없으면 서버에는 닿았는데 `false` 가 되어, 화면이 네트워크 문제라고 잘못 안내하게 됩니다 |
 | 연결 테스트 실패 사유 | `ProbeCode` 7개 | `ok` · `auth_failed` · `path_not_found` · `database_not_found` · `unreachable` · `timeout` · `unknown`. 나누는 기준은 사용자가 무엇을 고쳐야 하나입니다 |
@@ -141,9 +146,9 @@ from connector.repositories.scans import ...   ← 패키지
 
 | | 결정 | 메모 |
 |---|---|---|
-| 실행 단위 | 파일 하나 = 티켓 하나 | `collection_items` 행 하나가 티켓입니다 (5장) |
-| 제출과 폴링 | 나눕니다 | `POST /collections` 는 접수만 하고 즉시 응답합니다. 전송은 백그라운드 워커가 합니다 |
-| 산출물 위치 | **부르는 쪽이 `output_uri` 로 정해 넘깁니다** | 중복 제출이 나도 같은 자리에 같은 결과가 쓰입니다. 버킷 이름을 설정에 두지 않는 근거이기도 합니다 |
+| 실행 단위 | 파일 하나 = run 하나 | `collect_runs` 행 하나가 run 이고 키는 오케스트레이터가 계산한 `run_id` 입니다 (5장). 처음의 티켓 모델은 2026-09-03 에 걷어냈습니다 |
+| 접수와 전송 | 나눕니다 | `POST /main/execute` 는 접수만 하고 202 로 즉시 응답합니다. 전송은 백그라운드 워커가 합니다. 같은 `run_id` 는 상태에 따라 4갈래로 처리합니다 (8장) |
+| 산출물 위치 | **부르는 쪽이 `output_uri` 프리픽스로 정해 넘기고 파일 이름은 드라이버가 정합니다** | 중복 제출이 나도 같은 자리에 같은 결과가 쓰입니다. FTP 는 원본 이름, PostgreSQL 은 `schema.table.csv` 입니다 |
 | 드라이버 계약 | `copy_to(source_path, sink)` 로 **밀어냅니다** | 처음에는 `read() -> AsyncIterator[bytes]` 로 끌어오는 계약이었습니다. `asyncpg` 의 COPY 가 밀어내는 API 라 반복자로 뒤집는 순간 큐·생산자 태스크·예외 전달이 붙었습니다 (7장) |
 | 바이트가 가는 길 | 원천 → 로컬 임시 파일 → 스토리지 | 해시는 임시 파일에 쓰면서 같은 바이트로 계산합니다. 올린 뒤 다시 읽으면 그 사이에 바뀐 원천을 가리킵니다 |
 | 동시 전송 제한 | 전역 8, 커넥션당 2 | 앞엣것은 우리 프로세스를, 뒤엣것은 고객 원천을 보호합니다 |
@@ -151,55 +156,41 @@ from connector.repositories.scans import ...   ← 패키지
 | 업로드 실패 분류 | 연결 자체가 안 되면 `unreachable`(재시도), 닿았는데 거절당하면 `storage_failed`(비재시도) | 스토리지를 재시작하는 몇 초 때문에 항목이 영구 실패로 죽지 않게 합니다 |
 | 타임아웃 | **조회에는 걸고 전송에는 걸지 않습니다** | COPY 는 소요 시간이 예측 불가합니다. 멈춘 전송은 클레임 만료가 회수합니다 |
 | 스토리지 미설정 | 접수는 503, 전송 워커는 아예 안 띄웁니다 | 옮길 곳이 없는데 집으면 전부 `storage_failed` 로 기록되고 그것은 되돌릴 수 없습니다 |
-| 완료 보고 | 콜백과 폴링 둘 다 | 콜백이 유실돼도 다음 폴링이 같은 것을 집습니다 |
-| 커넥션 정보를 어디서 읽나 | **이번 마일스톤에는 커넥터의 `connections`** | 오케스트레이터 job 테이블이 아직 없습니다 (13장). `CONNECTOR_ORCHESTRATOR_PG_DSN` 은 비워 둡니다 |
-| `doctor` 항목 | 설정 · 데이터베이스 · 오브젝트 스토리지 · 오케스트레이터 DB · 임시 디렉터리 | 미설정과 연결 실패와 정상이 서로 다른 출력을 냅니다. 한 줄로 뭉치면 설정을 여러 번 고치게 됩니다 (4장) |
+| 완료 보고 | run 마다 콜백 1번 | 계약 모양 `{status, status_msg, output_uri, component_version}` 입니다. 유실되면 오케스트레이터의 타임아웃 회수가 같은 run 을 다시 보내고, 커넥터는 전송 없이 콜백만 다시 보냅니다 |
+| 접속 정보를 어디서 읽나 | **오케스트레이터의 `ardp.job_connection`** | 같은 DB 라 `ARDP_PG_DSN` 풀로 직접 읽습니다. 별도 DSN 이 없습니다 (13장). 조회 자체가 실패하면 503, 행이 없으면 400 입니다 |
+| `doctor` 항목 | 설정 · 데이터베이스 · 오브젝트 스토리지 · 오케스트레이터 job_connection · 임시 디렉터리 | 미설정과 연결 실패와 정상이 서로 다른 출력을 냅니다. 스토리지 항목은 버킷이 실제로 있는지까지 봅니다 (4장) |
 
 ---
 
-## 다음에 할 것 — 입구와 미정
+## 다음에 할 것
 
 **이어받는 세션은 여기부터 읽으면 됩니다.**
 
-엔진은 다 만들었고, 남은 것은 그 엔진에 일을 넣어 주는 입구입니다.
-
-### 1. 입구 — 설계문서 0002 13장
-
-오케스트레이터의 job 테이블이 아직 없어서, 지금은 커넥터가 자기 `connections` 테이블을
-읽습니다. 그쪽 설계가 나오면 조회 경로만 바꿉니다.
+### 1. 배포 전 확인
 
 | 해야 할 일 | 메모 |
 |---|---|
-| 오케스트레이터 테이블의 실제 이름과 컬럼을 확정합니다 | 커넥터가 요구하는 것은 네 가지뿐입니다. job 단위 커넥션 사본을 행 하나로 식별할 수 있을 것, 그 행에 `connection_type` · `config` · `secret` |
-| `repositories/` 의 조회 SQL 을 그 테이블로 바꿉니다 | `CONNECTOR_ORCHESTRATOR_PG_DSN` 을 채우는 것이 전환 지점입니다 |
-| 계약 테스트를 만듭니다 | 실제 DB 에 그 테이블과 컬럼이 있는지 확인합니다. **지금 만들면 빈 집합 위에서 통과하는 검사가 됩니다** |
-| `contracts/interface.md` 의 소유 문장을 고칩니다 | 세 곳에 커넥터는 오케스트레이터 테이블을 읽지 않는다고 적혀 있습니다. DB 를 공유하기로 한 것은 그 문장을 바꾸는 결정입니다 |
+| 개발서버에 마이그레이션 002 적용 | `python -m connector migrate`. 옛 `collections` · `collection_items` 를 지우고 `collect_runs` 를 만듭니다. 두 옛 표는 개발서버에 적용된 적이 없어 잃는 데이터가 없습니다 |
+| 오케스트레이터 `migrate` 가 먼저 돌았는지 | `ardp.job_connection` 이 없으면 접수가 전부 503 입니다. `doctor` 가 표시합니다 |
+| `ARDP_CONNECTOR_URL` 이 v2(8110)를 가리키는지 | 옛 커넥터(8100)에는 `/main/execute` 가 없어 404 이고, 오케스트레이터는 그것을 영구 실패로 기록합니다 |
 
-### 2. 미정 — 설계문서 0002 15장
+### 2. 아직 안 만든 것
 
-빈칸으로 두지 않고 미정으로 적어 둔 것들입니다. 그중 먼저 정해야 하는 것입니다.
+| 항목 | 메모 |
+|---|---|
+| `POST /deliver/execute` | 쓰기 방향(`copy_from`) 드라이버가 필요합니다. 루트 설계문서 0001 8장 |
+| `job_connection` 계약 테스트 | 실제 DB 에 그 표와 커넥터가 읽는 3개 컬럼이 있는지 확인하는 검사입니다. 지금은 테스트 픽스처가 그 표를 흉내 냅니다 |
+| 원천 미도달의 종착 | 커넥션 층 실패는 재시도 예산을 쓰지 않아 영원히 `queued` 로 남을 수 있습니다. 지금 종착은 오케스트레이터의 120분 타임아웃입니다 |
+
+### 3. 미정 — 설계문서 0002 15장
 
 | 미정 | 왜 먼저인가 |
 |---|---|
-| 압축 파일 해제를 누가 하나 | 커넥터가 맡으면 티켓 수가 요청 시점에 확정되지 않아 티켓 모델 자체를 바꾸는 작업이 됩니다 |
+| 압축 파일 해제를 누가 하나 | 커넥터가 맡으면 run 수가 등록 시점에 확정되지 않아 모델 자체를 바꾸는 작업이 됩니다 |
 | `callback_url` 의 허용 호스트 제한 | 지금은 제한하지 않습니다. 내부망 전제가 언제까지 참인가의 문제입니다 |
 | 큰 파일 이어받기 | 3시간짜리 전송이 끊기면 처음부터 다시 합니다 |
 | 완료된 수집 기록을 언제 지우나 | 스캔과 같은 문제입니다. 무한히 쌓입니다 |
-| CSV 크기와 스캔이 기록한 크기의 차이 | 스캔은 `pg_total_relation_size` 를 기록했는데 CSV 크기와 다릅니다. 화면의 합계가 실제와 어긋납니다 |
-
-### 같이 알고 있어야 할 것
-
-**수집을 만들었지만 아직 아무도 못 부릅니다.** 리포의 나머지가 이 서비스를 모릅니다.
-
-| 있어야 할 것 | 현재 |
-|---|---|
-| `contracts/interface.md` 에 커넥터 항목 | 없음 |
-| `ardp-app-api` 중계표 | `ARDP_CONNECTOR_URL=…:8100` — 옛 커넥터를 가리킵니다. v2 는 8110 |
-| `docs/components/ardp-connector-v2/` | 있음 (`plan.md` · `result.md` · `README.md`) |
-| 오케스트레이터 담당표 | 없음 |
-
-연결 작업은 설계서 0001 §18 의 `ardp-app-api` 중계, 두 커넥터가 같이 떠 있는 기간이
-있나와 얽혀 있어 회의 결정이 필요합니다.
+| CSV 크기와 스캔이 기록한 크기의 차이 | 스캔은 `pg_total_relation_size` 를 기록했는데 CSV 크기와 다릅니다 |
 
 ---
 
@@ -223,8 +214,6 @@ from connector.repositories.scans import ...   ← 패키지
 ## 알려진 것 중 안 고친 것
 
 전체 리뷰가 찾았고 사용자가 우선순위를 정해 주요한 것은 고쳤습니다. 남은 것들입니다.
-마일스톤 2 의 것은 [`../../../docs/components/ardp-connector-v2/result.md`](../../../docs/components/ardp-connector-v2/result.md)
-의 어긋남 절에 근거와 함께 적혀 있습니다.
 
 ### 마일스톤 2 (수집)
 
@@ -236,8 +225,6 @@ from connector.repositories.scans import ...   ← 패키지
   `ftp = await asyncio.to_thread(connect)` 가 취소되면 스레드는 접속을 마치는데
   받을 주인이 없어 아무도 닫지 않습니다. 스토리지 미설정 시 워커를 안 띄우게 하면서
   창이 좁아졌지만 0 이 된 것은 아닙니다.
-- **`collections.status` 가 `done` 으로 바뀌지 않습니다.** `CollectionStatus.DONE` 은
-  선언되어 있지만 그것을 쓰는 코드가 없습니다. 판정은 항목 상태와 건수로 합니다.
 
 ### 마일스톤 1 (커넥션과 스캔)
 
@@ -262,7 +249,6 @@ from connector.repositories.scans import ...   ← 패키지
 | 왜 그렇게 정했나 (수집) | [`design/0002-collection.md`](design/0002-collection.md) |
 | 남이 나를 부르는 법 | [`contract/api.md`](contract/api.md) · [`contract/openapi.json`](contract/openapi.json) |
 | 무엇을 어떤 순서로 만들었나 | [`plan/0001-connection-and-scan.md`](plan/0001-connection-and-scan.md) · [`plan/0002-collection.md`](plan/0002-collection.md) — 고쳐 쓰지 않고 쌓는 기록입니다 |
-| 리포 전체에서 이 컴포넌트가 무엇인가 | [`../../../docs/components/ardp-connector-v2/`](../../../docs/components/ardp-connector-v2/) |
 | 규칙과 문체 | [`../CLAUDE.md`](../CLAUDE.md) |
 | 띄우는 법 · 실패 모드 | [`../README.md`](../README.md) |
 

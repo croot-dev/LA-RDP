@@ -19,16 +19,10 @@ RETURNING *
 
 _GET = "SELECT * FROM ardp.scans WHERE scan_id = $1"
 
-#: **세 필드 다 「한 번 정해지면 안 바뀌는 것」이다.**
-#: `error = $3` 로 두면 error 를 안 넘긴 호출이 이전 에러를 지운다 — 화면은
-#: failed 인데 이유가 빈 칸이 된다. `started_at` 을 매번 now() 로 두면 두 번째
-#: 호출에서 시작 시각이 밀리고 소요 시간이 조용히 줄어든다.
-#: COALESCE 가 「이미 있으면 그대로」를 SQL 한 줄로 말한다.
-#:
-#: 그리고 **`WHERE` 에 상태 조건이 있다.** 이것을 쓰는 것은 러너뿐이고, 러너가
-#: 쓰려는 순간 이미 «끝난» 상태(취소·중단)일 수 있다. 조건이 없으면 러너가
-#: 사용자의 취소를 덮어쓰고 스캔을 끝까지 돌린다 — `_CANCEL` 을 조건부로 만든 것과
-#: 같은 이유를 «반대 방향»에서 지킨다. 0행이면 「내 차례가 아니다」라는 뜻이다.
+#: error · started_at · finished_at 은 COALESCE 로 먼저 쓴 값을 지킨다. 덮어쓰면
+#: failed 인데 이유가 비거나 소요 시간이 줄어든다.
+#: `WHERE` 의 상태 조건은 러너가 사용자의 취소를 덮어쓰지 못하게 막는다.
+#: 0행이면 이 호출이 기록할 차례가 아니라는 뜻이다.
 _SET_STATUS = """
 UPDATE ardp.scans
 SET status = $2,
@@ -40,7 +34,7 @@ WHERE scan_id = $1 AND status IN ('queued', 'running')
 RETURNING *
 """
 
-#: 배치마다 «더한다». 덮어쓰면 동시에 도는 다른 배치의 결과를 지운다.
+#: 배치마다 값을 더한다. 덮어쓰면 동시에 실행 중인 다른 배치의 결과가 사라진다.
 _BUMP = """
 UPDATE ardp.scans
 SET item_count = item_count + $2,
@@ -50,22 +44,10 @@ SET item_count = item_count + $2,
 WHERE scan_id = $1
 """
 
-#: **`RETURNING` 이 「실제로 몇 개가 들어갔나」를 말한다.**
-#: `ON CONFLICT DO NOTHING` 이 있으므로 넘긴 개수와 들어간 개수는 «다를 수 있다».
-#: `len(items)` 로 세면 심링크 고리 같은 것이 같은 경로를 두 번 내보낼 때
-#: `item_count` 가 실제 행 수보다 커진다 — 화면은 237개인데 목록엔 200개다.
-#: `executemany` 는 행을 안 돌려주므로 `unnest` + `fetch` 로 쓴다.
-#:
-#: **`is_selected` 는 «보이는가»를 따라간다** — 압축이 아닌 것만 선택된 채로 시작한다.
-#:
-#: 압축 파일은 목록에서 기본으로 숨긴다(조회 필터, spec §7). 그런데 선택까지
-#: 기본으로 켜 두면 화면은 파일 200개를 보여주면서 「선택 236개」라고 말하고,
-#: **사용자가 한 번도 본 적 없는 36개가 선택된 채로 다음 단계에 넘어간다.**
-#: 숨기는 것과 고르는 것이 어긋나면 보여주는 수와 실제가 영원히 안 맞는다.
-#:
-#: 기본이 「안 고름」이지 「못 고름」이 아니다 — 필터를 켜고 직접 고르면 된다.
-#: 컬럼 기본값(`true`, spec §8)은 그대로 둔다. 「일반 항목은 선택된 채로 시작한다」는
-#: 여전히 참이고, 여기서는 그 규칙에 압축이라는 예외를 «명시»할 뿐이다.
+#: `RETURNING` 으로 실제로 들어간 건수를 센다. `ON CONFLICT DO NOTHING` 이 있어서
+#: 넘긴 개수와 다를 수 있고, `len(items)` 로 세면 집계가 실제 행 수보다 커진다.
+#: `is_selected` 는 목록에 보이는지를 따라간다. 압축 파일을 숨기면서 선택까지
+#: 켜 두면 사용자가 본 적 없는 항목이 선택된 채 넘어간다 (설계 ① §7).
 _INSERT_ITEMS = """
 INSERT INTO ardp.scan_items
     (scan_id, source_path, name, item_type, size_bytes, modified_at, is_archive, is_selected)
@@ -79,14 +61,15 @@ ON CONFLICT (scan_id, source_path) DO NOTHING
 RETURNING size_bytes
 """
 
-#: 기동할 때 한 번. 끊긴 스캔을 running 인 채로 두면 화면이 영원히 「스캔 중」을 보여준다.
-#: **조건부 UPDATE «하나»로 정한다.** 읽고 나서 쓰면 그 사이에 러너가 done 을
-#: 써 넣을 수 있고, 그러면 «끝난» 스캔이 취소로 덮인다. 화면에는 「취소됨」인데
-#: 항목은 다 들어와 있는 상태가 된다 — 아무도 그것을 신고하지 않는다.
-#: 조건을 SQL 에 두면 «먼저 반영되는 쪽»만 이긴다.
+#: 기동할 때 한 번만 실행한다. 중단된 스캔을 running 인 채로 두면 화면이 계속
+#: 스캔 중으로 표시한다.
+#: **조건부 UPDATE 하나로 판정한다.** 먼저 읽고 나서 쓰면 그 사이에 러너가
+#: done 을 기록할 수 있고, 그러면 이미 끝난 스캔이 취소 상태로 덮인다. 화면에는
+#: 취소됨으로 보이는데 항목은 전부 들어와 있는 상태가 되고, 아무도 그 어긋남을
+#: 알아차리지 못한다. 조건을 SQL 안에 두면 먼저 반영되는 쪽만 성공한다.
 #:
-#: **개수도 여기서 함께 0 으로 만든다.** 항목만 지우고 개수를 남기면 화면이
-#: 「237개」라면서 목록은 빈 상태가 된다 (사용자 결정, spec §11).
+#: **집계도 여기서 함께 0 으로 만든다.** 항목만 지우고 집계를 남기면 화면이
+#: 237개라고 표시하면서 목록은 비어 있는 상태가 된다 (사용자 결정, spec §11).
 _CANCEL = """
 UPDATE ardp.scans
 SET status = $2,
@@ -115,10 +98,10 @@ _SCAN_COUNT = "SELECT count(*) AS total FROM ardp.scans"
 _DELETE_ITEMS_OF_SCAN = "DELETE FROM ardp.scan_items WHERE scan_id = $1"
 _DELETE_SCAN = "DELETE FROM ardp.scans WHERE scan_id = $1"
 
-#: 러너가 취소를 알아차렸을 때 «마지막»으로 부른다 (spec §12). 취소 응답 자리가
-#: 이미 지운 뒤에도, 배치 경계 사이의 틈으로 한 번 더 들어간 항목이 있을 수 있다.
-#: 상태 조건이 없다 — 여기를 부르는 것은 이미 취소를 확인한 러너뿐이고,
-#: 두 자리가 겹쳐 불러도 멱등이라 문제 없다.
+#: 러너가 취소를 알아차렸을 때 마지막으로 호출한다 (spec §12). 취소를 처리한
+#: 쪽이 이미 지운 뒤에도, 배치 경계 사이의 틈으로 한 번 더 들어간 항목이 있을
+#: 수 있기 때문이다. 상태 조건을 두지 않는 이유는 이것을 호출하는 것이 이미
+#: 취소를 확인한 러너뿐이고, 두 곳에서 겹쳐 호출해도 멱등이기 때문이다.
 _RESET_COUNTS = """
 UPDATE ardp.scans
 SET item_count = 0, total_bytes = 0, unknown_size_count = 0, updated_at = now()
@@ -166,7 +149,7 @@ def _item_of(row: asyncpg.Record) -> ScanItem:
 
 
 def _item_filters(scan_id: int, q: str, include_archives: bool) -> tuple[str, list[object]]:
-    """동적 조건은 «있는 것만» 덧붙인다."""
+    """값이 지정된 조건만 골라서 덧붙인다."""
     clauses = ["scan_id = $1"]
     params: list[object] = [scan_id]
 
@@ -174,7 +157,7 @@ def _item_filters(scan_id: int, q: str, include_archives: bool) -> tuple[str, li
         params.append(f"%{like_safe(q)}%")
         clauses.append(f"(name ILIKE ${len(params)} OR source_path ILIKE ${len(params)})")
     if not include_archives:
-        # 「압축 파일 포함」은 스캔 옵션이 아니라 조회 필터다 (spec 7장).
+        # 압축 파일 포함 여부는 스캔 옵션이 아니라 조회 필터다 (spec 7장).
         clauses.append("NOT is_archive")
 
     return " AND ".join(clauses), params
@@ -227,8 +210,8 @@ class ScanRepository:
     async def insert_items(
         self, scan_id: int, items: Sequence[ScannedItem]
     ) -> tuple[int, int, int]:
-        """한 배치를 한 트랜잭션으로. **`is_selected` 는 컬럼 목록에 없다** —
-        기본값(`true`)에 맡긴다. 새 스캔의 항목은 전부 선택된 상태로 들어온다.
+        """한 배치를 한 트랜잭션으로 적재한다. **`is_selected` 는 컬럼 목록에
+        없고 기본값(`true`)에 맡긴다.** 새 스캔의 항목은 전부 선택된 상태로 들어온다.
         """
         if not items:
             return 0, 0, 0
@@ -246,27 +229,24 @@ class ScanRepository:
             )
             added = len(inserted)
             byte_total = sum(row["size_bytes"] or 0 for row in inserted)
-            # 크기를 모르는 항목의 개수. size_bytes 컬럼 자체는 null 로 남지만,
-            # byte_total 은 그것을 0 으로 친 합계다 — 몇 개가 그 안에 숨어 있는지
-            # 이 숫자가 없으면 화면 어디에도 안 남는다.
+            # 크기를 모르는 항목의 개수다. size_bytes 컬럼 자체는 null 로 남지만
+            # byte_total 은 그것을 0 으로 계산한 합계다. 이 숫자가 없으면 그 안에
+            # 몇 건이 포함되어 있는지 화면 어디에도 드러나지 않는다.
             unknown_size_count = sum(1 for row in inserted if row["size_bytes"] is None)
-            # **같은 트랜잭션이어야 한다.** 여기서 갈라 놓고 사이에서 죽으면
-            # item_count 가 실제 행 수와 어긋난 채로 남는다 — 그리고 그 어긋남은
-            # 아무도 모른다. 「237개」라고 말하면 그것은 거짓말이다.
+            # **같은 트랜잭션이어야 한다.** 여기를 나눠 놓고 그 사이에서 중단되면
+            # item_count 가 실제 행 수와 어긋난 채로 남고, 그 어긋남을 아무도
+            # 알아차리지 못한다. 실제와 다른 237개를 화면에 표시하게 된다.
             await conn.execute(_BUMP, scan_id, added, byte_total, unknown_size_count)
 
         return added, byte_total, unknown_size_count
 
     async def cancel(self, scan_id: int) -> Scan | None:
-        """취소되면 그 행을, 조건이 안 맞으면 `None` 을 돌려준다.
+        """취소되면 그 행을 반환하고, 조건이 맞지 않으면 `None` 을 반환한다.
 
-        `None` 은 「없다」와 「이미 끝났다」 둘 다다 — 그 둘을 가르는 것은
-        서비스의 일이고, 여기서는 «조건부 UPDATE 가 이겼는가»만 답한다.
+        `None` 은 없는 스캔과 이미 끝난 스캔 둘 다를 뜻한다. 구분은 서비스가 한다.
 
-        **취소된 항목을 함께, 한 트랜잭션으로 지운다.** 나뉘면 사이에서 죽었을 때
-        「개수는 0인데 항목은 남아 있다」류의 어긋난 상태가 생긴다. 조건부 UPDATE
-        가 진 경우(이미 끝났거나 없음)는 지우지 않는다 — `done` 스캔의 항목까지
-        지우면 안 된다.
+        항목 삭제를 같은 트랜잭션에 둔다. 나누면 집계는 0인데 항목은 남는 상태가
+        생긴다. 갱신에 실패한 경우에는 지우지 않는다. `done` 의 항목이기 때문이다.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             row = await conn.fetchrow(_CANCEL, scan_id, str(ScanStatus.CANCELLED))
@@ -275,34 +255,33 @@ class ScanRepository:
         return _scan_of(row) if row else None
 
     async def clear_items(self, scan_id: int) -> None:
-        """이미 취소된 스캔에 슬쩍 들어간 항목을 지운다 (spec §12).
+        """이미 취소된 스캔에 뒤늦게 들어간 항목을 지운다 (spec §12).
 
-        취소는 협조적이라 러너가 취소를 알아차리기까지 배치가 한 번 더 들어갈
-        수 있다 — `cancel()` 이 이미 지운 뒤에도. 상태 조건 없이 지운다. 여기를
-        부르는 것은 이미 취소를 확인한 러너뿐이고, `cancel()` 과 겹쳐 불러도
-        멱등이라 문제 없다. **여기가 부르지 않으면 취소한 스캔에 항목이 남을
-        수 있다** — 그래서 러너 쪽에도 같은 정리를 둔다.
+        취소는 즉시 반영되지 않고 러너가 배치 경계에서 확인하기 때문에,
+        `cancel()` 이 항목을 지운 뒤에도 배치가 한 번 더 들어갈 수 있다.
+        상태 조건 없이 지운다. 이것을 호출하는 것은 이미 취소를 확인한 러너뿐이고,
+        `cancel()` 과 겹쳐 호출해도 멱등이기 때문이다. **이 호출이 없으면 취소한
+        스캔에 항목이 남을 수 있어서** 러너 쪽에도 같은 정리를 둔다.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(_DELETE_ITEMS_OF_SCAN, scan_id)
             await conn.execute(_RESET_COUNTS, scan_id)
 
     async def mark_orphans_interrupted(self) -> int:
-        """기동할 때 «한 번». 끊긴 스캔을 `interrupted` 로 표시한다.
+        """기동할 때 한 번만 실행한다. 중단된 스캔을 `interrupted` 로 표시한다.
 
-        **한 프로세스만 뜬다는 전제 위에 서 있다.** 여러 개가 뜨면 나중에 뜬 쪽이
-        먼저 뜬 쪽의 «돌고 있는» 스캔을 끊긴 것으로 표시한다. 그 전제가 깨지는 날
-        필요한 것은 임대(lease)와 심장박동이고, 그것은 지금 없다.
+        **프로세스가 하나만 뜬다는 전제 위에 있다.** 여러 개가 뜨면 나중 것이
+        먼저 것의 실행 중인 스캔을 중단으로 표시한다. 임대와 헬스 신호가 필요한데
+        지금은 없다.
 
-        **자동 재실행은 «하지 않는다».** 재개하면 파드가 여러 개일 때 같은 스캔을
-        둘이 돌린다. 그것을 막으려면 선점이 필요하고, 그건 워커와 큐를 다시 부르는
-        길이다. 사람이 「Scan 재실행」을 누르는 것이 지금 크기에 맞는 답이다.
+        자동으로 재실행하지 않는다. 그러려면 선점 장치가 필요하고, 그것은 워커와
+        큐를 다시 들이는 길이다.
         """
         async with self._pool.acquire() as conn:
             result = await conn.execute(
                 _MARK_ORPHANS,
                 str(ScanStatus.INTERRUPTED),
-                "프로세스가 재시작되어 스캔이 끊겼다 — 다시 실행한다",
+                "프로세스가 재시작되어 스캔이 중단됐다. 다시 실행하면 된다",
             )
         return int(result.rsplit(" ", 1)[-1])
 
@@ -321,12 +300,14 @@ class ScanRepository:
             f"OFFSET ${len(params) + 1} LIMIT ${len(params) + 2}"
         )
         async with self._pool.acquire() as conn:
-            # **`total` 과 행이 «같은 순간»을 봐야 한다.** 그냥 이어서 쏘면 문장마다
-            # 스냅샷이 새로 떠서, 사이에 다른 요청이 행을 넣으면 「총 4건」이라면서
-            # 목록은 3건인 응답이 나간다. 페이지 경계에서는 2페이지가 통째로 비기도 한다.
+            # **`total` 과 행 목록이 같은 시점을 조회해야 한다.** 두 문장을 그냥
+            # 이어서 실행하면 문장마다 스냅샷이 새로 잡혀서, 그 사이에 다른 요청이
+            # 행을 넣으면 총 4건이라고 하면서 목록은 3건인 응답이 나간다. 페이지
+            # 경계에서는 2페이지가 통째로 비기도 한다.
             #
-            # **`read_committed` 로는 안 고쳐진다** — 그 격리 수준은 문장마다 스냅샷을
-            # 새로 뜬다. `repeatable_read` 여야 트랜잭션 전체가 한 순간을 본다.
+            # **`read_committed` 로는 해결되지 않는다.** 그 격리 수준은 문장마다
+            # 스냅샷을 새로 잡기 때문이다. `repeatable_read` 여야 트랜잭션 전체가
+            # 같은 시점을 조회한다.
             async with conn.transaction(isolation="repeatable_read"):
                 total = await conn.fetchval(f"{_ITEM_COUNT} WHERE {where}", *params)
                 rows = await conn.fetch(rows_sql, *params, (page - 1) * size, size)
@@ -346,18 +327,19 @@ class ScanRepository:
         q: str = "",
         include_archives: bool = False,
     ) -> int:
-        """`item_ids` 가 None 이면 **「지금 필터에 맞는 전부」**다.
+        """`item_ids` 가 None 이면 **현재 필터에 해당하는 항목 전체**를 대상으로 한다.
 
-        헤더의 전체 체크박스가 237개 id 를 요청 본문에 싣지 않게 하는 자리다.
+        헤더의 전체 선택 체크박스가 237개의 id 를 요청 본문에 싣지 않도록 하는
+        장치다.
 
-        **반대로 `item_ids` 가 있으면 필터를 «안» 본다.** 「이것만」이라고 지목한
-        요청에 필터를 겹쳐 걸면, 압축 파일의 id 를 집었는데 기본값
-        `include_archives=false` 때문에 조용히 0건이 된다 — 오류도 없이.
-        설계가 두 길을 가른 이유가 그것이다.
+        **반대로 `item_ids` 가 있으면 필터를 적용하지 않는다.** 특정 항목만
+        지정한 요청에 필터를 겹쳐 걸면, 압축 파일의 id 를 지정했는데도 기본값인
+        `include_archives=false` 때문에 오류 없이 0건으로 처리된다. 설계에서
+        두 방식을 나눈 이유가 그것이다.
         """
         if item_ids is not None:
-            # 지목한 것만. 「어느 스캔의 것인가」는 여전히 본다 — 다른 스캔의 항목을
-            # 뒤집을 수 있으면 안 된다.
+            # 지정한 항목만 처리한다. 다만 어느 스캔에 속한 항목인지는 계속
+            # 확인한다. 다른 스캔의 항목까지 바꿀 수 있으면 안 되기 때문이다.
             where = "scan_id = $1 AND item_id = ANY($2)"
             params: list[object] = [scan_id, item_ids]
         else:
@@ -386,12 +368,14 @@ class ScanRepository:
             f"OFFSET ${len(params) + 1} LIMIT ${len(params) + 2}"
         )
         async with self._pool.acquire() as conn:
-            # **`total` 과 행이 «같은 순간»을 봐야 한다.** 그냥 이어서 쏘면 문장마다
-            # 스냅샷이 새로 떠서, 사이에 다른 요청이 행을 넣으면 「총 4건」이라면서
-            # 목록은 3건인 응답이 나간다. 페이지 경계에서는 2페이지가 통째로 비기도 한다.
+            # **`total` 과 행 목록이 같은 시점을 조회해야 한다.** 두 문장을 그냥
+            # 이어서 실행하면 문장마다 스냅샷이 새로 잡혀서, 그 사이에 다른 요청이
+            # 행을 넣으면 총 4건이라고 하면서 목록은 3건인 응답이 나간다. 페이지
+            # 경계에서는 2페이지가 통째로 비기도 한다.
             #
-            # **`read_committed` 로는 안 고쳐진다** — 그 격리 수준은 문장마다 스냅샷을
-            # 새로 뜬다. `repeatable_read` 여야 트랜잭션 전체가 한 순간을 본다.
+            # **`read_committed` 로는 해결되지 않는다.** 그 격리 수준은 문장마다
+            # 스냅샷을 새로 잡기 때문이다. `repeatable_read` 여야 트랜잭션 전체가
+            # 같은 시점을 조회한다.
             async with conn.transaction(isolation="repeatable_read"):
                 total = await conn.fetchval(f"{_SCAN_COUNT}{where}", *params)
                 rows = await conn.fetch(rows_sql, *params, (page - 1) * size, size)
@@ -401,8 +385,8 @@ class ScanRepository:
     async def delete(self, scan_id: int) -> bool:
         """**자식부터, 한 트랜잭션으로.** FK 가 없으므로 DB 가 대신 해 주지 않는다.
 
-        나눠서 지우면 사이에서 죽었을 때 주인 없는 항목이 남는다 —
-        화면에는 안 보이고 DB 에는 영원히 있는 행이다.
+        나눠서 지우면 그 사이에서 중단됐을 때 주인 없는 항목이 남는다. 화면에는
+        보이지 않으면서 DB 에는 계속 남아 있는 행이 된다.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(_DELETE_ITEMS_OF_SCAN, scan_id)

@@ -6,7 +6,7 @@ import type {
   JobState,
   StageId,
   StageStatus,
-} from "@/lib/api/job-list";
+} from "@/lib/api/jobs";
 
 export type JobTone = "running" | "error" | "success" | "waiting" | "review";
 

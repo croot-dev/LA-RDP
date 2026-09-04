@@ -14,7 +14,7 @@ pytestmark = pytest.mark.asyncio
 class _FailAfterFirstWrite:
     """두 번째 `write` 부터 디스크 부족을 흉내 낸다.
 
-    첫 번째 호출은 성공시켜야 «전송이 시작된 뒤» 실패하는 경로가 된다.
+    첫 번째 호출은 성공시켜야 전송이 시작된 뒤에 실패하는 경로가 된다.
     첫 호출부터 실패하면 데이터 커넥션이 아예 안 열렸을 수도 있는 550 과
     다를 게 없다.
     """
@@ -77,9 +77,9 @@ async def test_a_missing_file_fails_with_a_code(ftp_server):
 async def test_the_session_still_works_after_a_missing_file(ftp_server):
     """실패한 뒤에도 같은 접속으로 다음 항목을 옮깁니다.
 
-    **이 실패는 데이터 커넥션을 안 엽니다** — `RETR` 이 550 으로 즉시
+    **이 실패는 데이터 커넥션을 열지 않습니다.** `RETR` 이 550 으로 즉시
     거절되므로 남을 응답도, 어긋날 제어 채널도 원래 없습니다. 전송이
-    «시작된 뒤» 실패하는 경로는
+    전송이 시작된 뒤에 실패하는 경로는
     `test_the_session_still_works_after_a_write_failure_mid_transfer` 가
     따로 봅니다.
     """
@@ -102,7 +102,7 @@ async def test_a_write_failure_after_transfer_started_fails_with_a_code(ftp_serv
     """`sink.write` 가 디스크 부족으로 실패해도 `CollectFailure` 로 감쌉니다.
 
     파일을 `_CHUNK` 보다 크게 둬서 `recv`·`write` 가 최소 두 번은 돌게
-    합니다 — 그래야 «전송이 시작된 뒤» 실패하는 경로를 실제로 밟습니다.
+    합니다. 그래야 전송이 시작된 뒤에 실패하는 경로를 실제로 거칩니다.
     """
     (ftp_server.root / "big.csv").write_bytes(b"x" * (3 * _CHUNK))
     driver = FtpDriver()
@@ -118,12 +118,12 @@ async def test_a_write_failure_after_transfer_started_fails_with_a_code(ftp_serv
 
 
 async def test_the_session_still_works_after_a_write_failure_mid_transfer(ftp_server):
-    """전송이 «시작된 뒤» 실패해도 같은 접속으로 다음 항목을 옮깁니다.
+    """전송이 시작된 뒤에 실패해도 같은 접속으로 다음 항목을 옮깁니다.
 
     `copy_to` 가 실패한 전송 뒤 `voidresp` 를 안 부르면, 서버가 보낸
     226/426 응답이 제어 채널에 남아 다음 `RETR` 의 응답으로 잘못 읽힙니다.
     550(파일 없음)은 데이터 커넥션을 아예 안 열어서 이 경로를 못 잡습니다
-    — 여기서는 바이트가 실제로 오간 뒤 sink 쪽에서 실패하게 만듭니다.
+    여기서는 바이트가 실제로 오간 뒤에 sink 쪽에서 실패하도록 만듭니다.
     """
     (ftp_server.root / "big.csv").write_bytes(b"x" * (3 * _CHUNK))
     (ftp_server.root / "c.csv").write_bytes(b"ok")
@@ -141,14 +141,27 @@ async def test_the_session_still_works_after_a_write_failure_mid_transfer(ftp_se
     assert sink.getvalue() == b"ok"
 
 
+async def test_probing_composes_the_requested_path_under_base_path(ftp_server):
+    """base_path 는 요청 경로를 대체하지 않고, 그 아래에 실제 CWD 가 이어 붙는다."""
+    (ftp_server.root / "download" / "upload").mkdir(parents=True)
+    driver = FtpDriver()
+    config = FtpConfig(
+        host="127.0.0.1", port=ftp_server.port, base_path="/download", username=ftp_server.user
+    )
+
+    result = await driver.probe(config, ftp_server.password, path="/upload")
+
+    assert result.connected is True
+
+
 async def test_a_wrong_password_fails_without_leaking_the_connection(single_connection_ftp_server):
     """connect() 는 되고 login() 만 실패하는 경로에서 소켓이 안 닫히면 다음
     시도가 그 흔적 위에서 벌어진다.
 
     `ftp_server` 는 접속 수를 안 막아서 소켓이 안 닫혀 있어도 다음 접속이
-    그냥 열린다 — 그걸로는 이 경로를 못 잡는다. `single_connection_ftp_server`
+    그냥 열린다. 그것으로는 이 경로를 잡지 못한다. `single_connection_ftp_server`
     는 같은 IP 에서 동시 접속을 하나로 막으므로, 실패한 접속을 안 닫으면
-    바로 다음 접속이 «실제로» 거절된다.
+    바로 다음 접속이 실제로 거절된다.
     """
     ftp_server = single_connection_ftp_server
     driver = FtpDriver()

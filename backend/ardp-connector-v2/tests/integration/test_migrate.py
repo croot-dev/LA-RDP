@@ -1,4 +1,4 @@
-"""마이그레이션은 «멱등»이다 — 두 번 돌려도 안전해야 파드가 둘이어도 된다."""
+"""마이그레이션은 멱등이다. 두 번 실행해도 안전해야 파드가 둘이어도 된다."""
 
 from __future__ import annotations
 
@@ -24,20 +24,21 @@ async def test_apply_all_creates_every_table(pool: asyncpg.Pool) -> None:
         "connections",
         "scans",
         "scan_items",
-        "collections",
-        "collection_items",
+        "collect_runs",
+        # 우리 마이그레이션이 아니라 `pool` 픽스처가 만든다. 오케스트레이터의 표다.
+        "job_connection",
     }
 
 
 async def test_apply_all_is_idempotent(pool: asyncpg.Pool) -> None:
-    """두 번째 호출은 아무것도 안 한다 — 이미 적용한 번호를 DB 가 기억한다."""
+    """두 번째 호출은 아무것도 하지 않는다. 이미 적용한 번호를 DB 가 기억한다."""
     second = await apply_all(pool)
 
     assert second == []
 
 
 async def test_pending_orders_by_number_not_alphabetically() -> None:
-    """010 이 002 보다 «뒤»여야 한다. 문자열 정렬이면 010 이 앞에 온다."""
+    """010 이 002 보다 뒤에 와야 한다. 문자열 정렬이면 010 이 앞에 온다."""
     files = pending(applied=set())
 
     numbers = [int(path.name.split("_", 1)[0]) for path in files]
@@ -45,14 +46,19 @@ async def test_pending_orders_by_number_not_alphabetically() -> None:
 
 
 async def test_a_fresh_database_gets_every_migration(settings: Settings) -> None:
-    """빈 집합 위에서 통과하는 검사를 만들지 않는다 — 목록이 «비어 있지 않음»을 같이 본다."""
+    """빈 집합 위에서 통과하는 검사를 만들지 않는다. 목록이 비어 있지 않은지 함께 확인한다."""
     fresh = await create_pool(settings)
     try:
         async with fresh.acquire() as conn:
             await conn.execute("DROP SCHEMA IF EXISTS ardp CASCADE")
         applied = await apply_all(fresh)
 
-        assert len(applied) >= 3
+        # **개수를 고정하지 않는다.** 예전 버전은 `>= 3` 이었는데, 그것은 비어 있지 않다는 것을
+        # 그때의 파일 수로 표현한 것이라 취합으로 파일이 하나가 되자 실패했다.
+        # 있는 것을 전부 실행했는지가 이 테스트가 물어야 하는 질문이다.
+        expected = [path.name for path in pending(applied=set())]
+        assert expected, "적용할 마이그레이션이 하나도 없다"
+        assert applied == expected
         assert applied == sorted(applied, key=lambda name: int(name.split("_", 1)[0]))
     finally:
         await fresh.close()
@@ -61,7 +67,7 @@ async def test_a_fresh_database_gets_every_migration(settings: Settings) -> None
 async def test_apply_all_is_safe_under_concurrent_callers(settings: Settings) -> None:
     """두 프로세스가 동시에 migrate 를 돌려도 진 쪽이 예외로 죽지 않는다.
 
-    파일마다의 트랜잭션은 원자적이지만, 두 호출이 같은 순간에 「아직 안 돌렸다」를
+    파일마다의 트랜잭션은 원자적이지만, 두 호출이 같은 순간에 아직 실행되지 않았다고
     보면 둘 다 같은 CREATE TABLE 을 쏘고 나중에 커밋하는 쪽이 죽는다.
     """
     first = await create_pool(settings)
@@ -88,7 +94,7 @@ _CREATE_TABLE = re.compile(
 
 
 def _documented_columns() -> dict[str, set[str]]:
-    """설계서가 «적어 둔» 컬럼."""
+    """설계서에 적혀 있는 컬럼이다."""
     design_dir = Path(__file__).resolve().parents[2] / "docs" / "design"
 
     found: dict[str, set[str]] = {}
@@ -106,7 +112,7 @@ def _documented_columns() -> dict[str, set[str]]:
 
 
 async def test_the_design_document_matches_the_real_schema(pool: asyncpg.Pool) -> None:
-    """**설계서를 «실제 DB»와 맞춘다. 마이그레이션 파일과 맞추지 않는다.**
+    """**설계서를 실제 DB 와 맞춘다. 마이그레이션 파일과 맞추지 않는다.**
 
     이 검사는 원래 아키텍처 검사에 있었고, 설계서의 CREATE TABLE 을 마이그레이션의
     CREATE TABLE 과 글자 그대로 비교했다. 그래서 ALTER 로 바뀐 것을 못 봤다.
@@ -114,7 +120,7 @@ async def test_the_design_document_matches_the_real_schema(pool: asyncpg.Pool) -
     지워진 컬럼이 있다고 믿으면서 초록이었다. 설계서도 같이 틀려 있었으므로
     양쪽이 사이좋게 틀린 채로 통과했다.
 
-    마이그레이션을 «해석»해서 ALTER 를 접는 방법도 있다. 그러면 우리가 만든 SQL
+    마이그레이션을 해석해서 ALTER 를 반영하는 방법도 있다. 그러면 우리가 만든 SQL
     이해와 Postgres 의 SQL 이해가 갈리는 순간 다시 거짓말을 시작한다. 못 알아본
     문법은 조용히 무시되고, 그것이 방금 겪은 실패다. **Postgres 에게 물으면
     갈릴 수가 없다.**
@@ -130,7 +136,7 @@ async def test_the_design_document_matches_the_real_schema(pool: asyncpg.Pool) -
         actual.setdefault(row["table_name"], set()).add(row["column_name"])
 
     documented = _documented_columns()
-    assert documented, "설계서에서 DDL 블록을 찾지 못했다 — 비교할 대상이 없다"
+    assert documented, "설계서에서 DDL 블록을 찾지 못했다. 비교할 대상이 없다"
 
     mismatched = {}
     for table, names in documented.items():

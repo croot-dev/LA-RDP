@@ -1,0 +1,20 @@
+# 통합 테스트가 쓰는 Postgres. 운영에는 쓰지 않는다 — 개발서버의 DB 는 이미 떠 있고
+# 우리가 프로비저닝하지 않는다 (루트 CLAUDE.md 5장).
+#
+# 포트가 55434 인 이유 — 이 개발 PC 에서 앞의 것들이 이미 차 있다.
+#   5432   흔히 쓰는 기본값        15432  로컬 ARDP 스택
+#   5433   dagster Postgres        55433  ardp-connector-v2 의 테스트 DB
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ardp
+      POSTGRES_PASSWORD: ardp
+      POSTGRES_DB: orchestrator
+    ports:
+      - "55434:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ardp -d orchestrator"]
+      interval: 3s
+      timeout: 3s
+      retries: 10

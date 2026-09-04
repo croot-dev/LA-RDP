@@ -1,4 +1,4 @@
-"""POST /connections — 등록 (spec 10장)."""
+"""POST /connections 로 커넥션을 등록한다 (spec 10장)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from connector.config import Settings
 
 @pytest.fixture()
 def client(settings: Settings, pool: asyncpg.Pool) -> Iterator[TestClient]:
-    """`pool` 은 스키마를 미리 만들어 둔다 — 앱은 «자기 풀»을 새로 연다.
+    """`pool` 은 스키마를 미리 만들어 둔다. 앱은 자기 풀을 새로 연다.
 
     `TestClient` 는 별도 스레드·이벤트루프에서 앱을 돈다. `pool` 픽스처의
     커넥션을 그대로 건네면 asyncpg 커넥션이 다른 루프에서 쓰인 것으로 보여
@@ -53,7 +53,7 @@ def test_creating_returns_201_with_location(client: TestClient):
 
 
 def test_the_secret_never_comes_back(client: TestClient):
-    """마스킹이 아니라 «부재»다 — 응답 어디에도 필드가 없다."""
+    """마스킹하는 것이 아니라 아예 없다. 응답 어디에도 그 필드가 없다."""
     response = client.post("/connections", json=body())
 
     assert "hunter2" not in response.text
@@ -64,7 +64,7 @@ def test_the_secret_never_comes_back(client: TestClient):
 async def test_the_secret_is_stored_in_plain_text(client: TestClient, pool: asyncpg.Pool):
     """**MVP 범위에서는 평문으로 저장한다** (spec §18, 사용자 결정).
 
-    응답에 안 실리는 것과 DB 에 저장되는 것은 다른 질문이다 — 이 테스트는
+    응답에 실리지 않는 것과 DB 에 저장되는 것은 다른 질문이다. 이 테스트는
     후자를 본다. 컬럼 이름이 `secret` 인 이유도 같다. 암호화하지 않으면서
     `encrypted_secret` 이라는 이름을 쓰면 그 이름이 거짓말이 된다.
     """
@@ -97,7 +97,7 @@ def test_an_unknown_type_is_a_422(client: TestClient):
 
 
 def test_a_broken_config_names_the_field(client: TestClient):
-    """어느 필드가 틀렸는지 같이 준다 — 「틀렸다」만으로는 고칠 수가 없다."""
+    """어느 필드가 잘못됐는지 함께 알려 준다. 잘못됐다는 말만으로는 고칠 수 없다."""
     response = client.post("/connections", json=body(config={"port": 21}))
 
     assert response.status_code == 422
@@ -109,8 +109,8 @@ def test_a_broken_config_names_the_field(client: TestClient):
 async def test_a_failed_registration_leaves_nothing_behind(client: TestClient, pool: asyncpg.Pool):
     """거절된 등록은 **저장되지 않는다.** 남으면 화면에는 등록된 것으로 보인다.
 
-    목록 경로가 아니라 **DB 를 직접 센다** — 이 테스트가 말하려는 것은
-    「저장되지 않았다」이지 「목록이 비어 있다」가 아니다.
+    목록 경로가 아니라 **DB 를 직접 센다.** 이 테스트가 확인하려는 것은
+    저장되지 않았다는 사실이지 목록이 비어 있다는 사실이 아니다.
     """
     client.post("/connections", json=body(connection_type="carrier-pigeon"))
 

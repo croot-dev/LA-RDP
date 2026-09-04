@@ -1,4 +1,4 @@
-"""재실행은 «새 행»을 만들고, 같은 경로의 최근 스캔은 이어 쓴다 (spec 7장)."""
+"""재실행은 새 행을 만들고, 같은 경로의 최근 스캔은 이어 쓴다 (spec 7장)."""
 
 from __future__ import annotations
 
@@ -131,9 +131,9 @@ async def test_rerunning_a_queued_scan_is_also_a_409(
 async def test_listing_scans_of_the_same_path_finds_the_recent_one(
     client: AsyncClient, app: FastAPI, connection_id: int
 ):
-    """**「이어 쓰기」가 이것을 탄다** (spec 7장).
+    """**이어 쓰기가 이 경로를 사용한다** (spec 7장).
 
-    커넥션과 경로가 이미 특정하므로 「어느 게 내 것인가」 문제가 없다.
+    커넥션과 경로가 이미 특정되어 있으므로 어느 것이 내 스캔인지 헷갈릴 일이 없다.
     """
     scan_id = await scan_once(client, app, connection_id)
 
@@ -146,12 +146,12 @@ async def test_listing_scans_of_the_same_path_finds_the_recent_one(
 
     assert body["total"] >= 1
     assert body["items"][0]["scan_id"] == scan_id
-    # 「2시간 전」을 화면이 그리는 근거
+    # 화면이 2시간 전이라는 표시를 그리는 근거
     assert body["items"][0]["created_at"]
 
 
 async def test_listing_with_an_unknown_status_is_a_422(client: AsyncClient):
-    """빈 목록은 「그런 스캔이 없다」와 구분이 안 된다."""
+    """빈 목록은 그런 스캔이 없다는 결과와 구분되지 않는다."""
     response = await client.get("/scans", params={"status": "dun"})
 
     assert response.status_code == 422
@@ -185,7 +185,7 @@ async def test_deleting_a_missing_scan_is_a_404(client: AsyncClient):
 async def test_deleting_a_connection_takes_its_items_too(
     client: AsyncClient, app: FastAPI, connection_id: int, pool: asyncpg.Pool
 ):
-    """**항목까지 지워졌는지는 화면에서 안 본다** — `scan_items` 를 직접 센다.
+    """**항목까지 지워졌는지는 화면에서 확인하지 않고** `scan_items` 를 직접 센다.
 
     FK 가 없으므로 커넥션 삭제가 스캔만 지우고 항목을 주인 없이 남기면
     화면에는 안 보이고 DB 에는 영원히 쌓인다.
@@ -296,7 +296,7 @@ async def test_a_non_numeric_scan_id_is_a_422(client: AsyncClient):
 async def test_an_empty_scan_id_means_no_filter(
     client: AsyncClient, app: FastAPI, connection_id: int
 ):
-    """빈 값은 「전부」입니다. 다른 필터(`source_path=`)와 같은 규칙입니다."""
+    """빈 값은 전체를 뜻합니다. 다른 필터(`source_path=`)와 같은 규칙입니다."""
     await scan_once(client, app, connection_id)
 
     body = (await client.get("/scans", params={"scan_id": ""})).json()

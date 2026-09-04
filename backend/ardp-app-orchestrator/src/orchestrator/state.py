@@ -143,21 +143,44 @@ class Job:
     status_msg: str | None = None
     #: **사용자가 고른 실행 옵션.** 컴포넌트의 `parameters` 로 그대로 넘어감.
     #: 우리는 해석하지 않고 전달만 함 — 안에 든 것은 «남의» 어휘.
+    #:
+    #: **접속 정보는 여기 안 담긴다.** `ardp.job_connection` 이 그 자리다 —
+    #: 여기 두면 비밀번호가 `GET /jobs` 응답과 로그로 그대로 나간다.
     parameters: dict = field(default_factory=dict)
     created_at: datetime | None = None
 
-    @property
-    def destination_connection_id(self) -> int | None:
-        """`parameters` 안의 목적지. 없으면 `deliver` 를 시작할 수 없음."""
-        value = self.parameters.get("destination_connection_id")
-        return int(value) if value is not None else None
+
+@dataclass(frozen=True, slots=True)
+class JobConnection:
+    """등록 «시점»에 굳힌 접속 정보 사본 — `ardp.job_connection` 한 줄.
+
+    **만들고 나면 바뀌지 않는다.** 사용자가 커넥션 관리에서 원본을 고치거나
+    지워도 진행 중인 Job 이 끝까지 도는 것이 이 표가 사는 이유다.
+
+    `config` 와 `secret` 은 **해석하지 않는다** — 유형별 모양을 아는 곳은
+    커넥터의 드라이버뿐이다. 우리는 나르기만 한다.
+    """
+
+    job_connection_id: int
+    job_id: int
+    #: `source` | `destination`. run 은 이 값을 안 본다 — `job_connection_id` 로
+    #: 바로 가리킨다. 등록할 때 「목적지가 있나」를 묻는 자리에서만 쓴다.
+    role: str
+    #: 표시용. 등록 시점의 이름이고 원본이 바뀌어도 따라가지 않는다.
+    #: **조회에 쓰지 않는다** — 커넥션 이름에 형식 제약이 없다.
+    connection_nm: str
+    connection_type: str
+    config: dict
+    secret: str | None = None
+    #: source 일 때만. 커넥터 `ardp.connections` 의 PK — 중복 사본을 막는 열쇠.
+    origin_connection_id: int | None = None
 
 
 @dataclass(slots=True)
 class Run:
     """시도 1행 — `ardp.run` 의 한 줄. **재시도는 «새 행»이다.**
 
-    - `run_id = uuid5(NS, "{job_id}:{module_id}:{input_uri}")` — 계산됨 (identity.py)
+    - `run_id = uuid5(NS, "{job_id}:{module_id}:{job_connection_id}:{input_uri}")` (identity.py)
     - 결정론이라 산출물 자리가 재시도마다 같고, 중복 제출 방지가 PK 자체
     - 신원 검사는 콜백 토큰 — **저장하지 않고 검증할 때 다시 계산** (identity.py)
     - `component_id` · 이름 둘은 컬럼이 아니라 **조인 결과** — run 은 `module_id` 만 가리킴
@@ -171,7 +194,12 @@ class Run:
     status: RunStatus
     #: 묶음 단위. 문자열이고 key 아님 (`RunType`).
     run_type: str
-    #: 이 run 이 읽을 자리. `run_id` 재료 — 「어느 대상인가」가 여기 다 들어 있다.
+    #: 이 run 이 읽을 자리. `run_id` 재료 — 「어느 대상인가」가 여기 들어 있다.
+    #:
+    #: **뜻이 단계마다 다르다.** `job_connection_id` 가 있으면 그 커넥션 «안»의
+    #: 주소(`/upload/a.pdf` · `ardp.scans`)이고, 없으면 우리 스토리지의 완전한
+    #: URI(`s3://…`)다. 원천 경로를 URI 로 감싸지 않는 이유는 유형마다 모양이
+    #: 달라서다 — FTP 는 경로, PostgreSQL 은 `schema.table` 이다.
     input_uri: str
     #: 컨테이너가 **실제로 쓴** 대표 산출물 주소. 콜백이 채움.
     #: 다음 단계 run 의 `input_uri` 가 됨. 우리가 «준» 프리픽스는 저장 안 함 —
@@ -181,6 +209,9 @@ class Run:
     status_msg: str | None = None
     #: 몇 번째 시도인가. 1부터. 재시도 한계는 `attempt_seq >= max` 로 잰다.
     attempt_seq: int = 1
+    #: 등록 시점에 굳힌 접속 정보 사본 (`ardp.job_connection`). `run_id` 재료다.
+    #: **커넥터의 두 단계에서만 채워진다** — 그 밖은 `None` 이고 그것이 정상이다.
+    job_connection_id: int | None = None
     #: ── 조인 결과 — `component_module` × `component` ────────────────
     #: 산출물 경로 한 칸 (`/{job_id}/{component_id}/{run_id}/`).
     component_id: int = 0
@@ -201,6 +232,7 @@ __all__ = [
     "RUN_OPEN",
     "RUN_TERMINAL",
     "Job",
+    "JobConnection",
     "JobStatus",
     "Run",
     "RunStatus",

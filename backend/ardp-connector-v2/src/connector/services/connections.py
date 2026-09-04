@@ -1,6 +1,6 @@
 """유즈케이스. HTTP 도 SQL 문자열도 모른다.
 
-**유형별 분기가 여기 생기면 안 된다** — 레지스트리에 묻고 드라이버가 처리한다.
+**유형별 분기가 여기 생기면 안 된다.** 레지스트리에 묻고 드라이버가 처리한다.
 """
 
 from __future__ import annotations
@@ -60,9 +60,9 @@ class ConnectionService:
         page: int = 1,
         size: int = 10,
     ) -> Page:
-        # `UnknownConnectionType` 이 아니라 `InvalidQuery` 다. 등록은 「이 유형으로
-        # 만들어 달라」는 요청이라 유형 자체가 잘못이지만, 목록은 「이 조건으로
-        # 걸러 달라」는 요청이라 잘못된 것은 쿼리 파라미터다.
+        # `UnknownConnectionType` 이 아니라 `InvalidQuery` 다. 등록은 특정 유형으로
+        # 만들어 달라는 요청이라 유형 자체가 잘못이지만, 목록은 특정 조건으로
+        # 걸러 달라는 요청이라 잘못된 것은 쿼리 파라미터이기 때문이다.
         if connection_type and connection_type not in REGISTRY:
             known = ", ".join(sorted(REGISTRY))
             raise InvalidQuery(f"모르는 connection_type 이다: {connection_type} (아는 것: {known})")
@@ -91,7 +91,7 @@ class ConnectionService:
         `config` 는 jsonb 라 마이그레이션을 따라가지 않습니다. 드라이버 모델에서
         필드를 바꾸면 이미 저장된 행이 그 순간 모델과 어긋납니다. 그런 행도
         목록에서 숨기지 않고, 사용자가 무엇이 문제인지 알 수 있는 문구를 대신
-        넣습니다 — 삭제는 여전히 가능해야 하므로 행 자체는 그대로 둡니다.
+        넣습니다. 삭제는 여전히 가능해야 하므로 행 자체는 그대로 둡니다.
         """
         try:
             driver = get_driver(connection.connection_type)
@@ -124,7 +124,8 @@ class ConnectionService:
             config=validated.model_dump(mode="json"),
             secret=secret,
             description=description if description is not None else current.description,
-            # 비밀번호가 «안 오면» 기존 것을 유지한다. 안 그러면 이름만 고치려다 날아간다.
+            # 비밀번호가 오지 않으면 기존 값을 유지한다. 그러지 않으면 이름만
+            # 고치려다 비밀번호까지 지워진다.
             keep_secret=not secret_given,
         )
         if updated is None:
@@ -147,7 +148,7 @@ class ConnectionService:
         secret: str | None,
         path: str | None,
     ) -> tuple[ProbeResult, int]:
-        """등록 «전»의 시험. **아무것도 저장하지 않는다.**"""
+        """등록하기 전에 하는 연결 시험이다. **아무것도 저장하지 않는다.**"""
         driver = get_driver(connection_type)
         validated = self._validate(driver, config)
         return await self._timed(driver, validated, secret, path)
@@ -155,7 +156,8 @@ class ConnectionService:
     async def probe_saved(
         self, connection_id: int, *, path: str | None
     ) -> tuple[ProbeResult, int, Connection]:
-        """등록된 것의 시험. **결과를 상태로 기록한다** — 목록의 배지가 이것이다."""
+        """등록된 커넥션의 연결 시험이다. **결과를 상태로 기록하며**, 목록 화면의
+        배지가 이 값을 보여준다."""
         connection = await self.get(connection_id)
         driver = get_driver(connection.connection_type)
         validated = self._validate(driver, connection.config)

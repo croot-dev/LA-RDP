@@ -131,6 +131,26 @@ python tools/fake_processor.py 9101 --quiet-runs    # /health 에 runs 를 안 �
 한다 — 가짜를 포트 4개로 띄우고 **실제 Postgres · 실제 HTTP** 로 한 바퀴 돈다.
 인프라가 없으면 실패가 아니라 skip 이다.
 
+## 통합 테스트 — 실제 Postgres 가 필요하다
+
+Job 등록은 거의 전부가 SQL 이다. 접속 정보 사본을 고정하고, 커넥터의 스캔을 조인해
+대상을 생성하고, `run_id` 를 DB 가 계산한다. 가짜 저장소로는 아무것도 증명되지 않는다.
+
+```bash
+docker compose up -d postgres        # 55434 포트. .env.test 가 그 주소를 가리킨다
+uv run pytest tests -q
+```
+
+**DB 가 없으면 실패가 아니라 skip 이다.** 실패로 두면 도커 없이 작업하는 사람의
+`make check` 가 항상 빨갛고, 그러면 그 사람이 이 파일들을 삭제한다.
+
+⚠️ **전용 DB 여야 한다.** 픽스처가 `DROP SCHEMA ardp CASCADE` 를 실행한다.
+로컬이 아닌 호스트는 `conftest.py` 가 아예 거절한다.
+
+커넥터 테이블(`scans`, `scan_items`, `connections`)은 **커넥터의 실제 DDL 파일**을
+그대로 적용해 만든다. 비슷한 표를 직접 작성해 두면 저쪽이 컬럼을 바꿔도 검사가 계속
+통과하고, 그것이 DB 를 공유하기로 하면서 우리가 지게 된 위험이다.
+
 ## 검사
 
 | 규칙 | 테스트 |
@@ -141,6 +161,10 @@ python tools/fake_processor.py 9101 --quiet-runs    # /health 에 runs 를 안 �
 | 10 — `attempt` 는 run 의 것 | `tests/test_attempt_is_scoped_to_the_run.py` |
 | 10 — 어떤 실패도 무한 재시도되지 않는다 | `tests/test_failure_is_bounded.py` |
 | — Job 은 네 경로 전부에서 닫힌다 | `tests/test_job_closes_on_every_path.py` |
+| — 마지막으로 끝난 run 이 실패여도 배리어가 열린다. terminal 경로는 전부 `close_run` 을 지난다 | `tests/unit/test_barrier_opens_after_a_failed_last_run.py` · `tests/integration/test_barrier_after_failure.py` |
+| — 커넥터 단계의 요청은 `parameters.job_connection_id` 로 사본을 가리킨다 | `tests/unit/test_execute_carries_the_job_connection.py` |
 | — `run_type` 은 key 가 아니다 | `tests/test_run_type_is_not_a_key.py` |
+| — 파이썬과 DB 가 같은 `run_id` 를 만든다 | `tests/integration/test_run_identity_agrees_with_python.py` |
+| — 등록이 접속 정보를 고정하고 대상을 생성한다 | `tests/integration/test_job_registration.py` |
 | 11 — 계약에 있는 기능은 테스트에도 | `tests/unit/test_ardp_app_orchestrator.py` (`or_if_001`~`or_if_006`) |
 | — 5단계가 실제로 한 바퀴 돈다 | `tests/contract/test_orchestrator_pipeline.py` |

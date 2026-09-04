@@ -1,15 +1,15 @@
-"""요청에서 서비스를 꺼낸다. 조립은 app.py 가 하고 여기는 «꺼내기»만 한다."""
+"""요청에서 서비스를 꺼낸다. 조립은 app.py 가 하고 여기서는 꺼내기만 한다."""
 
 from __future__ import annotations
 
-from fastapi import Depends, Request
+from fastapi import Request
 
 from connector.config import Settings
 from connector.errors import StorageNotConfigured
-from connector.repositories.collections import CollectionRepository
+from connector.repositories.collect_runs import CollectRunRepository
 from connector.repositories.connections import ConnectionRepository
 from connector.repositories.scans import ScanRepository
-from connector.services.collections import CollectRunner
+from connector.services.collect import CollectRunner
 from connector.services.connections import ConnectionService
 from connector.services.scans import ScanService
 from connector.storage import ObjectStore
@@ -38,35 +38,32 @@ def get_settings_dep(request: Request) -> Settings:
     return settings
 
 
-def get_collection_repository(request: Request) -> CollectionRepository:
-    return CollectionRepository(request.app.state.pool)
-
-
-def get_object_store(request: Request) -> ObjectStore:
-    """어댑터는 상태가 없다 — 클라이언트를 처음 쓸 때 만든다. 요청마다 새로 만들어도 된다."""
-    settings: Settings = request.app.state.settings
-    return ObjectStore(settings)
+def get_collect_repository(request: Request) -> CollectRunRepository:
+    return CollectRunRepository(request.app.state.pool)
 
 
 def get_collect_runner(request: Request) -> CollectRunner | None:
-    """lifespan 이 꽂아 둔 러너. 없으면 접수만 되고 «깨우기»가 없다.
+    """lifespan 이 등록해 둔 러너다. 없으면 접수만 되고 실행이 시작되지 않는다.
 
-    `get_scan_service` 가 `runner` 를 꺼내는 방식과 같다 — lifespan 없이 앱을
-    만든 자리에서도 라우트가 서야 한다.
+    lifespan 없이 앱을 만든 자리에서도 라우트가 서야 한다.
     """
     runner: CollectRunner | None = getattr(request.app.state, "collect_runner", None)
     return runner
 
 
-def require_storage(
-    store: ObjectStore = Depends(get_object_store),  # noqa: B008 — FastAPI 의 정석 관용구다
-) -> None:
-    """수집 라우트 «전체»에 한 번 건다. 라우트마다 if 를 두면 하나를 빠뜨린다.
+def storage_ready(settings: Settings) -> bool:
+    """수집이 동작할 수 있는가. 오브젝트 스토리지 엔드포인트가 있어야 한다."""
+    return ObjectStore(settings).is_configured()
+
+
+def require_storage(request: Request) -> None:
+    """수집 라우트 전체에 한 번 건다. 라우트마다 if 를 두면 하나를 빠뜨린다.
 
     스토리지가 없으면 옮길 곳이 없다. 접수해 두고 나중에 전부 실패하는 것보다
     받지 않는 편이 정직하다 (설계문서 0002 4장).
     """
-    if not store.is_configured():
+    settings: Settings = request.app.state.settings
+    if not storage_ready(settings):
         raise StorageNotConfigured(
-            "오브젝트 스토리지가 설정되지 않았다 — CONNECTOR_S3_ENDPOINT 를 채운다"
+            "오브젝트 스토리지가 설정되지 않았다. ARDP_S3_ENDPOINT 를 채운다"
         )

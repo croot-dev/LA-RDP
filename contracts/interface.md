@@ -88,17 +88,30 @@
 ### 2.2 작업 등록 및 콜백 
 ```
 ① 작업등록   POST /module_id(전체작업(main), 개별작업1(main에 포함한 개별실행모듈), 개별작업2,...)/execute
-           { "input_uri": "http:/.../{job_id}/{component_id}/{module_id}/{run_id}/2146252.pdf", 또는 "http:/.../{job_id}/{component_id}/{module_id}/{run_id}/"
-             "output_uri": "http:/.../{job_id}/{component_id}/{module_id}/{run_id}/result_2146252.pdf", 또는 "http:/.../{job_id}/{component_id}/{run_id}/"
+           { "input_uri": "s3://ardp/job/{job_id}/{component_id}/{run_id}/2146252.pdf", 또는 "s3://ardp/job/{job_id}/{component_id}/{run_id}/"
+             "output_uri": "s3://ardp/job/{job_id}/{component_id}/{run_id}/",
              "callback_url": "http://orchestrator:3071/callback/{run_id}?t={token}",
              "parameters": {run 실행시 필요한 옵션 조정} }
         →  202 Accepted   { "accepted": true, "component_version": "0.1.0" }
 ```
+
+**`input_uri` · `output_uri` 의 스킴은 `s3` 다.** 컴포넌트는 다른 서버에 있을 수 있어
+자격증명 없는 filer HTTP 읽기를 전제할 수 없다 (2026-09-03 결정). 각 컴포넌트가
+`ARDP_S3_ENDPOINT` · `ARDP_S3_ACCESS_KEY` · `ARDP_S3_SECRET_KEY` · `ARDP_S3_REGION` 을
+환경으로 받아 S3 게이트웨이에 직접 읽고 쓴다. `output_uri` 는 슬래시로 끝나는 프리픽스이고
+그 안의 파일 이름은 컴포넌트가 정한다. 예외는 커넥터 1단계의 `input_uri` 하나로, 원천
+경로(`/upload/a.pdf` · `ardp.scans`)를 그대로 받는다 (`CN-IF-002`).
+
+**본문 4개 필드는 모든 컴포넌트가 공통으로 받는다.** 여기에 필드를 더하는 것은
+컴포넌트 1개의 사정이므로, 이 공통 본문이 아니라 그 컴포넌트의 명세(§3, §4)에 적는다.
+지금 해당하는 것은 `ardp-connector` 의 `job_connection_id` 1개다 (`CN-IF-002`).
+어느 접속 정보로 원천에 접속할지를 뜻하고, 다른 컴포넌트는 원천에 접속하지 않으므로
+받지 않는다.
 ```
 ② 콜백   POST {callback_url}          ← 작업이 «끝났을 때» 컨테이너가 부른다
            { "status": (COMPLETED, FAILED),
              "status_msg": {LINEAGE_INFO, FAILED_MSG}
-             "output_uri": "http:/.../{job_id}/{component_id}/{run_id}/result_2146252.pdf", 또는 "http:/.../{job_id}/{component_id}/{run_id}/",
+             "output_uri": "s3://ardp/job/{job_id}/{component_id}/{run_id}/result_2146252.pdf",
              "component_version": "0.1.0"
             }
         →  200   { "ok": true }                    
@@ -113,7 +126,8 @@
 | `CN-IF-001` | 커넥션 목록 조회 | `ardp-connector` | **연결 테스트** | HTTP | POST/GET | **상세설명** |
 | `OR-IF-001` | 작업 완료 콜백 | `ardp-app-orchestrator` | 컨테이너가 「끝났다」를 알리는 자리 | HTTP | POST | `POST /callback/{run_id}?t={token}` (:3071). §2.2 참조. 이미 끝난 run 도 **200** |
 | `OR-IF-002` | 헬스 체크 | `ardp-app-orchestrator` | 자기 자신만 말한다 | HTTP | GET | `GET /health` (:3071). 뒤쪽 컴포넌트의 건강을 모아 보여주지 않는다 |
-| `OR-IF-003` | Job 생성 | `ardp-app-orchestrator` | 배포 지시서 등록 (`DRAFT`) | HTTP | POST | `POST /jobs`. 대상(`files[]`)을 같이 받아 1단계 run 을 `REGISTERED` 로 등록한다 — 그 행들이 대상 목록이다. 신원 재료는 `source_uri` (`run_id = uuid5(job:module:input_uri)`) |
+| `OR-IF-003` | Job 생성 | `ardp-app-orchestrator` | 배포 지시서 등록 (`DRAFT`) | HTTP | POST | `POST /jobs`. 대상은 `scan_ids[]` 로 받는다. 커넥터의 스캔에서 선택된 항목이 1단계 run 으로 생성되고, **그 행들이 대상 목록이다.** 접속 정보는 등록 시점에 사본으로 고정한다. §4 참조 |
+| `CN-IF-002` | 수집 요청 | `ardp-connector` | 원천에서 1건을 가져와 스토리지에 적재한다 | HTTP | POST | `POST /main/execute`. §2.2 의 공통 본문 그대로이고 `parameters.job_connection_id` 가 필수다. 어느 접속 정보로 접속할지를 뜻한다 (설계: [`docs/design/0001`](../docs/design/0001-job-registration-and-collection.md)) |
 | `OR-IF-004` | Job 시작 | `ardp-app-orchestrator` | `DRAFT` → `RUNNING` | HTTP | POST | `POST /jobs/{job_id}/start`. 상태만 옮긴다. run 생성은 센서가 한다 |
 | `OR-IF-005` | Job 진행 조회 | `ardp-app-orchestrator` | Job 1건 + **5단계 진행** · run 목록 | HTTP | GET | `GET /jobs/{job_id}` · `GET /jobs/{job_id}/runs`. 진행은 **저장하지 않고 조회 때 만든다** — 표 × run 집계 |
 | `OR-IF-006` | run 계보 조회 | `ardp-app-orchestrator` | run 1건 + 시도 이력 | HTTP | GET | `GET /runs/{run_id}`. 계보 정본은 `ardp.run` 의 시도 행 자체 — 재시도가 «새 행»이라(`attempt_seq`) 별도 이력 테이블이 없다 |
@@ -136,3 +150,66 @@
 | `config.schema` | `string` | | `postgres`. 없으면 `public` |
 | `config.sslmode` | `enum` | | `postgres`. `disable`·`require`·`verify-full`. 없으면 `require` |
 | `config.secret` | `string` | 조건부 | 비밀번호·액세스 키. **응답에 절대 되돌려주지 않는다** |
+
+---
+
+### `OR-IF-003` — Job 생성  request
+
+`POST /jobs`
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `job_name` | `string` | ✅ | 지시서 이름. 화면에 그대로 보인다 |
+| `scan_ids` | `integer[]` | ✅ | 커넥터의 스캔 번호. **선택된 항목**만 대상이 된다 |
+| `destination` | `object` | ✅ | 팩을 보낼 곳. 미리 등록해 두는 것이 아니라 Job 마다 정한다 |
+| `destination.connection_type` | `enum` | ✅ | `ftp` · `postgres` 등. 어느 드라이버로 접속할지 |
+| `destination.config` | `object` | ✅ | 접속 정보. 모양은 유형이 정하고 **오케스트레이터는 해석하지 않는다** |
+| `destination.secret` | `string` | 조건부 | 비밀번호. `ardp.job_connection` 에만 저장하고 **어느 응답에도 포함하지 않는다** |
+| `parameters` | `object` | | 컴포넌트로 그대로 넘어가는 실행 옵션. `domain_code` 등 |
+
+응답은 `201 { "job_id": …, "status": "DRAFT", "file_count": … }` 이고,
+`file_count` 는 방금 등록한 대상 수다.
+
+거절하는 경우다.
+
+| 상황 | 코드 |
+|---|---|
+| 없는 `scan_ids` 가 섞여 있다 | 404 |
+| 스캔이 아직 끝나지 않았다 (`status` 가 `done` 이 아니다) | 400 |
+| 선택된 항목이 0건이다 | 400 |
+
+**접속 정보는 이때 사본으로 고정한다.** 사용자가 나중에 커넥션을 수정하거나
+삭제해도 이 Job 은 등록할 때 선택한 그 정보로 끝까지 실행된다.
+
+**`run_id` 는 계산한다.** `uuid5(NS, "{job_id}:{module_id}:{job_connection_id}:{input_uri}")`
+이다. `job_connection_id` 가 재료인 이유는, 커넥터 단계의 `input_uri` 가 원천 경로라서
+그것이 없으면 **서로 다른 서버의 같은 경로가 같은 run 이 되기 때문**이다.
+커넥션이 없는 단계(extractor 이후)는 그 자리에 0 이 들어간다.
+
+---
+
+### `CN-IF-002` — 수집 요청  request
+
+`POST /main/execute`. 본문은 §2.2 의 공통 4개 필드 그대로이고, `parameters` 안에 아래 키가 더 있다.
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `parameters.job_connection_id` | `integer` | ✅ | 어느 접속 정보로 원천에 접속할지. `ardp.job_connection` 의 PK |
+
+- **비밀번호가 요청에 포함되지 않는다.** 커넥터가 이 번호로 사본을 조회한다.
+- `parameters` 의 나머지 키는 `job.parameters` 가 그대로 넘어온 것이다. 오케스트레이터가
+  `job_connection_id` 를 그 위에 얹으며, 사용자 `parameters` 에 같은 키가 있으면 오케스트레이터 값이 이긴다.
+- `input_uri` 는 그 커넥션 안의 주소다. FTP 는 경로(`/upload/a.pdf`)이고
+  PostgreSQL 은 `schema.table`(`ardp.scan_items`)이라서 URI 로 감싸지 않는다.
+- `output_uri` 는 슬래시로 끝나는 `s3://` **프리픽스**이고, 그 안의 파일명은 커넥터가 정한다.
+  FTP 는 원본 이름 그대로, PostgreSQL 은 `schema.table.csv` 다. 콜백의 `output_uri` 는
+  실제로 쓴 `s3://` 위치 그대로이고, 오케스트레이터가 준 프리픽스 아래여야 한다.
+- 콜백의 `status_msg` 는 JSON 문자열이다. 성공이면 `{"size_bytes", "source_hash"}`,
+  실패면 `{"error_code", "error"}` 다.
+- 접수 응답의 뜻: 4xx 는 다시 보내도 같다(오케스트레이터가 영구 실패로 닫는다), 503 은
+  지금은 못 받는다(다음 주기에 재제출). 사본 조회 자체가 실패하면 503 이고, 조회는 됐는데
+  행이 없을 때만 400 이다.
+- 목적지 전송(`POST /deliver/execute`)도 같은 필드를 받는다. 가리키는 사본이
+  `role = 'destination'` 인 행이라는 점만 다르다. **`deliver` 는 미구현이다.**
+
+설계는 [`docs/design/0001-job-registration-and-collection.md`](../docs/design/0001-job-registration-and-collection.md) 에 있다.

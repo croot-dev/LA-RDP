@@ -5,10 +5,10 @@
 
 | 하는 일 | 무엇을 하나 | 필요한 설정 |
 |---|---|---|
-| 스캔 | 이름 · 경로 · 크기 · 수정일 같은 목록 정보만 모읍니다 | `CONNECTOR_PG_DSN` |
-| 수집 | 파일이나 테이블의 내용을 실제로 옮깁니다 | 위에 더해 오브젝트 스토리지 네 개 |
+| 스캔 | 이름 · 경로 · 크기 · 수정일 같은 목록 정보만 모읍니다 | `ARDP_PG_DSN` |
+| 수집 | 파일이나 테이블의 내용을 실제로 옮깁니다 | 위에 더해 오브젝트 스토리지 4개 |
 
-**오브젝트 스토리지를 설정하지 않아도 서비스는 뜹니다.** 그때는 `/collections` 만 503 을
+**오브젝트 스토리지를 설정하지 않아도 서비스는 뜹니다.** 그때는 `/main/execute` 만 503 을
 반환하고 커넥션 관리와 스캔은 그대로 동작합니다.
 
 > **이 폴더는 루트 uv 워크스페이스의 멤버가 아닙니다.**
@@ -70,15 +70,20 @@ Copy-Item .env.example .env
 cp .env.example .env
 ```
 
-설정은 33개이고 **반드시 채워야 하는 것은 다섯 개**입니다. `CONNECTOR_PG_DSN` 하나와
-오브젝트 스토리지 네 개이며, 나머지 28개는 기본값으로 돕니다. 각 설정이 무엇인지는
+**반드시 채워야 하는 것은 `ARDP_PG_DSN` 하나**이고, 수집까지 쓰려면 오브젝트 스토리지
+3개가 더 필요합니다. 나머지는 기본값으로 동작합니다. 각 설정이 무엇인지는
 [`.env.example`](.env.example) 에 항목마다 적어 두었습니다.
+
+키는 두 갈래입니다. DB 와 오브젝트 스토리지처럼 컴포넌트가 공용으로 쓰는 인프라는
+루트 `.env` 와 같은 `ARDP_` 이름이고, 이 서비스 고유 설정은 `CONNECTOR_` 접두사입니다.
+루트 `.env` 를 먼저 읽고 이 폴더의 `.env` 가 있으면 그것이 덮어씁니다. 저장소 루트에서
+`.env` 를 이미 채웠다면 이 폴더에 다시 만들 것이 없습니다.
 
 #### 개발서버 DB 를 볼 때 (권장)
 
 ```ini
 # .env
-CONNECTOR_PG_DSN=postgresql://ardp:비밀번호@10.240.1.10:5500/ardp
+ARDP_PG_DSN=postgresql://ardp:비밀번호@10.240.1.10:5500/ardp
 ```
 
 비밀번호는 팀에 문의합니다. 이 DB 안에서 이 서비스가 쓰는 것은 **`ardp` 스키마 하나**이고,
@@ -99,15 +104,16 @@ docker compose up -d postgres
 
 ```ini
 # .env
-CONNECTOR_S3_ENDPOINT=http://10.240.1.10:8333
-CONNECTOR_S3_ACCESS_KEY=ardp
-CONNECTOR_S3_SECRET_KEY=ardp-secret
-CONNECTOR_S3_REGION=us-east-1
+ARDP_S3_ENDPOINT=http://10.240.1.10:8333
+ARDP_S3_BUCKET=ardp
+ARDP_S3_ACCESS_KEY=ardp
+ARDP_S3_SECRET_KEY=ardp-secret
+ARDP_S3_REGION=us-east-1
 ```
 
-**버킷 이름은 설정에 없습니다.** 수집 요청이 주는 `output_uri` 가 `s3://버킷/키` 형태라
-그 안에 이미 들어 있습니다. 설정에 또 두면 둘이 어긋났을 때 어느 쪽이 이기는지 실행해
-봐야 알게 됩니다.
+**전송 위치는 설정이 아니라 요청이 정합니다.** 오케스트레이터가 `output_uri` 로 자리를
+주고 커넥터는 그 아래에 씁니다. `ARDP_S3_BUCKET` 은 `doctor` 가 버킷이 실제로 있는지
+확인하고 `demo` 가 쓰는 데만 씁니다.
 
 ##### 임시 디스크가 얼마나 필요한가
 
@@ -146,10 +152,10 @@ uv run python -m connector doctor
 
 ```
 ardp-connector-v2 doctor
-  [정상] 설정 — 이 폴더의 .env — 포트 8110, 로그 INFO
-  [정상] 데이터베이스 — 10.240.1.10:5500/ardp
-  [미설정] 오브젝트 스토리지 — 수집 API 가 503 을 냅니다. 커넥션 관리와 스캔은 그대로입니다
-  [미설정] 오케스트레이터 DB — 커넥터의 connections 를 읽습니다 (설계문서 0002 13장)
+  [정상] 설정: 루트 .env 와 이 폴더 .env, 포트 8110, 로그 INFO
+  [정상] 데이터베이스: 10.240.1.10:5500/ardp
+  [미설정] 오브젝트 스토리지: 수집 API 가 503 을 냅니다. 커넥션 관리와 스캔은 그대로입니다
+  [정상] 오케스트레이터 job_connection: ardp.job_connection 을 읽을 수 있다
   [정상] 임시 디렉터리 — /tmp (시스템 임시 디렉터리) — 남은 공간 114.9GB, 동시 전송 8개 × 가장 큰 파일 크기가 필요하다
 ```
 
@@ -169,7 +175,7 @@ uv run python -m connector demo
 
 ```
 3) 수집 한 건
-  옮겼다  s3://ardp/demo/ardp.schema_migrations.csv
+  옮겼다  s3://ardp/demo/5f1c…/ardp.schema_migrations.csv
           378바이트 · sha256:b74fb73cd7b4771f4685381e60798822bd28cea5ae8b31e834c048865b92db53
 ```
 
@@ -203,7 +209,7 @@ curl http://localhost:8110/ready    # {"status":"ready"}
 ```
 
 `/health` 는 프로세스가 살아 있는지만 답하고, `/ready` 는 DB 까지 닿는지 확인합니다.
-`/ready` 가 503 이면 `.env` 의 `CONNECTOR_PG_DSN` 을 확인합니다.
+`/ready` 가 503 이면 `.env` 의 `ARDP_PG_DSN` 을 확인합니다.
 
 포트를 바꾸려면 `.env` 에 `CONNECTOR_PORT=8111` 을 적습니다.
 **이미 쓰는 포트면 서비스가 다른 포트로 옮겨 뜨지 않고 그대로 실패합니다.**
@@ -222,8 +228,7 @@ Swagger UI 에서 순서대로 눌러 보면 됩니다.
 | 4 | `POST /scans` | 스캔을 요청합니다. 즉시 응답하고 수집은 백그라운드에서 돕니다 |
 | 5 | `GET /scans/{scan_id}` | 진행 상태를 조회합니다 |
 | 6 | `GET /scans/{scan_id}/items` | 수집된 항목 목록을 봅니다 |
-| 7 | `POST /collections` | 고른 파일을 옮겨 달라고 요청합니다. 파일마다 티켓이 발행됩니다 |
-| 8 | `POST /collections/status` | 티켓 번호로 진행 상태를 묻습니다. 접수할 때 `callback_url` 을 주면 결과를 보내 줍니다 |
+| 7 | `POST /main/execute` | 오케스트레이터가 항목 1건씩 옮겨 달라고 요청합니다. 끝나면 `callback_url` 로 결과를 보냅니다. 화면이 부르는 API 가 아닙니다 |
 
 PostgreSQL 커넥션에는 **스키마를 넣지 않습니다.** 어느 스키마를 볼지는 스캔을 요청할 때
 `source_path` 로 정하고, 생략하면 `public` 을 봅니다. FTP 는 `source_path` 를 생략하면
@@ -309,14 +314,14 @@ docker run --rm --env-file .env -p 8110:8110 ardp-connector-v2
 
 | 증상 | 원인 | 어떻게 하나 |
 |---|---|---|
-| 기동하자마자 `ValidationError` 로 죽습니다 | `.env` 가 없거나 `CONNECTOR_PG_DSN` 이 비었습니다 | `.env.example` 을 복사하고 DSN 을 채웁니다. **조용히 뜨는 것보다 낫습니다** |
+| 기동하자마자 `ValidationError` 로 죽습니다 | `.env` 가 없거나 `ARDP_PG_DSN` 이 비었습니다 | `.env.example` 을 복사하고 DSN 을 채웁니다. **조용히 뜨는 것보다 낫습니다** |
 | `address already in use` | 8110 을 이미 다른 프로세스가 쓰고 있습니다 | 그 프로세스를 끄거나 `.env` 에 `CONNECTOR_PORT` 를 다르게 적습니다 |
 | `/ready` 가 503 입니다 | DB 에 못 닿습니다 | DSN 의 host · port · 비밀번호를 확인합니다. 로컬이면 `docker compose ps` 로 컨테이너가 떠 있는지 봅니다 |
 | 연결 테스트가 `reachable: false` 입니다 | 원천에 못 닿는 것이지 서버 오류가 아닙니다 | 응답의 `detail` 에 이유가 있습니다. **HTTP 상태는 200 이 맞습니다** |
 | 테스트가 `RuntimeError` 로 시작도 안 합니다 | 테스트 DSN 이 로컬이 아닙니다 | `.env.test` 의 주소를 로컬로 되돌립니다. 그 검사가 개발서버 데이터를 지키고 있습니다 |
 | 스캔이 `failed` 로 끝납니다 | 원천이 끊겼거나 항목이 상한을 넘었습니다 | `GET /scans/{scan_id}` 의 `error` 를 봅니다. **상한을 넘으면 조용히 자르지 않고 실패합니다** |
 | 스캔이 `interrupted` 입니다 | 수집 도중 프로세스가 재시작됐습니다 | `POST /scans/{scan_id}/rerun` 으로 다시 실행합니다 |
-| `POST /collections` 가 503 입니다 | 오브젝트 스토리지 설정이 비어 있습니다 | `.env` 에 `CONNECTOR_S3_*` 네 개를 채우고 `doctor` 로 확인합니다. **접수를 막는 것이 맞습니다** — 옮길 곳이 없는데 받아 두면 전부 실패로 기록됩니다 |
+| `POST /main/execute` 가 503 입니다 | 오브젝트 스토리지 설정이 비어 있거나 오케스트레이터의 `job_connection` 표를 읽지 못합니다 | `.env` 에 `ARDP_S3_*` 를 채우고 `doctor` 로 확인합니다. 표가 없으면 오케스트레이터 `migrate` 를 먼저 돌립니다. **접수를 막는 것이 맞습니다** — 옮길 곳이 없는데 받아 두면 전부 실패로 기록됩니다 |
 | 접수는 됐는데 아무것도 안 옮겨집니다 | 서비스가 뜰 때 스토리지가 비어 있어서 전송 워커를 안 띄웠습니다 | 설정을 채우고 서비스를 다시 띄웁니다. 로그에 그 사실이 경고로 남아 있습니다 |
 | 항목이 `unknown` 으로 실패합니다 | 임시 디렉터리에 못 씁니다 | `doctor` 의 임시 디렉터리 줄을 봅니다. **`unknown` 은 재시도 대상이 아니라서** 이 실수 하나로 많은 항목이 한 번에 죽습니다 |
 | 항목이 `disk_full` 로 실패합니다 | 임시 디스크가 모자랍니다 | 동시 전송 수 × 가장 큰 파일 크기만큼 필요합니다. `CONNECTOR_COLLECT_MAX_CONCURRENT_TRANSFERS` 를 낮추거나 `CONNECTOR_COLLECT_TEMP_DIR` 을 여유 있는 디스크로 옮깁니다 |

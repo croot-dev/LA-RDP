@@ -81,6 +81,7 @@ def _drive(outcome) -> SpyRepo:
         stale_claim_minutes=30,
         max_attempt=3,
         batch=[run],
+        on_closed=lambda closed: repo.settle_job(closed.job_id),
     )
     return repo
 
@@ -144,6 +145,7 @@ def test_the_result_line_counts_a_send_as_success() -> None:
         stale_claim_minutes=30,
         max_attempt=3,
         batch=[run],
+        on_closed=lambda closed: repo.settle_job(closed.job_id),
     )
 
     assert (result.claimed, result.succeeded, result.skipped) == (1, 1, 0)

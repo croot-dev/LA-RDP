@@ -13,7 +13,7 @@ REGISTRY: dict[str, Driver] = {
 
 
 def get_driver(connection_type: str) -> Driver:
-    """모르는 유형은 조용히 넘기지 않는다 — 422 로 나간다."""
+    """모르는 유형은 조용히 넘기지 않고 422 로 반환한다."""
     try:
         return REGISTRY[connection_type]
     except KeyError:

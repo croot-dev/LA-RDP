@@ -184,8 +184,8 @@ connector · extractor · domain-agent · packager  ──판정 요청──▶
 ### 작업 등록 및 콜백 
 ```
 ① 작업등록   POST /module_id(전체작업(main), 개별작업1(main에 포함한 개별실행모듈), 개별작업2,...)/execute
-           { "input_uri": "http:/.../{job_id}/{component_id}/{module_id}/{run_id}/2146252.pdf", 또는 "http:/.../{job_id}/{component_id}/{module_id}/{run_id}/"
-             "output_uri": "http:/.../{job_id}/{component_id}/{module_id}/{run_id}/result_2146252.pdf", 또는 "http:/.../{job_id}/{component_id}/{run_id}/"
+           { "input_uri": "s3://ardp/job/{job_id}/{component_id}/{run_id}/2146252.pdf", 또는 "s3://ardp/job/{job_id}/{component_id}/{run_id}/"
+             "output_uri": "s3://ardp/job/{job_id}/{component_id}/{run_id}/",
              "callback_url": "http://orchestrator:3071/callback/{run_id}?t={token}",
              "parameters": {run 실행시 필요한 옵션 조정} }
         →  202 Accepted   { "accepted": true, "component_version": "0.1.0" }
@@ -194,7 +194,7 @@ connector · extractor · domain-agent · packager  ──판정 요청──▶
 ② 콜백   POST {callback_url}          ← 작업이 «끝났을 때» 컨테이너가 부른다
            { "status": (COMPLETED, FAILED),
              "status_msg": {LINEAGE_INFO, FAILED_MSG}
-             "output_uri": "http:/.../{job_id}/{component_id}/{run_id}/result_2146252.pdf", 또는 "http:/.../{job_id}/{component_id}/{run_id}/",
+             "output_uri": "s3://ardp/job/{job_id}/{component_id}/{run_id}/result_2146252.pdf",
              "component_version": "0.1.0"
             }
         →  200   { "ok": true }                    

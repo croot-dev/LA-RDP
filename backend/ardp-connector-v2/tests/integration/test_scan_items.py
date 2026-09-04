@@ -62,7 +62,8 @@ async def scan_id(client: AsyncClient, app: FastAPI, tree: FtpFixture) -> int:
 
 
 async def test_archives_are_hidden_by_default(client: AsyncClient, scan_id: int):
-    """「압축 파일 포함」이 **조회 필터**다 — 토글이 재스캔 없이 즉시 반영된다 (spec 7장)."""
+    """압축 파일 포함 여부는 **조회 필터**다. 값을 바꾸면 다시 스캔하지 않아도
+    즉시 반영된다 (spec 7장)."""
     body = (await client.get(f"/scans/{scan_id}/items")).json()
 
     assert body["total"] == 5
@@ -73,7 +74,7 @@ async def test_hidden_archives_do_not_start_out_selected(client: AsyncClient, sc
     """**보이지 않는 것은 선택하지 않습니다.**
 
     압축 파일은 목록에서 기본으로 숨깁니다. 그런데 선택은 기본으로 켜져 있었습니다.
-    그래서 화면은 파일 5개를 보여주면서 「선택 6개」라고 말했고, 사용자가 한 번도
+    그래서 화면은 파일 5개를 보여주면서 선택 6개라고 표시했고, 사용자가 한 번도
     본 적 없는 항목이 선택된 채로 다음 단계에 넘어갔습니다.
 
     숨기는 것과 고르는 것이 어긋나면 화면이 보여주는 수와 실제가 영원히 안 맞습니다.
@@ -82,15 +83,15 @@ async def test_hidden_archives_do_not_start_out_selected(client: AsyncClient, sc
 
     assert body["total"] == 5, "압축은 기본 목록에서 빠진다"
     assert body["selected_count"] == 5, (
-        f"보이는 5개만 선택돼 있어야 한다 — selected_count={body['selected_count']}"
+        f"보이는 5개만 선택돼 있어야 한다. selected_count={body['selected_count']}"
     )
 
 
 async def test_an_archive_can_still_be_picked_on_purpose(client: AsyncClient, scan_id: int):
-    """기본이 «안 고름»이지 «못 고름»이 아닙니다.
+    """기본값이 선택하지 않는 것일 뿐 선택할 수 없는 것은 아닙니다.
 
     압축을 쓰려는 사용자는 필터를 켜고 직접 고릅니다. 그 길이 막히면 A안은
-    「압축을 아예 못 쓴다」가 되어 버립니다.
+    압축 파일을 아예 쓸 수 없게 되어 버립니다.
     """
     listed = (await client.get(f"/scans/{scan_id}/items", params={"include_archives": True})).json()
     archive = next(item for item in listed["items"] if item["name"] == "archive_2025.zip")
@@ -134,14 +135,14 @@ async def test_selecting_everything_that_matches_the_filter(client: AsyncClient,
         f"/scans/{scan_id}/items", json={"is_selected": True, "all": True}
     )
 
-    # 기본 목록은 압축 파일을 숨기므로 「전부」는 그 5개만 다시 선택한다.
-    # 압축은 처음부터 선택돼 있지 않으므로 스캔 전체 집계도 5다 — 화면이 보여주는
+    # 기본 목록은 압축 파일을 숨기므로 전체 선택은 그 5개만 다시 선택한다.
+    # 압축 파일은 처음부터 선택돼 있지 않으므로 스캔 전체 집계도 5다. 화면이 보여주는
     # 수와 실제가 같다.
     assert response.json() == {"changed": 5, "selected_count": 5}
 
 
 async def test_selected_count_comes_with_the_page(client: AsyncClient, scan_id: int):
-    """목업의 「선택 236개」다 — 페이지 안에서는 셀 수 없다."""
+    """목업의 선택 236개에 해당한다. 페이지 안에서는 셀 수 없다."""
     await client.patch(f"/scans/{scan_id}/items", json={"is_selected": True, "all": True})
 
     body = (await client.get(f"/scans/{scan_id}/items", params={"size": 1})).json()
@@ -164,7 +165,7 @@ async def test_unselecting_one_by_id(client: AsyncClient, scan_id: int):
 
 
 async def test_select_all_respects_the_search(client: AsyncClient, scan_id: int):
-    """「지금 필터에 맞는 전부」다 — 화면이 보고 있는 것과 같아야 한다."""
+    """현재 필터에 맞는 항목 전체다. 화면이 보고 있는 것과 같아야 한다."""
     response = await client.patch(
         f"/scans/{scan_id}/items", json={"is_selected": True, "all": True, "q": "customer_0"}
     )
@@ -173,9 +174,9 @@ async def test_select_all_respects_the_search(client: AsyncClient, scan_id: int)
 
 
 async def test_a_bare_body_does_not_select_everything(client: AsyncClient, scan_id: int):
-    """**가장 큰 동작이 가장 «적게 쓴» 요청의 기본값이면 안 된다.**
+    """**가장 큰 동작이 가장 적게 적은 요청의 기본값이면 안 된다.**
 
-    `{"is_selected": true}` 만 오면 「무엇을」이 없다. 그것을 「전부」로 읽으면
+    `{"is_selected": true}` 만 오면 대상이 없다. 그것을 전체로 읽으면
     본문이 잘려 도착한 요청 하나가 237개를 통째로 바꾼다.
     """
     response = await client.patch(f"/scans/{scan_id}/items", json={"is_selected": True})
@@ -185,7 +186,7 @@ async def test_a_bare_body_does_not_select_everything(client: AsyncClient, scan_
 
 
 async def test_giving_both_targets_is_also_refused(client: AsyncClient, scan_id: int):
-    """무엇을 의도했는지 «우리가» 고를 일이 아니다."""
+    """무엇을 의도했는지 우리가 정할 일이 아니다."""
     page = (await client.get(f"/scans/{scan_id}/items")).json()
 
     response = await client.patch(
@@ -197,10 +198,10 @@ async def test_giving_both_targets_is_also_refused(client: AsyncClient, scan_id:
 
 
 async def test_a_wildcard_in_the_search_is_a_literal(client: AsyncClient, scan_id: int):
-    """`%` 와 `_` 는 «사용자가 친 글자»다 — ILIKE 의 문법이 아니다.
+    """`%` 와 `_` 는 사용자가 입력한 글자이지 ILIKE 의 문법이 아니다.
 
     막지 않으면 `100%` 를 친 사람이 전부를 받는다. 파라미터 바인딩은 주입을
-    막지 와일드카드를 막지 않는다 — 그것은 값이 아니라 패턴의 문법이기 때문이다.
+    막지 와일드카드를 막지 않는다. 그것은 값이 아니라 패턴의 문법이기 때문이다.
     """
     everything = (await client.get(f"/scans/{scan_id}/items")).json()["total"]
     assert everything > 1, "빈 집합 위에서 통과하지 않게"
@@ -225,9 +226,9 @@ async def test_items_of_a_missing_scan_is_a_404(client: AsyncClient):
 async def test_picking_an_archive_by_id_works_without_asking_for_archives(
     client: AsyncClient, scan_id: int
 ):
-    """**「이것만」이라고 지목한 요청에 필터를 겹쳐 걸지 않는다.**
+    """**특정 항목만 지정한 요청에 필터를 겹쳐 걸지 않는다.**
 
-    압축 파일은 기본 목록에서 숨는다. 그렇다고 「이 id 를 선택해라」가
+    압축 파일은 기본 목록에서 숨는다. 그렇다고 이 id 를 선택하라는 요청이
     조용히 0건이 되면, 사용자는 눌렀는데 아무 일도 안 일어난 것만 본다.
     """
     archives = (
@@ -245,7 +246,7 @@ async def test_picking_an_archive_by_id_works_without_asking_for_archives(
 
 
 async def test_searching_for_a_literal_percent_finds_it(client: AsyncClient, scan_id: int):
-    """이스케이프가 «지워 버리는» 것도 실패다 — 못 찾으면 검색이 거짓말이다."""
+    """이스케이프가 값을 지워 버리는 것도 실패다. 찾지 못하면 검색 결과가 사실과 다르다."""
     found = (await client.get(f"/scans/{scan_id}/items", params={"q": "%"})).json()
 
     assert found["total"] == 1
@@ -255,7 +256,7 @@ async def test_searching_for_a_literal_percent_finds_it(client: AsyncClient, sca
 async def test_the_selected_count_does_not_shrink_when_you_search(
     client: AsyncClient, scan_id: int
 ):
-    """머리의 「N개 선택됨」은 «스캔 전체»의 수다.
+    """머리말의 N개 선택됨은 스캔 전체의 수다.
 
     검색할 때마다 흔들리면 사용자는 선택이 풀린 줄 안다.
     """
@@ -271,7 +272,7 @@ async def test_the_selected_count_does_not_shrink_when_you_search(
 async def test_flipping_another_scans_item_id_does_nothing(
     client: AsyncClient, app: FastAPI, scan_id: int, tree: FtpFixture
 ):
-    """다른 스캔의 항목 id 를 보내도 뒤집히지 않는다 — `scan_id` 가 여전히 AND 로 붙는다.
+    """다른 스캔의 항목 id 를 보내도 바뀌지 않는다. `scan_id` 가 여전히 AND 로 붙는다.
 
     Major 를 고치면서 `scan_id = $1` 을 빠뜨려도 아무것도 안 빨개지면 안 된다.
     """

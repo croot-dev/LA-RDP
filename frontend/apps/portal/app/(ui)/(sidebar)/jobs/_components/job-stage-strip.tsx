@@ -13,7 +13,7 @@ import type {
   JobStageSummary,
   JobState,
   StageStatus,
-} from "@/lib/api/job-list";
+} from "@/lib/api/jobs";
 import { cn } from "@/lib/utils";
 
 import {

@@ -1,19 +1,23 @@
-"""Job 은 «네» 경로 전부에서 닫힘 (`OR-101` · `OR-103`)
+"""Job 은 네 경로 전부에서 닫힌다 (`OR-101` · `OR-103`)
 
-재현된 결함 — `stages/runner._apply()` 의 실패 확정 경로에 `settle_job()` 이 없어서:
+재현된 결함: `stages/runner._apply()` 의 실패 확정 경로에 `settle_job()` 이 없어서
 
     run=FAILED (확정=True) · job=RUNNING     ← 영원히 RUNNING
 
-**이 실패는 조용하다.** 화면은 멀쩡하고, 「끝났는지」를 묻는 쪽만 영원히 기다림.
+이 실패는 조용하다. 화면은 멀쩡하고, 끝났는지를 묻는 쪽만 영원히 기다린다.
 
-run 이 terminal 이 되는 자리는 넷:
+run 이 terminal 이 되는 자리는 넷이고, 전부 `external.close_run` 하나를 지난다.
 
-    ① 콜백 성공            api.callback → _advance → settle_job
-    ② 콜백 실패 확정        api.callback → settle_job
-    ③ 제출 중 확정 실패     stages/runner._apply → settle_job     ← 없었던 자리
-    ④ 타임아웃 스윕         stages/external.run_sweep → settle_job
+    ① 콜백 성공            api.callback → close_run
+    ② 콜백 실패 확정        api.callback → close_run
+    ③ 제출 중 확정 실패     stages/runner._apply → on_closed → close_run
+    ④ 타임아웃 스윕         stages/external.run_sweep → close_run
 
-여기에 대상 0건 Job(`OR-103`)이 붙는다 — run 이 «하나도 안 생기는» 다섯째 경로.
+`settle_job` 호출은 `close_run` 안 한 곳뿐이다. 경로마다 흩뿌리면 다섯 번째 경로가
+생겼을 때 아무도 모른다. 그것이 이 결함이 처음 생긴 방식이고, 배리어를 빠뜨린
+두 번째 결함도 같은 방식이었다 (`test_barrier_opens_after_a_failed_last_run.py`).
+
+여기에 대상 0건 Job(`OR-103`)이 붙는다. run 이 하나도 안 생기는 다섯째 경로다.
 """
 
 from __future__ import annotations
@@ -112,6 +116,8 @@ def _submit(repo: JobRepo, outcome, *, max_attempt: int = 1) -> None:
         stale_claim_minutes=30,
         max_attempt=max_attempt,
         batch=[run],
+        #: 운영은 `external.close_run` 을 넘긴다. 여기서는 Job 종료만 본다.
+        on_closed=lambda closed: repo.settle_job(closed.job_id),
     )
 
 
@@ -161,13 +167,13 @@ def test_a_transient_signal_does_not_close_the_job() -> None:
 # ── 호출 지점이 흩어지지 않았는가 ────────────────────────────────────
 
 
-def test_the_job_is_closed_from_exactly_four_places() -> None:
-    """`settle_job()` 호출이 **네 경로**에만 있음.
+def test_the_job_is_closed_from_exactly_one_place() -> None:
+    """`settle_job()` 호출이 `external.close_run` 한 곳에만 있다.
 
-    경로마다 흩뿌리면 다섯 번째 경로가 생겼을 때 아무도 모른다 — 그것이
-    이 결함이 처음 생긴 방식이다. 정의 1 + 호출 4 를 넘으면 여기서 걸린다.
+    경로마다 흩뿌리면 다섯 번째 경로가 생겼을 때 아무도 모른다. 그것이
+    이 결함이 처음 생긴 방식이고, 배리어를 빠뜨린 결함도 같은 방식이었다.
     """
-    #: **문자열이 아니라 «호출»을 센다.** 주석·docstring 이 이름을 언급하는 것과
+    #: 문자열이 아니라 호출을 센다. 주석과 docstring 이 이름을 언급하는 것과
     #: 실제로 부르는 것은 다른 사건이고, 문자열로 세면 설명 한 줄이 검사를 흔든다.
     import ast
 
@@ -183,28 +189,34 @@ def test_the_job_is_closed_from_exactly_four_places() -> None:
             ):
                 sites.append(f"{source.name}:{node.lineno}")
 
-    #: 콜백 성공 · 콜백 실패 확정 · 제출 중 확정 실패 · 타임아웃 스윕.
-    assert len(sites) == 4, (
-        f"settle_job 호출이 4곳이 아니다 — {sorted(sites)}. "
-        "확정되는 자리에만 둔다. 흩뿌리면 다섯 번째 경로가 생겨도 아무도 모른다"
+    assert len(sites) == 1 and sites[0].startswith("external.py"), (
+        f"settle_job 호출이 external.close_run 한 곳이 아니다: {sorted(sites)}. "
+        "terminal 이 되는 경로는 전부 close_run 을 지난다"
     )
 
 
-def test_every_terminal_path_reaches_settle_job() -> None:
-    """네 경로가 «각각» `settle_job` 에 닿는지 파일 단위로 확인.
+def test_every_terminal_path_reaches_close_run() -> None:
+    """네 경로가 각각 `close_run` 에 닿는지 파일 단위로 확인한다.
 
-    호출 «수»만 세면 한 파일에 두 번 있고 다른 파일에 없어도 통과한다.
+    호출 수만 세면 한 파일에 두 번 있고 다른 파일에 없어도 통과한다.
     """
     module = Path(__file__).resolve().parents[2] / "src" / "orchestrator"
     where = {
-        "제출 중 확정 실패": module / "stages" / "runner.py",
-        "타임아웃 스윕": module / "stages" / "external.py",
-        "콜백": module / "api.py",
+        "콜백": (module / "api.py", "close_run("),
+        "타임아웃 스윕": (
+            module / "stages" / "external.py",
+            "close_run(repo, settings, run, completed=False)",
+        ),
+        "제출 중 확정 실패 (러너)": (module / "stages" / "runner.py", "on_closed(run)"),
+        "제출 중 확정 실패 (배선)": (
+            module / "stages" / "external.py",
+            "on_closed=lambda run: close_run(",
+        ),
     }
     missing = [
         name
-        for name, path in where.items()
-        if "settle_job(" not in path.read_text(encoding="utf-8")
+        for name, (path, needle) in where.items()
+        if needle not in path.read_text(encoding="utf-8")
     ]
     assert not missing, f"Job 이 안 닫히는 경로가 있다: {missing} (OR-101)"
 

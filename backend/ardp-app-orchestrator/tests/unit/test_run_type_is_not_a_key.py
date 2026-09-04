@@ -72,16 +72,16 @@ def test_run_type_is_not_a_field_of_the_identity() -> None:
     쓰면 「1-file 로 돌리다 n-file 로 바꾼다」가 곧 산출물 위치 변경이 되고,
     재시도가 같은 자리에 쓰지 못한다.
     """
-    one = identity.run_id(12, 3, "nas://a/x.pdf")
+    one = identity.run_id(12, 3, 7, "/a/x.pdf")
     #: 묶음 방식을 바꿔도 신원은 그대로 — `run_id()` 가 애초에 안 받는다.
-    assert one == identity.run_id(12, 3, "nas://a/x.pdf")
+    assert one == identity.run_id(12, 3, 7, "/a/x.pdf")
     assert "run_type" not in identity.run_id.__code__.co_varnames
 
 
 def test_the_module_is_a_field_of_the_identity() -> None:
     """반대로 `module_id` 는 재료. 같은 대상이라도 다른 모듈이면 다른 run."""
-    main = identity.run_id(12, 3, "nas://a/x.pdf")
-    other = identity.run_id(12, 4, "nas://a/x.pdf")
+    main = identity.run_id(12, 3, 7, "/a/x.pdf")
+    other = identity.run_id(12, 4, 7, "/a/x.pdf")
     assert main != other
 
 
@@ -91,10 +91,34 @@ def test_the_target_is_a_field_of_the_identity() -> None:
     옛 모델은 원장 순번(`ordinal`)을 재료로 썼다 — 순번은 원장이 바뀌면 밀리고,
     밀리면 같은 파일의 산출물 자리가 달라졌다. 주소는 안 밀린다.
     """
-    a = identity.run_id(12, 3, "nas://a/x.pdf")
-    b = identity.run_id(12, 3, "nas://a/y.pdf")
+    a = identity.run_id(12, 3, 7, "/a/x.pdf")
+    b = identity.run_id(12, 3, 7, "/a/y.pdf")
     assert a != b
     assert "input_uri" in identity.run_id.__code__.co_varnames
+
+
+def test_the_connection_is_a_field_of_the_identity() -> None:
+    """`job_connection_id` 도 재료 — 「어디에서 가져오나」가 신원에 들어 있다.
+
+    커넥터 단계의 `input_uri` 는 원천 «경로»다. 커넥션이 재료에 없으면 서로 다른
+    서버의 같은 경로가 같은 `run_id` 가 되고, `ON CONFLICT DO NOTHING` 이 파일
+    하나를 조용히 버린다. 실패도 로그도 없이 사라지는 종류의 사고다.
+    """
+    one = identity.run_id(12, 3, 7, "/upload/report.pdf")
+    other = identity.run_id(12, 3, 8, "/upload/report.pdf")
+    assert one != other
+    assert "job_connection_id" in identity.run_id.__code__.co_varnames
+
+
+def test_no_connection_is_a_stable_value() -> None:
+    """커넥션이 없는 단계(extractor 이후)도 값이 흔들리지 않는다.
+
+    `None` 을 0 으로 접어 식을 하나로 유지한다. 단계마다 다른 식을 쓰면 나중에
+    값만 보고는 어느 식이 쓰였는지 알 수 없다.
+    """
+    assert identity.run_id(12, 4, None, "s3://ardp/job/12/") == identity.run_id(
+        12, 4, 0, "s3://ardp/job/12/"
+    )
 
 
 def test_the_table_carries_both_columns() -> None:

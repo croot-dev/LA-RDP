@@ -33,7 +33,11 @@ _executor = dg.multi_or_in_process_executor
 # ── ① Job 활성화 ────────────────────────────────────────────────────
 
 
-@dg.op(pool="orchestrator", description="시작 안 된 Job 의 1단계 run 을 만든다")
+@dg.op(
+    name="activate_jobs_op",
+    pool="orchestrator",
+    description="시작 안 된 Job 의 1단계 run 을 만든다",
+)
 def activate_jobs(context) -> None:
     made = external.start_jobs()
     context.log.info(f"activate_jobs: run {made}건 생성")
@@ -46,35 +50,55 @@ def activate_jobs(context) -> None:
 # 컴포넌트가 나머지를 굶긴다. `ardp-connector` 가 둘인 것은 `run` 이 다르기 때문.
 
 
-@dg.op(pool="connector", description="REQUESTED 인 connector/main run 을 보낸다")
+@dg.op(
+    name="dispatch_connector_main_op",
+    pool="connector",
+    description="REQUESTED 인 connector/main run 을 보낸다",
+)
 def dispatch_connector_main(context) -> None:
     result = external.run_submit("ardp-connector", "main", run_ref=context.run_id)
     context.log.info(str(result))
     context.add_output_metadata({"claimed": result.claimed, "ok": result.succeeded})
 
 
-@dg.op(pool="extractor", description="REQUESTED 인 extractor/main run 을 보낸다")
+@dg.op(
+    name="dispatch_extractor_main_op",
+    pool="extractor",
+    description="REQUESTED 인 extractor/main run 을 보낸다",
+)
 def dispatch_extractor_main(context) -> None:
     result = external.run_submit("ardp-extractor", "main", run_ref=context.run_id)
     context.log.info(str(result))
     context.add_output_metadata({"claimed": result.claimed, "ok": result.succeeded})
 
 
-@dg.op(pool="domain_agent", description="REQUESTED 인 domain-agent/main run 을 보낸다")
+@dg.op(
+    name="dispatch_domain_agent_main_op",
+    pool="domain_agent",
+    description="REQUESTED 인 domain-agent/main run 을 보낸다",
+)
 def dispatch_domain_agent_main(context) -> None:
     result = external.run_submit("ardp-domain-agent", "main", run_ref=context.run_id)
     context.log.info(str(result))
     context.add_output_metadata({"claimed": result.claimed, "ok": result.succeeded})
 
 
-@dg.op(pool="packager", description="REQUESTED 인 packager/main run 을 보낸다")
+@dg.op(
+    name="dispatch_packager_main_op",
+    pool="packager",
+    description="REQUESTED 인 packager/main run 을 보낸다",
+)
 def dispatch_packager_main(context) -> None:
     result = external.run_submit("ardp-packager", "main", run_ref=context.run_id)
     context.log.info(str(result))
     context.add_output_metadata({"claimed": result.claimed, "ok": result.succeeded})
 
 
-@dg.op(pool="connector", description="REQUESTED 인 connector/deliver run 을 보낸다")
+@dg.op(
+    name="dispatch_connector_deliver_op",
+    pool="connector",
+    description="REQUESTED 인 connector/deliver run 을 보낸다",
+)
 def dispatch_connector_deliver(context) -> None:
     result = external.run_submit("ardp-connector", "deliver", run_ref=context.run_id)
     context.log.info(str(result))
@@ -84,7 +108,9 @@ def dispatch_connector_deliver(context) -> None:
 # ── ③ 만료 회수 ─────────────────────────────────────────────────────
 
 
-@dg.op(pool="orchestrator", description="만료된 run 을 되돌린다 — 콜백 유실 복구")
+@dg.op(
+    name="sweep_runs_op", pool="orchestrator", description="만료된 run 을 되돌린다 — 콜백 유실 복구"
+)
 def sweep_runs(context) -> None:
     swept = external.run_sweep()
     context.log.info(f"sweep_runs: 되돌림 {swept}건")
@@ -92,6 +118,8 @@ def sweep_runs(context) -> None:
 
 
 # ── 잡 — op 1개를 감싸는 껍데기. 본문이 1줄인 것이 정상 ──────────────
+# op 이름에 `_op` 가 붙는 이유: Dagster 는 op 이름과 job 의 그래프 이름이 저장소 안에서
+# 겹치는 것을 거부한다. 같은 이름이면 정의 로드가 통째로 실패해 센서가 하나도 안 보인다.
 # 2줄이 되는 날은 순서가 생긴 것이므로 `stages/table.py` 의 `PIPELINE` 을 먼저 볼 것.
 
 

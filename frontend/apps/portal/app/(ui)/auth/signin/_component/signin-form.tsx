@@ -2,37 +2,34 @@
 
 import { CircleAlert, Eye, EyeOff, LockKeyhole, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { verifyCredential, writeSession } from "@/lib/auth";
+import { useFormSubmit } from "@/hooks/use-form-submit";
+import { IS_DEV } from "@/lib/api/client";
+import { DEMO_CREDENTIAL, verifyCredential, writeSession } from "@/lib/auth";
 
 const FIELD_HEIGHT = "h-[3.375rem]";
 
 export function SignInForm() {
   const router = useRouter();
   const [passwordVisible, setPasswordVisible] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    const form = new FormData(event.currentTarget);
+  const { submitting, error, handleSubmit } = useFormSubmit(async (form) => {
     const userId = String(form.get("userId") ?? "").trim();
     const password = String(form.get("password") ?? "");
 
     if (!verifyCredential(userId, password)) {
-      setError("아이디 또는 비밀번호가 올바르지 않습니다.");
-      return;
+      throw new Error("아이디 또는 비밀번호가 올바르지 않습니다.");
     }
 
     writeSession(userId);
     router.replace("/");
-  }
+  });
 
   return (
     <div className="w-full max-w-[33rem]">
@@ -47,7 +44,8 @@ export function SignInForm() {
         <CardContent className="px-8 pb-7 sm:px-[3.75rem]">
           <form className="space-y-6" onSubmit={handleSubmit}>
             <div className="space-y-2">
-              <Label htmlFor="user-id">아이디</Label>
+              {/* TODO : userId 노출 제거 */}
+              <Label htmlFor="user-id">아이디{IS_DEV && `- ${DEMO_CREDENTIAL.userId}`}</Label>
               <div className="relative">
                 <UserRound
                   aria-hidden="true"
@@ -66,7 +64,8 @@ export function SignInForm() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="password">비밀번호</Label>
+              {/* TODO : password 노출 제거 */}
+              <Label htmlFor="password">비밀번호{IS_DEV && `- ${DEMO_CREDENTIAL.password}`}</Label>
               <div className="relative">
                 <LockKeyhole
                   aria-hidden="true"
@@ -114,8 +113,13 @@ export function SignInForm() {
               </p>
             ) : null}
 
-            <Button type="submit" size="lg" className={`${FIELD_HEIGHT} w-full text-base`}>
-              로그인
+            <Button
+              type="submit"
+              size="lg"
+              disabled={submitting}
+              className={`${FIELD_HEIGHT} w-full text-base`}
+            >
+              {submitting ? "확인 중…" : "로그인"}
             </Button>
           </form>
 

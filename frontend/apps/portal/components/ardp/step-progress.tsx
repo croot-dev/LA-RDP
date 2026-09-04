@@ -1,4 +1,4 @@
-import { Check, Circle } from "lucide-react";
+import { Check } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
@@ -51,7 +51,7 @@ export function StepProgress({ steps }: { steps: ArdpStep[] }) {
               {step.state === "completed" ? (
                 <Check className="size-4" strokeWidth={2.5} />
               ) : (
-                <Circle className="size-2 fill-current stroke-none" />
+                <span className="text-xs font-bold">{index + 1}</span>
               )}
             </span>
             <span className="text-xs font-semibold text-foreground">{step.label}</span>
