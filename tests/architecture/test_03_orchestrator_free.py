@@ -24,7 +24,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests.architecture.test_01_boundary import python_sources, top_level_imports
+from tests.architecture.test_01_boundary import load, python_sources, top_level_imports
+
+#: 내부를 볼 때의 지목 — `load()` 는 컴포넌트를 «배포 이름»으로 받는다.
+ORCHESTRATOR_PKG = "ardp-app-orchestrator"
 
 REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "backend"
@@ -86,9 +89,11 @@ def test_the_transition_logic_is_not_empty() -> None:
     위 검사는 `stages/` 가 통째로 비어도 초록이다. 그래서 「무엇이 엔진 없이
     도는가」를 여기서 같이 못 박는다.
     """
-    from orchestrator.stages.external import open_next, run_submit, run_sweep
-    from orchestrator.stages.runner import run_stage
-    from orchestrator.stages.table import PIPELINE, next_stage
+    external = load(ORCHESTRATOR_PKG, "stages.external")
+    open_next, run_submit, run_sweep = external.open_next, external.run_submit, external.run_sweep
+    run_stage = load(ORCHESTRATOR_PKG, "stages.runner").run_stage
+    table = load(ORCHESTRATOR_PKG, "stages.table")
+    PIPELINE, next_stage = table.PIPELINE, table.next_stage
 
     #: 엔진 없이 부를 수 있어야 하는 셋 — 보내기 · 잇기 · 만료 회수.
     assert callable(run_stage)

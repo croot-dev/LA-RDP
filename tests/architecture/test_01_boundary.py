@@ -92,15 +92,17 @@ MODULES = {
 
 
 def package_name(module_dir: Path) -> str:
-    """배포 이름 → import 이름. **공식이 아니라 그 컴포넌트가 «선언한» 값이다.**
+    """그 컴포넌트가 «선언한» import 이름. **공식이 아니다.**
 
     전에는 `ardp-app-api` → `ardp.app.api` 처럼 이름을 계산했다. `ardp-core` 가
     사라지면서 공유 네임스페이스(`ardp.`)도 같이 사라졌고, 이제 컴포넌트는
-    자기 패키지 이름을 자기가 정한다 — `connector-v2` 는 `connector`,
-    `extractor` 는 `pipeline` 이다.
+    자기 패키지 이름을 자기가 정한다.
 
     **계산하면 곧 거짓이 된다.** 그래서 pyproject 의 `packages` 를 읽는다 —
     빌드가 쓰는 값과 검사가 보는 값이 같아야 어긋날 수가 없다.
+
+    ⚠️ **이 값은 컴포넌트를 «식별»하지 않는다.** 규칙 9 로 전원이 `src` 다.
+    컴포넌트를 가리키는 키는 배포 이름(`MODULES` 의 키)이다.
     """
     data = tomllib.loads((module_dir / "pyproject.toml").read_text(encoding="utf-8"))
     packages = (
@@ -123,12 +125,47 @@ def package_name(module_dir: Path) -> str:
 def package_dir(module_dir: Path) -> Path:
     """그 컴포넌트의 패키지가 «실제로 놓인 자리».
 
-    `packages = ["src/orchestrator"]` 면 `…/src/orchestrator`,
     `packages = ["src"]` 면 `…/src` — 자리를 계산하지 않고 선언을 그대로 쓴다.
     """
     data = tomllib.loads((module_dir / "pyproject.toml").read_text(encoding="utf-8"))
     packages = data["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]
     return module_dir / packages[0]
+
+
+def load(component: str, module: str = ""):
+    """그 컴포넌트의 모듈을 **경로로** 불러온다 — 이름으로는 못 부른다.
+
+    규칙 9 로 소스 루트가 전원 `src` 라, 루트 `.venv` 에서 `import src` 는
+    컴포넌트 하나로만 해석된다. 형제의 내부를 보려면 이름을 부를 수 없다.
+
+        load("ardp-app-orchestrator", "stages.table")
+
+    컴포넌트는 «배포 이름»으로 지목하고, 그 안의 자리를 점으로 적는다.
+
+    ⚠️ **제품 코드는 쓰지 않는다.** 컴포넌트 «안»은 상대경로, 경계를 넘는 것은
+    HTTP 다 (규칙 2). 검사가 여러 컴포넌트를 가로질러 보기 위한 장치다.
+    """
+    import sys
+    from importlib.util import module_from_spec, spec_from_file_location
+
+    root = package_dir(MODULES[component])
+    #: 패키지 자체를 먼저 세운다 — 상대 import(`from .state import …`)가
+    #: 풀리려면 부모 패키지가 `sys.modules` 에 있어야 한다.
+    alias = component.replace("-", "_")
+    if alias not in sys.modules:
+        spec = spec_from_file_location(
+            alias, root / "__init__.py", submodule_search_locations=[str(root)]
+        )
+        assert spec and spec.loader, f"{component} 의 패키지를 열 수 없다: {root}"
+        package = module_from_spec(spec)
+        sys.modules[alias] = package
+        spec.loader.exec_module(package)
+    if not module:
+        return sys.modules[alias]
+
+    from importlib import import_module
+
+    return import_module(f"{alias}.{module}")
 
 
 def test_the_module_inventory_is_not_empty() -> None:
@@ -144,7 +181,22 @@ def test_every_module_declares_its_package_name() -> None:
     """`package_name()` 이 모든 컴포넌트에서 답을 낸다 — 하나라도 못 내면 다른 검사가 눈이 먼다."""
     named = {name: package_name(path) for name, path in MODULES.items()}
     assert all(named.values()), f"import 이름을 못 읽은 컴포넌트가 있다: {named}"
-    duplicated = [p for p in named.values() if list(named.values()).count(p) > 1]
-    assert not duplicated, (
-        f"두 컴포넌트가 같은 최상위 패키지 이름을 쓴다 — 루트 venv 에서 서로를 덮어쓴다:\n  {named}"
+
+
+def test_the_source_root_is_src() -> None:
+    """규칙 9 — `src/` 밑에 코드가 «바로» 온다. 겹을 하나 더 두지 않는다.
+
+    전원이 같은 이름(`src`)을 쓰므로 루트 `.venv` 에서는 서로를 가린다. 그것이
+    안전한 이유는 **아무도 그 이름으로 import 하지 않기** 때문이다 — 컴포넌트
+    «안»은 상대경로, 경계를 넘는 것은 HTTP 다. `test_06` 이 그것을 지고,
+    이 검사는 그 전제인 「전원이 `src`」를 지킨다.
+    """
+    offenders = {
+        name: package_name(path) for name, path in MODULES.items() if package_name(path) != "src"
+    }
+    assert not offenders, (
+        "`src` 밑에 패키지 폴더가 한 겹 더 있다 (CLAUDE.md 규칙 9):\n"
+        + "\n".join(f"  {n}: packages = [.../{p}]" for n, p in sorted(offenders.items()))
+        + "\n\n옮길 때 넷이 같이 간다 — pyproject 의 packages · 그 컴포넌트의 import 를"
+        ' 상대경로로 · Makefile 의 PKG_<컴포넌트> · files("<이름>")'
     )

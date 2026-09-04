@@ -33,13 +33,27 @@ FAKE = REPO / "tools" / "fake_processor.py"
 
 psycopg = pytest.importorskip("psycopg", reason="psycopg 가 없다 — make install")
 
-from orchestrator import identity, uri  # noqa: E402
-from orchestrator.adapters.transitions import Transitions, connect  # noqa: E402
-from orchestrator.api import create_app  # noqa: E402
-from orchestrator.settings import OrchestratorSettings  # noqa: E402
-from orchestrator.stages import external  # noqa: E402
-from orchestrator.stages.table import PIPELINE, first_stage  # noqa: E402
-from orchestrator.state import JobStatus, RunStatus  # noqa: E402
+#: 오케스트레이터의 내부를 «경로로» 연다 — 소스 루트가 전원 `src` 라 이름으로는
+#: 못 부른다. 지목은 «배포 이름»으로 한다.
+from tests.architecture.test_01_boundary import load  # noqa: E402
+
+_ORCH = "ardp-app-orchestrator"
+
+identity = load(_ORCH, "identity")
+uri = load(_ORCH, "uri")
+external = load(_ORCH, "stages.external")
+
+_transitions = load(_ORCH, "adapters.transitions")
+Transitions, connect = _transitions.Transitions, _transitions.connect
+
+_table = load(_ORCH, "stages.table")
+PIPELINE, first_stage = _table.PIPELINE, _table.first_stage
+
+_state = load(_ORCH, "state")
+JobStatus, RunStatus = _state.JobStatus, _state.RunStatus
+
+create_app = load(_ORCH, "api").create_app
+OrchestratorSettings = load(_ORCH, "settings").OrchestratorSettings
 
 SECRET = "contract-secret"
 
