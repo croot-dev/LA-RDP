@@ -38,12 +38,16 @@ from pathlib import Path
 
 import pytest
 
-from tests.architecture.test_01_boundary import python_sources
+from tests.architecture.test_01_boundary import load, package_dir, python_sources
+
+#: 내부를 볼 때의 지목 — `load()` 는 컴포넌트를 «배포 이름»으로 받는다.
+ORCHESTRATOR_PKG = "ardp-app-orchestrator"
 
 REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "backend"
 ORCHESTRATOR = BACKEND / "ardp-app-orchestrator"
-MODULE = ORCHESTRATOR / "src" / "orchestrator"
+#: 자리를 «계산하지» 않고 그 컴포넌트의 선언을 읽는다.
+MODULE = package_dir(ORCHESTRATOR)
 
 #: 오케스트레이터 이미지에 들어오면 «안 되는» 것. 셋 다 ADR 0012 로 사라졌지만
 #: 이름은 남긴다 — 되살아나면 여기서 걸린다.
@@ -219,7 +223,8 @@ def test_the_component_protocol_carries_pointers_not_payloads() -> None:
     """
     from dataclasses import fields
 
-    from orchestrator.adapters.protocol import CallbackResult, ExecuteRequest
+    protocol = load(ORCHESTRATOR_PKG, "adapters.protocol")
+    CallbackResult, ExecuteRequest = protocol.CallbackResult, protocol.ExecuteRequest
 
     #: 산출물 위치를 우리가 정해 넘긴다 — 재실행이 같은 자리에 쓰이게 하는 장치다.
     #: **타임아웃 스윕이 되돌려 다시 보내도 안전한 근거가 이것이다** (ADR 0015 §4).
@@ -262,7 +267,8 @@ def test_transitions_are_carried_by_rows_not_by_return_values() -> None:
     """
     from dataclasses import fields
 
-    from orchestrator.stages.table import PIPELINE, Stage
+    table = load(ORCHESTRATOR_PKG, "stages.table")
+    PIPELINE, Stage = table.PIPELINE, table.Stage
 
     assert PIPELINE, "파이프라인 표가 비었다"
     names = {f.name for f in fields(Stage)}
@@ -297,7 +303,7 @@ def test_the_management_ids_are_four() -> None:
     """
     from dataclasses import fields
 
-    from orchestrator.state import Run
+    Run = load(ORCHESTRATOR_PKG, "state").Run
 
     run_fields = {f.name for f in fields(Run)}
     #: run 행이 «가리키는» 것은 module_id 하나 — component 는 조인 결과다.
@@ -315,7 +321,7 @@ def test_the_run_id_is_computed_not_drawn() -> None:
     두 번 써도 안전하다」가 깨진다 — 스윕이 되돌려 다시 보낼 때마다 스토리지에
     고아 산출물이 하나씩 쌓인다.
     """
-    from orchestrator import identity
+    identity = load(ORCHESTRATOR_PKG, "identity")
 
     #: 재료 셋 — job_id · module_id · input_uri. 전부 run 을 만들기 «전»에 정해져 있다.
     first = identity.run_id(1, 2, "nas://a/x.pdf")
@@ -339,7 +345,8 @@ def test_the_component_id_is_a_component_name() -> None:
     **kebab-case 로 통일** (`OR-202`) — 표기가 갈리면 같은 컴포넌트의 산출물이
     두 자리에 쌓인다.
     """
-    from orchestrator.stages.table import COMPONENT_NAMES, PIPELINE
+    table = load(ORCHESTRATOR_PKG, "stages.table")
+    COMPONENT_NAMES, PIPELINE = table.COMPONENT_NAMES, table.PIPELINE
 
     assert PIPELINE, "파이프라인 표가 비었다 — 빈 집합 위에서 통과하는 검사다"
     assert COMPONENT_NAMES, "component_nm 목록이 비었다"
@@ -358,7 +365,8 @@ def test_the_pipeline_stage_is_a_pair() -> None:
     `component_id` 하나로 단계를 찾으면 그 둘이 섞이고, 섞이면 수집 대기열이
     전송 대기열을 집어간다.
     """
-    from orchestrator.stages.table import PIPELINE, next_stage, stage_of
+    table = load(ORCHESTRATOR_PKG, "stages.table")
+    PIPELINE, next_stage, stage_of = table.PIPELINE, table.next_stage, table.stage_of
 
     keys = [(s.component_nm, s.module_nm) for s in PIPELINE]
     assert len(keys) == len(set(keys)), f"짝이 겹친다 — 신원이 안 갈린다: {keys}"
@@ -401,9 +409,14 @@ def test_module_layout_matches_the_three_responsibilities() -> None:
     #: 데이터만 담는 폴더가 있다 — DDL 은 패키지 «안»에 있어야 컨테이너 이미지에
     #: 같이 실리고(ADR 0011), 리포 구조를 거슬러 올라가는 경로 계산을 안 해도 된다
     #: (규칙 5 · `test_08`).
+    #: **`__pycache__` 만 든 폴더도 비어 있는 것으로 친다.** 캐시가 하나
+    #: 생겼다고 「파일이 있다」가 되면, 테스트를 돌린 뒤에만 초록이 된다.
+    def has_source(d: Path) -> bool:
+        return any(p.is_file() for p in d.rglob("*") if "__pycache__" not in p.parts)
+
     empty = [
         str(d.relative_to(MODULE))
         for d in MODULE.rglob("*")
-        if d.is_dir() and d.name != "__pycache__" and not any(p.is_file() for p in d.iterdir())
+        if d.is_dir() and "__pycache__" not in d.parts and not has_source(d)
     ]
     assert not empty, f"빈 패키지가 남아 있다 — 지운 자리는 지운 채로 둔다: {empty}"

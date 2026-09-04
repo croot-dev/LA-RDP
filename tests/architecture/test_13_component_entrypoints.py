@@ -97,8 +97,9 @@ def test_declared_commands_actually_exist() -> None:
         pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
         for command, target in pyproject.get("project", {}).get("scripts", {}).items():
             module, _, attribute = target.partition(":")
-            path = root / "src" / Path(*module.split("."))
-            source = path.with_suffix(".py")
+            #: 모듈 경로는 **컴포넌트 루트 기준**이다 — `src.__main__` 처럼 소스
+            #: 루트가 이미 앞에 붙어 있다.
+            source = (root / Path(*module.split("."))).with_suffix(".py")
             if not source.is_file():
                 offenders.append(f"{name}: {command} → {module} 모듈이 없다")
             elif f"def {attribute}(" not in source.read_text(encoding="utf-8"):
