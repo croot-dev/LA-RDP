@@ -63,15 +63,15 @@ COMMENT ON FUNCTION governance.actor() IS
 
 -- **INSERT 와 UPDATE 를 다르게 다룬다.**
 --
---   INSERT   부르는 쪽이 값을 줬으면 그것을 쓴다. 안 줬으면 `created_at`.
---            «만들어진 줄의 마지막 변화는 만들어진 것»이고, 옛 자료를 실어 올 때
---            (`IMPORT` · 시드) 그 시각은 오늘이 아니라 **그때**여야 한다
+--   INSERT   부르는 쪽이 값을 줬으면 그것을 쓴다. 안 줬으면 `now()`.
+--            옛 자료를 실어 올 때(전문가 패치 · 시드) 그 시각은 오늘이 아니라
+--            **그때**여야 하므로, 부르는 쪽 말을 여기서만 듣는다
 --   UPDATE   덮어쓴다. 여기서는 부르는 쪽 말을 안 듣는다 —
 --            「내가 안 고쳤다고 해 줘」가 가능하면 이력이 이력이 아니다
 CREATE OR REPLACE FUNCTION governance.touch_updated_at() RETURNS trigger AS $fn$
 BEGIN
     IF TG_OP = 'INSERT' THEN
-        NEW.updated_at := coalesce(NEW.updated_at, NEW.created_at, now());
+        NEW.updated_at := coalesce(NEW.updated_at, now());
         NEW.updated_by := coalesce(NEW.updated_by, governance.actor());
     ELSE
         NEW.updated_at := now();
@@ -91,8 +91,7 @@ COMMENT ON FUNCTION governance.touch_updated_at() IS
 -- 안 보인다. 그 답이 승인 판단의 첫 재료다.
 CREATE TABLE IF NOT EXISTS governance.origin (
     origin       text        PRIMARY KEY,
-    description  text        NOT NULL,
-    created_at   timestamptz NOT NULL DEFAULT now()
+    description  text        NOT NULL
 );
 
 INSERT INTO governance.origin (origin, description) VALUES
@@ -116,8 +115,6 @@ BEGIN
             ALTER TABLE governance.%1$I
                 ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT 'HUMAN'
                     REFERENCES governance.origin(origin),
-                ADD COLUMN IF NOT EXISTS discovery_reason text,
-                ADD COLUMN IF NOT EXISTS confidence numeric(4,3),
                 ADD COLUMN IF NOT EXISTS review_comment text,
                 ADD COLUMN IF NOT EXISTS reviewed_by text,
                 ADD COLUMN IF NOT EXISTS reviewed_at timestamptz
@@ -142,23 +139,31 @@ BEGIN
 
         -- 「검토 대기 목록」 — 화면이 가장 자주 여는 질의.
         EXECUTE format(
-            'CREATE INDEX IF NOT EXISTS %1$s_candidate_idx'
-            '     ON governance.%1$I (status, created_at DESC) WHERE status = ''CANDIDATE''', t);
+            -- 「검토 대기 목록」. **정렬 축이 `updated_at` 이다** — `created_at` 을
+            -- 없앴으므로(감사 컬럼을 둘로 줄였다) 「등록 순」이 아니라
+            -- 「마지막으로 손댄 순」이다. 코멘트가 달린 후보가 위로 올라온다.
+            --
+            -- **`IF NOT EXISTS` 를 안 쓴다.** 그것은 「같은 «이름»이 있으면 넘어간다」이지
+            -- 「같은 «정의»면 넘어간다」가 아니다 — 옛 판(`created_at`)으로 만들어진
+            -- 인덱스가 이미 있는 DB 에서는 조용히 옛 정의가 살아남는다.
+            'DROP INDEX IF EXISTS governance.%1$s_candidate_idx', t);
+        EXECUTE format(
+            'CREATE INDEX %1$s_candidate_idx'
+            '     ON governance.%1$I (status, updated_at DESC) WHERE status = ''CANDIDATE''', t);
     END LOOP;
 END $do$;
 
 -- ── AGENT 가 만든 것에는 근거가 있어야 한다 ─────────────────────────
 -- 사람이 넣은 줄에는 근거가 없어도 된다(사람의 판단이 근거다).
 -- 에이전트가 넣었는데 왜 그랬는지가 없으면 승인하는 사람이 판단할 재료가 없다.
-ALTER TABLE governance.term DROP CONSTRAINT IF EXISTS term_agent_says_why;
-ALTER TABLE governance.term ADD CONSTRAINT term_agent_says_why
-    CHECK (origin <> 'AGENT' OR discovery_reason IS NOT NULL);
-ALTER TABLE governance.term_expression DROP CONSTRAINT IF EXISTS term_expression_agent_says_why;
-ALTER TABLE governance.term_expression ADD CONSTRAINT term_expression_agent_says_why
-    CHECK (origin <> 'AGENT' OR discovery_reason IS NOT NULL);
-ALTER TABLE governance.rule DROP CONSTRAINT IF EXISTS rule_agent_says_why;
-ALTER TABLE governance.rule ADD CONSTRAINT rule_agent_says_why
-    CHECK (origin <> 'AGENT' OR discovery_reason IS NOT NULL);
+--
+-- **이 규칙은 `008` 로 «올라갔다».** 원래는 `discovery_reason` 문자열이
+-- 채워졌는지만 봤는데(「봤다」고 적어 놓고 근거는 없어도 통과했다), 이제는
+-- `evidence` 가 실제로 하나 이상 있는지를 본다. 이유는 대상이 아니라
+-- 근거에 붙기 때문이다 — 근거가 다섯이면 이유도 다섯이다.
+--
+-- 그래서 이 자리에 `discovery_reason` · `confidence` 컬럼도, 그것을 지키던
+-- CHECK 도 없다. 둘 다 `evidence.ref_reason` · `ref_confidence` 다.
 
 -- ══════════════════════════════════════════════════════════════════════
 -- 4. evidence — 「어디서 봤나」가 승인 «뒤»에도 남는다
@@ -166,29 +171,45 @@ ALTER TABLE governance.rule ADD CONSTRAINT rule_agent_says_why
 -- 옛 `candidate_evidence` 는 제안에 붙어 있었고, 승인하면 제안과 함께 남아
 -- **승인된 표현과는 끊어졌다.** 이제 대상 그 자체에 붙는다.
 --
--- ── 셋 중 «하나»를 가리킨다 (exclusive arc) ────────────────────────
--- `(subject_kind, subject_id)` 로 두면 짧지만 **DB 가 아무것도 못 막는다** —
--- 없는 id 를 가리켜도, 종류와 id 가 안 맞아도 들어간다.
--- 컬럼 셋에 각각 진짜 FK 를 걸고 「정확히 하나만 채운다」를 CHECK 로 못 박으면,
--- 잘못된 근거는 **저장 자체가 안 된다.**
+-- ── 「무엇의 근거인가」와 「어떤 종류의 근거인가」는 다른 축이다 ────
+-- **대상**(`term`·`expression`·`rule`)은 진짜 FK 다. AGENT 가 새로 제안하는
+-- 것이 그 셋뿐이고 넷째가 생길 일이 없다 — 안 느는 축이므로 컬럼이 맞다.
+-- `(kind, id)` 로 두면 없는 번호를 가리켜도 DB 가 못 막는다.
+--
+-- **이유의 종류**는 `ref_type` 이다 (`008`) — 문서에서 봤나, 블록에서 봤나,
+-- 절에서 봤나. 이쪽은 계속 는다: `section`·`chunk`·`table`·`figure`…
+-- 그래서 컬럼이 아니라 코드표의 값이고, 늘어도 표는 안 바뀐다.
+--
+--     대상    안 느는 축  →  컬럼 셋 + FK + exclusive arc
+--     이유    느는 축     →  ref_type · ref_id  (읽는 법 ↔ 읽히는 값)
+--
+-- 옛 판은 이유를 `source_ref`·`block_ref`·`page_no` 세 «컬럼»으로 적었다.
+-- 종류가 하나 늘 때마다 `ALTER TABLE` 이었고, 그 칸들은 대부분 NULL 이었다.
 CREATE TABLE IF NOT EXISTS governance.evidence (
     evidence_id    bigserial   PRIMARY KEY,
 
+    -- **어느 제안의 근거인가.** 셋 중 정확히 하나 (아래 CHECK).
+    -- 제안이 지워지면 그 근거도 같이 사라진다 — 가리킬 대상이 없는 이유는
+    -- 읽을 수 없다.
     term_id        bigint      REFERENCES governance.term(term_id) ON DELETE CASCADE,
     expression_id  bigint      REFERENCES governance.term_expression(expression_id) ON DELETE CASCADE,
     rule_id        bigint      REFERENCES governance.rule(rule_id) ON DELETE CASCADE,
 
-    -- 어느 파일 · 어느 블록 · 몇 쪽. **FK 가 없다** — 파일과 블록은 extractor 의
-    -- 개념이고 우리 DB 에 그 표가 없다.
-    source_ref     text        NOT NULL,
-    block_ref      text,
-    page_no        integer,
+    -- 이 근거를 낸 실행. **FK 가 없다** — `ardp.run` 은 오케스트레이터의 표이고
+    -- 컴포넌트는 서로의 표를 참조하지 않는다 (CLAUDE.md 규칙 2).
+    run_id         uuid,
 
-    -- 그 자리의 원문 한 조각. 사람이 「맞다」를 말하는 근거 —
-    -- 없으면 승인은 confidence 숫자 하나를 믿는 일이 된다.
-    context        text        NOT NULL,
+    -- **이유의 종류**와 그 종류의 신원. 읽는 법을 `ref_type` 이 정한다 —
+    -- `rule_type` 이 `pattern` 을, `run_type` 이 `input_uri` 를 정하는 것과 같다.
+    ref_type       text,
+    ref_id         text,
 
-    created_at     timestamptz NOT NULL DEFAULT now(),
+    -- 왜 이것이 근거인가 · 얼마나 확신하나. 마스터의 `discovery_reason`·
+    -- `confidence` 가 여기로 내려왔다 (`008`) — 근거가 다섯이면 이유도 다섯인데
+    -- 마스터의 한 칸은 그것을 못 받는다.
+    ref_reason     text,
+    ref_confidence numeric(4,3),
+
     updated_at     timestamptz NOT NULL DEFAULT now(),
     updated_by     text        NOT NULL DEFAULT 'system',
 
@@ -196,12 +217,9 @@ CREATE TABLE IF NOT EXISTS governance.evidence (
         CHECK (num_nonnulls(term_id, expression_id, rule_id) = 1)
 );
 
-CREATE INDEX IF NOT EXISTS evidence_term_idx ON governance.evidence (term_id)
-    WHERE term_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS evidence_expression_idx ON governance.evidence (expression_id)
-    WHERE expression_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS evidence_rule_idx ON governance.evidence (rule_id)
-    WHERE rule_id IS NOT NULL;
+--: 대상 인덱스 셋은 `008` 이 만든다. 옛 DB 에서는 이 시점에 그 컬럼이 아직
+--: 없을 수 있고(중간 판은 대상을 세로로 내렸었다), `CREATE INDEX` 는 없는
+--: 컬럼에 대해 조용히 넘어가지 않는다.
 
 -- ══════════════════════════════════════════════════════════════════════
 -- 5. 옛 제안 표를 내린다 — 뷰가 그 이름을 이어받는다
@@ -226,55 +244,23 @@ END $do$;
 -- ── candidate — 이제 «뷰»다 ─────────────────────────────────────────
 -- 「Candidate 검토」 화면의 계약을 그대로 유지한다. 화면은 구조가 바뀐 것을 모른다.
 --
--- 화면 어휘(PENDING/APPROVED/IGNORED)와 저장 어휘(CANDIDATE/ACTIVE/REJECTED)를
--- 여기서 잇는다 — **번역을 한 곳에만 둔다.** 화면마다 CASE 를 쓰면 언젠가 갈린다.
+-- ── 어휘는 «하나»다 — 옛 `review_status` 를 걷어냈다 ──────────────
+-- 처음에는 화면 어휘(PENDING/APPROVED/IGNORED)를 저장 어휘로 번역하는 컬럼을
+-- 하나 더 뒀다. 「번역을 한 곳에만 둔다」가 그 논거였는데, **번역 자체를
+-- 없애는 셋째 답**이 있었다.
+--
+-- 그 컬럼은 값을 두 벌로 만들었을 뿐 아니라 **정보를 줄였다** — 4:3 이라
+-- `ACTIVE` 와 `INACTIVE` 가 `APPROVED` 한 칸으로 뭉개져서, 「승인했지만 지금은
+-- 꺼 뒀다」와 「승인했고 쓰고 있다」가 구별되지 않았다. `003` 스스로
+-- 「기준을 끄는 것과 지우는 것은 다르다」며 그 값을 둬 놓고서.
+--
+-- **화면의 「검토 대기 / 승인 / 무시」는 표시 문자열이지 값이 아니다** —
+-- i18n 과 같은 층이다. 화면은 `status` 네 값으로 분기한다.
 -- 뷰는 **지우고 다시 만든다.** `CREATE OR REPLACE VIEW` 는 컬럼이 «중간에» 늘면
 -- 「이름을 바꾸려 한다」며 거절한다 — 표가 컬럼을 늘리면 재실행이 깨진다.
-DROP VIEW IF EXISTS governance.candidate CASCADE;
-CREATE VIEW governance.candidate AS
-    SELECT 'TERM'::text                      AS candidate_type,
-           t.term_id                         AS subject_id,
-           t.domain_cd,
-           t.term_nm                         AS discovered_text,
-           t.description                     AS proposal_detail,
-           NULL::bigint                      AS target_term_id,
-           t.origin, t.discovery_reason, t.confidence,
-           t.status,
-           CASE t.status WHEN 'CANDIDATE' THEN 'PENDING'
-                         WHEN 'REJECTED'  THEN 'IGNORED'
-                         ELSE 'APPROVED' END AS review_status,
-           t.review_comment, t.reviewed_by, t.reviewed_at, t.created_at, t.updated_at
-      FROM governance.term t
-     WHERE t.status = 'CANDIDATE' OR t.reviewed_at IS NOT NULL
-
-    UNION ALL
-
-    SELECT 'EXPRESSION', e.expression_id, t.domain_cd, e.expression,
-           e.expression_type, e.term_id,
-           e.origin, e.discovery_reason, e.confidence,
-           e.status,
-           CASE e.status WHEN 'CANDIDATE' THEN 'PENDING'
-                         WHEN 'REJECTED'  THEN 'IGNORED'
-                         ELSE 'APPROVED' END,
-           e.review_comment, e.reviewed_by, e.reviewed_at, e.created_at, e.updated_at
-      FROM governance.term_expression e
-      JOIN governance.term t ON t.term_id = e.term_id
-     WHERE e.status = 'CANDIDATE' OR e.reviewed_at IS NOT NULL
-
-    UNION ALL
-
-    SELECT 'RULE', r.rule_id, r.domain_cd, r.rule_nm, r.pattern, r.term_id,
-           r.origin, r.discovery_reason, r.confidence,
-           r.status,
-           CASE r.status WHEN 'CANDIDATE' THEN 'PENDING'
-                         WHEN 'REJECTED'  THEN 'IGNORED'
-                         ELSE 'APPROVED' END,
-           r.review_comment, r.reviewed_by, r.reviewed_at, r.created_at, r.updated_at
-      FROM governance.rule r
-     WHERE r.status = 'CANDIDATE' OR r.reviewed_at IS NOT NULL;
-
-COMMENT ON VIEW governance.candidate IS
-    '「Candidate 검토」 화면이 보는 것. 표가 아니라 «세 마스터의 한 상태»다 — 승인은 행을 옮기는 것이 아니라 status 가 바뀌는 것이라, 승인 뒤에도 id·근거·이력이 그대로 이어진다. 화면 어휘(PENDING/APPROVED/IGNORED) 번역이 여기 한 곳에 있다';
+--: **뷰 정의는 `008` 에 있다.** 이 뷰는 `evidence.ref_confidence` 를 세는데,
+--: 그 컬럼을 만드는 것이 `008` 이다 — **뷰는 자기가 읽는 것보다 뒤에 만든다.**
+--: 여기 두면 새 DB 의 첫 `migrate` 가 없는 컬럼을 참조하다 죽는다.
 
 -- ── 판정이 보는 것 ──────────────────────────────────────────────────
 -- **후보가 기준처럼 쓰이는 것**이 이 구조의 유일한 위험이다. 판정 질의에
@@ -427,7 +413,7 @@ BEGIN
         EXECUTE format(
             'ALTER TABLE governance.%I ADD COLUMN IF NOT EXISTS updated_at timestamptz', t);
         EXECUTE format(
-            'UPDATE governance.%I SET updated_at = created_at WHERE updated_at IS NULL', t);
+            'UPDATE governance.%I SET updated_at = now() WHERE updated_at IS NULL', t);
         EXECUTE format(
             'ALTER TABLE governance.%I ALTER COLUMN updated_at SET NOT NULL', t);
 
@@ -472,10 +458,6 @@ COMMENT ON TABLE governance.evidence IS
 COMMENT ON COLUMN governance.term.status IS
     'CANDIDATE | ACTIVE | INACTIVE | REJECTED. 승인은 행을 옮기는 것이 아니라 이 값이 바뀌는 것이다 — id 가 안 변하므로 근거와 이력이 그대로 이어진다. 판정은 이 컬럼을 직접 보지 않고 governance.active_* 뷰를 본다';
 COMMENT ON COLUMN governance.term.origin IS
-    '누가 만들었나 — AGENT 면 discovery_reason 이 필수다 (CHECK)';
-COMMENT ON COLUMN governance.term.discovery_reason IS
-    '에이전트가 «왜» 제안했나. 사람이 읽고 승인/무시를 판단하는 한 줄';
-COMMENT ON COLUMN governance.term.confidence IS
-    '에이전트의 확신. 우선순위를 매기는 값이지 판정에 쓰는 값이 아니다 — 이것으로 자동 승인하면 「사람이 승인한다」가 무너진다';
+    '누가 만들었나 — AGENT 면 evidence 가 하나 이상 있어야 한다 (008 의 지연 트리거)';
 COMMENT ON COLUMN governance.term.reviewed_by IS
     '누가 검토했나. reviewed_at 과 «같이» 있거나 «같이» 없다 (CHECK) — 한쪽만 있는 이력은 이력이 아니다';

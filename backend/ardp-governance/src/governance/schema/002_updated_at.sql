@@ -22,9 +22,13 @@
 --                  DB 는 모른다. `term` · `rule` 에만 있다 (화면이 그 둘만 보여준다)
 --
 -- ── 「안 고쳐진 줄」의 값 ───────────────────────────────────────────
--- 기존 행은 `updated_at = created_at` 으로 채운다. `now()` 로 채우면
--- **한 번도 안 고친 줄이 「방금 고쳐졌다」고 말한다** — 마이그레이션이 데이터를
--- 거짓말하게 만드는 자리다.
+-- 기존 행은 `now()` 로 채운다. **이것은 「방금 고쳐졌다」는 거짓말이다** —
+-- 원래는 `created_at` 을 베꼈지만 그 컬럼을 없앴다(감사 컬럼 셋은 표마다
+-- 너무 무겁고, 생성 시각은 `change_log` 의 INSERT 이력이 갖는다).
+--
+-- **그래서 이 백필은 «빈 표에서만» 옳다.** 갓 만든 DB 에는 채울 행이 없어서
+-- 거짓말을 할 대상도 없다. 이미 행이 있는 DB 에 이것을 돌린다면, 그 시각의
+-- 정본은 `change_log` 이지 이 컬럼이 아니다.
 -- ══════════════════════════════════════════════════════════════════════
 
 -- ── 시각을 찍는 함수 ────────────────────────────────────────────────
@@ -65,10 +69,10 @@ BEGIN
         EXECUTE format(
             'ALTER TABLE governance.%I ADD COLUMN IF NOT EXISTS updated_at timestamptz', t);
 
-        -- ② 기존 행: 「안 고쳐졌다」를 그대로 적는다. 트리거를 아직 안 달았으므로
-        --    이 UPDATE 는 시각을 덮어쓰지 않는다 — 순서가 곧 안전이다.
+        -- ② 기존 행. 빈 표면 0건이고, 행이 있으면 그 시각은 「방금」이 된다 —
+        --    베낄 `created_at` 이 더는 없다 (머리말 참고).
         EXECUTE format(
-            'UPDATE governance.%I SET updated_at = created_at WHERE updated_at IS NULL', t);
+            'UPDATE governance.%I SET updated_at = now() WHERE updated_at IS NULL', t);
 
         -- ③ 이제 비어 있을 수 없다.
         EXECUTE format(
