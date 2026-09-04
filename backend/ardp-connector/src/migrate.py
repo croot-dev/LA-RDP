@@ -9,21 +9,26 @@ down(되돌리기)은 만들지 않는다. 운영에서 되돌리는 마이그�
 
 from __future__ import annotations
 
+from importlib.resources import files
 from pathlib import Path
 
 import asyncpg
 
-#: DDL 은 패키지 바깥의 `schema/` 에 있다. 이미지에는 `Dockerfile` 이 따로 싣는다.
+#: DDL 이 놓이는 자리는 둘이다. 휠에서는 `force-include` 가 패키지 안으로 싣고
+#: (`src/schema`), 소스 트리에서는 컴포넌트 루트의 `schema/` 가 정본이다.
+#: 그래서 둘 다 본다.
 #:
-#: 그래서 `importlib.resources` 를 못 쓴다 — 그것은 패키지 안의 자원만 찾는다.
-#: 대신 이 파일에서 한 단계만 올라간다. 그 한 단계가 성립하는 근거는 소스 트리와
-#: 이미지의 배치가 같다는 것이다. 소스는 `<프로젝트>/src/migrate.py` 옆에
-#: `<프로젝트>/schema/` 가 있고, 이미지는 `/app/src/migrate.py` 옆에 `/app/schema/` 다.
+#: 기준을 `importlib.resources` 로 잡는 이유는 리포 구조를 가정한 `parents[N]`
+#: 계산이 네이티브 아티팩트에서 깨지기 때문이다 (루트 `test_08`). `__package__`
+#: 를 쓰는 것은 이름을 박지 않기 위해서다.
 #:
-#: **배치가 깨지면 시끄럽게 죽는다.** 아래 `pending` 이 폴더부터 확인한다 — 확인이
-#: 없으면 `glob` 은 없는 폴더에서 빈 목록을 내고, 그것은 적용할 파일이 없는 상태와
+#: **자리가 둘 다 아니면 시끄럽게 죽는다.** 아래 `pending` 이 폴더부터 확인한다.
+#: 확인이 없으면 없는 폴더에서 빈 목록이 나오고, 그것은 적용할 파일이 없는 상태와
 #: 구분되지 않는다. 스키마 없이 서비스가 뜨는 것이 그 조용함의 값이다.
-SCHEMA_DIR = Path(__file__).resolve().parents[1] / "schema"
+_PKG = files(__package__)
+SCHEMA_DIR = Path(str(_PKG)) / "schema"
+if not SCHEMA_DIR.is_dir():
+    SCHEMA_DIR = Path(str(_PKG)).parent / "schema"
 
 #: 이 서비스의 마이그레이션 락 하나다. 숫자는 아무 값이나 되지만 고정되어야 한다.
 #: 바뀌면 옛 프로세스와 새 프로세스가 다른 자물쇠를 잡고 서로를 못 본다.
