@@ -1,4 +1,4 @@
-"""`ardp.run` 상태 기계 — 선점과 전이가 실제로 일어나는 곳
+"""`ardp.orc_run` 상태 기계 — 선점과 전이가 실제로 일어나는 곳
 
 오케스트레이터 소유 테이블 5개 — 카탈로그 셋(`component` · `component_module` ·
 `run_type`) · `job` · **`run`(상태를 갖는 유일한 축이자 «이력»)**.
@@ -27,7 +27,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Json
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from orchestrator.state import (
+from ..state import (
     RUN_ACTIVE,
     RUN_OPEN,
     Job,
@@ -49,7 +49,7 @@ class ConnectionSettings(BaseSettings):
     pg_dsn: str
 
 
-#: 단계가 «읽는» 컬럼. `ardp.run` 의 행 전부다 — 이 테이블이 곧 이력이라 버릴 것이 없다.
+#: 단계가 «읽는» 컬럼. `ardp.orc_run` 의 행 전부다 — 이 테이블이 곧 이력이라 버릴 것이 없다.
 #:
 #: 핵심 축 넷이 전부 여기 있음 — `job_id` · `module_id`(→component) · `run_id` · `run_type`.
 #: `step` · `sequence_no` 없음 — 단계 신원은 `(component_nm, module_nm)` 짝이고 코드 표가 앎.
@@ -78,18 +78,18 @@ _RUN_COLUMNS = ", ".join(f'r."{name}"' for name in RUN_FIELDS)
 #: 컬럼이 아니라 **조인 결과**다. run 은 `module_id` 만 가리킨다.
 _RUN_VIEW = f"""
     SELECT {_RUN_COLUMNS}, c.component_id, c.component_nm, m.module_nm
-      FROM ardp.run r
-      JOIN ardp.component_module m ON m.module_id = r.module_id
-      JOIN ardp.component c ON c.component_id = m.component_id
+      FROM ardp.orc_run r
+      JOIN ardp.orc_component_module m ON m.module_id = r.module_id
+      JOIN ardp.orc_component c ON c.component_id = m.component_id
 """
 
 #: run_id 하나의 «지금» — 시도 중 가장 최신 행.
 _LATEST = f"""
     SELECT DISTINCT ON (r.run_id)
            {_RUN_COLUMNS}, c.component_id, c.component_nm, m.module_nm
-      FROM ardp.run r
-      JOIN ardp.component_module m ON m.module_id = r.module_id
-      JOIN ardp.component c ON c.component_id = m.component_id
+      FROM ardp.orc_run r
+      JOIN ardp.orc_component_module m ON m.module_id = r.module_id
+      JOIN ardp.orc_component c ON c.component_id = m.component_id
 """
 
 
@@ -123,7 +123,7 @@ class ScanRef:
 _JOB_CONNECTION_COLUMNS = """
     SELECT job_connection_id, job_id, role, origin_connection_id,
            connection_nm, connection_type, config, secret
-      FROM ardp.job_connection
+      FROM ardp.orc_job_connection
 """
 
 
@@ -194,7 +194,7 @@ def to_job_connection(row: dict[str, Any]) -> JobConnection:
 
 
 class Transitions:
-    """`ardp.run` 으로 가는 유일한 통로. 연결을 소유하지 않음."""
+    """`ardp.orc_run` 으로 가는 유일한 통로. 연결을 소유하지 않음."""
 
     def __init__(self, conn: psycopg.Connection) -> None:
         self._conn = conn
@@ -210,8 +210,8 @@ class Transitions:
         row = self._conn.execute(
             """
             SELECT m.module_id, m.module_nm, c.component_id, c.component_nm
-              FROM ardp.component_module m
-              JOIN ardp.component c ON c.component_id = m.component_id
+              FROM ardp.orc_component_module m
+              JOIN ardp.orc_component c ON c.component_id = m.component_id
              WHERE c.component_nm = %s AND m.module_nm = %s AND m.is_enabled
             """,
             (component_nm, module_nm),
@@ -230,7 +230,7 @@ class Transitions:
         if not version:
             return
         self._conn.execute(
-            "UPDATE ardp.component SET version = %s, updated_at = now()"
+            "UPDATE ardp.orc_component SET version = %s, updated_at = now()"
             " WHERE component_id = %s AND version IS DISTINCT FROM %s",
             (version, component_id, version),
         )
@@ -257,7 +257,7 @@ class Transitions:
         """
         row = self._conn.execute(
             """
-            INSERT INTO ardp.run (run_id, attempt_seq, job_id, module_id,
+            INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
                                   run_type, status, input_uri, job_connection_id)
                  VALUES (%(run_id)s, 1, %(job_id)s, %(module_id)s,
                          %(run_type)s, %(status)s, %(input_uri)s, %(job_connection_id)s)
@@ -280,7 +280,7 @@ class Transitions:
     def activate(self, job_id: int) -> int:
         """Job 시작 — `REGISTERED` 인 run 을 대기열(`REQUESTED`)로. 옮긴 수 반환."""
         cursor = self._conn.execute(
-            "UPDATE ardp.run SET status = %s WHERE job_id = %s AND status = %s",
+            "UPDATE ardp.orc_run SET status = %s WHERE job_id = %s AND status = %s",
             (RunStatus.REQUESTED.value, job_id, RunStatus.REGISTERED.value),
         )
         return cursor.rowcount
@@ -299,7 +299,7 @@ class Transitions:
         rows = self._conn.execute(
             f"""
             WITH picked AS (
-                SELECT run_id, attempt_seq FROM ardp.run
+                SELECT run_id, attempt_seq FROM ardp.orc_run
                  WHERE status = %(status)s AND module_id = %(module_id)s
                    AND (requested_at IS NULL
                         OR requested_at < now() - make_interval(mins => %(stale)s))
@@ -307,7 +307,7 @@ class Transitions:
                  LIMIT %(limit)s
                    FOR UPDATE SKIP LOCKED
             )
-            UPDATE ardp.run r
+            UPDATE ardp.orc_run r
                SET requested_at = now()
               FROM picked p
              WHERE r.run_id = p.run_id AND r.attempt_seq = p.attempt_seq
@@ -338,7 +338,7 @@ class Transitions:
         (`RUNNING + 시각`), 타임아웃 스윕이 이 시각으로 콜백 유실을 잰다.
         """
         self._conn.execute(
-            "UPDATE ardp.run SET status = %(to)s, requested_at = now()"
+            "UPDATE ardp.orc_run SET status = %(to)s, requested_at = now()"
             " WHERE run_id = %(run_id)s AND status = %(from)s",
             {
                 "to": RunStatus.RUNNING.value,
@@ -353,7 +353,7 @@ class Transitions:
         일시 신호(`Transient`)가 여기로 옴. 행이 `REQUESTED` 그대로라 되돌릴 것 없음.
         """
         self._conn.execute(
-            "UPDATE ardp.run SET requested_at = NULL WHERE run_id = %s AND status = %s",
+            "UPDATE ardp.orc_run SET requested_at = NULL WHERE run_id = %s AND status = %s",
             (run_id, RunStatus.REQUESTED.value),
         )
 
@@ -372,7 +372,7 @@ class Transitions:
         """
         row = self._conn.execute(
             """
-            UPDATE ardp.run
+            UPDATE ardp.orc_run
                SET status = %(failed)s, status_msg = %(msg)s, completed_at = now()
              WHERE run_id = %(run_id)s AND status = ANY(%(active)s)
          RETURNING attempt_seq, job_id, module_id, run_type, input_uri, job_connection_id
@@ -394,7 +394,7 @@ class Transitions:
         #: 두 워커가 동시에 재시도를 만들어도 하나만 통과 (ON CONFLICT DO NOTHING).
         self._conn.execute(
             """
-            INSERT INTO ardp.run (run_id, attempt_seq, job_id, module_id,
+            INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
                                   run_type, status, input_uri, job_connection_id)
                  VALUES (%(run_id)s, %(seq)s, %(job_id)s, %(module_id)s,
                          %(run_type)s, %(requested)s, %(input_uri)s, %(job_connection_id)s)
@@ -446,7 +446,7 @@ class Transitions:
             #: 이미 끝났으면 **조용히 200** (컨테이너 재시도가 정상이라서),
             #: 모르면 404. 둘을 가르는 것은 행의 존재뿐이다.
             known = self._conn.execute(
-                "SELECT 1 FROM ardp.run WHERE run_id = %s LIMIT 1", (run_id,)
+                "SELECT 1 FROM ardp.orc_run WHERE run_id = %s LIMIT 1", (run_id,)
             ).fetchone()
             if known is None:
                 return "not_found", None
@@ -459,7 +459,7 @@ class Transitions:
         if completed:
             self._conn.execute(
                 """
-                UPDATE ardp.run
+                UPDATE ardp.orc_run
                    SET status = %(status)s, output_uri = %(output)s,
                        status_msg = %(msg)s, completed_at = now()
                  WHERE run_id = %(run_id)s AND attempt_seq = %(seq)s
@@ -531,7 +531,7 @@ class Transitions:
         - 단, 그 컴포넌트가 우리 전용일 때만 맞는 계산. 안전망은 컴포넌트의 429
         """
         row = self._conn.execute(
-            "SELECT count(*) AS n FROM ardp.run WHERE module_id = %s AND status = %s",
+            "SELECT count(*) AS n FROM ardp.orc_run WHERE module_id = %s AND status = %s",
             (module_id, RunStatus.RUNNING.value),
         ).fetchone()
         return int(row["n"])
@@ -544,7 +544,7 @@ class Transitions:
         """
         row = self._conn.execute(
             """
-            SELECT 1 FROM ardp.run
+            SELECT 1 FROM ardp.orc_run
              WHERE module_id = %(module_id)s AND status = %(status)s
                AND (requested_at IS NULL
                     OR requested_at < now() - make_interval(mins => %(stale)s))
@@ -582,7 +582,7 @@ class Transitions:
         미커밋 전이를 못 보고 전원이 「아직 남았다」로 답한다.
         """
         row = self._conn.execute(
-            "SELECT count(*) AS n FROM ardp.run"
+            "SELECT count(*) AS n FROM ardp.orc_run"
             " WHERE job_id = %s AND module_id = %s AND status = ANY(%s)",
             (job_id, module_id, [s.value for s in RUN_OPEN]),
         ).fetchone()
@@ -594,7 +594,7 @@ class Transitions:
         `open_in_stage` 와 같이 `lock_stage()` 뒤에 세야 맞는 값이다.
         """
         row = self._conn.execute(
-            "SELECT count(*) AS n FROM ardp.run"
+            "SELECT count(*) AS n FROM ardp.orc_run"
             " WHERE job_id = %s AND module_id = %s AND status = %s",
             (job_id, module_id, RunStatus.COMPLETED.value),
         ).fetchone()
@@ -603,7 +603,7 @@ class Transitions:
     def stage_output(self, job_id: int, module_id: int) -> str | None:
         """그 Job 의 그 단계가 «실제로 쓴» 마지막 산출물 — `delivered_uri` 의 재료."""
         row = self._conn.execute(
-            "SELECT output_uri FROM ardp.run"
+            "SELECT output_uri FROM ardp.orc_run"
             " WHERE job_id = %s AND module_id = %s AND status = %s"
             " ORDER BY completed_at DESC LIMIT 1",
             (job_id, module_id, RunStatus.COMPLETED.value),
@@ -688,7 +688,8 @@ class Transitions:
         - `parameters` 는 **해석하지 않고 보관.** 컴포넌트로 그대로 넘어감
         """
         row = self._conn.execute(
-            "INSERT INTO ardp.job (title, status, parameters) VALUES (%s, %s, %s) RETURNING job_id",
+            "INSERT INTO ardp.orc_job (title, status, parameters)"
+            " VALUES (%s, %s, %s) RETURNING job_id",
             (title, JobStatus.DRAFT.value, Json(parameters or {})),
         ).fetchone()
         return int(row["job_id"])
@@ -739,7 +740,7 @@ class Transitions:
         """
         rows = self._conn.execute(
             """
-            INSERT INTO ardp.job_connection
+            INSERT INTO ardp.orc_job_connection
                 (job_id, role, origin_connection_id, connection_nm, connection_type, config, secret)
             SELECT DISTINCT %(job_id)s, 'source', c.connection_id, c.name,
                             c.connection_type, c.config, c.secret
@@ -769,7 +770,7 @@ class Transitions:
         """
         row = self._conn.execute(
             """
-            INSERT INTO ardp.job_connection
+            INSERT INTO ardp.orc_job_connection
                 (job_id, role, connection_nm, connection_type, config, secret)
                  VALUES (%(job_id)s, 'destination', %(nm)s, %(type)s, %(config)s, %(secret)s)
               RETURNING job_connection_id
@@ -797,7 +798,7 @@ class Transitions:
 
         **한 문장이다.** 대상이 수만 건이라 행마다 파이썬을 왕복하면 등록 요청
         하나가 그만큼 걸리고, 중간에 끊기면 run 이 일부만 생긴 Job 이 남는다.
-        `run_id` 를 DB 가 계산하는 이유가 이것이다 (`schema/002_run_identity.sql`).
+        `run_id` 를 DB 가 계산하는 이유가 이것이다 (`schema/ddl/002_run_identity.sql`).
 
         - `input_uri` 는 `scan_items.source_path` **그대로**다. FTP 는 경로,
           PostgreSQL 은 `schema.table` 이라 감쌌다 벗기면 유형별 변환이 하나 생긴다
@@ -809,7 +810,7 @@ class Transitions:
         """
         rows = self._conn.execute(
             """
-            INSERT INTO ardp.run (run_id, attempt_seq, job_id, module_id,
+            INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
                                   run_type, status, input_uri, job_connection_id)
             SELECT DISTINCT
                    ardp.run_identity(%(ns)s::uuid, %(job_id)s, %(module_id)s,
@@ -818,7 +819,7 @@ class Transitions:
                    %(run_type)s, %(registered)s, i.source_path, jc.job_connection_id
               FROM ardp.scan_items i
               JOIN ardp.scans s ON s.scan_id = i.scan_id
-              JOIN ardp.job_connection jc
+              JOIN ardp.orc_job_connection jc
                 ON jc.job_id = %(job_id)s
                AND jc.role = 'source'
                AND jc.origin_connection_id = s.connection_id
@@ -857,7 +858,7 @@ class Transitions:
     def start_job(self, job_id: int) -> bool:
         """`DRAFT` → `RUNNING` (`OR-IF-004`). 조건부 UPDATE 라 두 번 눌러도 1행."""
         row = self._conn.execute(
-            "UPDATE ardp.job SET status = %s, status_changed_at = now()"
+            "UPDATE ardp.orc_job SET status = %s, status_changed_at = now()"
             " WHERE job_id = %s AND status = %s RETURNING job_id",
             (JobStatus.RUNNING.value, job_id, JobStatus.DRAFT.value),
         ).fetchone()
@@ -866,7 +867,7 @@ class Transitions:
     def job(self, job_id: int) -> Job | None:
         row = self._conn.execute(
             "SELECT job_id, title, status, status_msg, parameters, created_at"
-            " FROM ardp.job WHERE job_id = %s",
+            " FROM ardp.orc_job WHERE job_id = %s",
             (job_id,),
         ).fetchone()
         return to_job(row) if row else None
@@ -878,8 +879,8 @@ class Transitions:
         """
         rows = self._conn.execute(
             """
-            SELECT DISTINCT j.job_id FROM ardp.job j
-              JOIN ardp.run r ON r.job_id = j.job_id
+            SELECT DISTINCT j.job_id FROM ardp.orc_job j
+              JOIN ardp.orc_run r ON r.job_id = j.job_id
              WHERE j.status = %(running)s AND r.status = %(registered)s
              ORDER BY j.job_id
              LIMIT %(limit)s
@@ -899,9 +900,9 @@ class Transitions:
         """
         rows = self._conn.execute(
             """
-            SELECT j.job_id FROM ardp.job j
+            SELECT j.job_id FROM ardp.orc_job j
              WHERE j.status = %(running)s
-               AND NOT EXISTS (SELECT 1 FROM ardp.run r WHERE r.job_id = j.job_id)
+               AND NOT EXISTS (SELECT 1 FROM ardp.orc_run r WHERE r.job_id = j.job_id)
              ORDER BY j.created_at
              LIMIT %(limit)s
             """,
@@ -919,12 +920,12 @@ class Transitions:
         """
         row = self._conn.execute(
             """
-            UPDATE ardp.job
+            UPDATE ardp.orc_job
                SET status = %(done)s, status_changed_at = now()
              WHERE job_id = %(job_id)s
                AND status = %(running)s
                AND NOT EXISTS (
-                   SELECT 1 FROM ardp.run r
+                   SELECT 1 FROM ardp.orc_run r
                     WHERE r.job_id = %(job_id)s AND r.status = ANY(%(open)s)
                )
          RETURNING job_id
@@ -946,7 +947,7 @@ class Transitions:
         """
         row = self._conn.execute(
             """
-            UPDATE ardp.job
+            UPDATE ardp.orc_job
                SET status = %(failed)s, status_msg = %(reason)s, status_changed_at = now()
              WHERE job_id = %(job_id)s AND status = %(running)s
          RETURNING job_id

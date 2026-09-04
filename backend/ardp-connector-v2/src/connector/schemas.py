@@ -355,7 +355,7 @@ class MainParameters(BaseModel):
     job_connection_id: int = Field(
         description=(
             "어느 접속 정보로 원천에 접속할지입니다. "
-            "오케스트레이터 ardp.job_connection 의 PK 입니다"
+            "오케스트레이터 ardp.orc_job_connection 의 PK 입니다"
         )
     )
 

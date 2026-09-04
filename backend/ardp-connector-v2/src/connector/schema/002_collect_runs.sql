@@ -19,7 +19,7 @@ DROP TABLE IF EXISTS ardp.collections;
 -- run_id 가 기본키다. 오케스트레이터가 uuid5 로 계산한 값이라 같은 요청이 다시
 -- 와도 행이 하나다. 접수는 이 키로 상태를 보고 4가지로 나뉜다 (services/collections.py).
 --
--- job_connection_id 는 오케스트레이터 ardp.job_connection 의 PK 다. 접속 정보는
+-- job_connection_id 는 오케스트레이터 ardp.orc_job_connection 의 PK 다. 접속 정보는
 -- 복사하지 않는다. 사본은 그쪽 표 하나뿐이고 커넥터는 읽기만 한다.
 --
 -- output_prefix 는 오케스트레이터가 준 자리(s3://버킷/job/{job_id}/{component_id}/{run_id}/)

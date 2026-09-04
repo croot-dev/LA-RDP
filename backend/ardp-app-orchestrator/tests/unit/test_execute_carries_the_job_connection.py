@@ -7,8 +7,8 @@
 from __future__ import annotations
 
 import pytest
-from orchestrator.stages.external import _parameters
-from orchestrator.state import Job, JobStatus, Run, RunStatus, RunType
+from ardp_app_orchestrator.stages.external import _parameters
+from ardp_app_orchestrator.state import Job, JobStatus, Run, RunStatus, RunType
 
 
 class JobRepo:

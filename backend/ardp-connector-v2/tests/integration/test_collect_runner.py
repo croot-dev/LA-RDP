@@ -77,10 +77,10 @@ def _keys() -> list[str]:
 async def _register_connection(
     pool, *, connection_type: str = "ftp", config: dict, secret: str | None
 ) -> int:
-    """오케스트레이터의 `ardp.job_connection` 에 한 줄 넣고 `job_connection_id` 를 돌려준다."""
+    """오케스트레이터의 `ardp.orc_job_connection` 에 한 줄 넣고 `job_connection_id` 를 돌려준다."""
     async with pool.acquire() as conn:
         found: int = await conn.fetchval(
-            "INSERT INTO ardp.job_connection "
+            "INSERT INTO ardp.orc_job_connection "
             "(job_id, role, connection_nm, connection_type, config, secret) "
             "VALUES (1, 'source', 'test', $1, $2::jsonb, $3) RETURNING job_connection_id",
             connection_type,
@@ -182,7 +182,7 @@ async def _repoint_to(pool, job_connection_id: int, port: int) -> None:
     """죽어 있던 원천이 살아난 상황. 사본의 포트만 바꾼다. 테스트에서만 하는 일이다."""
     async with pool.acquire() as conn:
         await conn.execute(
-            "UPDATE ardp.job_connection "
+            "UPDATE ardp.orc_job_connection "
             "SET config = jsonb_set(config, '{port}', to_jsonb($2::int)) "
             "WHERE job_connection_id = $1",
             job_connection_id,
@@ -537,7 +537,7 @@ async def test_a_broken_lookup_defers_instead_of_failing(pool, postgres_dsn, tmp
     repository = CollectRunRepository(pool)
     await _accept(repository, 1, ["/a.csv"])
     async with pool.acquire() as conn:
-        await conn.execute("DROP TABLE ardp.job_connection")
+        await conn.execute("DROP TABLE ardp.orc_job_connection")
 
     runner = CollectRunner(pool, _settings(postgres_dsn, tmp_path))
     await runner.tick_once()

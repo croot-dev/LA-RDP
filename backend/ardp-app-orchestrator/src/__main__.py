@@ -1,4 +1,4 @@
-"""`python -m orchestrator` — 손으로 불러 볼 자리
+"""`python -m src` — 손으로 불러 볼 자리
 
     doctor   내가 설 수 있는가 — 항목을 «개별로» 표시
     demo     단계 한 장 — 어느 컴포넌트의 어느 모듈이 무엇을 하고, 다음은 무엇인가
@@ -15,21 +15,29 @@ from __future__ import annotations
 
 import sys
 from importlib.resources import files
+from pathlib import Path
 
 import psycopg
 
-from orchestrator.adapters.component import ComponentClient, Transient
-from orchestrator.console import line, run
-from orchestrator.settings import OrchestratorSettings
-from orchestrator.stages.table import PIPELINE, next_stage
+from .adapters.component import ComponentClient, Transient
+from .console import line, run
+from .settings import OrchestratorSettings
+from .stages.table import PIPELINE, next_stage
 
 #: DDL 정본은 «컴포넌트 안» (CLAUDE.md 8장) — 컴포넌트를 교체하면 스키마 변경도
 #: 같이 와야 하므로.
 #:
-#: **패키지 «안»에 두고 `importlib.resources` 로 읽음.** 컴포넌트 루트의
-#: `schema/` 를 `parents[4]` 로 거슬러 올라가면 리포 구조를 가정한 경로 계산이 되고,
-#: 네이티브 아티팩트에서 그 계산이 깨짐 (규칙 5 · `test_08`).
-SCHEMA_DIR = files("orchestrator") / "schema"
+#: DDL 은 컴포넌트 루트 `schema/ddl/` 에 산다 (2026-09-04 폴더 규약).
+#: 소스 트리에서는 패키지(`src/`)의 «옆»이고, 빌드된 휠에서는 force-include 로
+#: 패키지 «안»(`src/schema/ddl`)에 실린다 — 그래서 둘 다 본다.
+#: `importlib.resources` 를 기준으로 삼는 이유는 그대로다: 리포 구조를 가정한
+#: `parents[N]` 계산은 네이티브 아티팩트에서 깨진다 (규칙 4 · `test_08`).
+#: `files(__package__)` — 이름을 박지 않는다. `python -m src` 로 뜨든 검사가
+#: 별칭으로 열든 «자기» 패키지를 가리킨다 (규칙 9: `src` 는 절대 이름으로 안 부른다).
+_PKG = files(__package__)
+SCHEMA_DIR = _PKG / "schema" / "ddl"
+if not SCHEMA_DIR.is_dir():
+    SCHEMA_DIR = Path(str(_PKG)).parent / "schema" / "ddl"
 
 #: `doctor` 가 있는지 확인하는 테이블 — 카탈로그 셋 · 지시서 · 접속 정보 사본 · 실행.
 EXPECTED_TABLES = ("component", "component_module", "run_type", "job", "job_connection", "run")
@@ -67,7 +75,7 @@ def doctor() -> int:
     ok = True
 
     try:
-        from orchestrator.definitions import defs
+        from .definitions import defs
 
         jobs = len(list(defs.jobs or []))
         sensors = len(list(defs.sensors or []))
@@ -217,7 +225,7 @@ def status() -> int:
 
     콜백 유실은 조용한 사고다. 폴링이 없으므로 그 수가 안 줄면 그것이 유일한 신호.
     """
-    from orchestrator.adapters.transitions import Transitions, connect
+    from .adapters.transitions import Transitions, connect
 
     settings = OrchestratorSettings()
     with connect(settings.pg_dsn) as conn:
@@ -262,9 +270,10 @@ def migrate() -> int:
 
 #: 적용한 파일 이름을 기억하는 표. 이것이 없으면 카탈로그 INSERT 가 `up` 마다
 #: 다시 돌아 같은 이름의 컴포넌트가 쌓인다 (2026-09-03 개발서버, 005 참고).
-#: 커넥터의 `ardp.schema_migrations` 와 같은 스키마에 있으므로 이름을 달리 한다.
-#: 저쪽에도 `001_init.sql` 이 있어서 같은 표를 쓰면 이름이 겹친다.
-_MIGRATIONS = "ardp.orchestrator_migrations"
+#: 커넥터의 `ardp.schema_migrations` 와 같은 스키마에 있으므로 이름을 달리 한다 —
+#: 컴포넌트 프리픽스 `orc_` 가 그 역할이다 (006 참고). 옛 이름은
+#: `ardp.orchestrator_migrations` 였고, `apply_pending` 이 만나면 바꾼다.
+_MIGRATIONS = "ardp.orc_migrations"
 
 #: 두 프로세스가 같은 순간에 migrate 를 돌려도 한 줄로 세운다. 값은 고정이면 된다.
 _LOCK_KEY = 3071_0001
@@ -285,6 +294,18 @@ def apply_pending(conn: psycopg.Connection) -> list[str]:
     conn.execute("SELECT pg_advisory_lock(%s)", (_LOCK_KEY,))
     try:
         conn.execute("CREATE SCHEMA IF NOT EXISTS ardp")
+        # 옛 이름의 적용 기록 표를 먼저 바꾼다. 이것을 006 에 두면 순서가 꼬인다 —
+        # 아래 CREATE 가 «새 이름의 빈 표»를 만들고, 기록이 빈 것으로 보여
+        # 001 부터 전부 다시 돈다. 그래서 CREATE 보다 먼저, 여기서 바꾼다.
+        conn.execute(
+            "DO $$ BEGIN"
+            "  IF to_regclass('ardp.orc_migrations') IS NULL THEN"
+            "    ALTER TABLE IF EXISTS ardp.orchestrator_migrations RENAME TO orc_migrations;"
+            "    ALTER TABLE IF EXISTS ardp.orc_migrations"
+            "      RENAME CONSTRAINT orchestrator_migrations_pkey TO orc_migrations_pkey;"
+            "  END IF;"
+            "END $$"
+        )
         conn.execute(
             f"CREATE TABLE IF NOT EXISTS {_MIGRATIONS} ("
             " filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"
@@ -310,7 +331,7 @@ def _seed() -> int:
 
     컴포넌트도 콜백도 없이 «행만» 만든다 — 테이블의 모양을 보여주는 것이 목적.
     """
-    from orchestrator.seed import seed
+    from .seed import seed
 
     return seed(reset="--reset" in sys.argv)
 
@@ -331,7 +352,7 @@ def serve() -> int:
     """
     import uvicorn
 
-    from orchestrator.api import create_app
+    from .api import create_app
 
     settings = OrchestratorSettings()
     uvicorn.run(

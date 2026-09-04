@@ -22,18 +22,18 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from orchestrator import identity, uri
-from orchestrator.adapters.protocol import (
+from . import identity, uri
+from .adapters.protocol import (
     CALLBACK_COMPLETED,
     CALLBACK_FAILED,
     CallbackResult,
 )
-from orchestrator.adapters.transitions import Transitions, connect
-from orchestrator.settings import OrchestratorSettings
-from orchestrator.stages import external
-from orchestrator.stages.table import PIPELINE, first_stage
-from orchestrator.state import Run, RunStatus
-from orchestrator.uri import MalformedUri, under
+from .adapters.transitions import Transitions, connect
+from .settings import OrchestratorSettings
+from .stages import external
+from .stages.table import PIPELINE, first_stage
+from .state import Run, RunStatus
+from .uri import MalformedUri, under
 
 COMPONENT = "ardp-app-orchestrator"
 
@@ -72,7 +72,7 @@ class DestinationIn(BaseModel):
     """팩을 보낼 곳. **등록 요청 본문이 곧 원본이다.**
 
     목적지는 미리 등록해 두는 것이 아니라 Job 마다 정해진다. 그래서 커넥터의
-    `connections` 에 없고, 여기 온 값을 `ardp.job_connection` 에 그대로 굳힌다.
+    `connections` 에 없고, 여기 온 값을 `ardp.orc_job_connection` 에 그대로 굳힌다.
 
     `config` 의 모양은 유형이 정한다 — **우리는 검증하지 않는다.** 유형별 스키마를
     아는 곳은 커넥터의 드라이버뿐이고, 여기서 흉내 내면 두 곳이 갈린다.
@@ -80,7 +80,7 @@ class DestinationIn(BaseModel):
 
     connection_type: str
     config: dict = Field(default_factory=dict)
-    #: 비밀번호. `ardp.job_connection` 에만 들어가고 `job.parameters` 에는 안 담긴다 —
+    #: 비밀번호. `ardp.orc_job_connection` 에만 들어가고 `job.parameters` 에는 안 담긴다 —
     #: 담으면 `GET /jobs` 응답과 로그로 그대로 나간다.
     secret: str | None = None
 
@@ -184,7 +184,7 @@ def create_app(
         **그 run 들이 곧 대상 목록이다** — 별도 원장 테이블이 없다 (schema 참고).
         `REGISTERED` 는 대기열이 아니라서 저장만 하고 닫은 Job 이 밤사이 돌지 않는다.
 
-        접속 정보는 이때 `ardp.job_connection` 에 **사본으로 굳는다.** 사용자가
+        접속 정보는 이때 `ardp.orc_job_connection` 에 **사본으로 굳는다.** 사용자가
         나중에 커넥션을 고치거나 지워도 이 Job 은 등록할 때 고른 그 정보로 끝까지 돈다.
         """
         stage = first_stage()
@@ -417,7 +417,7 @@ def _destination_nm(destination: DestinationIn) -> str:
 
 #: 모듈 수준 `app` 을 두지 않음 — 만들려면 import 시점에 `.env` 를 읽어야 하고,
 #: 그러면 설정이 없는 환경에서 **import 만으로** 죽음.
-#: 기동은 `python -m orchestrator serve` 담당.
+#: 기동은 `python -m src serve` 담당.
 
 
 __all__ = ["CallbackBody", "DestinationIn", "JobIn", "create_app"]

@@ -155,7 +155,7 @@ ardp-connector-v2 doctor
   [정상] 설정: 루트 .env 와 이 폴더 .env, 포트 8110, 로그 INFO
   [정상] 데이터베이스: 10.240.1.10:5500/ardp
   [미설정] 오브젝트 스토리지: 수집 API 가 503 을 냅니다. 커넥션 관리와 스캔은 그대로입니다
-  [정상] 오케스트레이터 job_connection: ardp.job_connection 을 읽을 수 있다
+  [정상] 오케스트레이터 job_connection: ardp.orc_job_connection 을 읽을 수 있다
   [정상] 임시 디렉터리 — /tmp (시스템 임시 디렉터리) — 남은 공간 114.9GB, 동시 전송 8개 × 가장 큰 파일 크기가 필요하다
 ```
 

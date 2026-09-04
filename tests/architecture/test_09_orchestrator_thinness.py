@@ -83,7 +83,11 @@ def imports_of(path: Path) -> set[str]:
 
 def sources() -> list[Path]:
     """오케스트레이터의 소스. 테스트는 뺀다 — 검사 대상은 배포되는 것뿐이다."""
-    return [p for p in python_sources(ORCHESTRATOR) if "tests" not in p.parts]
+    return [
+        p
+        for p in python_sources(ORCHESTRATOR)
+        if not {"tests", "integration-tests"} & set(p.parts)
+    ]
 
 
 def wiring_sources() -> list[Path]:
@@ -323,14 +327,15 @@ def test_the_run_id_is_computed_not_drawn() -> None:
     """
     identity = load(ORCHESTRATOR_PKG, "identity")
 
-    #: 재료 셋 — job_id · module_id · input_uri. 전부 run 을 만들기 «전»에 정해져 있다.
-    first = identity.run_id(1, 2, "nas://a/x.pdf")
-    assert first == identity.run_id(1, 2, "nas://a/x.pdf")
-    assert first != identity.run_id(1, 2, "nas://a/y.pdf")
+    #: 재료 넷 — job_id · module_id · job_connection_id · input_uri.
+    #: 전부 run 을 만들기 «전»에 정해져 있다.
+    first = identity.run_id(1, 2, 7, "nas://a/x.pdf")
+    assert first == identity.run_id(1, 2, 7, "nas://a/x.pdf")
+    assert first != identity.run_id(1, 2, 7, "nas://a/y.pdf")
     #: 같은 컴포넌트의 «다른 모듈»은 다른 run 이다 (interface.md §2.2) —
     #: 모듈이 다르면 `module_id` 가 다르다. 이것이 `ardp-connector` 를
     #: 1번(`main`)과 5번(`deliver`)에 두 번 두는 근거다.
-    assert first != identity.run_id(1, 5, "nas://a/x.pdf")
+    assert first != identity.run_id(1, 5, 7, "nas://a/x.pdf")
 
     source = (MODULE / "stages" / "external.py").read_text(encoding="utf-8")
     assert "uuid4" not in source, "run_id 를 뽑고 있다 — 경로 멱등이 깨진다"
@@ -405,10 +410,9 @@ def test_module_layout_matches_the_three_responsibilities() -> None:
 
     #: 지운 것이 «빈 채로» 남아 있지 않은지. 빈 폴더는 「있는데 안 돈다」로 읽힌다.
     #:
-    #: **「파이썬이 없다」가 아니라 「아무것도 없다」를 본다.** `schema/` 처럼
-    #: 데이터만 담는 폴더가 있다 — DDL 은 패키지 «안»에 있어야 컨테이너 이미지에
-    #: 같이 실리고(ADR 0011), 리포 구조를 거슬러 올라가는 경로 계산을 안 해도 된다
-    #: (규칙 5 · `test_08`).
+    #: **「파이썬이 없다」가 아니라 「아무것도 없다」를 본다.** DDL 은 컴포넌트
+    #: 루트 `schema/ddl/` 로 나갔고(폴더 규약) 휠에는 force-include 로 실린다
+    #: (ADR 0011 · 컴포넌트 pyproject 참고).
     #: **`__pycache__` 만 든 폴더도 비어 있는 것으로 친다.** 캐시가 하나
     #: 생겼다고 「파일이 있다」가 되면, 테스트를 돌린 뒤에만 초록이 된다.
     def has_source(d: Path) -> bool:

@@ -3,7 +3,7 @@
 - `state.py` = 「어떤 상태가 있나」, 이 파일 = 「순서와 담당」
 - 단계 신원은 **`(component_nm, module_nm)` 짝**. `ardp-connector` 가 1번·5번에 두 번 나옴
 - `sequence_no` 는 표시·정렬용. PK·FK·`run_id` 재료 어디에도 안 씀
-- run 이 실제로 가리키는 것은 `module_id`(카탈로그 `ardp.component_module`)다 —
+- run 이 실제로 가리키는 것은 `module_id`(카탈로그 `ardp.orc_component_module`)다 —
   bigserial 이라 여기 박아 둘 수 없고, `Transitions.module()` 이 이름 짝으로 찾는다
 - `component_nm`(경로·계보에 남는 이름)와 `component`(`.env` 조회 키 어간)는 다른 값
 - 상태 전이표가 없는 이유: 상태를 갖는 게 run 하나라 단계마다 전이가 동일
@@ -13,12 +13,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from orchestrator.state import RunType
+from ..state import RunType
 
 #: `component_nm` 으로 쓰이는 값 전부. **kebab-case 로 통일** (`OR-202`).
 #:
 #: - 값은 컴포넌트 «이름». `CONN` · `EXTR` 같은 축약 코드 아님
-#: - 카탈로그(`ardp.component`)의 씨앗과 같은 값이어야 한다 — 갈리면
+#: - 카탈로그(`ardp.orc_component`)의 씨앗과 같은 값이어야 한다 — 갈리면
 #:   `Transitions.module()` 이 단계를 못 찾는다
 COMPONENT_NAMES: tuple[str, ...] = (
     "ardp-app-api",
@@ -38,7 +38,7 @@ class Stage:
     #: 표시·정렬용 번호. **식별자 아님.**
     sequence_no: int
 
-    #: 컴포넌트 «이름». 카탈로그(`ardp.component.component_nm`)의 값.
+    #: 컴포넌트 «이름». 카탈로그(`ardp.orc_component.component_nm`)의 값.
     component_nm: str
 
     #: 컴포넌트가 여는 모듈 이름 → `POST /{module_nm}/execute` 의 경로 세그먼트.

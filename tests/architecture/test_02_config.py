@@ -36,7 +36,8 @@ PATTERNS = {
 
 def sources():
     for path in python_sources(BACKEND):
-        if not any(x in path.parents for x in EXEMPT) and "tests" not in path.parts:
+        exempt = any(x in path.parents for x in EXEMPT)
+        if not exempt and not {"tests", "integration-tests"} & set(path.parts):
             yield path
 
 

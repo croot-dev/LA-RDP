@@ -2,9 +2,9 @@
 
 `POST /jobs` 는 `scan_ids` 를 받아 세 가지를 **한 트랜잭션**에서 만든다.
 
-    ardp.job              지시서 1행
-    ardp.job_connection   접속 정보 사본 (원천 커넥션마다 하나 + 목적지 하나)
-    ardp.run              선택된 항목마다 1행, REGISTERED
+    ardp.orc_job              지시서 1행
+    ardp.orc_job_connection   접속 정보 사본 (원천 커넥션마다 하나 + 목적지 하나)
+    ardp.orc_run              선택된 항목마다 1행, REGISTERED
 
 여기서 지키려는 것은 넷이다.
 
@@ -23,12 +23,12 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from ardp_app_orchestrator import identity
+from ardp_app_orchestrator.adapters.transitions import Transitions
+from ardp_app_orchestrator.api import _postgres_repo, create_app
+from ardp_app_orchestrator.settings import OrchestratorSettings
+from ardp_app_orchestrator.stages.table import first_stage
 from fastapi.testclient import TestClient
-from orchestrator import identity
-from orchestrator.adapters.transitions import Transitions
-from orchestrator.api import _postgres_repo, create_app
-from orchestrator.settings import OrchestratorSettings
-from orchestrator.stages.table import first_stage
 from psycopg.types.json import Json
 
 _FTP = {"host": "10.253.9.190", "port": 15002, "base_path": "/upload", "username": "ardp"}
@@ -76,8 +76,8 @@ def _items(db, scan_id: int, paths: list[str], *, selected: bool = True) -> None
 def _module_id(db) -> int:
     stage = first_stage()
     row = db.execute(
-        "SELECT m.module_id FROM ardp.component_module m"
-        "  JOIN ardp.component c ON c.component_id = m.component_id"
+        "SELECT m.module_id FROM ardp.orc_component_module m"
+        "  JOIN ardp.orc_component c ON c.component_id = m.component_id"
         " WHERE c.component_nm = %s AND m.module_nm = %s",
         (stage.component_nm, stage.module_nm),
     ).fetchone()
@@ -109,7 +109,7 @@ def _register(db, scan_ids: list[int], *, title: str = "테스트") -> int:
 def _runs(db, job_id: int) -> list[dict[str, Any]]:
     return db.execute(
         "SELECT input_uri, job_connection_id, run_id, status, run_type"
-        "  FROM ardp.run WHERE job_id = %s ORDER BY input_uri",
+        "  FROM ardp.orc_run WHERE job_id = %s ORDER BY input_uri",
         (job_id,),
     ).fetchall()
 
@@ -193,7 +193,7 @@ def test_each_run_points_at_the_snapshot_of_its_own_source(db) -> None:
     kinds = {
         row["job_connection_id"]: row["connection_type"]
         for row in db.execute(
-            "SELECT job_connection_id, connection_type FROM ardp.job_connection"
+            "SELECT job_connection_id, connection_type FROM ardp.orc_job_connection"
             " WHERE job_id = %s AND role = 'source'",
             (job_id,),
         ).fetchall()
@@ -217,7 +217,8 @@ def test_two_scans_on_one_connection_share_one_snapshot(db) -> None:
 
     job_id = _register(db, [first, second])
     rows = db.execute(
-        "SELECT job_connection_id FROM ardp.job_connection WHERE job_id = %s AND role = 'source'",
+        "SELECT job_connection_id FROM ardp.orc_job_connection"
+        " WHERE job_id = %s AND role = 'source'",
         (job_id,),
     ).fetchall()
     assert len(rows) == 1
@@ -236,7 +237,7 @@ def test_the_snapshot_does_not_follow_the_original(db) -> None:
     )
 
     kept = db.execute(
-        "SELECT config, secret FROM ardp.job_connection WHERE job_id = %s AND role = 'source'",
+        "SELECT config, secret FROM ardp.orc_job_connection WHERE job_id = %s AND role = 'source'",
         (job_id,),
     ).fetchone()
     assert kept["config"]["host"] == _FTP["host"]
@@ -251,7 +252,7 @@ def test_the_destination_comes_from_the_request(db) -> None:
 
     row = db.execute(
         "SELECT connection_nm, connection_type, config, secret, origin_connection_id"
-        "  FROM ardp.job_connection WHERE job_id = %s AND role = 'destination'",
+        "  FROM ardp.orc_job_connection WHERE job_id = %s AND role = 'destination'",
         (job_id,),
     ).fetchone()
     assert row["config"]["base_path"] == "/AAA"

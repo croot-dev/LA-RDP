@@ -30,7 +30,7 @@ RAW_RESOURCE = re.compile(r"""(open|read_text|read_bytes)\(\s*.*resources[/\\]""
 
 def sources():
     for path in python_sources(BACKEND):
-        if "tests" not in path.parts:
+        if not {"tests", "integration-tests"} & set(path.parts):
             yield path
 
 

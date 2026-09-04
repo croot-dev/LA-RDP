@@ -76,7 +76,7 @@ def test_a_missing_job_connection_table_is_reported_but_not_a_failure(
     async def _drop() -> None:
         conn = await asyncpg.connect(postgres_dsn)
         try:
-            await conn.execute("DROP TABLE ardp.job_connection")
+            await conn.execute("DROP TABLE ardp.orc_job_connection")
         finally:
             await conn.close()
 

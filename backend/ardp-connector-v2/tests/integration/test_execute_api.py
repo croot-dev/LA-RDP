@@ -40,7 +40,7 @@ def client(ready_settings: Settings, pool: asyncpg.Pool) -> Iterator[TestClient]
 async def _job_connection(pool: asyncpg.Pool) -> int:
     async with pool.acquire() as conn:
         found: int = await conn.fetchval(
-            "INSERT INTO ardp.job_connection "
+            "INSERT INTO ardp.orc_job_connection "
             "(job_id, role, connection_nm, connection_type, config, secret) "
             "VALUES (1, 'source', 'ftp-dev', 'ftp', $1::jsonb, 'pw') RETURNING job_connection_id",
             json.dumps({"host": "h", "port": 21, "base_path": "/", "username": "u"}),
@@ -166,7 +166,7 @@ async def test_a_broken_lookup_is_503_not_400(client: TestClient, pool: asyncpg.
     """
     body = _body(str(uuid4()), 1)
     async with pool.acquire() as conn:
-        await conn.execute("DROP TABLE ardp.job_connection")
+        await conn.execute("DROP TABLE ardp.orc_job_connection")
 
     response = client.post("/main/execute", json=body)
 

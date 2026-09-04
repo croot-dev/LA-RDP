@@ -22,14 +22,10 @@ from __future__ import annotations
 
 import ast
 import inspect
-import sys
 import textwrap
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-
-from orchestrator.adapters import transitions  # noqa: E402
-from orchestrator.state import RunStatus  # noqa: E402
+from ardp_app_orchestrator.adapters import transitions  # noqa: E402
+from ardp_app_orchestrator.state import RunStatus  # noqa: E402
 
 
 def _sql_of(method) -> str:
@@ -67,7 +63,7 @@ def test_failing_under_the_limit_opens_the_next_attempt() -> None:
     평소 제출 스테이지가 집어감.
     """
     sql = _sql_of(transitions.Transitions.fail)
-    assert "INSERT INTO ardp.run" in sql, "다음 시도 행을 안 연다 — 재시도가 조용히 사라진다"
+    assert "INSERT INTO ardp.orc_run" in sql, "다음 시도 행을 안 연다 — 재시도가 조용히 사라진다"
     assert "attempt_seq'] + 1" in sql or 'attempt_seq"] + 1' in sql, (
         "다음 시도의 순번이 +1 이 아니다"
     )
@@ -132,5 +128,5 @@ def test_the_run_columns_are_declared() -> None:
     #: 옛 모델의 잔재가 되살아나면 여기서 걸린다.
     for gone in ("file_id", "step", "run_level", "attempt", "callback_token", "ordinal", "error"):
         assert gone not in transitions.RUN_FIELDS, (
-            f"`{gone}` 가 돌아왔다 — schema/001_init.sql 규칙 ②가 지운 것이다"
+            f"`{gone}` 가 돌아왔다 — schema/ddl/001_init.sql 규칙 ②가 지운 것이다"
         )

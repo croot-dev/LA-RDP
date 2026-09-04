@@ -9,7 +9,7 @@
 - 덤으로 중복 제출 방지가 **PK 자체** — 두 번째 INSERT 는 `ON CONFLICT DO NOTHING`
 - 토큰은 저장하지 않는다. 검증할 때 다시 계산한다
 
-⚠️ **같은 값을 내는 곳이 하나 더 있다** — `schema/002_run_identity.sql` 의
+⚠️ **같은 값을 내는 곳이 하나 더 있다** — `schema/ddl/002_run_identity.sql` 의
    `ardp.run_identity()`. 대상 수만 건을 한 문장으로 넣으려고 둔 것이다.
    어긋나면 같은 파일이 다른 run 이 되고 산출물 자리가 갈린다.
    `tests/integration/test_run_identity_agrees_with_python.py` 가 그것을 지킨다.

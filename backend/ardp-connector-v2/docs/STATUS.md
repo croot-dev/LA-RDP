@@ -157,7 +157,7 @@ from connector.repositories.scans import ...   ← 패키지
 | 타임아웃 | **조회에는 걸고 전송에는 걸지 않습니다** | COPY 는 소요 시간이 예측 불가합니다. 멈춘 전송은 클레임 만료가 회수합니다 |
 | 스토리지 미설정 | 접수는 503, 전송 워커는 아예 안 띄웁니다 | 옮길 곳이 없는데 집으면 전부 `storage_failed` 로 기록되고 그것은 되돌릴 수 없습니다 |
 | 완료 보고 | run 마다 콜백 1번 | 계약 모양 `{status, status_msg, output_uri, component_version}` 입니다. 유실되면 오케스트레이터의 타임아웃 회수가 같은 run 을 다시 보내고, 커넥터는 전송 없이 콜백만 다시 보냅니다 |
-| 접속 정보를 어디서 읽나 | **오케스트레이터의 `ardp.job_connection`** | 같은 DB 라 `ARDP_PG_DSN` 풀로 직접 읽습니다. 별도 DSN 이 없습니다 (13장). 조회 자체가 실패하면 503, 행이 없으면 400 입니다 |
+| 접속 정보를 어디서 읽나 | **오케스트레이터의 `ardp.orc_job_connection`** | 같은 DB 라 `ARDP_PG_DSN` 풀로 직접 읽습니다. 별도 DSN 이 없습니다 (13장). 조회 자체가 실패하면 503, 행이 없으면 400 입니다 |
 | `doctor` 항목 | 설정 · 데이터베이스 · 오브젝트 스토리지 · 오케스트레이터 job_connection · 임시 디렉터리 | 미설정과 연결 실패와 정상이 서로 다른 출력을 냅니다. 스토리지 항목은 버킷이 실제로 있는지까지 봅니다 (4장) |
 
 ---
@@ -171,7 +171,7 @@ from connector.repositories.scans import ...   ← 패키지
 | 해야 할 일 | 메모 |
 |---|---|
 | 개발서버에 마이그레이션 002 적용 | `python -m connector migrate`. 옛 `collections` · `collection_items` 를 지우고 `collect_runs` 를 만듭니다. 두 옛 표는 개발서버에 적용된 적이 없어 잃는 데이터가 없습니다 |
-| 오케스트레이터 `migrate` 가 먼저 돌았는지 | `ardp.job_connection` 이 없으면 접수가 전부 503 입니다. `doctor` 가 표시합니다 |
+| 오케스트레이터 `migrate` 가 먼저 돌았는지 | `ardp.orc_job_connection` 이 없으면 접수가 전부 503 입니다. `doctor` 가 표시합니다 |
 | `ARDP_CONNECTOR_URL` 이 v2(8110)를 가리키는지 | 옛 커넥터(8100)에는 `/main/execute` 가 없어 404 이고, 오케스트레이터는 그것을 영구 실패로 기록합니다 |
 
 ### 2. 아직 안 만든 것

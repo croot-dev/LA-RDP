@@ -140,7 +140,7 @@ async def _check_storage(settings: Settings) -> _Check:
 
 
 async def _check_job_connection_table(settings: Settings) -> _Check:
-    """오케스트레이터의 접속 정보 사본 표. 같은 DB 의 `ardp.job_connection` 이다.
+    """오케스트레이터의 접속 정보 사본 표. 같은 DB 의 `ardp.orc_job_connection` 이다.
 
     없으면 오케스트레이터 migrate 가 안 돈 것이고, 수집 접수가 전부 503 이 된다.
     배포 전에 여기서 잡는다.
@@ -158,10 +158,10 @@ async def _check_job_connection_table(settings: Settings) -> _Check:
         return _Check(
             name,
             _MISSING,
-            "ardp.job_connection 이 없다. 오케스트레이터 migrate 가 돌기 전까지 "
+            "ardp.orc_job_connection 이 없다. 오케스트레이터 migrate 가 돌기 전까지 "
             "수집 접수는 503 이다",
         )
-    return _Check(name, _OK, "ardp.job_connection 을 읽을 수 있다")
+    return _Check(name, _OK, "ardp.orc_job_connection 을 읽을 수 있다")
 
 
 def _check_temp_dir(settings: Settings) -> _Check:

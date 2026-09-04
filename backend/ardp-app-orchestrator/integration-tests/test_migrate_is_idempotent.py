@@ -8,14 +8,14 @@
 from __future__ import annotations
 
 import psycopg
-from orchestrator.__main__ import apply_pending
-from orchestrator.stages.table import COMPONENT_NAMES, PIPELINE
+from ardp_app_orchestrator.__main__ import apply_pending
+from ardp_app_orchestrator.stages.table import COMPONENT_NAMES, PIPELINE
 from psycopg.rows import dict_row
 
 
 def _counts(conn: psycopg.Connection) -> tuple[int, int]:
-    components = conn.execute("SELECT count(*) AS n FROM ardp.component").fetchone()["n"]
-    modules = conn.execute("SELECT count(*) AS n FROM ardp.component_module").fetchone()["n"]
+    components = conn.execute("SELECT count(*) AS n FROM ardp.orc_component").fetchone()["n"]
+    modules = conn.execute("SELECT count(*) AS n FROM ardp.orc_component_module").fetchone()["n"]
     return int(components), int(modules)
 
 
@@ -57,8 +57,8 @@ def test_an_already_duplicated_catalog_is_folded_to_the_first_rows(postgres_dsn:
         conn.commit()
         assert _counts(conn)[0] == 3 * len(COMPONENT_NAMES), "중복이 실제로 쌓였는지부터 본다"
         first_connector_main = conn.execute(
-            "SELECT min(m.module_id) AS id FROM ardp.component_module m"
-            " JOIN ardp.component c USING (component_id)"
+            "SELECT min(m.module_id) AS id FROM ardp.orc_component_module m"
+            " JOIN ardp.orc_component c USING (component_id)"
             " WHERE c.component_nm = 'ardp-connector' AND m.module_nm = 'main'"
         ).fetchone()["id"]
 
@@ -66,8 +66,8 @@ def test_an_already_duplicated_catalog_is_folded_to_the_first_rows(postgres_dsn:
 
         assert _counts(conn)[0] == len(COMPONENT_NAMES)
         survivor = conn.execute(
-            "SELECT m.module_id AS id FROM ardp.component_module m"
-            " JOIN ardp.component c USING (component_id)"
+            "SELECT m.module_id AS id FROM ardp.orc_component_module m"
+            " JOIN ardp.orc_component c USING (component_id)"
             " WHERE c.component_nm = 'ardp-connector' AND m.module_nm = 'main'"
         ).fetchall()
         assert [r["id"] for r in survivor] == [first_connector_main]
@@ -75,7 +75,7 @@ def test_an_already_duplicated_catalog_is_folded_to_the_first_rows(postgres_dsn:
         # 유니크 인덱스가 실제로 막는지. 같은 이름을 또 넣으면 실패해야 한다.
         try:
             conn.execute(
-                "INSERT INTO ardp.component (component_nm, owner, description)"
+                "INSERT INTO ardp.orc_component (component_nm, owner, description)"
                 " VALUES ('ardp-connector', 'ours', '중복')"
             )
         except psycopg.errors.UniqueViolation:
@@ -87,6 +87,6 @@ def test_an_already_duplicated_catalog_is_folded_to_the_first_rows(postgres_dsn:
 
 
 def _sql_files():
-    from orchestrator.__main__ import SCHEMA_DIR
+    from ardp_app_orchestrator.__main__ import SCHEMA_DIR
 
     return sorted(p for p in SCHEMA_DIR.iterdir() if p.name.endswith(".sql"))

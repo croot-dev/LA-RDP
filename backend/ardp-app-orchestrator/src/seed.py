@@ -1,6 +1,6 @@
 """샘플 데이터 — 모델을 «눈으로» 확인하는 자리
 
-`python -m orchestrator seed [--reset]` 이 Job 셋을 서로 다른 단계까지
+`python -m src seed [--reset]` 이 Job 셋을 서로 다른 단계까지
 밀어 넣는다. 컴포넌트도 콜백도 없이 **행만** 만든다.
 
     Job 1  7월 배포   DONE     5단계 전부 COMPLETED — 계보 한 바퀴
@@ -22,8 +22,8 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Json
 
-from orchestrator import identity
-from orchestrator.settings import OrchestratorSettings
+from . import identity
+from .settings import OrchestratorSettings
 
 #: 시드가 만든 Job 을 알아보는 표시. `--reset` 이 이것으로 찾는다.
 MARK = "[seed]"
@@ -49,7 +49,7 @@ def seed(reset: bool = False) -> int:
     with psycopg.connect(settings.pg_dsn, row_factory=dict_row) as conn:
         if reset:
             removed = conn.execute(
-                "DELETE FROM ardp.job WHERE title LIKE %s RETURNING job_id", (MARK + "%",)
+                "DELETE FROM ardp.orc_job WHERE title LIKE %s RETURNING job_id", (MARK + "%",)
             ).fetchall()
             print(f"  이전 시드 Job {len(removed)}건 삭제 (run 은 CASCADE)")
 
@@ -70,8 +70,8 @@ def _pipeline(conn) -> list[dict]:
     """
     rows = conn.execute(
         "SELECT m.module_id, m.module_nm, c.component_id, c.component_nm"
-        "  FROM ardp.component_module m"
-        "  JOIN ardp.component c ON c.component_id = m.component_id"
+        "  FROM ardp.orc_component_module m"
+        "  JOIN ardp.orc_component c ON c.component_id = m.component_id"
     ).fetchall()
     found = {(r["component_nm"], r["module_nm"]): r for r in rows}
 
@@ -114,7 +114,7 @@ def _finished_job(conn, stage) -> int:
         inputs = outputs
 
     conn.execute(
-        "UPDATE ardp.job SET status = 'DONE', status_changed_at = now() WHERE job_id = %s",
+        "UPDATE ardp.orc_job SET status = 'DONE', status_changed_at = now() WHERE job_id = %s",
         (job_id,),
     )
     return made
@@ -195,7 +195,7 @@ def _draft_job(conn, stage) -> int:
 
 def _job(conn, title: str, status: str, parameters: dict) -> int:
     row = conn.execute(
-        "INSERT INTO ardp.job (title, status, parameters) VALUES (%s, %s, %s) RETURNING job_id",
+        "INSERT INTO ardp.orc_job (title, status, parameters) VALUES (%s, %s, %s) RETURNING job_id",
         (f"{MARK} {title}", status, Json(parameters)),
     ).fetchone()
     return int(row["job_id"])
@@ -224,7 +224,7 @@ def _connections(conn, job_id: int) -> tuple[int, int]:
     ):
         row = conn.execute(
             """
-            INSERT INTO ardp.job_connection
+            INSERT INTO ardp.orc_job_connection
                 (job_id, role, origin_connection_id, connection_nm, connection_type,
                  config, secret)
                  VALUES (%s, %s, %s, %s, 'ftp', %s, 'seed')
@@ -284,7 +284,7 @@ def _run(
     registered = status == "REGISTERED"
     conn.execute(
         """
-        INSERT INTO ardp.run (run_id, job_id, module_id, run_type, status,
+        INSERT INTO ardp.orc_run (run_id, job_id, module_id, run_type, status,
                               input_uri, output_uri, attempt_seq, status_msg,
                               job_connection_id,
                               created_at, requested_at, completed_at)
@@ -320,19 +320,19 @@ def _report(settings: OrchestratorSettings) -> None:
         for r in conn.execute(
             """
             SELECT j.job_id, j.title, j.status,
-                   (SELECT count(*) FROM ardp.run r
-                      JOIN ardp.component_module m ON m.module_id = r.module_id
+                   (SELECT count(*) FROM ardp.orc_run r
+                      JOIN ardp.orc_component_module m ON m.module_id = r.module_id
                      WHERE r.job_id = j.job_id AND r.run_type = '1-file'
                        AND m.module_nm = 'main'
-                       AND m.component_id = (SELECT component_id FROM ardp.component
+                       AND m.component_id = (SELECT component_id FROM ardp.orc_component
                                               WHERE component_nm = 'ardp-connector')
                    ) AS files,
-                   (SELECT count(*) FROM ardp.run r WHERE r.job_id = j.job_id) AS runs,
-                   (SELECT r.output_uri FROM ardp.run r
-                      JOIN ardp.component_module m ON m.module_id = r.module_id
+                   (SELECT count(*) FROM ardp.orc_run r WHERE r.job_id = j.job_id) AS runs,
+                   (SELECT r.output_uri FROM ardp.orc_run r
+                      JOIN ardp.orc_component_module m ON m.module_id = r.module_id
                      WHERE r.job_id = j.job_id AND m.module_nm = 'deliver'
                        AND r.status = 'COMPLETED' LIMIT 1) AS delivered
-              FROM ardp.job j ORDER BY j.job_id
+              FROM ardp.orc_job j ORDER BY j.job_id
             """
         ).fetchall():
             print(
@@ -347,8 +347,8 @@ def _report(settings: OrchestratorSettings) -> None:
         for r in conn.execute(
             """
             SELECT r.attempt_seq, r.status, r.status_msg
-              FROM ardp.run r
-             WHERE r.run_id = (SELECT run_id FROM ardp.run
+              FROM ardp.orc_run r
+             WHERE r.run_id = (SELECT run_id FROM ardp.orc_run
                                 WHERE status = 'FAILED' ORDER BY attempt_seq DESC LIMIT 1)
              ORDER BY r.attempt_seq
             """
@@ -360,9 +360,9 @@ def _report(settings: OrchestratorSettings) -> None:
         for r in conn.execute(
             """
             SELECT c.component_nm, m.module_nm, r.run_type, r.status, count(*) AS n
-              FROM ardp.run r
-              JOIN ardp.component_module m ON m.module_id = r.module_id
-              JOIN ardp.component c ON c.component_id = m.component_id
+              FROM ardp.orc_run r
+              JOIN ardp.orc_component_module m ON m.module_id = r.module_id
+              JOIN ardp.orc_component c ON c.component_id = m.component_id
              GROUP BY 1,2,3,4 ORDER BY 1,2,4
             """
         ).fetchall():
