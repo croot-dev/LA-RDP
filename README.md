@@ -68,7 +68,7 @@ backend/
 ├── ardp-governance/       판정
 ├── ardp-packager/         AIReadyDataPack 봉인
 │
-├── ardp-connector-v2/     수집        ← 워크스페이스 «밖». 자기 uv.lock · 자기 tests/
+├── ardp-connector/        수집        ← 워크스페이스 «밖». 자기 uv.lock · 자기 tests/
 └── ardp-extractor/        파싱·청크    ← 외주가 준 것. 한 줄도 고치지 않는다
 ```
 
@@ -83,10 +83,10 @@ backend/
 | `ardp-app-orchestrator` | `orchestrator` | 순서 · 트리거 · 상태. 일은 컴포넌트가 한다 |
 | `ardp-governance` | `governance` | 규칙 판정 + 근거 + 사용조건 |
 | `ardp-packager` | `packager` | 구획 digest 로 팩을 봉인한다 |
-| `ardp-connector-v2` | `connector` | 원천에서 문서를 가져온다 |
+| `ardp-connector` | `src` | 원천에서 문서를 가져온다 |
 | `ardp-extractor` | `pipeline` | 파싱 · 구조화 · 청크 (외주) |
 
-**여기 없는 것** — `ardp-core` · `ardp-connector`(v1) · `store-*` · `llm` ·
+**여기 없는 것** — `ardp-core` · 옛 커넥터(v1) · `store-*` · `llm` ·
 `domain-agent` · `runner` · `starter` · `autoconfigure` · `app-cli`. 지웠다.
 `ardp-core` 는 2026-09-01 에 마지막으로 지워졌고, 그것이 공유하던 `doctor`/`demo`
 뼈대 40줄은 컴포넌트마다 `console.py` 로 한 벌씩 들어갔다.

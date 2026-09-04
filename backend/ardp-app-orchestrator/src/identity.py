@@ -35,7 +35,7 @@ def run_id(job_id: int, module_id: int, job_connection_id: int | None, input_uri
     | `input_uri` | **어느 대상인가** — 원천 경로든 Job 프리픽스든 |
 
     ── `job_connection_id` 가 재료인 이유 ──────────────────────────
-    커넥터 단계의 `input_uri` 는 원천 «경로»다(`/upload/a.pdf` · `ardp.scans`).
+    커넥터 단계의 `input_uri` 는 원천 «경로»다(`/upload/a.pdf` · `ardp.con_scans`).
     커넥션이 재료에 없으면 **서로 다른 서버의 같은 경로가 같은 `run_id`** 가 되고,
     `ON CONFLICT DO NOTHING` 이 파일 하나를 조용히 버린다.
 

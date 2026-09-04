@@ -3,7 +3,7 @@
 #
 # 포트가 55434 인 이유 — 이 개발 PC 에서 앞의 것들이 이미 차 있다.
 #   5432   흔히 쓰는 기본값        15432  로컬 ARDP 스택
-#   5433   dagster Postgres        55433  ardp-connector-v2 의 테스트 DB
+#   5433   dagster Postgres        55433  ardp-connector 의 테스트 DB
 services:
   postgres:
     image: postgres:16-alpine

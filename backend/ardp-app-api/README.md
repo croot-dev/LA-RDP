@@ -12,7 +12,7 @@
 flowchart LR
     frontend[Frontend] --> appApi["ardp-app-api<br/>:3001"]
 
-    appApi -->|/api/v1/data-connector/*| connector[ardp-connector-v2]
+    appApi -->|/api/v1/data-connector/*| connector[ardp-connector]
     appApi -->|/api/v1/governance/*| governance[ardp-governance]
     appApi -->|/api/v1/packager/*| packager[ardp-packager]
     appApi -->|/api/v1/jobs/definitions/*| orchestrator[ardp-app-orchestrator]

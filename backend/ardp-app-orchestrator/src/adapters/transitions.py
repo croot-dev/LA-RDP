@@ -105,7 +105,7 @@ class ModuleRef:
 
 @dataclass(frozen=True, slots=True)
 class ScanRef:
-    """커넥터의 `ardp.scans` 한 줄 중 **등록이 실제로 읽는 것만**.
+    """커넥터의 `ardp.con_scans` 한 줄 중 **등록이 실제로 읽는 것만**.
 
     남의 테이블이므로 컬럼을 다 끌어오지 않는다. 여기 없는 컬럼은 저쪽이
     자유롭게 바꿔도 우리가 안 깨진다.
@@ -713,8 +713,8 @@ class Transitions:
             """
             SELECT s.scan_id, s.status, s.connection_id,
                    count(*) FILTER (WHERE i.is_selected) AS selected_count
-              FROM ardp.scans s
-              LEFT JOIN ardp.scan_items i ON i.scan_id = s.scan_id
+              FROM ardp.con_scans s
+              LEFT JOIN ardp.con_scan_items i ON i.scan_id = s.scan_id
              WHERE s.scan_id = ANY(%(scan_ids)s)
              GROUP BY s.scan_id, s.status, s.connection_id
             """,
@@ -744,8 +744,8 @@ class Transitions:
                 (job_id, role, origin_connection_id, connection_nm, connection_type, config, secret)
             SELECT DISTINCT %(job_id)s, 'source', c.connection_id, c.name,
                             c.connection_type, c.config, c.secret
-              FROM ardp.scans s
-              JOIN ardp.connections c ON c.connection_id = s.connection_id
+              FROM ardp.con_scans s
+              JOIN ardp.con_connections c ON c.connection_id = s.connection_id
              WHERE s.scan_id = ANY(%(scan_ids)s)
             ON CONFLICT DO NOTHING
               RETURNING job_connection_id
@@ -817,8 +817,8 @@ class Transitions:
                                      jc.job_connection_id, i.source_path),
                    1, %(job_id)s, %(module_id)s,
                    %(run_type)s, %(registered)s, i.source_path, jc.job_connection_id
-              FROM ardp.scan_items i
-              JOIN ardp.scans s ON s.scan_id = i.scan_id
+              FROM ardp.con_scan_items i
+              JOIN ardp.con_scans s ON s.scan_id = i.scan_id
               JOIN ardp.orc_job_connection jc
                 ON jc.job_id = %(job_id)s
                AND jc.role = 'source'

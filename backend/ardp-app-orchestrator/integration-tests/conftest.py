@@ -58,7 +58,7 @@ _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 _ORCHESTRATOR_SCHEMA = _ROOT / "schema" / "ddl"
 #: **남의 DDL 이다.** 우리 마이그레이션에 복사하지 않는다 — 복사하면 두 벌이 되고,
 #: 저쪽이 고쳐도 우리 쪽은 안 따라간다.
-_CONNECTOR_SCHEMA = _ROOT.parent / "ardp-connector-v2" / "src" / "connector" / "schema"
+_CONNECTOR_SCHEMA = _ROOT.parent / "ardp-connector" / "schema"
 
 
 class _TestDbSettings(BaseSettings):

@@ -270,7 +270,7 @@ def migrate() -> int:
 
 #: 적용한 파일 이름을 기억하는 표. 이것이 없으면 카탈로그 INSERT 가 `up` 마다
 #: 다시 돌아 같은 이름의 컴포넌트가 쌓인다 (2026-09-03 개발서버, 005 참고).
-#: 커넥터의 `ardp.schema_migrations` 와 같은 스키마에 있으므로 이름을 달리 한다 —
+#: 커넥터의 `ardp.con_migrations` 와 같은 스키마에 있으므로 이름을 달리 한다 —
 #: 컴포넌트 프리픽스 `orc_` 가 그 역할이다 (006 참고). 옛 이름은
 #: `ardp.orchestrator_migrations` 였고, `apply_pending` 이 만나면 바꾼다.
 _MIGRATIONS = "ardp.orc_migrations"

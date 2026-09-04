@@ -39,7 +39,7 @@ SOURCE_ROOT = "src"
 
 #: 워크스페이스 «밖» 컴포넌트의 import 이름. `MODULES` 가 훑지 않으므로
 #: 이름으로 따로 적는다 — 이것을 부르는 것도 형제 import 다.
-OUTSIDE = {"connector": "ardp-connector-v2", "pipeline": "ardp-extractor"}
+OUTSIDE = {"connector": "ardp-connector", "pipeline": "ardp-extractor"}
 
 VERSION_PIN = re.compile(r"[<>=~!]=?\s*\d")
 

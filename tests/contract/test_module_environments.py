@@ -54,7 +54,7 @@ print(f"ok {package.__name__}")
 
 def module_dirs() -> list[Path]:
     #: 워크스페이스 «안»만. 밖에 있는 것은 자기 환경과 자기 테스트로 이 질문에
-    #: 답한다 (`backend/ardp-connector-v2/tests/`).
+    #: 답한다 (`backend/ardp-connector/tests/`).
     return sorted(MODULES.values())
 
 

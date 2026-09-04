@@ -73,7 +73,7 @@ def top_level_imports(path: Path) -> set[str]:
 #: uv 가 보는 것과 검사가 보는 것이 같은 선언이어야 어긋날 수가 없다 — 두 벌이면
 #: 새 컴포넌트를 워크스페이스에 넣고 검사에 안 넣는 일이 조용히 생긴다.
 #:
-#: 밖에 있는 것(`ardp-connector-v2` · `ardp-extractor`)은 **자기 락파일과 자기
+#: 밖에 있는 것(`ardp-connector` · `ardp-extractor`)은 **자기 락파일과 자기
 #: `tests/` 를 갖는다.** 그것이 「독립 빌드」의 뜻이고, 루트 규칙으로 그쪽을
 #: 검사하면 「루트가 버전을 고정한다」가 성립하지 않는 것을 위반으로 읽게 된다.
 WORKSPACE_MEMBERS = {
