@@ -45,7 +45,7 @@ RepoFactory = Callable[[], Any]
 #: 아직 run 이 하나도 없는 단계의 표시. 저장하지 않고 조회 때 만듦 (`OR-206`).
 PENDING = "PENDING"
 
-#: 커넥터 `ardp.scans.status` 의 「다 훑었다」. **남의 어휘라 여기 한 곳에만 적는다** —
+#: 커넥터 `ardp.con_scans.status` 의 「다 훑었다」. **남의 어휘라 여기 한 곳에만 적는다** —
 #: 저쪽이 값을 바꾸면 고칠 자리가 하나여야 한다.
 SCAN_DONE = "done"
 

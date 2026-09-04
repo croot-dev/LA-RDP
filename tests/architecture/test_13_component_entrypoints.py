@@ -30,7 +30,7 @@ BACKEND = REPO / "backend"
 #: 생겼기 때문이다 (ADR 0015 §5). 배선(dagster)은 `dagster dev` 가 띄우므로
 #: 그쪽은 여전히 명령을 갖지 않는다. **「프로세스로 뜨는가」가 기준이지
 #: 「중요한가」가 아니다** — 라이브러리에 명령을 달면 언젠가 누가 운영에서 그것을 돌린다.
-SERVICES = {"ardp-app-orchestrator", "ardp-connector-v2"}
+SERVICES = {"ardp-app-orchestrator", "ardp-connector"}
 
 #: 컴포넌트마다 같은 이름으로 있어야 하는 명령.
 REQUIRED_COMMANDS = ("doctor",)

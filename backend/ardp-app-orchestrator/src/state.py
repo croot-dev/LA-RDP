@@ -172,7 +172,7 @@ class JobConnection:
     connection_type: str
     config: dict
     secret: str | None = None
-    #: source 일 때만. 커넥터 `ardp.connections` 의 PK — 중복 사본을 막는 열쇠.
+    #: source 일 때만. 커넥터 `ardp.con_connections` 의 PK — 중복 사본을 막는 열쇠.
     origin_connection_id: int | None = None
 
 
@@ -197,7 +197,7 @@ class Run:
     #: 이 run 이 읽을 자리. `run_id` 재료 — 「어느 대상인가」가 여기 들어 있다.
     #:
     #: **뜻이 단계마다 다르다.** `job_connection_id` 가 있으면 그 커넥션 «안»의
-    #: 주소(`/upload/a.pdf` · `ardp.scans`)이고, 없으면 우리 스토리지의 완전한
+    #: 주소(`/upload/a.pdf` · `ardp.con_scans`)이고, 없으면 우리 스토리지의 완전한
     #: URI(`s3://…`)다. 원천 경로를 URI 로 감싸지 않는 이유는 유형마다 모양이
     #: 달라서다 — FTP 는 경로, PostgreSQL 은 `schema.table` 이다.
     input_uri: str

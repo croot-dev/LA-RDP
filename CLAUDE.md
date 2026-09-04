@@ -65,7 +65,7 @@ connector · extractor · domain-agent · packager  ──판정 요청──▶
 |---|---|---|
 | `ardp-app-api` | 서비스 — 유일한 문. 중계만 | `uvicorn src.main:app` |
 | `ardp-app-orchestrator` | 일은 각 컴포넌트 API 를 불러서 진행. 각 컴포넌트간 일(=작업, 모듈)의 연결(=파이프라인)을 관리. 특정 파이프라인의 실행에 있어서 재시도와 특정 스탭의 실행결과를 보존하기 위해 dagster를 도입하여 asset 파이프라인, 컴포넌트 결과의 에셋화를 담당함 | `dagster dev -m …definitions` |
-| `ardp-connector-v2` | 서비스(:8110) — 수집. **워크스페이스 밖**(자기 락·자기 테스트) | `connector` / `python -m connector serve` |
+| `ardp-connector` | 서비스(:8110) — 수집. **워크스페이스 밖**(자기 락·자기 테스트) | `connector` / `python -m src serve` |
 | `ardp-governance` | 서비스(:8103) — 판정. **라이브러리에서 전환해야 한다** | `python -m src` |
 | `ardp-packager` | 서비스(:8104) — 팩 봉인. **라이브러리에서 전환해야 한다** | `python -m src` |
 
@@ -92,7 +92,7 @@ backend/<컴포넌트>/
   `[project.scripts]` · `Makefile` 의 `PKG_<컴포넌트>` · `files(__package__)` ·
   컴포넌트 안의 import.
 - 컴포넌트 «안»의 import 는 **상대경로**다. `import src…` 는 금지 (`test_06`).
-- 워크스페이스 밖(`ardp-connector-v2` · `ardp-extractor`)은 적용 시점이 따로다.
+- 워크스페이스 밖(`ardp-connector` · `ardp-extractor`)은 적용 시점이 따로다.
 - 검사가 형제 내부를 볼 때만 `tests/architecture/test_01_boundary.py` 의 `load()` 를 쓴다.
   **제품 코드는 쓰지 않는다.**
 
@@ -134,7 +134,7 @@ backend/<컴포넌트>/
 > **잃은 것을 적어 둔다** — 「계약 하나가 통째로 잊혔다」를 잡는 그물이 지금 없다.
 > `contracts/interface.md` 가 인터페이스를 선언해도 아무도 짝을 요구하지 않는다.
 > 되살린다면 자리는 루트가 아니라 **컴포넌트 안**이다 (`backend/<이름>/tests/`) —
-> `connector-v2` 와 `ardp-app-orchestrator` 는 이미 자기 tests/ 를 갖고 있고,
+> `ardp-connector` 와 `ardp-app-orchestrator` 는 이미 자기 tests/ 를 갖고 있고,
 > 계약을 지는 코드 옆이 그 검사의 자리다. **미정.**
 
 

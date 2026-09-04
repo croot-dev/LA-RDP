@@ -5,9 +5,9 @@
 #   · 모듈 목록   → [tool.uv.workspace] members
 #   · 버전 고정   → [tool.uv] constraint-dependencies
 #
-# ADR 0004 로 모듈이 17개 → 6개가 됐고, 2026-09-01 에 `ardp-core` 와 옛
-# `ardp-connector` 까지 지워 워크스페이스 «안»은 넷이다. 수집은 워크스페이스 밖의
-# `ardp-connector-v2` 가, 파싱은 외주 `ardp-extractor` 가 맡는다 — 둘 다 자기
+# ADR 0004 로 모듈이 17개 → 6개가 됐고, 2026-09-01 에 `ardp-core` 와 옛 커넥터(v1)
+# 까지 지워 워크스페이스 «안»은 넷이다. 수집은 워크스페이스 밖의
+# `ardp-connector` 가, 파싱은 외주 `ardp-extractor` 가 맡는다 — 둘 다 자기
 # uv.lock 을 갖는다. 설정은 루트 `.env` 하나다 (`.env.example` 참고).
 # ══════════════════════════════════════════════════════════════════════
 
@@ -66,7 +66,7 @@ members = [
 ]
 # 워크스페이스 멤버가 «아니다». backend/ 안에 있다는 이유로 멤버로 읽히지 않게
 # 여기에 적어 둔다 — 안전장치가 아니라 선언이다.
-exclude = ["backend/ardp-connector-v2"]
+exclude = ["backend/ardp-connector"]
 
 # ── 버전은 «여기서만» 고정한다 ────────────────────────────────────────
 # 각 모듈의 pyproject 는 «무엇을 쓰는지»만 적고 «몇 버전인지»는 적지 않는다.

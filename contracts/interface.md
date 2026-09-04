@@ -100,7 +100,7 @@
 `ARDP_S3_ENDPOINT` · `ARDP_S3_ACCESS_KEY` · `ARDP_S3_SECRET_KEY` · `ARDP_S3_REGION` 을
 환경으로 받아 S3 게이트웨이에 직접 읽고 쓴다. `output_uri` 는 슬래시로 끝나는 프리픽스이고
 그 안의 파일 이름은 컴포넌트가 정한다. 예외는 커넥터 1단계의 `input_uri` 하나로, 원천
-경로(`/upload/a.pdf` · `ardp.scans`)를 그대로 받는다 (`CN-IF-002`).
+경로(`/upload/a.pdf` · `ardp.con_scans`)를 그대로 받는다 (`CN-IF-002`).
 
 **본문 4개 필드는 모든 컴포넌트가 공통으로 받는다.** 여기에 필드를 더하는 것은
 컴포넌트 1개의 사정이므로, 이 공통 본문이 아니라 그 컴포넌트의 명세(§3, §4)에 적는다.
@@ -200,7 +200,7 @@
 - `parameters` 의 나머지 키는 `job.parameters` 가 그대로 넘어온 것이다. 오케스트레이터가
   `job_connection_id` 를 그 위에 얹으며, 사용자 `parameters` 에 같은 키가 있으면 오케스트레이터 값이 이긴다.
 - `input_uri` 는 그 커넥션 안의 주소다. FTP 는 경로(`/upload/a.pdf`)이고
-  PostgreSQL 은 `schema.table`(`ardp.scan_items`)이라서 URI 로 감싸지 않는다.
+  PostgreSQL 은 `schema.table`(`ardp.con_scan_items`)이라서 URI 로 감싸지 않는다.
 - `output_uri` 는 슬래시로 끝나는 `s3://` **프리픽스**이고, 그 안의 파일명은 커넥터가 정한다.
   FTP 는 원본 이름 그대로, PostgreSQL 은 `schema.table.csv` 다. 콜백의 `output_uri` 는
   실제로 쓴 `s3://` 위치 그대로이고, 오케스트레이터가 준 프리픽스 아래여야 한다.

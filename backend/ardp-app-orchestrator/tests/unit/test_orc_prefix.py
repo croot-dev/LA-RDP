@@ -22,11 +22,11 @@ SCHEMA = MODULE / "schema" / "ddl"
 
 #: 우리 것이 아니라서 `orc_` 를 강제하지 않는 이름들.
 FOREIGN = {
-    # 커넥터 소유 — 프리픽스는 그쪽이 정한다 (`con_` 예정, 미정).
-    "connections",
-    "scans",
-    "scan_items",
-    "schema_migrations",
+    # 커넥터 소유 — 저쪽이 `con_` 으로 정했다 (`ardp-connector/schema/003_prefix_con.sql`).
+    "con_connections",
+    "con_scans",
+    "con_scan_items",
+    "con_migrations",
 }
 ALLOWED_OLD = {
     # 함수다, 표가 아니다. rename 은 006 헤더에 «미정»으로 적어 뒀다.

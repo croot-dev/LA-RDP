@@ -48,7 +48,7 @@ _DESTINATION = {
 
 def _connection(db, name: str, *, kind: str = "ftp", config: dict | None = None) -> int:
     row = db.execute(
-        "INSERT INTO ardp.connections (name, connection_type, config, secret)"
+        "INSERT INTO ardp.con_connections (name, connection_type, config, secret)"
         " VALUES (%s, %s, %s, %s) RETURNING connection_id",
         (name, kind, Json(config or _FTP), "pw-" + name),
     ).fetchone()
@@ -57,7 +57,7 @@ def _connection(db, name: str, *, kind: str = "ftp", config: dict | None = None)
 
 def _scan(db, connection_id: int, *, status: str = "done", source_path: str = "/upload") -> int:
     row = db.execute(
-        "INSERT INTO ardp.scans (connection_id, source_path, status)"
+        "INSERT INTO ardp.con_scans (connection_id, source_path, status)"
         " VALUES (%s, %s, %s) RETURNING scan_id",
         (connection_id, source_path, status),
     ).fetchone()
@@ -67,7 +67,7 @@ def _scan(db, connection_id: int, *, status: str = "done", source_path: str = "/
 def _items(db, scan_id: int, paths: list[str], *, selected: bool = True) -> None:
     for path in paths:
         db.execute(
-            "INSERT INTO ardp.scan_items (scan_id, source_path, name, is_selected)"
+            "INSERT INTO ardp.con_scan_items (scan_id, source_path, name, is_selected)"
             " VALUES (%s, %s, %s, %s)",
             (scan_id, path, path.rsplit("/", 1)[-1], selected),
         )
@@ -232,7 +232,7 @@ def test_the_snapshot_does_not_follow_the_original(db) -> None:
     job_id = _register(db, [scan_id])
 
     db.execute(
-        "UPDATE ardp.connections SET config = %s, secret = %s WHERE connection_id = %s",
+        "UPDATE ardp.con_connections SET config = %s, secret = %s WHERE connection_id = %s",
         (Json({"host": "somewhere-else", "port": 21}), "바뀐 비밀번호", connection_id),
     )
 

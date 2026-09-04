@@ -40,7 +40,7 @@ env:  ## .env 가 없으면 예시에서 만든다 — 설정의 유일한 소�
 #
 # 락파일은 워크스페이스 «안»에서는 하나(uv.lock)다. 모듈마다 프로젝트를 쪼개면
 # 락이 여러 벌이 되고 버전이 갈린다 — 루트의 constraint-dependencies 가 막는 것이 그것이다.
-# `ardp-connector-v2` · `ardp-extractor` 는 워크스페이스 «밖»이라 자기 락을 갖는다.
+# `ardp-connector` · `ardp-extractor` 는 워크스페이스 «밖»이라 자기 락을 갖는다.
 MODULES := ardp-app-api ardp-app-orchestrator ardp-governance ardp-packager
 
 # 배포 이름 → import 이름. **계산하지 않고 적는다.**

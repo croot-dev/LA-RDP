@@ -2,7 +2,7 @@
 
 > **상태: 구현됨.** 등록은 PR #28, 수집 입구는 `feat/connector-main-execute`, 오케스트레이터
 > 배선과 배리어 결함 수정은 `feat/orchestrator-execute-parameters` 에 있습니다 (2026-09-03).
-> 작성 2026-09-02. 대상은 `ardp-app-orchestrator` 와 `ardp-connector-v2` 입니다.
+> 작성 2026-09-02. 대상은 `ardp-app-orchestrator` 와 `ardp-connector` 입니다.
 >
 > 계약의 정본은 [`contracts/interface.md`](../../contracts/interface.md) 이고,
 > 이 문서와 어긋나면 그쪽이 옳습니다. 여기 적힌 것 중 계약을 바꾸는 항목은
@@ -26,7 +26,7 @@
 | 오케스트레이터가 커넥터 테이블을 **직접 조회**합니다 | 두 컴포넌트가 이미 같은 DB 의 `ardp` 스키마를 씁니다. 등록이 한 트랜잭션으로 끝나고, 커서 페이징과 부분 실패가 없어집니다 |
 | 접속 정보 사본을 `ardp.orc_job_connection` 에 보관합니다 | 커넥션 관리에서 원본을 수정하거나 삭제해도 진행 중인 Job 이 끝까지 실행되어야 합니다 |
 | 목적지 접속 정보는 등록 요청 본문으로 받습니다 | 목적지는 미리 등록해 두는 것이 아니라 Job 마다 정해집니다. 커넥터에 `direction` 컬럼이 필요 없어집니다 |
-| `run.input_uri` 에 원천 경로를 **그대로** 담습니다 | URI 로 감쌌다가 다시 해제하면 유형별 변환이 하나 생깁니다. FTP 는 `/upload/a.txt`, PostgreSQL 은 `ardp.scan_items` 라서 모양이 다릅니다 |
+| `run.input_uri` 에 원천 경로를 **그대로** 담습니다 | URI 로 감쌌다가 다시 해제하면 유형별 변환이 하나 생깁니다. FTP 는 `/upload/a.txt`, PostgreSQL 은 `ardp.con_scan_items` 라서 모양이 다릅니다 |
 | `run.job_connection_id` 컬럼을 둡니다 | `connections.name` 에 형식 제약이 없어서, URI authority 에 넣으면 슬래시 하나로 경로가 조용히 잘못 해석됩니다 |
 | `run_id` 재료에 `job_connection_id` 를 넣습니다 | 경로만으로는 서로 다른 커넥션의 같은 경로가 같은 `run_id` 가 되어 **파일 하나가 조용히 누락됩니다** |
 | `run_id` 계산을 DB 의 `uuid_generate_v5` 로도 합니다 | 대상 수만 건을 한 문장으로 INSERT 하기 위해서입니다. 파이썬과 같은 값이 나오는 것을 실제 DB 에서 확인했습니다 |
@@ -43,20 +43,20 @@
 커넥터에 커넥션 2개가 등록되어 있고 각각 스캔을 한 번씩 실행한 상태입니다.
 
 ```
-ardp.connections   3  ftp-dev   ftp        {host:10.253.9.190, port:15002, base_path:/upload, ...}
+ardp.con_connections   3  ftp-dev   ftp        {host:10.253.9.190, port:15002, base_path:/upload, ...}
                    5  pg-dev    postgres   {host:10.240.1.10,  port:5500,  database:ardp, ...}
 
-ardp.scans          8  connection_id=3   source_path=/upload   status=done
+ardp.con_scans          8  connection_id=3   source_path=/upload   status=done
                    10  connection_id=5   source_path=ardp      status=done
 
-ardp.scan_items     8  /upload/version20260901073044.txt   is_selected=true
+ardp.con_scan_items     8  /upload/version20260901073044.txt   is_selected=true
                     8  /upload/SFTPConnection111110.jpg    is_selected=true
                     8  /upload/SFTP-SFTP.jpg               is_selected=true
                     8  /upload/version20260901073014.txt   is_selected=true
                     8  /upload/version20260901073054.txt   is_selected=true
-                   10  ardp.connections                    is_selected=true
-                   10  ardp.scan_items                     is_selected=true
-                   10  ardp.scans                          is_selected=true
+                   10  ardp.con_connections                    is_selected=true
+                   10  ardp.con_scan_items                     is_selected=true
+                   10  ardp.con_scans                          is_selected=true
 ```
 
 오케스트레이터에는 아직 아무 데이터도 없습니다.
@@ -112,7 +112,7 @@ POST /jobs
 | 18 | source | 5 | pg-dev | postgres | `{host:10.240.1.10, port:5500, database:ardp, ...}` | ... |
 | 19 | destination | NULL | 10.253.9.190:15002 | ftp | `{host:10.253.9.190, port:15002, base_path:/AAA, ...}` | ardp |
 
-17번과 18번은 `ardp.connections` 에서 복사한 것이고, 19번은 요청 본문 그대로입니다.
+17번과 18번은 `ardp.con_connections` 에서 복사한 것이고, 19번은 요청 본문 그대로입니다.
 
 ### 1-4. `ardp.orc_run`
 
@@ -126,9 +126,9 @@ INSERT 합니다.
 | `8ba298ae-bde5-5589-950a-675ae9943658` | 17 | `/upload/SFTP-SFTP.jpg` |
 | `8ae0e365-62ff-561e-bbe8-81565fa63ef6` | 17 | `/upload/version20260901073014.txt` |
 | `5d65f43d-0c82-5f8d-b516-59c64423b040` | 17 | `/upload/version20260901073054.txt` |
-| `16f87196-c77f-5f09-955f-4fa309121496` | 18 | `ardp.connections` |
-| `bd2274b4-a30a-522e-aa7b-f98c0b7d24af` | 18 | `ardp.scan_items` |
-| `6f7ef0cb-98a4-5f12-b17d-f4d9a43bf9af` | 18 | `ardp.scans` |
+| `16f87196-c77f-5f09-955f-4fa309121496` | 18 | `ardp.con_connections` |
+| `bd2274b4-a30a-522e-aa7b-f98c0b7d24af` | 18 | `ardp.con_scan_items` |
+| `6f7ef0cb-98a4-5f12-b17d-f4d9a43bf9af` | 18 | `ardp.con_scans` |
 
 `scan_items.source_path` 가 한 글자도 바뀌지 않고 들어갑니다. **이 8행이 곧 대상
 목록**이고 별도 원장 테이블은 없습니다.
@@ -191,7 +191,7 @@ POST http://connector:8110/main/execute
 
 ```json
 {
-  "input_uri":  "ardp.scan_items",
+  "input_uri":  "ardp.con_scan_items",
   "output_uri": "s3://ardp/job/42/3/bd2274b4-.../",
   "callback_url": "http://orchestrator:3071/callback/bd2274b4-...?t=...",
   "parameters": { "overwrite": false, "domain_code": "...", "job_connection_id": 18 }
@@ -248,9 +248,9 @@ FTP        copy_to("/upload/SFTP-SFTP.jpg", sink)
              기록하면서 sha256 과 크기를 같은 바이트로 계산합니다
            → s3://ardp/job/42/3/8ba298ae-.../SFTP-SFTP.jpg
 
-PostgreSQL copy_to("ardp.scan_items", sink)
+PostgreSQL copy_to("ardp.con_scan_items", sink)
              COPY (SELECT * FROM "ardp"."scan_items") TO STDOUT (format csv, header)
-           → s3://ardp/job/42/3/bd2274b4-.../ardp.scan_items.csv
+           → s3://ardp/job/42/3/bd2274b4-.../ardp.con_scan_items.csv
 ```
 
 **`input_uri` 를 변환 없이 그대로 전달합니다.** 유형별 분기는 드라이버 선택 한 줄과
@@ -262,7 +262,7 @@ PostgreSQL copy_to("ardp.scan_items", sink)
 | postgres | `source_path` 에 `.csv` 를 붙인 것 |
 
 확장자가 필요한 이유는 다음 단계인 extractor 가 받은 것이 무엇인지 판단할 근거가
-이름뿐이기 때문입니다. 스키마 이름을 남기면(`ardp.connections.csv`) 스키마가 다른
+이름뿐이기 때문입니다. 스키마 이름을 남기면(`ardp.con_connections.csv`) 스키마가 다른
 동명 테이블 2개가 같은 위치에 덮어쓰는 것을 막습니다.
 
 이 동안 오케스트레이터는 아무것도 조회하지 않습니다. **폴링이 없습니다.**
@@ -279,7 +279,7 @@ POST http://orchestrator:3071/callback/bd2274b4-...?t=...
 {
   "status": "COMPLETED",
   "status_msg": "{\"size_bytes\": 284719, \"source_hash\": \"sha256:...\"}",
-  "output_uri": "s3://ardp/job/42/3/bd2274b4-.../ardp.scan_items.csv",
+  "output_uri": "s3://ardp/job/42/3/bd2274b4-.../ardp.con_scan_items.csv",
   "component_version": "0.1.0"
 }
 ```
@@ -303,7 +303,7 @@ POST http://orchestrator:3071/callback/bd2274b4-...?t=...
 
 | run_id | module_id | run_type | input_uri | job_connection_id |
 |---|---|---|---|---|
-| `uuid5(42:4:0:s3://.../ardp.scan_items.csv)` | 4 (extractor/main) | 1-file | `s3://ardp/job/42/3/bd2274b4-.../ardp.scan_items.csv` | NULL |
+| `uuid5(42:4:0:s3://.../ardp.con_scan_items.csv)` | 4 (extractor/main) | 1-file | `s3://ardp/job/42/3/bd2274b4-.../ardp.con_scan_items.csv` | NULL |
 
 `job_connection_id` 가 `NULL` 인 것이 이 컬럼의 성격을 보여 줍니다. **커넥터의 2개
 단계에서만 채워집니다.** extractor 부터는 원천이 우리 스토리지이므로 커넥션이
@@ -475,9 +475,9 @@ Dagster 런 이력과 `run.status_msg` 에, 커넥터가 감지한 것은 큐 �
 | `contracts/interface.md` 2.2절 | `execute` 본문에 `job_connection_id` 가 없습니다 |
 | `contracts/interface.md` | 커넥터 테이블의 소유를 적은 문장입니다 |
 | 루트 `CLAUDE.md` 규칙 2 | 경계를 넘는 호출은 전부 HTTP 라고 적혀 있는데, 두 컴포넌트가 서로의 테이블을 읽기로 했습니다 |
-| `backend/ardp-connector-v2/CLAUDE.md` | 완전히 독립되어 있다는 문장입니다 |
-| `backend/ardp-connector-v2/docs/design/0002-collection.md` 13장 | 오케스트레이터 테이블의 이름과 컬럼이 확정됐습니다 |
-| `backend/ardp-connector-v2/docs/STATUS.md` | 오케스트레이터 job 테이블이 아직 없다는 것은 낡은 정보입니다 |
+| `backend/ardp-connector/CLAUDE.md` | 완전히 독립되어 있다는 문장입니다 |
+| `backend/ardp-connector/docs/design/0002-collection.md` 13장 | 오케스트레이터 테이블의 이름과 컬럼이 확정됐습니다 |
+| `backend/ardp-connector/docs/STATUS.md` | 오케스트레이터 job 테이블이 아직 없다는 것은 낡은 정보입니다 |
 | `orchestrator/uri.py` | 위치는 언제나 완전한 URI 라는 규칙이 1단계와 5단계에서 성립하지 않습니다 |
 
 DB 를 공유하기로 한 것은 규칙을 바꾸는 결정입니다. **어긋난 채로 두는 것이
