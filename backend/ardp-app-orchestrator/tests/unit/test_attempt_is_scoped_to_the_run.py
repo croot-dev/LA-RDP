@@ -22,14 +22,10 @@ from __future__ import annotations
 
 import ast
 import inspect
-import sys
 import textwrap
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
-from src.adapters import transitions  # noqa: E402
-from src.state import RunStatus  # noqa: E402
+from ardp_app_orchestrator.adapters import transitions  # noqa: E402
+from ardp_app_orchestrator.state import RunStatus  # noqa: E402
 
 
 def _sql_of(method) -> str:

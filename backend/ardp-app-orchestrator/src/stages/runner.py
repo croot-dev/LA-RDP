@@ -15,9 +15,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
-from src.adapters.component import Permanent, Transient
-from src.state import Run
-
+from ..adapters.component import Permanent, Transient
+from ..state import Run
 from .table import Stage, StageResult
 
 #: 배치를 받아 (run, 결과) 를 흘림. 결과가 `None` = 보냄, 예외 = 그 run 만 격리.

@@ -8,9 +8,9 @@
 from __future__ import annotations
 
 import psycopg
+from ardp_app_orchestrator.__main__ import apply_pending
+from ardp_app_orchestrator.stages.table import COMPONENT_NAMES, PIPELINE
 from psycopg.rows import dict_row
-from src.__main__ import apply_pending
-from src.stages.table import COMPONENT_NAMES, PIPELINE
 
 
 def _counts(conn: psycopg.Connection) -> tuple[int, int]:
@@ -87,6 +87,6 @@ def test_an_already_duplicated_catalog_is_folded_to_the_first_rows(postgres_dsn:
 
 
 def _sql_files():
-    from src.__main__ import SCHEMA_DIR
+    from ardp_app_orchestrator.__main__ import SCHEMA_DIR
 
     return sorted(p for p in SCHEMA_DIR.iterdir() if p.name.endswith(".sql"))

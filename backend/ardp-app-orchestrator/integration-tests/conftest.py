@@ -33,11 +33,21 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ROOT = Path(__file__).resolve().parent.parent
 
-#: 루트 `.venv` 에 이 패키지가 설치돼 있지 않다 — 검사용 환경은 모듈을 «가로질러»
-#: 보므로 소스를 직접 가리킨다. 기존 단위 테스트는 파일마다 이 줄을 갖고 있는데,
-#: 새 파일까지 그러면 같은 줄이 계속 는다. conftest 가 그 자리다.
-#: `src/` 계층은 없다 — 패키지가 모듈 루트 바로 아래 `orchestrator/` 다.
-sys.path.insert(0, str(_ROOT))
+#: 규칙 9 로 소스 루트는 전원 `src` 라 그 이름으로는 import 하지 않는다 (test_06).
+#: 루트 아키텍처 검사의 `load()` 와 같은 방식 — 배포 이름에서 딴 별칭으로
+#: 패키지를 등록해 테스트가 이름으로 부를 수 있게 한다 (tests/conftest.py 와 동일).
+ALIAS = "ardp_app_orchestrator"
+
+if ALIAS not in sys.modules:
+    from importlib.util import module_from_spec, spec_from_file_location
+
+    _spec = spec_from_file_location(
+        ALIAS, _ROOT / "src" / "__init__.py", submodule_search_locations=[str(_ROOT / "src")]
+    )
+    assert _spec and _spec.loader, f"패키지를 열 수 없다: {_ROOT / 'src'}"
+    _package = module_from_spec(_spec)
+    sys.modules[ALIAS] = _package
+    _spec.loader.exec_module(_package)
 
 _DSN_ENV = "ARDP_TEST_PG_DSN"
 

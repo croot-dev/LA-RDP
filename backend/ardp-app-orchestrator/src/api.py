@@ -22,18 +22,18 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from src import identity, uri
-from src.adapters.protocol import (
+from . import identity, uri
+from .adapters.protocol import (
     CALLBACK_COMPLETED,
     CALLBACK_FAILED,
     CallbackResult,
 )
-from src.adapters.transitions import Transitions, connect
-from src.settings import OrchestratorSettings
-from src.stages import external
-from src.stages.table import PIPELINE, first_stage
-from src.state import Run, RunStatus
-from src.uri import MalformedUri, under
+from .adapters.transitions import Transitions, connect
+from .settings import OrchestratorSettings
+from .stages import external
+from .stages.table import PIPELINE, first_stage
+from .state import Run, RunStatus
+from .uri import MalformedUri, under
 
 COMPONENT = "ardp-app-orchestrator"
 

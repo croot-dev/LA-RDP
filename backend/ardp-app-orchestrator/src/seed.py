@@ -22,8 +22,8 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Json
 
-from src import identity
-from src.settings import OrchestratorSettings
+from . import identity
+from .settings import OrchestratorSettings
 
 #: 시드가 만든 Job 을 알아보는 표시. `--reset` 이 이것으로 찾는다.
 MARK = "[seed]"

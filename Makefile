@@ -53,7 +53,7 @@ PKG_ardp-app-api          := src
 # ⚠️ 오케스트레이터도 `src` 다 — top-level `src` 는 한 환경에 하나만 설치되므로
 # 이 컴포넌트는 루트 .venv 에 «설치하지 않는다». ui·doctor·테스트 전부 모듈 venv.
 PKG_ardp-app-orchestrator := src
-PKG_ardp-governance       := governance
+PKG_ardp-governance       := src
 PKG_ardp-packager         := packager
 
 install: env  ## 검사 환경 (루트 .venv) — 테스트·lint 가 여기서 돈다

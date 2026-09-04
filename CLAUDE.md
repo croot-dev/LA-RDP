@@ -61,16 +61,40 @@ connector · extractor · domain-agent · packager  ──판정 요청──▶
                                     domain-agent  ──신규 후보 규칙 생성(사용자 승인은 UI에서)──▶  governance
 ```
 
-| 컴포넌트 | 패키지 | 성격 | 진입점 |
-|---|---|---|---|
-| `ardp-app-api` | `src` | 서비스 — 유일한 문. 중계만 | `uvicorn src.main:app` |
-| `ardp-app-orchestrator` | 일은 각 컴포넌트 API 를 불러서 진행. 각 컴포넌트간 일(=작업, 모듈)의 연결(=파이프라인)을 관리. 특정 파이프라인의 실행에 있어서 재시도와 특정 스탭의 실행결과를 보존하기 위해 dagster를 도입하여 asset 파이프라인, 컴포넌트 결과의 에셋화를 담당함| `dagster dev -m …definitions` |
-| `ardp-connector-v2` | `connector` | 서비스(:8110) — 수집. **워크스페이스 밖**(자기 락·자기 테스트) | `connector` / `python -m connector serve` |
-| `ardp-governance` | `governance` | 서비스(:8103) — 판정. **라이브러리에서 전환해야 한다** | `python -m governance` |
-| `ardp-packager` | `packager` | 서비스(:8104) — 팩 봉인. **라이브러리에서 전환해야 한다** | `python -m packager` |
+| 컴포넌트 | 성격 | 진입점 |
+|---|---|---|
+| `ardp-app-api` | 서비스 — 유일한 문. 중계만 | `uvicorn src.main:app` |
+| `ardp-app-orchestrator` | 일은 각 컴포넌트 API 를 불러서 진행. 각 컴포넌트간 일(=작업, 모듈)의 연결(=파이프라인)을 관리. 특정 파이프라인의 실행에 있어서 재시도와 특정 스탭의 실행결과를 보존하기 위해 dagster를 도입하여 asset 파이프라인, 컴포넌트 결과의 에셋화를 담당함 | `dagster dev -m …definitions` |
+| `ardp-connector-v2` | 서비스(:8110) — 수집. **워크스페이스 밖**(자기 락·자기 테스트) | `connector` / `python -m connector serve` |
+| `ardp-governance` | 서비스(:8103) — 판정. **라이브러리에서 전환해야 한다** | `python -m src` |
+| `ardp-packager` | 서비스(:8104) — 팩 봉인. **라이브러리에서 전환해야 한다** | `python -m src` |
 
 > **[`contracts/interface.md`](contracts/interface.md) 는 컴포넌트 간 인터페이스 규격의 «정본»이다.**
 > 아직 못 정한 절은 「미정」으로 명시한다 — 빈 칸으로 두지 않는다.
+
+### 컴포넌트 폴더 구조
+
+```
+backend/<컴포넌트>/
+├── pyproject.toml          packages = ["src"]
+├── docs/
+├── scripts/
+├── tests/
+└── src/                    ← 코드가 «바로» 온다
+    ├── __main__.py         doctor · demo
+    ├── settings.py
+    └── <하위 패키지>/       기능이 커지면 여기서 나눈다
+```
+
+- 컴포넌트 루트는 **`src` · `tests` · `docs` · `scripts`** 와 `pyproject.toml`.
+- **`src/` 밑에 컴포넌트 이름으로 겹을 하나 더 두지 않는다.** 본보기는 `ardp-app-api`.
+- 소스 루트 이름은 **네 곳이 같이 안다** — `pyproject.toml` 의 `packages` 와
+  `[project.scripts]` · `Makefile` 의 `PKG_<컴포넌트>` · `files(__package__)` ·
+  컴포넌트 안의 import.
+- 컴포넌트 «안»의 import 는 **상대경로**다. `import src…` 는 금지 (`test_06`).
+- 워크스페이스 밖(`ardp-connector-v2` · `ardp-extractor`)은 적용 시점이 따로다.
+- 검사가 형제 내부를 볼 때만 `tests/architecture/test_01_boundary.py` 의 `load()` 를 쓴다.
+  **제품 코드는 쓰지 않는다.**
 
 **모든 컴포넌트는 `__main__.py` 에 `doctor` · `demo` 를 갖는다**
 
@@ -99,6 +123,7 @@ connector · extractor · domain-agent · packager  ──판정 요청──▶
 | 6 | `ardp-app-api` 는 게이트웨이 & 외부(프론트가) 내부로 접근하는 리버스 프록시 역할을 담당한다 — 분기·저장소 접근 금지 |
 | 7 | 컴포넌트마다 `doctor` 진입점이 있다 |
 | 8 | **교체하는 «동안»에도 제품이 서 있다** | 
+| 9 | 컴포넌트 루트는 `src`·`tests`·`docs`·`scripts`, **`src` 밑에는 코드가 바로 온다** (1장) |
 
 > **없어진 규칙 — 「계약에 있는 기능은 단위 테스트에도 있다」 (2026-09-01)**
 >
@@ -118,6 +143,10 @@ connector · extractor · domain-agent · packager  ──판정 요청──▶
   **`.env.example` 에도 적는다.**
 - **`stages/` 나 `adapters/` 에서 `dagster` 를 import 했다** → 엔진을 아는 곳은 `definitions.py` 뿐이다.
 - **`ardp-app-api` 에 `if provider == …` 가 생겼다** → 그 분기는 뒤쪽 컴포넌트의 일이다.
+- **`src/` 밑에 컴포넌트 이름으로 겹을 만들었다** → 없앤다 (규칙 9).
+  기능을 나누는 하위 패키지(`gateway/` 같은)는 괜찮다.
+- **패키지 데이터를 `files("<컴포넌트 이름>")` 으로 읽는다** → `files(__package__)` 를 쓴다.
+  `__file__` 로 거슬러 올라가는 경로 계산은 대안이 아니다 (`test_08`).
 - **`ardp-app-api` 가 요청/응답을 pydantic 모델로 선언** 
 ---
 

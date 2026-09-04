@@ -18,15 +18,12 @@
 from __future__ import annotations
 
 import re
-import sys
 from datetime import datetime
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
-from src import identity  # noqa: E402
-from src.adapters.transitions import RUN_FIELDS, to_run  # noqa: E402
-from src.state import RunType  # noqa: E402
+from ardp_app_orchestrator import identity  # noqa: E402
+from ardp_app_orchestrator.adapters.transitions import RUN_FIELDS, to_run  # noqa: E402
+from ardp_app_orchestrator.state import RunType  # noqa: E402
 
 
 def _row(**over) -> dict:
@@ -233,7 +230,7 @@ def test_the_catalog_covers_the_pipeline() -> None:
 
     없으면 첫 run 을 만드는 순간 FK 위반으로 죽는다 — 배포 뒤에 알 일이 아니다.
     """
-    from src.stages.table import PIPELINE
+    from ardp_app_orchestrator.stages.table import PIPELINE
 
     ddl = _ddl()
     for stage in PIPELINE:

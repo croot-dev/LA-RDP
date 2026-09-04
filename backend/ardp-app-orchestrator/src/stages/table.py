@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from src.state import RunType
+from ..state import RunType
 
 #: `component_nm` 으로 쓰이는 값 전부. **kebab-case 로 통일** (`OR-202`).
 #:

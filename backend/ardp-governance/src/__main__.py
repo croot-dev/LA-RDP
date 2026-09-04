@@ -14,16 +14,31 @@ from __future__ import annotations
 
 import sys
 from importlib.resources import files
+from importlib.resources.abc import Traversable
 
 import psycopg
 
-from governance.bundle import BundleGovernance
-from governance.console import line, run
-from governance.settings import GovernanceSettings
+from .bundle import BundleGovernance
+from .console import line, run
+from .settings import GovernanceSettings
 
-#: 소유 DDL. **패키지 데이터로 읽는다** — `__file__` 로 거슬러 올라가면
-#: 네이티브 아티팩트에서 사라진다 (`test_08_native_artifact`).
-SCHEMA_DIR = files("governance") / "schema"
+
+def schema_dir() -> Traversable:
+    """소유 DDL 이 있는 자리.
+
+    정본은 컴포넌트 루트의 `schema/` 이고, 휠은 그것을 패키지 «안»으로 싣는다
+    (`pyproject.toml` 의 `force-include`). 그래서 설치본은 첫 후보에서 잡히고
+    리포에서 그대로 돌릴 때만 둘째로 간다.
+
+    **패키지 데이터로 읽는다** — `__file__` 로 거슬러 올라가면 네이티브
+    아티팩트에서 사라진다 (`test_08_native_artifact`).
+    """
+    package = files(__package__)
+    for candidate in (package / "schema", package.joinpath("..", "schema")):
+        if candidate.is_dir():
+            return candidate
+    raise FileNotFoundError("schema/ 를 찾지 못했다 — 빌드에서 빠졌다")
+
 
 #: 이 컴포넌트가 소유한 표. `doctor` 가 「닿기만 하고 표가 없다」를 잡는다 —
 #: 배포 뒤 첫 질의에서 알 일이 아니다.
@@ -229,11 +244,15 @@ def migrate() -> int:
     「인프라 담당자가 먼저 뭘 해줘야」 서는 컴포넌트는 독립 가동이 아니다 (ADR 0006).
     배포 «전»에 이 이미지로 이것을 돌린다.
     """
-    scripts = sorted(
-        (p for p in SCHEMA_DIR.iterdir() if p.name.endswith(".sql")), key=lambda p: p.name
-    )
+    try:
+        scripts = sorted(
+            (p for p in schema_dir().iterdir() if p.name.endswith(".sql")), key=lambda p: p.name
+        )
+    except FileNotFoundError as exc:
+        line("DDL", str(exc), False)
+        return 1
     if not scripts:
-        line("DDL", "패키지에 .sql 이 없다 — 빌드에서 빠졌다", False)
+        line("DDL", "schema/ 에 .sql 이 없다", False)
         return 1
     settings = GovernanceSettings()
     with psycopg.connect(settings.pg_dsn) as conn:
@@ -246,7 +265,7 @@ def migrate() -> int:
 
 def _seed() -> int:
     """Governance 3화면의 내용을 행으로. `--reset` 이면 비우고 다시 넣는다."""
-    from governance.seed import seed
+    from .seed import seed
 
     return seed(reset="--reset" in sys.argv)
 

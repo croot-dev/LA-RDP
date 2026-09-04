@@ -27,7 +27,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Json
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from src.state import (
+from ..state import (
     RUN_ACTIVE,
     RUN_OPEN,
     Job,

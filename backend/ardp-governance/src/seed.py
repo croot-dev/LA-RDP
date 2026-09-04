@@ -37,8 +37,8 @@ from datetime import datetime, timedelta, timezone
 
 import psycopg
 
-from governance.console import line
-from governance.settings import GovernanceSettings
+from .console import line
+from .settings import GovernanceSettings
 
 #: 장표의 시각은 «화면에 보이는 그대로»다. KST 로 넣어야 KST 로 보는 사람이
 #: 「2026-08-27 14:30」을 그대로 본다.

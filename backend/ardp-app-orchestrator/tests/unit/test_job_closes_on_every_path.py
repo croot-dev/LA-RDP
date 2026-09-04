@@ -22,16 +22,13 @@ run 이 terminal 이 되는 자리는 넷이고, 전부 `external.close_run` 하
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
-from src.adapters.component import Permanent  # noqa: E402
-from src.stages import external  # noqa: E402
-from src.stages.runner import run_stage  # noqa: E402
-from src.stages.table import stage_of  # noqa: E402
-from src.state import (  # noqa: E402
+from ardp_app_orchestrator.adapters.component import Permanent  # noqa: E402
+from ardp_app_orchestrator.stages import external  # noqa: E402
+from ardp_app_orchestrator.stages.runner import run_stage  # noqa: E402
+from ardp_app_orchestrator.stages.table import stage_of  # noqa: E402
+from ardp_app_orchestrator.state import (  # noqa: E402
     JobStatus,
     Run,
     RunStatus,
@@ -155,7 +152,7 @@ def test_an_unconfirmed_failure_does_not_close_the_job() -> None:
 
 def test_a_transient_signal_does_not_close_the_job() -> None:
     """일시적 신호에는 아무 일도 안 일어남 — 실패도 아니고 Job 도 안 닫힘."""
-    from src.adapters.component import Overloaded
+    from ardp_app_orchestrator.adapters.component import Overloaded
 
     repo = JobRepo(open_runs=1)
     _submit(repo, Overloaded(retry_after=5.0))

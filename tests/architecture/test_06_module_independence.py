@@ -23,14 +23,23 @@ import re
 import tomllib
 from pathlib import Path
 
-from tests.architecture.test_01_boundary import MODULES, package_name, python_sources
+from tests.architecture.test_01_boundary import MODULES, python_sources
 
 REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "backend"
 
-#: 컴포넌트 목록과 import 이름은 `test_01` 이 갖는다 — 출처가 둘이면 갈린다.
-#: `{import 이름: 배포 이름}`.
-PACKAGES = {package_name(path): name for name, path in MODULES.items()}
+#: 컴포넌트 목록은 `test_01` 이 갖는다 — 출처가 둘이면 갈린다.
+
+#: 규칙 9 로 소스 루트가 전원 `src` 다. 그래서 형제를 «이름»으로는 못 잡고,
+#: 형제 import 가 취할 수 있는 모양 둘을 대신 본다 — `SOURCE_ROOT` · `OUTSIDE`.
+
+#: 절대경로로 소스 루트를 부르는 것. **자기 자신이어도 안 된다** — 루트 `.venv`
+#: 에서 `src` 는 여럿 중 하나로만 해석되므로 어느 컴포넌트인지 알 수 없다.
+SOURCE_ROOT = "src"
+
+#: 워크스페이스 «밖» 컴포넌트의 import 이름. `MODULES` 가 훑지 않으므로
+#: 이름으로 따로 적는다 — 이것을 부르는 것도 형제 import 다.
+OUTSIDE = {"connector": "ardp-connector-v2", "pipeline": "ardp-extractor"}
 
 VERSION_PIN = re.compile(r"[<>=~!]=?\s*\d")
 
@@ -55,19 +64,22 @@ def test_the_module_list_is_not_empty() -> None:
 
 
 def test_modules_do_not_import_siblings() -> None:
+    """규칙 2 — 형제를 import 하지 않는다. 경계를 넘는 호출은 전부 HTTP 다."""
     offenders: list[str] = []
     for name, root in MODULES.items():
         for path in python_sources(root):
-            siblings = {
-                package
-                for imported in imports_of(path)
-                for package, owner in PACKAGES.items()
-                if imported.split(".")[0] == package and owner != name
-            }
-            if siblings:
-                offenders.append(f"{path.relative_to(REPO)} → {sorted(siblings)}")
+            bad: list[str] = []
+            for imported in imports_of(path):
+                head = imported.split(".")[0]
+                if head == SOURCE_ROOT:
+                    bad.append(f"{imported} (절대경로 — `from .` 으로 부른다)")
+                elif head in OUTSIDE and OUTSIDE[head] != name:
+                    bad.append(f"{imported} (형제 {OUTSIDE[head]})")
+            if bad:
+                offenders.append(f"{path.relative_to(REPO)} → {sorted(bad)}")
     assert not offenders, (
-        "모듈이 형제를 import 한다 — 경계를 넘는 호출은 전부 HTTP 다:\n" + "\n".join(offenders)
+        "형제를 import 하거나 소스 루트를 절대경로로 부른다 — 경계를 넘는 호출은 전부 HTTP 다:\n"
+        + "\n".join(offenders)
     )
 
 

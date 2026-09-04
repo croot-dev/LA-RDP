@@ -23,13 +23,13 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from ardp_app_orchestrator import identity
+from ardp_app_orchestrator.adapters.transitions import Transitions
+from ardp_app_orchestrator.api import _postgres_repo, create_app
+from ardp_app_orchestrator.settings import OrchestratorSettings
+from ardp_app_orchestrator.stages.table import first_stage
 from fastapi.testclient import TestClient
 from psycopg.types.json import Json
-from src import identity
-from src.adapters.transitions import Transitions
-from src.api import _postgres_repo, create_app
-from src.settings import OrchestratorSettings
-from src.stages.table import first_stage
 
 _FTP = {"host": "10.253.9.190", "port": 15002, "base_path": "/upload", "username": "ardp"}
 #: 비밀번호를 «눈에 띄는» 값으로 둔다. `ardp` 같은 흔한 문자열이면 응답 어디에나

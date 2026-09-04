@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import pytest
-from src import identity
+from ardp_app_orchestrator import identity
 
 #: 비ASCII 경로가 여기 있는 이유 — 두 구현이 갈릴 수 있는 자리가 인코딩뿐이다.
 #: `convert_to(name, 'utf8')` 과 파이썬의 `str.encode("utf-8")` 이 같은가를 본다.

@@ -12,15 +12,9 @@
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import httpx
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
-from src.adapters.component import (  # noqa: E402
+from ardp_app_orchestrator.adapters.component import (  # noqa: E402
     PERMANENT_CODES,
     ComponentClient,
     ComponentUnreachable,
@@ -29,10 +23,10 @@ from src.adapters.component import (  # noqa: E402
     Permanent,
     Transient,
 )
-from src.adapters.protocol import ExecuteRequest  # noqa: E402
-from src.stages.runner import run_stage  # noqa: E402
-from src.stages.table import stage_of  # noqa: E402
-from src.state import Run, RunStatus, RunType  # noqa: E402
+from ardp_app_orchestrator.adapters.protocol import ExecuteRequest  # noqa: E402
+from ardp_app_orchestrator.stages.runner import run_stage  # noqa: E402
+from ardp_app_orchestrator.stages.table import stage_of  # noqa: E402
+from ardp_app_orchestrator.state import Run, RunStatus, RunType  # noqa: E402
 
 REQUEST = ExecuteRequest(
     input_uri="http://seaweedfs:8888/buckets/ardp/job/12/a.pdf",

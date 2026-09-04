@@ -17,24 +17,24 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 
-from src import identity, uri
-from src.adapters.component import (
+from .. import identity, uri
+from ..adapters.component import (
     ComponentClient,
     ComponentUnreachable,
     Transient,
     budget,
 )
-from src.adapters.protocol import ExecuteRequest
-from src.adapters.transitions import ModuleRef, Transitions, connect
-from src.settings import OrchestratorSettings
-from src.stages.runner import run_stage
-from src.stages.table import (
+from ..adapters.protocol import ExecuteRequest
+from ..adapters.transitions import ModuleRef, Transitions, connect
+from ..settings import OrchestratorSettings
+from ..state import Run, RunType
+from .runner import run_stage
+from .table import (
     Stage,
     StageResult,
     next_stage,
     stage_of,
 )
-from src.state import Run, RunType
 
 # ── ① Job 시작 ──────────────────────────────────────────────────────
 

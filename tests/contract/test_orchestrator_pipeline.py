@@ -33,19 +33,27 @@ FAKE = REPO / "tools" / "fake_processor.py"
 
 psycopg = pytest.importorskip("psycopg", reason="psycopg 가 없다 — make install")
 
-#: 오케스트레이터는 루트 .venv 에 설치되지 않는다 — import 패키지명이 `src` 라
-#: app-api 와 한 환경에 못 산다 (컴포넌트 pyproject 참고). 소스를 직접 가리킨다.
-#: insert(0) 이므로 app-api 의 editable `src` 보다 먼저 잡힌다 — 이 pytest
-#: 프로세스(tests/contract)는 app-api 를 import 하지 않아서 안전하다.
-sys.path.insert(0, str(REPO / "backend" / "ardp-app-orchestrator"))
+#: 오케스트레이터의 내부를 «경로로» 연다 — 소스 루트가 전원 `src` 라 이름으로는
+#: 못 부른다. 지목은 «배포 이름»으로 한다.
+from tests.architecture.test_01_boundary import load  # noqa: E402
 
-from src import identity, uri  # noqa: E402
-from src.adapters.transitions import Transitions, connect  # noqa: E402
-from src.api import create_app  # noqa: E402
-from src.settings import OrchestratorSettings  # noqa: E402
-from src.stages import external  # noqa: E402
-from src.stages.table import PIPELINE, first_stage  # noqa: E402
-from src.state import JobStatus, RunStatus  # noqa: E402
+_ORCH = "ardp-app-orchestrator"
+
+identity = load(_ORCH, "identity")
+uri = load(_ORCH, "uri")
+external = load(_ORCH, "stages.external")
+
+_transitions = load(_ORCH, "adapters.transitions")
+Transitions, connect = _transitions.Transitions, _transitions.connect
+
+_table = load(_ORCH, "stages.table")
+PIPELINE, first_stage = _table.PIPELINE, _table.first_stage
+
+_state = load(_ORCH, "state")
+JobStatus, RunStatus = _state.JobStatus, _state.RunStatus
+
+create_app = load(_ORCH, "api").create_app
+OrchestratorSettings = load(_ORCH, "settings").OrchestratorSettings
 
 SECRET = "contract-secret"
 
@@ -225,7 +233,9 @@ def job(settings: OrchestratorSettings):
         repo = Transitions(conn)
         module = repo.module(stage.component_nm, stage.module_nm)
         assert module is not None, "카탈로그가 비었다 — migrate 를 돌린다"
-        job_id = repo.create_job(title=title, parameters={"domain_code": "contract"})
+        job_id = repo.create_job(
+            title=title, parameters={"domain_code": "contract"}
+        )
         #: 목적지는 `parameters` 가 아니라 **접속 정보 사본**이다 (schema/ddl/003) —
         #: 없으면 packager 완료 시점에 `open_next` 가 Job 을 ABORT 한다 (OR-203).
         repo.snapshot_destination(
@@ -238,7 +248,7 @@ def job(settings: OrchestratorSettings):
         for i in range(3):
             source = f"s3://ardp/source/{title}/{i}.pdf"
             repo.open_run(
-                #: 커넥션 사본이 없는 계약 픽스처 — `job_connection_id` 는 None(=0)이다.
+                #: 커넥션 사본이 없는 1단계 픽스처 — `job_connection_id` 는 None(=0)이다.
                 run_id=identity.run_id(job_id, module.module_id, None, source),
                 job_id=job_id,
                 module_id=module.module_id,
@@ -257,7 +267,9 @@ def job(settings: OrchestratorSettings):
 
 def _dispatch(settings: OrchestratorSettings, monkeypatch, component_nm: str, module_nm: str):
     """`run_submit` 은 설정을 스스로 읽으므로 이 픽스처 값으로 바꿔 끼운다."""
-    monkeypatch.setattr("src.stages.external.OrchestratorSettings", lambda: settings)
+    monkeypatch.setattr(
+        "ardp_app_orchestrator.stages.external.OrchestratorSettings", lambda: settings
+    )
     return external.run_submit(component_nm, module_nm, run_ref=f"contract-{uuid.uuid4().hex[:6]}")
 
 

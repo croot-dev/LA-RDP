@@ -15,10 +15,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.adapters.transitions import ModuleRef
-from src.settings import OrchestratorSettings
-from src.stages import external
-from src.state import JobStatus, Run, RunStatus, RunType
+from ardp_app_orchestrator.adapters.transitions import ModuleRef
+from ardp_app_orchestrator.settings import OrchestratorSettings
+from ardp_app_orchestrator.stages import external
+from ardp_app_orchestrator.state import JobStatus, Run, RunStatus, RunType
 
 JOB = 42
 

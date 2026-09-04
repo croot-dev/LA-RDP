@@ -19,10 +19,10 @@ from pathlib import Path
 
 import psycopg
 
-from src.adapters.component import ComponentClient, Transient
-from src.console import line, run
-from src.settings import OrchestratorSettings
-from src.stages.table import PIPELINE, next_stage
+from .adapters.component import ComponentClient, Transient
+from .console import line, run
+from .settings import OrchestratorSettings
+from .stages.table import PIPELINE, next_stage
 
 #: DDL 정본은 «컴포넌트 안» (CLAUDE.md 8장) — 컴포넌트를 교체하면 스키마 변경도
 #: 같이 와야 하므로.
@@ -32,7 +32,9 @@ from src.stages.table import PIPELINE, next_stage
 #: 패키지 «안»(`src/schema/ddl`)에 실린다 — 그래서 둘 다 본다.
 #: `importlib.resources` 를 기준으로 삼는 이유는 그대로다: 리포 구조를 가정한
 #: `parents[N]` 계산은 네이티브 아티팩트에서 깨진다 (규칙 4 · `test_08`).
-_PKG = files("src")
+#: `files(__package__)` — 이름을 박지 않는다. `python -m src` 로 뜨든 검사가
+#: 별칭으로 열든 «자기» 패키지를 가리킨다 (규칙 9: `src` 는 절대 이름으로 안 부른다).
+_PKG = files(__package__)
 SCHEMA_DIR = _PKG / "schema" / "ddl"
 if not SCHEMA_DIR.is_dir():
     SCHEMA_DIR = Path(str(_PKG)).parent / "schema" / "ddl"
@@ -73,7 +75,7 @@ def doctor() -> int:
     ok = True
 
     try:
-        from src.definitions import defs
+        from .definitions import defs
 
         jobs = len(list(defs.jobs or []))
         sensors = len(list(defs.sensors or []))
@@ -223,7 +225,7 @@ def status() -> int:
 
     콜백 유실은 조용한 사고다. 폴링이 없으므로 그 수가 안 줄면 그것이 유일한 신호.
     """
-    from src.adapters.transitions import Transitions, connect
+    from .adapters.transitions import Transitions, connect
 
     settings = OrchestratorSettings()
     with connect(settings.pg_dsn) as conn:
@@ -329,7 +331,7 @@ def _seed() -> int:
 
     컴포넌트도 콜백도 없이 «행만» 만든다 — 테이블의 모양을 보여주는 것이 목적.
     """
-    from src.seed import seed
+    from .seed import seed
 
     return seed(reset="--reset" in sys.argv)
 
@@ -350,7 +352,7 @@ def serve() -> int:
     """
     import uvicorn
 
-    from src.api import create_app
+    from .api import create_app
 
     settings = OrchestratorSettings()
     uvicorn.run(
