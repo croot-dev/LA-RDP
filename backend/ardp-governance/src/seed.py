@@ -44,7 +44,7 @@ from .settings import GovernanceSettings
 #: 「2026-08-27 14:30」을 그대로 본다.
 KST = timezone(timedelta(hours=9))
 
-#: 이 시드를 «누가» 넣은 것으로 할까. `SET LOCAL governance.actor` 로 알려 주면
+#: 이 시드를 «누가» 넣은 것으로 할까. `SET LOCAL ardp.actor` 로 알려 주면
 #: 트리거가 `updated_by` 와 `change_log.changed_by` 에 이 이름을 찍는다 —
 #: 안 알려 주면 접속 계정(`ardp`)이 남고, 장표의 「수정자 admin」과 어긋난다.
 ACTOR = "admin"
@@ -56,14 +56,14 @@ def _at(text: str) -> datetime:
 
 #: 시드가 «비우는» 표. 자식이 먼저다.
 #: `change_log` 는 없다 — **이력은 지우지 않는다.** 지우려 해도 트리거가 막는다.
-SEEDED_TABLES = ("evidence", "rule", "term_expression", "term")
+SEEDED_TABLES = ("gov_evidence", "gov_rule", "gov_term_expression", "gov_term")
 
 #: `--reset` 이 되돌리는 시퀀스. **id 가 시드마다 달라지면 안 된다** —
 #: `evidence.ref_id` 에 그 값이 문자열로 들어가므로 눈으로 못 따라간다.
 RESET_SEQUENCES = (
-    "evidence_evidence_id_seq",
-    "rule_rule_id_seq",
-    "term_expression_expression_id_seq",
+    "gov_evidence_evidence_id_seq",
+    "gov_rule_rule_id_seq",
+    "gov_term_expression_expression_id_seq",
 )
 
 TERM_SEQ_AFTER_SEED = 100
@@ -353,11 +353,11 @@ def seed(reset: bool = False) -> int:
         #: `SET LOCAL` 은 파라미터를 못 받는다. 값을 문자열로 이어 붙이면
         #: 그 자리가 주입 지점이 되므로 `set_config` 를 쓴다 — 세 번째 인자 `true` 가
         #: 「이 트랜잭션 동안만」이다.
-        conn.execute("SELECT set_config('governance.actor', %s, true)", (ACTOR,))
+        conn.execute("SELECT set_config('ardp.actor', %s, true)", (ACTOR,))
 
         if reset:
             for table in SEEDED_TABLES:
-                conn.execute(f"DELETE FROM governance.{table}")
+                conn.execute(f"DELETE FROM ardp.{table}")
             #: **시퀀스도 되돌린다.** 안 하면 재시드마다 id 가 계속 올라가서
             #: 같은 시드가 어제는 `expression 17`, 오늘은 `expression 357` 이 된다 —
             #: 표를 열어 보는 사람이 그 숫자를 읽을 수 없고, `evidence.ref_id` 에
@@ -365,9 +365,9 @@ def seed(reset: bool = False) -> int:
             #: `term` 은 빠진다 — 장표의 `TERM-001`·`TERM-014` 를 맞추려고
             #: id 를 못 박고 `TERM_SEQ_AFTER_SEED` 로 따로 옮긴다.
             for seq in RESET_SEQUENCES:
-                conn.execute(f"ALTER SEQUENCE governance.{seq} RESTART WITH 1")
+                conn.execute(f"ALTER SEQUENCE ardp.{seq} RESTART WITH 1")
             print(f"  이전 시드 삭제 — {len(SEEDED_TABLES)}개 표를 비웠다 (이력은 남는다)")
-        elif conn.execute("SELECT count(*) FROM governance.term").fetchone()[0]:
+        elif conn.execute("SELECT count(*) FROM ardp.gov_term").fetchone()[0]:
             print("  이미 데이터가 있다 — 다시 넣으려면 `seed --reset`")
             return 0
 
@@ -390,10 +390,10 @@ def _terms(conn: psycopg.Connection) -> dict[str, int]:
     found: dict[str, int] = {}
     for term_id, domain_cd, term_nm, description, status, origin, at, extra in TERMS:
         row = conn.execute(
-            "INSERT INTO governance.term"
+            "INSERT INTO ardp.gov_term"
             " (term_id, domain_cd, term_nm, description, status, origin, source_ref,"
             "  review_comment, reviewed_by, reviewed_at, updated_at)"
-            " VALUES (coalesce(%s, nextval('governance.term_term_id_seq')),"
+            " VALUES (coalesce(%s, nextval('ardp.gov_term_term_id_seq')),"
             "         %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
             " RETURNING term_id",
             (
@@ -412,7 +412,7 @@ def _terms(conn: psycopg.Connection) -> dict[str, int]:
 
     #: 못 박은 id 뒤로 시퀀스를 옮긴다. 안 하면 화면이 만드는 첫 용어가
     #: `term_id = 1` 을 노리고 PK 충돌로 죽는다.
-    conn.execute("SELECT setval('governance.term_term_id_seq', %s)", (TERM_SEQ_AFTER_SEED,))
+    conn.execute("SELECT setval('ardp.gov_term_term_id_seq', %s)", (TERM_SEQ_AFTER_SEED,))
     return found
 
 
@@ -420,7 +420,7 @@ def _expressions(conn: psycopg.Connection, terms: dict[str, int]) -> dict[str, i
     found: dict[str, int] = {}
     for term_nm, expression, expression_type, status, origin, at, extra in EXPRESSIONS:
         row = conn.execute(
-            "INSERT INTO governance.term_expression"
+            "INSERT INTO ardp.gov_term_expression"
             " (term_id, expression, expression_type, status, origin, source_ref,"
             "  review_comment, reviewed_by, reviewed_at, updated_at)"
             " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
@@ -456,7 +456,7 @@ def _rules(conn: psycopg.Connection, terms: dict[str, int]) -> dict[str, int]:
         extra,
     ) in RULES:
         row = conn.execute(
-            "INSERT INTO governance.rule"
+            "INSERT INTO ardp.gov_rule"
             " (domain_cd, rule_nm, rule_policy, rule_type, term_id, pattern, description,"
             "  status, origin, source_ref, review_comment, reviewed_by, reviewed_at,"
             "  updated_at)"
@@ -501,7 +501,7 @@ def _evidence(
     for kind, name, ref_type, ref_id, reason, confidence in EVIDENCE:
         column, table = by_kind[kind]
         conn.execute(
-            f"INSERT INTO governance.evidence"
+            f"INSERT INTO ardp.gov_evidence"
             f" ({column}, ref_type, ref_id, ref_reason, ref_confidence)"
             f" VALUES (%s, %s, %s, %s, %s)",
             (table[name], ref_type, ref_id, reason, confidence),
@@ -550,26 +550,26 @@ def _report(settings: GovernanceSettings) -> None:
     with psycopg.connect(settings.pg_dsn) as conn:
         terms = conn.execute(
             "SELECT t.term_id, t.term_nm, t.domain_cd, t.status, count(e.expression_id)"
-            "  FROM governance.term t"
-            "  LEFT JOIN governance.term_expression e ON e.term_id = t.term_id"
+            "  FROM ardp.gov_term t"
+            "  LEFT JOIN ardp.gov_term_expression e ON e.term_id = t.term_id"
             " GROUP BY t.term_id, t.term_nm, t.domain_cd, t.status, t.updated_at"
             " ORDER BY t.status, t.updated_at DESC"
         ).fetchall()
         rules = conn.execute(
             "SELECT r.rule_nm, r.rule_policy, r.rule_type, t.term_nm, r.status"
-            "  FROM governance.rule r JOIN governance.term t ON t.term_id = r.term_id"
+            "  FROM ardp.gov_rule r JOIN ardp.gov_term t ON t.term_id = r.term_id"
             " ORDER BY r.status, r.updated_at DESC"
         ).fetchall()
         tabs = conn.execute(
-            "SELECT status, count(*) FROM governance.candidate GROUP BY status ORDER BY 1"
+            "SELECT status, count(*) FROM ardp.candidate GROUP BY status ORDER BY 1"
         ).fetchall()
         pending = conn.execute(
             "SELECT candidate_type, discovered_text, domain_cd, origin"
-            "  FROM governance.candidate WHERE status = 'CANDIDATE'"
+            "  FROM ardp.candidate WHERE status = 'CANDIDATE'"
             " ORDER BY updated_at DESC"
         ).fetchall()
         log = conn.execute(
-            "SELECT action, changed_by, count(*) FROM governance.change_log"
+            "SELECT action, changed_by, count(*) FROM ardp.gov_change_log"
             " GROUP BY action, changed_by ORDER BY 1, 2"
         ).fetchall()
 

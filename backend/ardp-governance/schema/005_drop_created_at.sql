@@ -45,17 +45,17 @@ DECLARE
     t text;
 BEGIN
     FOREACH t IN ARRAY ARRAY[
-        'domain', 'expression_type', 'rule_policy', 'rule_type', 'origin',
-        'term', 'term_expression', 'rule', 'evidence'
+        'gov_domain', 'gov_expression_type', 'gov_rule_policy', 'gov_rule_type', 'gov_origin',
+        'gov_term', 'gov_term_expression', 'gov_rule', 'gov_evidence'
     ] LOOP
         -- **표가 아니면 건너뛴다** (`002` 와 같은 이유) — 지나간 마이그레이션은
         -- 다시 돌아도 서야 하고, 이름이 뷰로 넘어간 자리가 있을 수 있다.
         CONTINUE WHEN NOT EXISTS (
-            SELECT 1 FROM pg_tables WHERE schemaname = 'governance' AND tablename = t);
+            SELECT 1 FROM pg_tables WHERE schemaname = 'ardp' AND tablename = t);
 
         -- CASCADE 를 안 쓴다. 아직 이 컬럼을 보는 뷰나 함수가 남아 있으면
         -- **여기서 터져야 한다** — CASCADE 는 그것이 무엇이었는지 안 알려주고
         -- 같이 지운다. (인덱스는 CASCADE 없이도 같이 정리된다.)
-        EXECUTE format('ALTER TABLE governance.%I DROP COLUMN IF EXISTS created_at', t);
+        EXECUTE format('ALTER TABLE ardp.%I DROP COLUMN IF EXISTS created_at', t);
     END LOOP;
 END $do$;

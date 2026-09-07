@@ -26,7 +26,7 @@
 --              CANDIDATE → REJECTED    무시
 --              ACTIVE    ⇄ INACTIVE    쓰기/끄기
 --
--- 「Candidate 검토」 화면은 그대로다 — `governance.candidate` 가 **뷰**로 남는다.
+-- 「Candidate 검토」 화면은 그대로다 — `ardp.candidate` 가 **뷰**로 남는다.
 -- 화면은 무엇이 바뀌었는지 모른다.
 --
 -- ── 덤으로 풀리는 것 ───────────────────────────────────────────────
@@ -37,7 +37,7 @@
 --
 -- ── 그리고 「누가 언제 무엇을 어떻게 고쳤나」 ───────────────────────
 -- 마스터가 바뀌는 것은 판정 기준이 바뀌는 것이다. 그 사실이 안 남으면
--- 「그때는 왜 통과였나」에 답할 수 없다. `governance.change_log` 가 그 자리다.
+-- 「그때는 왜 통과였나」에 답할 수 없다. `ardp.gov_change_log` 가 그 자리다.
 --
 -- **마스터 표는 «현재값»만 갖는다.** 이력을 행으로 쌓으면(유효기간 방식) 최신을
 -- 읽는 질의마다 조건이 붙고, 하나만 빠뜨려도 옛 기준으로 판정한다.
@@ -50,16 +50,16 @@
 -- `002` 는 「DB 는 세션이 누구인지 모른다」는 이유로 `updated_by` 를 애플리케이션에
 -- 맡겼다. **그 제약은 없앨 수 있다** — 앱이 트랜잭션을 열 때 한 줄 세팅하면 된다:
 --
---     SET LOCAL governance.actor = 'admin';
+--     SET LOCAL ardp.actor = 'admin';
 --
 -- 그러면 시각도 사람도 트리거가 찍는다. 안 세팅하면 접속 계정(`ardp`)이 남으므로
 -- **「누가」가 비어 있는 이력은 생기지 않는다.**
-CREATE OR REPLACE FUNCTION governance.actor() RETURNS text AS $fn$
-    SELECT coalesce(nullif(current_setting('governance.actor', true), ''), current_user);
+CREATE OR REPLACE FUNCTION ardp.actor() RETURNS text AS $fn$
+    SELECT coalesce(nullif(current_setting('ardp.actor', true), ''), current_user);
 $fn$ LANGUAGE sql STABLE;
 
-COMMENT ON FUNCTION governance.actor() IS
-    '이 트랜잭션을 «누가» 돌리고 있나. 앱이 SET LOCAL governance.actor = ''admin'' 으로 알려 준다. 안 알려 주면 접속 계정이 남는다 — 「누가」가 비는 이력은 안 만든다';
+COMMENT ON FUNCTION ardp.actor() IS
+    '이 트랜잭션을 «누가» 돌리고 있나. 앱이 SET LOCAL ardp.actor = ''admin'' 으로 알려 준다. 안 알려 주면 접속 계정이 남는다 — 「누가」가 비는 이력은 안 만든다';
 
 -- **INSERT 와 UPDATE 를 다르게 다룬다.**
 --
@@ -68,33 +68,33 @@ COMMENT ON FUNCTION governance.actor() IS
 --            **그때**여야 하므로, 부르는 쪽 말을 여기서만 듣는다
 --   UPDATE   덮어쓴다. 여기서는 부르는 쪽 말을 안 듣는다 —
 --            「내가 안 고쳤다고 해 줘」가 가능하면 이력이 이력이 아니다
-CREATE OR REPLACE FUNCTION governance.touch_updated_at() RETURNS trigger AS $fn$
+CREATE OR REPLACE FUNCTION ardp.touch_updated_at() RETURNS trigger AS $fn$
 BEGIN
     IF TG_OP = 'INSERT' THEN
         NEW.updated_at := coalesce(NEW.updated_at, now());
-        NEW.updated_by := coalesce(NEW.updated_by, governance.actor());
+        NEW.updated_by := coalesce(NEW.updated_by, ardp.actor());
     ELSE
         NEW.updated_at := now();
-        NEW.updated_by := governance.actor();
+        NEW.updated_by := ardp.actor();
     END IF;
     RETURN NEW;
 END;
 $fn$ LANGUAGE plpgsql;
 
-COMMENT ON FUNCTION governance.touch_updated_at() IS
-    'INSERT·UPDATE 마다 updated_at 과 updated_by 를 찍는다. INSERT 는 부르는 쪽이 준 값을 존중하고(옛 자료를 실어 올 때 그 시각은 오늘이 아니다), UPDATE 는 덮어쓴다(「내가 안 고쳤다고 해 줘」가 가능하면 이력이 아니다). 「누가」는 governance.actor() 가 답한다';
+COMMENT ON FUNCTION ardp.touch_updated_at() IS
+    'INSERT·UPDATE 마다 updated_at 과 updated_by 를 찍는다. INSERT 는 부르는 쪽이 준 값을 존중하고(옛 자료를 실어 올 때 그 시각은 오늘이 아니다), UPDATE 는 덮어쓴다(「내가 안 고쳤다고 해 줘」가 가능하면 이력이 아니다). 「누가」는 ardp.actor() 가 답한다';
 
 -- ══════════════════════════════════════════════════════════════════════
 -- 2. origin — 이 줄이 «어디서 왔나»
 -- ══════════════════════════════════════════════════════════════════════
 -- 후보와 승인된 것이 한 표에 살면 「이건 에이전트가 찾은 건가, 사람이 넣은 건가」가
 -- 안 보인다. 그 답이 승인 판단의 첫 재료다.
-CREATE TABLE IF NOT EXISTS governance.origin (
+CREATE TABLE IF NOT EXISTS ardp.gov_origin (
     origin       text        PRIMARY KEY,
     description  text        NOT NULL
 );
 
-INSERT INTO governance.origin (origin, description) VALUES
+INSERT INTO ardp.gov_origin (origin, description) VALUES
     ('AGENT',  'Domain Agent 가 문서에서 발견해 제안 — 근거(evidence)가 붙는다'),
     ('HUMAN',  '사람이 화면에서 직접 등록 — 근거가 사람의 판단이다'),
     ('IMPORT', '기존 표준용어집을 실어 왔다 — 승인 절차를 이미 거친 것')
@@ -110,11 +110,11 @@ DO $do$
 DECLARE
     t text;
 BEGIN
-    FOREACH t IN ARRAY ARRAY['term', 'term_expression', 'rule'] LOOP
+    FOREACH t IN ARRAY ARRAY['gov_term', 'gov_term_expression', 'gov_rule'] LOOP
         EXECUTE format($sql$
-            ALTER TABLE governance.%1$I
+            ALTER TABLE ardp.%1$I
                 ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT 'HUMAN'
-                    REFERENCES governance.origin(origin),
+                    REFERENCES ardp.gov_origin(origin),
                 ADD COLUMN IF NOT EXISTS review_comment text,
                 ADD COLUMN IF NOT EXISTS reviewed_by text,
                 ADD COLUMN IF NOT EXISTS reviewed_at timestamptz
@@ -123,17 +123,17 @@ BEGIN
         -- **상태 어휘를 DB 가 못 박는다.** 오타(`ACITVE`)가 들어가면 그 줄은
         -- 판정에도 안 걸리고 화면에도 안 나오는 «유령»이 된다 — 조용한 실패다.
         EXECUTE format(
-            'ALTER TABLE governance.%1$I DROP CONSTRAINT IF EXISTS %1$s_status_known', t);
+            'ALTER TABLE ardp.%1$I DROP CONSTRAINT IF EXISTS %1$s_status_known', t);
         EXECUTE format($sql$
-            ALTER TABLE governance.%1$I ADD CONSTRAINT %1$s_status_known
+            ALTER TABLE ardp.%1$I ADD CONSTRAINT %1$s_status_known
                 CHECK (status IN ('CANDIDATE', 'ACTIVE', 'INACTIVE', 'REJECTED'))
         $sql$, t);
 
         -- 검토됐으면 «누가·언제»가 같이 있어야 한다. 한쪽만 있는 이력은 이력이 아니다.
         EXECUTE format(
-            'ALTER TABLE governance.%1$I DROP CONSTRAINT IF EXISTS %1$s_review_is_whole', t);
+            'ALTER TABLE ardp.%1$I DROP CONSTRAINT IF EXISTS %1$s_review_is_whole', t);
         EXECUTE format($sql$
-            ALTER TABLE governance.%1$I ADD CONSTRAINT %1$s_review_is_whole
+            ALTER TABLE ardp.%1$I ADD CONSTRAINT %1$s_review_is_whole
                 CHECK ((reviewed_by IS NULL) = (reviewed_at IS NULL))
         $sql$, t);
 
@@ -146,10 +146,10 @@ BEGIN
             -- **`IF NOT EXISTS` 를 안 쓴다.** 그것은 「같은 «이름»이 있으면 넘어간다」이지
             -- 「같은 «정의»면 넘어간다」가 아니다 — 옛 판(`created_at`)으로 만들어진
             -- 인덱스가 이미 있는 DB 에서는 조용히 옛 정의가 살아남는다.
-            'DROP INDEX IF EXISTS governance.%1$s_candidate_idx', t);
+            'DROP INDEX IF EXISTS ardp.%1$s_candidate_idx', t);
         EXECUTE format(
             'CREATE INDEX %1$s_candidate_idx'
-            '     ON governance.%1$I (status, updated_at DESC) WHERE status = ''CANDIDATE''', t);
+            '     ON ardp.%1$I (status, updated_at DESC) WHERE status = ''CANDIDATE''', t);
     END LOOP;
 END $do$;
 
@@ -185,15 +185,15 @@ END $do$;
 --
 -- 옛 판은 이유를 `source_ref`·`block_ref`·`page_no` 세 «컬럼»으로 적었다.
 -- 종류가 하나 늘 때마다 `ALTER TABLE` 이었고, 그 칸들은 대부분 NULL 이었다.
-CREATE TABLE IF NOT EXISTS governance.evidence (
+CREATE TABLE IF NOT EXISTS ardp.gov_evidence (
     evidence_id    bigserial   PRIMARY KEY,
 
     -- **어느 제안의 근거인가.** 셋 중 정확히 하나 (아래 CHECK).
     -- 제안이 지워지면 그 근거도 같이 사라진다 — 가리킬 대상이 없는 이유는
     -- 읽을 수 없다.
-    term_id        bigint      REFERENCES governance.term(term_id) ON DELETE CASCADE,
-    expression_id  bigint      REFERENCES governance.term_expression(expression_id) ON DELETE CASCADE,
-    rule_id        bigint      REFERENCES governance.rule(rule_id) ON DELETE CASCADE,
+    term_id        bigint      REFERENCES ardp.gov_term(term_id) ON DELETE CASCADE,
+    expression_id  bigint      REFERENCES ardp.gov_term_expression(expression_id) ON DELETE CASCADE,
+    rule_id        bigint      REFERENCES ardp.gov_rule(rule_id) ON DELETE CASCADE,
 
     -- 이 근거를 낸 실행. **FK 가 없다** — `ardp.run` 은 오케스트레이터의 표이고
     -- 컴포넌트는 서로의 표를 참조하지 않는다 (CLAUDE.md 규칙 2).
@@ -213,7 +213,7 @@ CREATE TABLE IF NOT EXISTS governance.evidence (
     updated_at     timestamptz NOT NULL DEFAULT now(),
     updated_by     text        NOT NULL DEFAULT 'system',
 
-    CONSTRAINT evidence_points_at_exactly_one
+    CONSTRAINT gov_evidence_points_at_exactly_one
         CHECK (num_nonnulls(term_id, expression_id, rule_id) = 1)
 );
 
@@ -227,8 +227,8 @@ CREATE TABLE IF NOT EXISTS governance.evidence (
 -- **배포된 적이 없는 스키마다.** 운영 중이라면 「앞으로만 더한다」(ADR 0011 §2)에
 -- 따라 새 구조로 두 벌 쓰기를 한동안 유지했겠지만, 여기 있는 것은 시드뿐이고
 -- 시드는 `seed --reset` 이 새 구조로 다시 만든다.
-DROP TABLE IF EXISTS governance.candidate_evidence CASCADE;
-DROP TABLE IF EXISTS governance.candidate_type CASCADE;
+DROP TABLE IF EXISTS ardp.gov_candidate_evidence CASCADE;
+DROP TABLE IF EXISTS ardp.gov_candidate_type CASCADE;
 
 -- `candidate` 는 **재실행이면 이미 뷰다.** `DROP TABLE IF EXISTS` 는 「없으면 넘어간다」이지
 -- 「표가 아니면 넘어간다」가 아니라서, 뷰를 만나면 터진다 —
@@ -236,8 +236,8 @@ DROP TABLE IF EXISTS governance.candidate_type CASCADE;
 DO $do$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_tables
-                WHERE schemaname = 'governance' AND tablename = 'candidate') THEN
-        EXECUTE 'DROP TABLE governance.candidate CASCADE';
+                WHERE schemaname = 'ardp' AND tablename = 'gov_candidate') THEN
+        EXECUTE 'DROP TABLE ardp.gov_candidate CASCADE';
     END IF;
 END $do$;
 
@@ -268,33 +268,33 @@ END $do$;
 -- 그래서 판정은 표가 아니라 **이 뷰만** 본다 — 빠뜨릴 조건이 없다.
 -- **`SELECT *` 를 안 쓴다.** 뷰는 계약이다 — 표에 컬럼이 하나 늘 때마다 계약이
 -- 조용히 넓어지면, 판정이 무엇을 보고 있는지 아무도 확언할 수 없다.
-DROP VIEW IF EXISTS governance.active_rule CASCADE;
-CREATE VIEW governance.active_rule AS
+DROP VIEW IF EXISTS ardp.active_rule CASCADE;
+CREATE VIEW ardp.active_rule AS
     SELECT r.rule_id, r.domain_cd, r.rule_nm, r.rule_policy, r.rule_type,
            r.term_id, t.term_nm, r.pattern, r.description,
            r.updated_at, r.updated_by
-      FROM governance.rule r
-      JOIN governance.term t ON t.term_id = r.term_id
+      FROM ardp.gov_rule r
+      JOIN ardp.gov_term t ON t.term_id = r.term_id
      WHERE r.status = 'ACTIVE' AND t.status = 'ACTIVE';
 
-COMMENT ON VIEW governance.active_rule IS
-    '판정이 «실제로 쓰는» 기준. 대상 용어까지 ACTIVE 인 것만 — 용어가 꺼졌는데 그 용어의 기준이 살아 있으면 무엇을 검사하는지 모르는 판정이 된다. 판정 코드는 governance.rule 을 직접 읽지 않는다: status 조건을 빠뜨리면 후보가 기준이 된다';
+COMMENT ON VIEW ardp.active_rule IS
+    '판정이 «실제로 쓰는» 기준. 대상 용어까지 ACTIVE 인 것만 — 용어가 꺼졌는데 그 용어의 기준이 살아 있으면 무엇을 검사하는지 모르는 판정이 된다. 판정 코드는 ardp.gov_rule 을 직접 읽지 않는다: status 조건을 빠뜨리면 후보가 기준이 된다';
 
-DROP VIEW IF EXISTS governance.active_expression CASCADE;
-CREATE VIEW governance.active_expression AS
+DROP VIEW IF EXISTS ardp.active_expression CASCADE;
+CREATE VIEW ardp.active_expression AS
     SELECT e.expression_id, e.expression, e.expression_type,
            e.term_id, t.term_nm, t.domain_cd
-      FROM governance.term_expression e
-      JOIN governance.term t ON t.term_id = e.term_id
+      FROM ardp.gov_term_expression e
+      JOIN ardp.gov_term t ON t.term_id = e.term_id
      WHERE e.status = 'ACTIVE' AND t.status = 'ACTIVE';
 
-COMMENT ON VIEW governance.active_expression IS
+COMMENT ON VIEW ardp.active_expression IS
     '매칭이 «실제로 쓰는» 표현. 용어까지 ACTIVE 인 것만';
 
 -- ══════════════════════════════════════════════════════════════════════
 -- 6. change_log — 「누가 · 언제 · 무엇을 · 어떻게」
 -- ══════════════════════════════════════════════════════════════════════
-CREATE TABLE IF NOT EXISTS governance.change_log (
+CREATE TABLE IF NOT EXISTS ardp.gov_change_log (
     change_id        bigserial   PRIMARY KEY,
 
     -- 어느 표의 어느 행인가. **FK 가 없다** — 지워진 행의 이력이 같이 지워지면
@@ -321,29 +321,29 @@ CREATE TABLE IF NOT EXISTS governance.change_log (
 
 -- 화면의 「이 용어의 변경 이력」 — 대상 하나를 시간순으로.
 CREATE INDEX IF NOT EXISTS change_log_subject_idx
-    ON governance.change_log (table_nm, row_pk, changed_at DESC);
+    ON ardp.gov_change_log (table_nm, row_pk, changed_at DESC);
 -- 「누가 이번 주에 무엇을 고쳤나」 — 감사 질의.
 CREATE INDEX IF NOT EXISTS change_log_actor_idx
-    ON governance.change_log (changed_by, changed_at DESC);
+    ON ardp.gov_change_log (changed_by, changed_at DESC);
 
-COMMENT ON TABLE governance.change_log IS
+COMMENT ON TABLE ardp.gov_change_log IS
     '마스터가 바뀐 사실 전부. 마스터 표는 «현재값»만 갖고 이력은 여기 쌓인다 — 유효기간 방식으로 한 표에 섞으면 최신을 읽는 질의마다 조건이 붙고, 하나만 빠뜨려도 옛 기준으로 판정한다. append-only: 트리거가 UPDATE·DELETE 를 막는다';
 
 -- ── 이력은 고쳐지지 않는다 ──────────────────────────────────────────
 -- 고칠 수 있는 이력은 이력이 아니다. **막지 않으면 언젠가 누가 「정리」한다.**
-CREATE OR REPLACE FUNCTION governance.change_log_is_append_only() RETURNS trigger AS $fn$
+CREATE OR REPLACE FUNCTION ardp.change_log_is_append_only() RETURNS trigger AS $fn$
 BEGIN
-    RAISE EXCEPTION '이력은 고치거나 지우지 않는다 — governance.change_log 는 append-only 다';
+    RAISE EXCEPTION '이력은 고치거나 지우지 않는다 — ardp.gov_change_log 는 append-only 다';
 END;
 $fn$ LANGUAGE plpgsql;
 
-DROP TRIGGER IF EXISTS change_log_append_only ON governance.change_log;
+DROP TRIGGER IF EXISTS change_log_append_only ON ardp.gov_change_log;
 CREATE TRIGGER change_log_append_only
-    BEFORE UPDATE OR DELETE ON governance.change_log
-    FOR EACH STATEMENT EXECUTE FUNCTION governance.change_log_is_append_only();
+    BEFORE UPDATE OR DELETE ON ardp.gov_change_log
+    FOR EACH STATEMENT EXECUTE FUNCTION ardp.change_log_is_append_only();
 
 -- ── 기록하는 트리거 ─────────────────────────────────────────────────
-CREATE OR REPLACE FUNCTION governance.log_change() RETURNS trigger AS $fn$
+CREATE OR REPLACE FUNCTION ardp.log_change() RETURNS trigger AS $fn$
 DECLARE
     pk_col  text := TG_ARGV[0];
     b       jsonb := CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END;
@@ -362,14 +362,14 @@ BEGIN
         END IF;
     END IF;
 
-    INSERT INTO governance.change_log
+    INSERT INTO ardp.gov_change_log
         (table_nm, row_pk, action, changed_columns, before, after, changed_by)
-    VALUES (TG_TABLE_NAME, coalesce(a, b) ->> pk_col, TG_OP, cols, b, a, governance.actor());
+    VALUES (TG_TABLE_NAME, coalesce(a, b) ->> pk_col, TG_OP, cols, b, a, ardp.actor());
     RETURN NULL;
 END;
 $fn$ LANGUAGE plpgsql;
 
-COMMENT ON FUNCTION governance.log_change() IS
+COMMENT ON FUNCTION ardp.log_change() IS
     '마스터의 INSERT·UPDATE·DELETE 를 change_log 에 남긴다. 값이 안 바뀐 UPDATE 는 안 남긴다. 인자는 그 표의 PK 컬럼 이름';
 
 -- ══════════════════════════════════════════════════════════════════════
@@ -391,73 +391,73 @@ DECLARE
     pk   text;
 BEGIN
     FOREACH pair IN ARRAY ARRAY[
-        'domain:domain_cd',
-        'expression_type:expression_type',
-        'rule_policy:rule_policy',
-        'rule_type:rule_type',
-        'origin:origin',
-        'term:term_id',
-        'term_expression:expression_id',
-        'rule:rule_id',
-        'evidence:evidence_id'
+        'gov_domain:domain_cd',
+        'gov_expression_type:expression_type',
+        'gov_rule_policy:rule_policy',
+        'gov_rule_type:rule_type',
+        'gov_origin:origin',
+        'gov_term:term_id',
+        'gov_term_expression:expression_id',
+        'gov_rule:rule_id',
+        'gov_evidence:evidence_id'
     ] LOOP
         t  := split_part(pair, ':', 1);
         pk := split_part(pair, ':', 2);
 
         EXECUTE format(
-            'ALTER TABLE governance.%I ADD COLUMN IF NOT EXISTS updated_by text', t);
+            'ALTER TABLE ardp.%I ADD COLUMN IF NOT EXISTS updated_by text', t);
         EXECUTE format(
-            'UPDATE governance.%I SET updated_by = ''system'' WHERE updated_by IS NULL', t);
+            'UPDATE ardp.%I SET updated_by = ''system'' WHERE updated_by IS NULL', t);
         EXECUTE format(
-            'ALTER TABLE governance.%I ALTER COLUMN updated_by SET NOT NULL', t);
+            'ALTER TABLE ardp.%I ALTER COLUMN updated_by SET NOT NULL', t);
         EXECUTE format(
-            'ALTER TABLE governance.%I ADD COLUMN IF NOT EXISTS updated_at timestamptz', t);
+            'ALTER TABLE ardp.%I ADD COLUMN IF NOT EXISTS updated_at timestamptz', t);
         EXECUTE format(
-            'UPDATE governance.%I SET updated_at = now() WHERE updated_at IS NULL', t);
+            'UPDATE ardp.%I SET updated_at = now() WHERE updated_at IS NULL', t);
         EXECUTE format(
-            'ALTER TABLE governance.%I ALTER COLUMN updated_at SET NOT NULL', t);
+            'ALTER TABLE ardp.%I ALTER COLUMN updated_at SET NOT NULL', t);
 
         -- **기본값을 «없앤다».** 기본값이 있으면 트리거가 「부르는 쪽이 값을 줬는지」를
         -- 구별할 수 없다 — DEFAULT 가 이미 채워 넣은 뒤라 항상 「줬다」로 보인다.
         -- 빈 채로 오면 트리거가 채우므로 NOT NULL 은 그대로 지켜진다.
-        EXECUTE format('ALTER TABLE governance.%I ALTER COLUMN updated_at DROP DEFAULT', t);
-        EXECUTE format('ALTER TABLE governance.%I ALTER COLUMN updated_by DROP DEFAULT', t);
+        EXECUTE format('ALTER TABLE ardp.%I ALTER COLUMN updated_at DROP DEFAULT', t);
+        EXECUTE format('ALTER TABLE ardp.%I ALTER COLUMN updated_by DROP DEFAULT', t);
 
         -- ① 시각·사람. **INSERT 와 UPDATE 를 나눠 건다** —
         --    UPDATE 쪽에만 `WHEN` 을 걸 수 있기 때문이다(INSERT 에는 OLD 가 없다).
         --    그 `WHEN` 이 「아무것도 안 바뀐 저장」이 수정일을 밀어 올리는 것을 막는다.
-        EXECUTE format('DROP TRIGGER IF EXISTS %I ON governance.%I', t || '_touch', t);
-        EXECUTE format('DROP TRIGGER IF EXISTS %I ON governance.%I', t || '_touch_ins', t);
-        EXECUTE format('DROP TRIGGER IF EXISTS %I ON governance.%I', t || '_touch_upd', t);
+        EXECUTE format('DROP TRIGGER IF EXISTS %I ON ardp.%I', t || '_touch', t);
+        EXECUTE format('DROP TRIGGER IF EXISTS %I ON ardp.%I', t || '_touch_ins', t);
+        EXECUTE format('DROP TRIGGER IF EXISTS %I ON ardp.%I', t || '_touch_upd', t);
         EXECUTE format(
-            'CREATE TRIGGER %I BEFORE INSERT ON governance.%I'
-            ' FOR EACH ROW EXECUTE FUNCTION governance.touch_updated_at()',
+            'CREATE TRIGGER %I BEFORE INSERT ON ardp.%I'
+            ' FOR EACH ROW EXECUTE FUNCTION ardp.touch_updated_at()',
             t || '_touch_ins', t);
         EXECUTE format(
-            'CREATE TRIGGER %I BEFORE UPDATE ON governance.%I'
+            'CREATE TRIGGER %I BEFORE UPDATE ON ardp.%I'
             ' FOR EACH ROW WHEN (OLD.* IS DISTINCT FROM NEW.*)'
-            ' EXECUTE FUNCTION governance.touch_updated_at()',
+            ' EXECUTE FUNCTION ardp.touch_updated_at()',
             t || '_touch_upd', t);
 
         -- ② 이력. AFTER 다 — 실제로 저장된 것만 남긴다.
-        EXECUTE format('DROP TRIGGER IF EXISTS %I ON governance.%I', t || '_log', t);
+        EXECUTE format('DROP TRIGGER IF EXISTS %I ON ardp.%I', t || '_log', t);
         EXECUTE format(
-            'CREATE TRIGGER %I AFTER INSERT OR UPDATE OR DELETE ON governance.%I'
-            ' FOR EACH ROW EXECUTE FUNCTION governance.log_change(%L)', t || '_log', t, pk);
+            'CREATE TRIGGER %I AFTER INSERT OR UPDATE OR DELETE ON ardp.%I'
+            ' FOR EACH ROW EXECUTE FUNCTION ardp.log_change(%L)', t || '_log', t, pk);
     END LOOP;
 END $do$;
 
 -- ══════════════════════════════════════════════════════════════════════
 -- 8. 주석
 -- ══════════════════════════════════════════════════════════════════════
-COMMENT ON TABLE governance.origin IS
+COMMENT ON TABLE ardp.gov_origin IS
     '이 줄이 어디서 왔나 — AGENT(문서에서 발견) · HUMAN(화면에서 등록) · IMPORT(용어집을 실어 옴). 후보와 승인된 것이 한 표에 살므로 이 구분이 승인 판단의 첫 재료다';
-COMMENT ON TABLE governance.evidence IS
+COMMENT ON TABLE ardp.gov_evidence IS
     '「어디서 봤나」. 제안이 아니라 «대상 자체»에 붙는다 — 승인해도 id 가 안 바뀌므로 근거가 끊기지 않는다. 셋 중 정확히 하나를 가리키고, 그것을 DB 가 집행한다';
 
-COMMENT ON COLUMN governance.term.status IS
-    'CANDIDATE | ACTIVE | INACTIVE | REJECTED. 승인은 행을 옮기는 것이 아니라 이 값이 바뀌는 것이다 — id 가 안 변하므로 근거와 이력이 그대로 이어진다. 판정은 이 컬럼을 직접 보지 않고 governance.active_* 뷰를 본다';
-COMMENT ON COLUMN governance.term.origin IS
+COMMENT ON COLUMN ardp.gov_term.status IS
+    'CANDIDATE | ACTIVE | INACTIVE | REJECTED. 승인은 행을 옮기는 것이 아니라 이 값이 바뀌는 것이다 — id 가 안 변하므로 근거와 이력이 그대로 이어진다. 판정은 이 컬럼을 직접 보지 않고 ardp.active_* 뷰를 본다';
+COMMENT ON COLUMN ardp.gov_term.origin IS
     '누가 만들었나 — AGENT 면 evidence 가 하나 이상 있어야 한다 (008 의 지연 트리거)';
-COMMENT ON COLUMN governance.term.reviewed_by IS
+COMMENT ON COLUMN ardp.gov_term.reviewed_by IS
     '누가 검토했나. reviewed_at 과 «같이» 있거나 «같이» 없다 (CHECK) — 한쪽만 있는 이력은 이력이 아니다';
