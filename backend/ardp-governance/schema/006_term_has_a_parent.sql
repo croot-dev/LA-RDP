@@ -39,18 +39,18 @@
 -- 채우는 쪽이 생기면 그때 같이 짓는다. **미정 — 여기 적어 둔다.**
 -- ══════════════════════════════════════════════════════════════════════
 
-ALTER TABLE governance.term
-    ADD COLUMN IF NOT EXISTS parent_term_id bigint REFERENCES governance.term(term_id);
+ALTER TABLE ardp.gov_term
+    ADD COLUMN IF NOT EXISTS parent_term_id bigint REFERENCES ardp.gov_term(term_id);
 
 -- 자기 자신은 자기의 상위가 아니다.
-ALTER TABLE governance.term DROP CONSTRAINT IF EXISTS term_parent_is_not_self;
-ALTER TABLE governance.term ADD CONSTRAINT term_parent_is_not_self
+ALTER TABLE ardp.gov_term DROP CONSTRAINT IF EXISTS term_parent_is_not_self;
+ALTER TABLE ardp.gov_term ADD CONSTRAINT term_parent_is_not_self
     CHECK (parent_term_id IS DISTINCT FROM term_id);
 
 -- 「이 용어의 하위 용어들」 — 계층을 쓰기 시작하면 이것이 첫 질의다.
 -- NULL(=최상위)이 대부분일 것이므로 부분 인덱스로 둔다.
 CREATE INDEX IF NOT EXISTS term_parent_idx
-    ON governance.term (parent_term_id) WHERE parent_term_id IS NOT NULL;
+    ON ardp.gov_term (parent_term_id) WHERE parent_term_id IS NOT NULL;
 
-COMMENT ON COLUMN governance.term.parent_term_id IS
+COMMENT ON COLUMN ardp.gov_term.parent_term_id IS
     '텍사노미의 상위 용어. **지금은 전부 NULL 이다** — 화면설계에 계층을 보여주거나 고르는 자리가 없다. 그럼에도 두는 이유: 자리가 없으면 외부 지식을 실어 올 때 상하 관계가 적재 코드에서 조용히 떨어져 나가고 나중에 다시 받아 올 방법이 없다. 관계 종류가 둘 이상 필요해지면 term_relation 표로 승격한다 (옮길 데이터가 NULL 뿐이면 공짜다). 깊은 순환은 아직 막지 않는다 — 채우는 코드가 생길 때 같이 짓는다';

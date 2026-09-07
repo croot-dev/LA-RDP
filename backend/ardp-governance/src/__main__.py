@@ -42,23 +42,26 @@ def schema_dir() -> Traversable:
 
 #: 이 컴포넌트가 소유한 표. `doctor` 가 「닿기만 하고 표가 없다」를 잡는다 —
 #: 배포 뒤 첫 질의에서 알 일이 아니다.
-EXPECTED_TABLES = (
-    "domain",
-    "expression_type",
-    "rule_policy",
-    "rule_type",
-    "origin",
-    #: 근거가 가리키는 자리의 종류 (`008`).
-    "ref_type",
-    "term",
-    "term_expression",
-    "rule",
-    "evidence",
-    "change_log",
-    #: 봉인된 판 (`007`). job 이 시작할 때 무는 기준이 여기 있다.
-    "policy_version",
-    "policy_rule",
-    "policy_expression",
+EXPECTED_TABLES = tuple(
+    "gov_" + name
+    for name in (
+        "domain",
+        "expression_type",
+        "rule_policy",
+        "rule_type",
+        "origin",
+        #: 근거가 가리키는 자리의 종류 (`008`).
+        "ref_type",
+        "term",
+        "term_expression",
+        "rule",
+        "evidence",
+        "change_log",
+        #: 봉인된 판 (`007`). job 이 시작할 때 무는 기준이 여기 있다.
+        "policy_version",
+        "policy_rule",
+        "policy_expression",
+    )
 )
 
 #: **뷰도 확인한다.** 판정은 표가 아니라 `active_*` 뷰만 읽고(003), 화면은
@@ -138,7 +141,7 @@ def _check_storage() -> bool:
         with psycopg.connect(settings.pg_dsn, connect_timeout=3) as conn:
             line("Postgres", "표준용어 · 기준 · 제안의 보관소에 닿는다", True)
             rows = conn.execute(
-                "SELECT tablename FROM pg_tables WHERE schemaname = 'governance'"
+                "SELECT tablename FROM pg_tables WHERE schemaname = 'ardp'"
             ).fetchall()
             have = {r[0] for r in rows}
             missing = [t for t in EXPECTED_TABLES if t not in have]
@@ -155,8 +158,7 @@ def _check_storage() -> bool:
             views = {
                 r[0]
                 for r in conn.execute(
-                    "SELECT table_name FROM information_schema.views"
-                    " WHERE table_schema = 'governance'"
+                    "SELECT table_name FROM information_schema.views WHERE table_schema = 'ardp'"
                 ).fetchall()
             }
             gone = [v for v in EXPECTED_VIEWS if v not in views]
@@ -171,11 +173,11 @@ def _check_storage() -> bool:
                 return False
 
             counts = conn.execute(
-                "SELECT (SELECT count(*) FROM governance.term WHERE status = 'ACTIVE'),"
-                "       (SELECT count(*) FROM governance.active_rule),"
-                "       (SELECT count(*) FROM governance.candidate"
+                "SELECT (SELECT count(*) FROM ardp.gov_term WHERE status = 'ACTIVE'),"
+                "       (SELECT count(*) FROM ardp.active_rule),"
+                "       (SELECT count(*) FROM ardp.candidate"
                 "         WHERE status = 'CANDIDATE'),"
-                "       (SELECT count(*) FROM governance.change_log)"
+                "       (SELECT count(*) FROM ardp.gov_change_log)"
             ).fetchone()
             #: 판정의 «재료»가 비어 있는가. **실패가 아니다** — 갓 만든 DB 는
             #: 비어 있는 것이 정상이다. 다만 「0건인데 판정이 통과한다」를
@@ -188,13 +190,13 @@ def _check_storage() -> bool:
             #: 판이 없으면 job 이 물 것이 없다.
             #:
             #: **아직 실패로 만들지 않는다** — `bundle.py` 는 YAML 규칙
-            #: (`when.matches`)을 쓰고 `governance.rule`(`rule_type`·`pattern`)을
+            #: (`when.matches`)을 쓰고 `ardp.gov_rule`(`rule_type`·`pattern`)을
             #: 읽은 적이 없다. 둘은 아직 안 이어진 «두 규칙 모델»이라 이 봉인을
             #: 읽는 코드가 없다. 안 읽는 것이 없다고 「설 수 없다」를 내면
             #: 이 명령이 «진짜 못 서는 상태»를 말할 때의 무게를 깎는다.
             sealed = conn.execute(
-                "SELECT governance.current_policy_version(),"
-                "       (SELECT count(*) FROM governance.policy_version)"
+                "SELECT ardp.current_policy_version(),"
+                "       (SELECT count(*) FROM ardp.gov_policy_version)"
             ).fetchone()
             line(
                 "정책 판",
@@ -224,11 +226,11 @@ def release() -> int:
 
     settings = GovernanceSettings()
     with psycopg.connect(settings.pg_dsn) as conn:
-        conn.execute("SELECT set_config('governance.actor', %s, true)", (actor,))
-        version = conn.execute("SELECT governance.seal_policy(%s)", (note,)).fetchone()[0]
+        conn.execute("SELECT set_config('ardp.actor', %s, true)", (actor,))
+        version = conn.execute("SELECT ardp.seal_policy(%s)", (note,)).fetchone()[0]
         made = conn.execute(
             "SELECT rule_count, expression_count, sealed_at, sealed_by"
-            "  FROM governance.policy_version WHERE policy_version = %s",
+            "  FROM ardp.gov_policy_version WHERE policy_version = %s",
             (version,),
         ).fetchone()
         conn.commit()

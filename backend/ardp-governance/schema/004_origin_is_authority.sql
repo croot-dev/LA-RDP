@@ -89,18 +89,18 @@ DO $do$
 DECLARE
     t text;
 BEGIN
-    FOREACH t IN ARRAY ARRAY['term', 'term_expression', 'rule'] LOOP
-        EXECUTE format('ALTER TABLE governance.%I DISABLE TRIGGER %I', t, t || '_log');
-        EXECUTE format('ALTER TABLE governance.%I DISABLE TRIGGER %I', t, t || '_touch_upd');
+    FOREACH t IN ARRAY ARRAY['gov_term', 'gov_term_expression', 'gov_rule'] LOOP
+        EXECUTE format('ALTER TABLE ardp.%I DISABLE TRIGGER %I', t, t || '_log');
+        EXECUTE format('ALTER TABLE ardp.%I DISABLE TRIGGER %I', t, t || '_touch_upd');
     END LOOP;
 END $do$;
 
-ALTER TABLE governance.origin DISABLE TRIGGER origin_log;
+ALTER TABLE ardp.gov_origin DISABLE TRIGGER gov_origin_log;
 
 -- ══════════════════════════════════════════════════════════════════════
 -- 2. 새 어휘 — 한 축 위의 셋
 -- ══════════════════════════════════════════════════════════════════════
-INSERT INTO governance.origin (origin, description) VALUES
+INSERT INTO ardp.gov_origin (origin, description) VALUES
     ('EXPERT', '레거시 조직 «밖»의 전문가 집단이 만들어 패치로 보냈다 — source_ref 가 어느 패치인지 말한다 (필수)'),
     ('LEGACY', '레거시 조직이 가진 것 — 시스템이 실어 왔으면 source_ref 에 그 배치가, 사람이 화면에서 등록했으면 NULL')
 ON CONFLICT (origin) DO NOTHING;
@@ -110,7 +110,7 @@ ON CONFLICT (origin) DO NOTHING;
 --
 -- `WHERE description <>` 이 붙은 이유: `migrate` 는 매 실행마다 돌고, 조건이
 -- 없으면 **바뀐 것이 없는데도** UPDATE 가 나가 `origin` 의 수정일을 밀어 올린다.
-UPDATE governance.origin
+UPDATE ardp.gov_origin
    SET description = '기계가 문서에서 추론해 제안했다 — 근거(evidence)와 discovery_reason 이 붙는다'
  WHERE origin = 'AGENT'
    AND description IS DISTINCT FROM
@@ -126,8 +126,8 @@ DO $do$
 DECLARE
     t text;
 BEGIN
-    FOREACH t IN ARRAY ARRAY['term', 'term_expression', 'rule'] LOOP
-        EXECUTE format('ALTER TABLE governance.%I ADD COLUMN IF NOT EXISTS source_ref text', t);
+    FOREACH t IN ARRAY ARRAY['gov_term', 'gov_term_expression', 'gov_rule'] LOOP
+        EXECUTE format('ALTER TABLE ardp.%I ADD COLUMN IF NOT EXISTS source_ref text', t);
     END LOOP;
 END $do$;
 
@@ -138,19 +138,19 @@ DO $do$
 DECLARE
     t text;
 BEGIN
-    FOREACH t IN ARRAY ARRAY['term', 'term_expression', 'rule'] LOOP
+    FOREACH t IN ARRAY ARRAY['gov_term', 'gov_term_expression', 'gov_rule'] LOOP
         -- `IMPORT` 로 들어온 줄은 **어느 패치였는지 기록이 없다.** NULL 로 두면
         -- §6 의 CHECK 에 걸리고, 'unknown' 으로 두면 「모른다」가 「안 왔다」와
         -- 구별되지 않는다. **모른다는 사실 자체를 값으로 적는다** — 진짜 패치가
         -- 이 줄을 갱신하면 그때 진짜 값으로 덮인다.
         EXECUTE format($sql$
-            UPDATE governance.%I
+            UPDATE ardp.%I
                SET origin = 'EXPERT', source_ref = coalesce(source_ref, 'pre-004')
              WHERE origin = 'IMPORT'
         $sql$, t);
 
         EXECUTE format($sql$
-            UPDATE governance.%I SET origin = 'LEGACY' WHERE origin = 'HUMAN'
+            UPDATE ardp.%I SET origin = 'LEGACY' WHERE origin = 'HUMAN'
         $sql$, t);
 
         -- 기본값도 같이 옮긴다. **옛 값을 지우기 «전»에** 해야 한다 —
@@ -160,7 +160,7 @@ BEGIN
         -- **다만 패치 적용 코드는 `origin` 을 «반드시» 명시해야 한다** —
         -- 안 주면 전문가 패치가 조용히 `LEGACY` 로 찍힌다.
         EXECUTE format(
-            'ALTER TABLE governance.%I ALTER COLUMN origin SET DEFAULT ''LEGACY''', t);
+            'ALTER TABLE ardp.%I ALTER COLUMN origin SET DEFAULT ''LEGACY''', t);
     END LOOP;
 END $do$;
 
@@ -169,7 +169,7 @@ END $do$;
 -- ══════════════════════════════════════════════════════════════════════
 -- 화면의 필터는 이 표를 읽는다 (`003` 규칙 ③). 안 쓰는 값이 남아 있으면
 -- **아무도 안 고르는 선택지가 목록에 영원히 산다.**
-DELETE FROM governance.origin WHERE origin IN ('HUMAN', 'IMPORT');
+DELETE FROM ardp.gov_origin WHERE origin IN ('HUMAN', 'IMPORT');
 
 -- ══════════════════════════════════════════════════════════════════════
 -- 6. 「출처를 말했으면 지목까지 한다」
@@ -178,12 +178,12 @@ DO $do$
 DECLARE
     t text;
 BEGIN
-    FOREACH t IN ARRAY ARRAY['term', 'term_expression', 'rule'] LOOP
+    FOREACH t IN ARRAY ARRAY['gov_term', 'gov_term_expression', 'gov_rule'] LOOP
         EXECUTE format(
-            'ALTER TABLE governance.%1$I'
+            'ALTER TABLE ardp.%1$I'
             ' DROP CONSTRAINT IF EXISTS %1$s_expert_names_its_source', t);
         EXECUTE format($sql$
-            ALTER TABLE governance.%1$I ADD CONSTRAINT %1$s_expert_names_its_source
+            ALTER TABLE ardp.%1$I ADD CONSTRAINT %1$s_expert_names_its_source
                 CHECK (origin <> 'EXPERT' OR source_ref IS NOT NULL)
         $sql$, t);
 
@@ -191,7 +191,7 @@ BEGIN
         -- 손으로 넣은 줄(NULL)은 안 담는다: 그쪽이 다수라 부분 인덱스가 훨씬 작다.
         EXECUTE format(
             'CREATE INDEX IF NOT EXISTS %1$s_source_ref_idx'
-            '     ON governance.%1$I (source_ref) WHERE source_ref IS NOT NULL', t);
+            '     ON ardp.%1$I (source_ref) WHERE source_ref IS NOT NULL', t);
     END LOOP;
 END $do$;
 
@@ -204,31 +204,31 @@ DO $do$
 DECLARE
     t text;
 BEGIN
-    FOREACH t IN ARRAY ARRAY['term', 'term_expression', 'rule'] LOOP
-        EXECUTE format('ALTER TABLE governance.%I ENABLE TRIGGER %I', t, t || '_log');
-        EXECUTE format('ALTER TABLE governance.%I ENABLE TRIGGER %I', t, t || '_touch_upd');
+    FOREACH t IN ARRAY ARRAY['gov_term', 'gov_term_expression', 'gov_rule'] LOOP
+        EXECUTE format('ALTER TABLE ardp.%I ENABLE TRIGGER %I', t, t || '_log');
+        EXECUTE format('ALTER TABLE ardp.%I ENABLE TRIGGER %I', t, t || '_touch_upd');
     END LOOP;
 END $do$;
 
-ALTER TABLE governance.origin ENABLE TRIGGER origin_log;
+ALTER TABLE ardp.gov_origin ENABLE TRIGGER gov_origin_log;
 
 -- ══════════════════════════════════════════════════════════════════════
 -- 8. 주석
 -- ══════════════════════════════════════════════════════════════════════
-COMMENT ON TABLE governance.origin IS
+COMMENT ON TABLE ardp.gov_origin IS
     '이 줄의 «권위가 어느 집단에서 오나» — AGENT(기계가 추론) · EXPERT(레거시 조직 밖 전문가 집단의 패치) · LEGACY(레거시 조직이 가진 것). 「누가 타이핑했나」가 아니다: 그것은 updated_by 의 일이고, 개인은 분류의 단위가 아니다 — 사람이 나가면 분류가 흔들린다';
 
 DO $do$
 DECLARE
     t text;
 BEGIN
-    FOREACH t IN ARRAY ARRAY['term', 'term_expression', 'rule'] LOOP
+    FOREACH t IN ARRAY ARRAY['gov_term', 'gov_term_expression', 'gov_rule'] LOOP
         EXECUTE format($sql$
-            COMMENT ON COLUMN governance.%I.origin IS
+            COMMENT ON COLUMN ardp.%I.origin IS
                 '어느 집단의 권위인가 — AGENT · EXPERT · LEGACY. 승인 판단의 첫 재료다. LEGACY 를 「시스템/사람」으로 쪼개지 않는 이유: 둘은 권위의 출처가 같아 승인 판단이 안 달라진다 — 그 구분은 source_ref 가 답한다'
         $sql$, t);
         EXECUTE format($sql$
-            COMMENT ON COLUMN governance.%I.source_ref IS
+            COMMENT ON COLUMN ardp.%I.source_ref IS
                 '그 집단의 «어느» 산출물인가 — AGENT 면 run_id, EXPERT 면 패치 버전(필수), LEGACY 면 실어 온 배치이거나 NULL(손으로 등록). NULL 여부가 곧 「일괄로 들어왔나」다: 계정 이름 규칙에 기대지 않고 DB 가 답한다. pre-004 는 「004 이전에 들어와 어느 패치였는지 기록이 없다」는 뜻'
         $sql$, t);
     END LOOP;

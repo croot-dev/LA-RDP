@@ -35,14 +35,14 @@
 -- `updated_by` 를 건드리지 않는 이유 — **DB 는 세션이 누구인지 모른다.**
 -- `current_user` 는 접속 계정(`ardp`)이지 화면의 `admin` 이 아니다.
 -- 여기서 그것을 채우면 「수정자」 칸에 전부 `ardp` 가 찍힌다.
-CREATE OR REPLACE FUNCTION governance.touch_updated_at() RETURNS trigger AS $$
+CREATE OR REPLACE FUNCTION ardp.touch_updated_at() RETURNS trigger AS $$
 BEGIN
     NEW.updated_at := now();
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
 
-COMMENT ON FUNCTION governance.touch_updated_at() IS
+COMMENT ON FUNCTION ardp.touch_updated_at() IS
     'UPDATE 마다 updated_at 을 찍는다. 애플리케이션이 채우면 psql 로 고칠 때 조용히 낡는다 — 누가 어떤 경로로 고치든 시각은 DB 가 찍는다. updated_by 는 안 건드린다: DB 는 세션이 누구인지 모른다';
 
 -- ── 열 표에 컬럼과 트리거 ───────────────────────────────────────────
@@ -56,41 +56,41 @@ DECLARE
     t text;
 BEGIN
     FOREACH t IN ARRAY ARRAY[
-        'domain', 'expression_type', 'rule_policy', 'rule_type', 'candidate_type',
-        'term', 'term_expression', 'rule', 'candidate', 'candidate_evidence'
+        'gov_domain', 'gov_expression_type', 'gov_rule_policy', 'gov_rule_type', 'gov_candidate_type',
+        'gov_term', 'gov_term_expression', 'gov_rule', 'gov_candidate', 'gov_candidate_evidence'
     ] LOOP
         -- **표가 아니면 건너뛴다.** `candidate*` 셋은 `003` 이 내렸고, 그중
         -- `candidate` 는 «뷰»가 그 이름을 이어받았다 — 「있나」만 보면 뷰를 표로 알고
         -- `ALTER TABLE` 이 터진다. 지나간 마이그레이션은 «다시 돌아도» 서야 한다.
         CONTINUE WHEN NOT EXISTS (
-            SELECT 1 FROM pg_tables WHERE schemaname = 'governance' AND tablename = t);
+            SELECT 1 FROM pg_tables WHERE schemaname = 'ardp' AND tablename = t);
 
         -- ① 컬럼. `term` · `rule` 은 001 이 이미 만들었으므로 건너뛴다.
         EXECUTE format(
-            'ALTER TABLE governance.%I ADD COLUMN IF NOT EXISTS updated_at timestamptz', t);
+            'ALTER TABLE ardp.%I ADD COLUMN IF NOT EXISTS updated_at timestamptz', t);
 
         -- ② 기존 행. 빈 표면 0건이고, 행이 있으면 그 시각은 「방금」이 된다 —
         --    베낄 `created_at` 이 더는 없다 (머리말 참고).
         EXECUTE format(
-            'UPDATE governance.%I SET updated_at = now() WHERE updated_at IS NULL', t);
+            'UPDATE ardp.%I SET updated_at = now() WHERE updated_at IS NULL', t);
 
         -- ③ 이제 비어 있을 수 없다.
         EXECUTE format(
-            'ALTER TABLE governance.%I ALTER COLUMN updated_at SET NOT NULL', t);
+            'ALTER TABLE ardp.%I ALTER COLUMN updated_at SET NOT NULL', t);
         EXECUTE format(
-            'ALTER TABLE governance.%I ALTER COLUMN updated_at SET DEFAULT now()', t);
+            'ALTER TABLE ardp.%I ALTER COLUMN updated_at SET DEFAULT now()', t);
 
         -- ④ 트리거. **`WHEN (OLD.* IS DISTINCT FROM NEW.*)`** —
         --    아무것도 안 바뀐 UPDATE 는 시각도 안 움직인다. 안 그러면
         --    「저장」만 눌러도 수정일이 오늘로 바뀌어 목록 정렬이 흔들린다.
-        EXECUTE format('DROP TRIGGER IF EXISTS %I ON governance.%I', t || '_touch', t);
+        EXECUTE format('DROP TRIGGER IF EXISTS %I ON ardp.%I', t || '_touch', t);
         EXECUTE format(
-            'CREATE TRIGGER %I BEFORE UPDATE ON governance.%I'
+            'CREATE TRIGGER %I BEFORE UPDATE ON ardp.%I'
             ' FOR EACH ROW WHEN (OLD.* IS DISTINCT FROM NEW.*)'
-            ' EXECUTE FUNCTION governance.touch_updated_at()', t || '_touch', t);
+            ' EXECUTE FUNCTION ardp.touch_updated_at()', t || '_touch', t);
 
         EXECUTE format(
-            'COMMENT ON COLUMN governance.%I.updated_at IS %L', t,
+            'COMMENT ON COLUMN ardp.%I.updated_at IS %L', t,
             '이 줄이 마지막으로 바뀐 시각. **트리거가 찍는다** — 애플리케이션이'
             ' 채우면 psql 로 고칠 때 조용히 낡는다. 값이 안 바뀌는 UPDATE 는'
             ' 시각도 안 움직인다. 한 번도 안 고친 줄은 created_at 과 같다');

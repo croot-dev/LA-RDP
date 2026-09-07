@@ -43,18 +43,17 @@ env:  ## .env 가 없으면 예시에서 만든다 — 설정의 유일한 소�
 # `ardp-connector` · `ardp-extractor` 는 워크스페이스 «밖»이라 자기 락을 갖는다.
 MODULES := ardp-app-api ardp-app-orchestrator ardp-governance ardp-packager
 
-# 배포 이름 → import 이름. **계산하지 않고 적는다.**
+# 배포 이름 -> import 이름 매핑. dev, doctor, demo, ui 타겟에서 사용.
 #
-# `ardp-core` 가 사라지면서 공유 네임스페이스(`ardp.`)도 같이 없어졌고, 이제
-# 컴포넌트가 자기 패키지 이름을 자기 pyproject 의 `[tool.hatch…] packages` 에
-# 선언한다. 여기 값은 그것과 같아야 하며, `tests/architecture/test_01` 의
-# `package_name()` 이 그 선언을 읽어 검사한다.
+# 원본은 각 컴포넌트의 pyproject [tool.hatch...] packages.
+# test_01 이 pyproject 만 검사하므로 여기 값은 수동으로 동기화할 것.
+#
+# NOTE: 넷 다 top-level `src` 라 한 환경에 하나만 설치 가능.
+#       그래서 오케스트레이터 test, ui 는 모듈 venv 에서 실행.
 PKG_ardp-app-api          := src
-# ⚠️ 오케스트레이터도 `src` 다 — top-level `src` 는 한 환경에 하나만 설치되므로
-# 이 컴포넌트는 루트 .venv 에 «설치하지 않는다». ui·doctor·테스트 전부 모듈 venv.
 PKG_ardp-app-orchestrator := src
 PKG_ardp-governance       := src
-PKG_ardp-packager         := packager
+PKG_ardp-packager         := src
 
 install: env  ## 검사 환경 (루트 .venv) — 테스트·lint 가 여기서 돈다
 	uv sync --extra dev

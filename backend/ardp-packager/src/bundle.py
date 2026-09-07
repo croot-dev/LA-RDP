@@ -1,4 +1,4 @@
-"""packager.bundle — **AIReadyDataPack 을 봉인한다.**
+"""src.bundle — **AIReadyDataPack 을 봉인한다.**
 
 조건부 조립은 ADR 0004 로 사라졌다. 이 클래스는 «그냥 생성»한다.
 
@@ -27,8 +27,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from packager.codec import to_dict
-from packager.contract import (
+from .codec import to_dict
+from .contract import (
     DataPackManifest,
     ExecutionRecord,
     GovernanceRecord,
