@@ -1,0 +1,51 @@
+// ── 어휘 — 모델이 쓸 수 있는 종류 · 태그 · 관계 ─────────────────────────
+// 「무엇을 그릴 수 있나」만 정한다. 실제 요소는 model.c4, 관계는 relations.c4,
+// 그림은 views.c4, 어디서 뜨는지는 deployment.c4 다.
+specification {
+  element person {
+    style { shape person }
+  }
+  element system
+  element container
+  element component
+  element browser {
+    style { shape browser }
+  }
+  element datastore {
+    style { shape storage }
+  }
+
+  // 소유와 현실
+  tag ours          // 우리 컴포넌트
+  tag outsourced    // 외주 컨테이너 — 계약(interface.md)으로만 만난다
+  tag missing       // HTTP 표면이 아직 없다 (라이브러리 · 계약만)
+  tag notRunning    // 코드는 있으나 개발서버에 떠 있지 않다
+
+  // 관계의 종류 — 화살표 하나가 어떤 계약인지 이름으로 말한다
+  relationship gateway {          // app-api 의 중계. .env 의 ARDP_<이름>_URL 한 줄
+    color primary
+    line solid
+  }
+  relationship execute {          // 오케스트레이터 → 컨테이너. POST /{module}/execute → 202
+    color green
+  }
+  relationship callback {         // 컨테이너 → 오케스트레이터. POST /callback/{run_id}?t=
+    color green
+    line dashed
+  }
+  relationship reads {            // HTTP 로 «묻는다» (형제 DB 를 안 읽는다)
+    color gray
+  }
+  relationship owns {             // 이 접두사의 표는 내 것이다
+    color gray
+    line dotted
+  }
+  relationship decision {         // 판정 요청 — 일의 «조건»
+    color amber
+    line dashed
+  }
+
+  deploymentNode host
+  deploymentNode compose
+  deploymentNode process
+}

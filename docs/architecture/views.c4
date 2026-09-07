@@ -1,0 +1,67 @@
+// ── 그림 — 모델에서 «골라» 보여 준다 ────────────────────────────────────
+// 요소를 다시 적지 않는다. 바뀌면 model.c4 · relations.c4 를 고치고 그림은 따라온다.
+views {
+
+  view index {
+    title 'ARDP — 전체'
+    description '사용자 · 시스템 · 상태 있는 것'
+    include user, ardp
+    autoLayout TopBottom
+  }
+
+  view containers of ardp {
+    title '컴포넌트 지도 — 개발서버 2026-09-07'
+    description '화면 경로(파랑)와 실행 경로(초록)가 다르다. 점선은 아직 없는 것'
+    include *, user
+    exclude * -[decision]-> *
+
+    style element.tag = #missing {
+      color muted
+      border dashed
+      opacity 40%
+    }
+    style element.tag = #notRunning {
+      color muted
+      border dashed
+    }
+    style element.tag = #outsourced {
+      color secondary
+    }
+    autoLayout TopBottom
+  }
+
+  view orchestrator of ardp.orchestrator {
+    title '오케스트레이터 — 두 프로세스와 컨테이너'
+    description 'api 는 듣고, ui 는 보낸다. 둘은 orc_run 표로만 만난다'
+    include *,
+      ardp.appApi, ardp.connector, ardp.extractor, ardp.domainAgent, ardp.packager, ardp.postgres
+    exclude * -[owns]-> *, * -[decision]-> *, ardp.connector -> ardp.postgres
+
+    style element.tag = #missing, element.tag = #notRunning {
+      color muted
+      border dashed
+    }
+    autoLayout LeftRight
+  }
+
+  view governance of ardp.governance {
+    title '거버넌스의 방향 — 판정은 조건이지 단계가 아니다'
+    description '넷이 판정을 받고, domain-agent 가 후보를 제안하고, 승인은 화면에서'
+    include *, ardp.connector, ardp.extractor, ardp.domainAgent, ardp.packager, ardp.appApi, ardp.portal
+    exclude * -[execute]-> *, * -[callback]-> *, * -[reads]-> *, * -[owns]-> *
+    exclude ardp.orchestrator
+    autoLayout LeftRight
+  }
+
+  deployment view dev {
+    title '개발서버 10.240.1.10 — 무엇이 어디서 뜨나'
+    description 'compose 두 파일(앱 · 인프라)이 같은 프로젝트 이름. 호스트 프로세스는 예정만 있다'
+    include dev.**
+    exclude * -[decision]-> *, * -[owns]-> *
+    style dev.hostProcesses.* {
+      color muted
+      border dashed
+    }
+    autoLayout TopBottom
+  }
+}
