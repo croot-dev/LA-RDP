@@ -5,6 +5,7 @@
 
     doctor   내가 설 수 있는가 — 정책 번들 · Postgres · 소유 테이블
     demo     대표 동작을 한 번 — 판정 셋을 근거와 함께
+    serve    HTTP 서버 기동 — `ardp-governance` 명령과 동일한 진입점
     migrate  소유 테이블의 DDL 적용 (CLAUDE.md 8장)
     seed     Governance 3화면의 내용을 행으로
     release  지금의 판정 기준을 한 판으로 봉인 — job 이 무는 policy_version
@@ -272,6 +273,17 @@ def _seed() -> int:
     return seed(reset="--reset" in sys.argv)
 
 
+def serve() -> int:
+    """`ardp-governance` 명령과 동일한 진입점을 호출한다.
+
+    둘이 갈리면 수동 기동과 배포본의 동작이 상이해진다.
+    """
+    from .api.app import main
+
+    main()
+    return 0
+
+
 def demo() -> int:
     governance = _loaded()
     for item in SAMPLE_ITEMS:
@@ -290,6 +302,7 @@ if __name__ == "__main__":
             {
                 "doctor": doctor,
                 "demo": demo,
+                "serve": serve,
                 "migrate": migrate,
                 "seed": _seed,
                 "release": release,
