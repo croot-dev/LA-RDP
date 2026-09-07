@@ -29,11 +29,17 @@ class SpyRepo:
         self.settled_jobs: list[int] = []
         self.permanent: list[bool] = []
 
-    def release(self, run_id: str) -> None:
+    def release(self, run_id: str, *, attempt_seq: int | None = None) -> None:
         self.released.append(run_id)
 
     def fail(
-        self, run_id: str, *, status_msg: str, max_attempt: int, permanent: bool = False
+        self,
+        run_id: str,
+        *,
+        status_msg: str,
+        max_attempt: int,
+        permanent: bool = False,
+        attempt_seq: int | None = None,
     ) -> bool:
         self.failed.append((run_id, status_msg))
         self.permanent.append(permanent)

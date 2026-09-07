@@ -29,7 +29,15 @@ ENV ARDP_CONFIG_DIR=/app/config
 ENV ARDP_PRODUCT_DIR=/app/product
 ENV ARDP_CUSTOMER_DIR=/app/customer
 ENV DAGSTER_HOME=/app/dagster
+
+# 런타임에 `uv run` 을 쓰지 않는다 — venv 의 실행 파일을 PATH 로 직접 부른다.
+# 워크스페이스 루트(/app)에서 `uv run` 은 기동 때마다 «루트 프로젝트»를 다시 sync 해
+# app-api · governance · packager 를 이 venv 에 끼워 넣는다. 넷 다 import 이름이
+# `src` 라 그 순간 `src` 는 app-api 로 풀리고 `src.definitions` 를 못 찾는다
+# (2026-09-07 개발서버에서 확인). 설치는 빌드에서 끝났고, 기동은 설치를 바꾸지 않는다.
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1
 USER 10002
-ENTRYPOINT ["uv", "run", "dagster"]
+ENTRYPOINT ["dagster"]
 CMD ["api", "grpc", "--host", "0.0.0.0", "--port", "4000", \
      "--module-name", "src.definitions"]

@@ -1,0 +1,65 @@
+// ── 관계 — 화살표 하나가 계약 하나 ─────────────────────────────────────
+// gateway  : app-api 라우팅표. .env 의 ARDP_<이름>_URL · _PREFIX 한 쌍 (gateway/config.py)
+// execute  : 오케스트레이터가 컨테이너에 일을 «보낸다». 202 를 받고 끊는다
+// callback : 컨테이너가 «끝났다»고 알린다
+// reads    : HTTP 로 묻는다 — 형제 DB 를 읽지 않는다
+// owns     : 표 접두사의 소유
+// decision : 판정 요청 (아직 아무도 못 보낸다 — governance 에 표면이 없다)
+model {
+  // 화면 경로
+  ardp.portal -> ardp.appApi 'fetch /api/v1' {
+    technology 'HTTP · NEXT_PUBLIC_API_HOST/PORT'
+  }
+  ardp.appApi -[gateway]-> ardp.connector '/data-connector/*' {
+    technology 'ARDP_CONNECTOR_URL'
+  }
+  ardp.appApi -[gateway]-> ardp.orchestrator.api '/jobs/definitions/*' {
+    technology 'ARDP_ORCHESTRATOR_CALLBACK_URL'
+  }
+  ardp.appApi -[gateway]-> ardp.governance '/governance/* → 502' {
+    technology 'ARDP_GOVERNANCE_URL'
+  }
+  ardp.appApi -[gateway]-> ardp.packager '/packager/* → 502' {
+    technology 'ARDP_PACKAGER_URL'
+  }
+
+  // 실행 경로 — 표 순서: connector/main → extractor/main → domain-agent/semantic_analysis
+  //   → domain-agent/relation_extraction → packager/bundling → packager/publishing
+  ardp.orchestrator.ui -[execute]-> ardp.connector 'POST /main/execute' {
+    technology 'ARDP_CONNECTOR_URL'
+  }
+  ardp.orchestrator.ui -[execute]-> ardp.extractor 'POST /main/execute' {
+    technology 'ARDP_EXTRACTOR_URL'
+  }
+  ardp.orchestrator.ui -[execute]-> ardp.domainAgent 'POST /semantic_analysis · /relation_extraction /execute' {
+    technology 'ARDP_DOMAIN_AGENT_URL'
+  }
+  ardp.orchestrator.ui -[execute]-> ardp.packager 'POST /bundling · /publishing /execute' {
+    technology 'ARDP_PACKAGER_URL'
+  }
+  ardp.connector -[callback]-> ardp.orchestrator.api 'POST /callback/{run_id}?a=&t='
+  ardp.extractor -[callback]-> ardp.orchestrator.api 'POST /callback/{run_id}?a=&t='
+  ardp.domainAgent -[callback]-> ardp.orchestrator.api 'POST /callback/{run_id}?a=&t='
+  ardp.packager -[callback]-> ardp.orchestrator.api 'POST /callback/{run_id}?a=&t='
+
+  // 오케스트레이터 안 — 두 프로세스는 표로만 만난다
+  ardp.orchestrator.api -> ardp.orchestrator.ui 'orc_run 행 (REGISTERED → 센서가 REQUESTED 로)' {
+    technology 'DB 를 통해서만. 호출 없음'
+  }
+  ardp.orchestrator.api -[reads]-> ardp.connector 'GET /scans/{id} — scan_ids 검증'
+  ardp.orchestrator.ui -[reads]-> ardp.connector 'GET /health — 보내기 «전» 1회'
+
+  // 소유
+  ardp.orchestrator -[owns]-> ardp.postgres 'orc_* 7표'
+  ardp.connector -[owns]-> ardp.postgres 'con_* 5표'
+  ardp.governance -[owns]-> ardp.postgres 'gov_* 14표 (표만 있다)'
+  ardp.orchestrator.ui -> ardp.postgres 'dagster DB — 런 이력'
+  ardp.connector -> ardp.s3 'PUT s3://ardp/job/…'
+  ardp.extractor -> ardp.s3 'GET · PUT (HTTP URL 만)'
+
+  // 거버넌스의 방향 — 판정은 «조건»이지 단계가 아니다
+  ardp.connector -[decision]-> ardp.governance '판정 요청'
+  ardp.extractor -[decision]-> ardp.governance '판정 요청'
+  ardp.domainAgent -[decision]-> ardp.governance '판정 요청 · 후보 규칙 제안'
+  ardp.packager -[decision]-> ardp.governance '판정 요청'
+}

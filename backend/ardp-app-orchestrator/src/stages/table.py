@@ -1,12 +1,18 @@
 """파이프라인 표 — `(component_nm, module_nm)` 의 순서열
 
 - `state.py` = 「어떤 상태가 있나」, 이 파일 = 「순서와 담당」
-- 단계 신원은 **`(component_nm, module_nm)` 짝**. `ardp-connector` 가 1번·5번에 두 번 나옴
+- 단계 신원은 **`(component_nm, module_nm)` 짝**. `ardp-domain-agent` 가 3·4번,
+  `ardp-packager` 가 5·6번에 두 번 나옴 — 컴포넌트 하나가 모듈 둘을 연다
 - `sequence_no` 는 표시·정렬용. PK·FK·`run_id` 재료 어디에도 안 씀
 - run 이 실제로 가리키는 것은 `module_id`(카탈로그 `ardp.orc_component_module`)다 —
   bigserial 이라 여기 박아 둘 수 없고, `Transitions.module()` 이 이름 짝으로 찾는다
 - `component_nm`(경로·계보에 남는 이름)와 `component`(`.env` 조회 키 어간)는 다른 값
 - 상태 전이표가 없는 이유: 상태를 갖는 게 run 하나라 단계마다 전이가 동일
+
+── 2026-09-07 — 5단계에서 6단계로 ──────────────────────────────────
+`ardp-connector/deliver` 가 사라지고 `ardp-packager/publishing` 이 그 자리를 잇는다 —
+팩을 목적지로 보내는 것은 봉인한 쪽의 일이다. 도메인 에이전트는 의미 분석과 관계
+추출로, 패키저는 봉인과 발행으로 갈라졌다. 카탈로그 씨앗은 `schema/ddl/008` 이다.
 """
 
 from __future__ import annotations
@@ -37,34 +43,37 @@ class Stage:
 
     #: 표시·정렬용 번호. **식별자 아님.**
     sequence_no: int
-
     #: 컴포넌트 «이름». 카탈로그(`ardp.orc_component.component_nm`)의 값.
     component_nm: str
-
     #: 컴포넌트가 여는 모듈 이름 → `POST /{module_nm}/execute` 의 경로 세그먼트.
-    #: `component_nm` 과 «짝»으로 단계를 가름 — `ardp-connector` 가 두 번 나오므로.
+    #: `component_nm` 과 «짝»으로 단계를 가름 — 한 컴포넌트가 두 번 나올 수 있으므로.
     module_nm: str
-
     #: `.env` 조회 키 어간. `settings.{component}_url` · `in_flight_limit_{component}`.
     #: 빈 값 = 「아직 담당 없음」. 감추지 않음 — 「없다」와 「깨졌다」는 다른 사건.
     component: str
-
     #: 이 단계 run 1건의 묶음 단위. 문자열이고 key 아님 (`state.RunType`).
     #: `n-file` 은 배리어 — Job 의 앞단계가 «전부» 끝나야 1건이 생김.
     run_type: str = RunType.ONE_FILE
+    #: **목적지로 보내는 단계인가.** 참이면 이 단계의 run 은 Job 의 목적지 사본
+    #: (`orc_job_connection.role = 'destination'`)을 `job_connection_id` 로 가리키고,
+    #: 입력은 Job 프리픽스가 아니라 앞 단계가 «실제로 쓴» 산출물 하나(팩)다.
+    #: 목적지 사본이 없으면 열지 않고 Job 을 닫는다 (`OR-203`) — 팩을 만들어 놓고
+    #: 안 보내면 화면은 DONE 인데 고객에게는 아무것도 안 간다.
+    to_destination: bool = False
 
 
 #: 파이프라인 전부. 여기 없는 단계는 안 일어남.
 #:
-#: `ardp-connector` 가 두 번 나오는 것이 이 표의 핵심 — 수집(`main`)과
-#: 목적지 전송(`deliver`)은 같은 컴포넌트의 다른 모듈이고, `module_nm` 이 둘을 가름.
-#: packager 는 번들을 스토리지에 놓는 데서 끝나므로 5번이 없으면 팩이 고객에게 안 감.
+#: 한 컴포넌트가 두 번 나오는 것이 이 표의 핵심 — 도메인 에이전트는 의미 분석과
+#: 관계 추출, 패키저는 봉인과 발행. 같은 컴포넌트의 다른 모듈이고 `module_nm` 이 가름.
+#: 마지막 단계(`publishing`)만 목적지를 갖는다 — 그것이 없으면 팩이 고객에게 안 간다.
 PIPELINE: tuple[Stage, ...] = (
     Stage(1, "ardp-connector", "main", "connector", RunType.ONE_FILE),
     Stage(2, "ardp-extractor", "main", "extractor", RunType.ONE_FILE),
-    Stage(3, "ardp-domain-agent", "main", "domain_agent", RunType.N_FILE),
-    Stage(4, "ardp-packager", "main", "packager", RunType.N_FILE),
-    Stage(5, "ardp-connector", "deliver", "connector", RunType.N_FILE),
+    Stage(3, "ardp-domain-agent", "semantic_analysis", "domain_agent", RunType.N_FILE),
+    Stage(4, "ardp-domain-agent", "relation_extraction", "domain_agent", RunType.N_FILE),
+    Stage(5, "ardp-packager", "bundling", "packager", RunType.N_FILE),
+    Stage(6, "ardp-packager", "publishing", "packager", RunType.N_FILE, to_destination=True),
 )
 
 _BY_KEY: dict[tuple[str, str], Stage] = {(s.component_nm, s.module_nm): s for s in PIPELINE}

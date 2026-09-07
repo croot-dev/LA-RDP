@@ -33,3 +33,6 @@ next-env.d.ts
 
 # ADR 0004 정리 대기함. 확인 후 통째로 지운다
 _to_delete/
+
+# 아키텍처 모델의 생성물 — `make arch-model` · `make arch-site` 가 만든다
+docs/architecture/.export/

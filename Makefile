@@ -96,7 +96,28 @@ infra-reset: ## 데이터까지 지운다 — 콜드스타트용. **되돌릴 �
 	$(COMPOSE) down
 
 # ── 검사 — 커밋 전에 이것부터 ────────────────────────────────────
-check: lint test-architecture test-unit test-orchestrator test-contract test-e2e codegen-check  ## 구조·계약 전체 검사
+check: lint arch-model test-architecture test-unit test-orchestrator test-contract test-e2e codegen-check  ## 구조·계약 전체 검사
+
+# ── 아키텍처 모델 (LikeC4) ──────────────────────────────────────
+# 그림은 손으로 그리지 않는다 — docs/architecture/*.c4 가 모델이고 그림은 거기서 나온다.
+# `arch-model` 이 낸 JSON 을 tests/architecture/test_20 이 코드와 대조한다.
+# Node 가 없으면 test_20 은 skip 이다 (CI 의 architecture 잡이 그렇다).
+LIKEC4 := pnpm dlx likec4@1.59.3
+ARCH_DIR := docs/architecture
+
+arch-model:  ## 모델 검증 + JSON 내보내기 (test_20 의 입력)
+	$(LIKEC4) validate $(ARCH_DIR)
+	$(LIKEC4) export json $(ARCH_DIR) -o $(ARCH_DIR)/.export/model.json
+
+arch-site:  ## 정적 사이트 (.export/site) — 브라우저 없이 만든다
+	$(LIKEC4) build $(ARCH_DIR) -o $(ARCH_DIR)/.export/site
+
+arch-png:  ## PNG 내보내기 — 한 번은 `pnpm dlx playwright@1.60.0 install chromium` (likec4 1.59.3 이 그 버전을 쓴다)
+	$(LIKEC4) export png $(ARCH_DIR) -o $(ARCH_DIR)/.export/png
+
+arch-dev:  ## 실시간 미리보기 (:5173). VS Code 확장(likec4.likec4-vscode)도 같은 것을 보여 준다
+	# --listen 0.0.0.0 — 기본은 127.0.0.1 이라 개발서버 밖(10.240.1.10:5173)에서 안 열린다
+	$(LIKEC4) start $(ARCH_DIR) --listen 0.0.0.0
 
 test-architecture:  ## 규칙 1~9 (경계 · .env 단일 소스 · ardp-app-api · 프론트)
 	uv run pytest tests/architecture -q

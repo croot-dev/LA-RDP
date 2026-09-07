@@ -114,11 +114,17 @@ class CountingRepo:
         self.settled_jobs: list[int] = []
         self.reasons: list[str] = []
 
-    def release(self, run_id: str) -> None:
+    def release(self, run_id: str, *, attempt_seq: int | None = None) -> None:
         pass  # 선점만 놓음 — 행도 순번도 안 변함
 
     def fail(
-        self, run_id: str, *, status_msg: str, max_attempt: int, permanent: bool = False
+        self,
+        run_id: str,
+        *,
+        status_msg: str,
+        max_attempt: int,
+        permanent: bool = False,
+        attempt_seq: int | None = None,
     ) -> bool:
         if self.status not in (RunStatus.REQUESTED, RunStatus.RUNNING):
             return False  # 이미 끝난 시도는 안 건드림
@@ -130,7 +136,7 @@ class CountingRepo:
         self.status = RunStatus.REQUESTED
         return False
 
-    def mark_running(self, run_id: str) -> None:
+    def mark_running(self, run_id: str, *, attempt_seq: int | None = None) -> None:
         self.status = RunStatus.RUNNING
 
     def settle_job(self, job_id: int) -> bool:

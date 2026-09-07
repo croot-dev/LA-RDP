@@ -1,0 +1,86 @@
+// ── 요소 — 컴포넌트 지도 (2026-09-07 기준) ──────────────────────────────
+// 이름은 컴포넌트 이름과 같다 (CLAUDE.md 1장). 포트 · 상태는 description 에 적고
+// 그림은 views.c4 가 태그로 점선·회색을 준다.
+model {
+  user = person '사용자' '포털을 쓰는 사람. 커넥션 · Job · 거버넌스 화면'
+
+  ardp = system 'ARDP' 'AI Ready Data Platform' {
+
+    portal = browser 'portal' {
+      #ours
+      technology 'Next.js 15 · :3000'
+      description '화면만. BFF 없음. 아는 백엔드 주소는 ardp-app-api 하나'
+    }
+
+    appApi = container 'ardp-app-api' {
+      #ours
+      technology 'FastAPI · :8000 /api/v1'
+      description '
+        유일한 문. 라우팅표 · CORS · Swagger 취합.
+        도메인 로직 없음 — 뒤가 죽으면 502 만 낸다
+      '
+    }
+
+    connector = container 'ardp-connector' {
+      #ours
+      technology 'FastAPI · :8110 · 워크스페이스 밖'
+      description '
+        커넥션 · 스캔 · 수집(main).
+        목적지 전송은 packager/publishing 의 일이다 (2026-09-07)
+      '
+    }
+
+    orchestrator = container 'ardp-app-orchestrator' {
+      #ours
+      description '순서 · 상태 기계. 상태를 갖는 것은 run 하나'
+
+      api = component 'orchestrator-api' {
+        technology 'FastAPI · :3071'
+        description '콜백 수신 + Job REST (/jobs · /runs). 엔진을 모른다'
+      }
+      ui = component 'orchestrator-ui' {
+        technology 'Dagster · :3070'
+        description '센서 6 · 잡 7 · 스케줄 1 — 기본 STOPPED'
+      }
+    }
+
+    governance = container 'ardp-governance' {
+      #ours #missing
+      technology '(:8103 예정)'
+      description '
+        판정 + 근거 + policy_version.
+        라이브러리 — HTTP 표면 없음. gov_ 표 14개는 있다
+      '
+    }
+
+    packager = container 'ardp-packager' {
+      #ours #missing
+      technology '(:8104 예정)'
+      description '팩 봉인. 라이브러리 — HTTP 표면 없음'
+    }
+
+    extractor = container 'ardp-extractor' {
+      #outsourced #notRunning
+      technology '(:8101 예정)'
+      description '파싱 · 청크. 벤더링 — 우리는 service/ 만 얹었다. 개발서버에 안 떠 있다'
+    }
+
+    domainAgent = container 'ardp-domain-agent' {
+      #outsourced #missing
+      technology '(:8102 예정)'
+      description '의미 · 관계 분석. 계약만 있다'
+    }
+
+    postgres = datastore 'PostgreSQL' {
+      technology 'postgres:16'
+      description 'DB ardp — 스키마 ardp 에 orc_ · con_ · gov_ / DB dagster — 런 이력'
+    }
+
+    s3 = datastore 'SeaweedFS' {
+      technology 'S3 API · :8333'
+      description '버킷 ardp. s3://ardp/job/{job_id}/{component_id}/{run_id}/'
+    }
+  }
+
+  user -> ardp.portal '브라우저'
+}

@@ -108,7 +108,7 @@ def components() -> dict[str, str]:
 
     procs: list[subprocess.Popen] = []
     urls: dict[str, str] = {}
-    #: `runs` 는 그 컴포넌트가 «여는» 모듈. connector 는 main 과 deliver 둘 다 연다.
+    #: `runs` 는 그 컴포넌트가 «여는» 모듈. domain-agent · packager 는 둘씩 연다.
     opens: dict[str, list[str]] = {}
     for stage in PIPELINE:
         opens.setdefault(stage.component, []).append(stage.module_nm)
@@ -233,9 +233,7 @@ def job(settings: OrchestratorSettings):
         repo = Transitions(conn)
         module = repo.module(stage.component_nm, stage.module_nm)
         assert module is not None, "카탈로그가 비었다 — migrate 를 돌린다"
-        job_id = repo.create_job(
-            title=title, parameters={"domain_code": "contract"}
-        )
+        job_id = repo.create_job(title=title, parameters={"domain_code": "contract"})
         #: 목적지는 `parameters` 가 아니라 **접속 정보 사본**이다 (schema/ddl/003) —
         #: 없으면 packager 완료 시점에 `open_next` 가 Job 을 ABORT 한다 (OR-203).
         repo.snapshot_destination(
@@ -307,15 +305,16 @@ def test_the_pipeline_runs_end_to_end(settings, listening, job, monkeypatch) -> 
 
     - `1-file` 단계는 **파일 수만큼**, `n-file` 단계는 **Job 당 1건**
     - 배리어가 앞 3건이 «전부» 끝난 뒤에만 열린다
-    - `deliver` 가 끝나면 「팩이 어디로 갔나」가 그 run 의 `output_uri` 로 남는다
+    - `publishing` 이 끝나면 「팩이 어디로 갔나」가 그 run 의 `output_uri` 로 남는다
     - 모든 `run_id` 가 재료 셋으로 «재현»된다 — 계보가 계산으로 검증된다
     """
     expected = {
         ("ardp-connector", "main"): 3,
         ("ardp-extractor", "main"): 3,
-        ("ardp-domain-agent", "main"): 1,
-        ("ardp-packager", "main"): 1,
-        ("ardp-connector", "deliver"): 1,
+        ("ardp-domain-agent", "semantic_analysis"): 1,
+        ("ardp-domain-agent", "relation_extraction"): 1,
+        ("ardp-packager", "bundling"): 1,
+        ("ardp-packager", "publishing"): 1,
     }
 
     for stage in PIPELINE:
@@ -343,7 +342,7 @@ def test_the_pipeline_runs_end_to_end(settings, listening, job, monkeypatch) -> 
     #: 모든 run 이 이 Job 의 것이고, 신원이 «계산»으로 재현된다.
     for run in runs:
         assert run.job_id == job
-        #: `job_connection_id` 도 재료다 — deliver 는 목적지 사본 id, 나머지는 None(=0).
+        #: `job_connection_id` 도 재료다 — publishing 은 목적지 사본 id, 나머지는 None(=0).
         assert run.run_id == identity.run_id(
             job, run.module_id, run.job_connection_id, run.input_uri
         )
@@ -355,10 +354,11 @@ def test_the_pipeline_runs_end_to_end(settings, listening, job, monkeypatch) -> 
     with connect(settings.pg_dsn) as conn:
         repo = Transitions(conn)
         closed = repo.job(job)
-        deliver = repo.module("ardp-connector", "deliver")
-        delivered = repo.stage_output(job, deliver.module_id)
+        last = PIPELINE[-1]
+        publishing = repo.module(last.component_nm, last.module_nm)
+        delivered = repo.stage_output(job, publishing.module_id)
     assert closed.status is JobStatus.DONE, f"Job 이 안 닫혔다: {closed.status}"
-    assert delivered, "deliver 가 끝났는데 「팩이 어디로 갔나」가 비었다"
+    assert delivered, "publishing 이 끝났는데 「팩이 어디로 갔나」가 비었다"
 
 
 # ── ② 배리어 ─────────────────────────────────────────────────────────
@@ -470,8 +470,8 @@ def test_an_unopened_module_fails_on_the_first_try(settings, listening, job, mon
     """
     port = _free_port()
     proc = subprocess.Popen(  # noqa: S603
-        #: `deliver` 만 열고 `main` 은 안 여는 컴포넌트. `/health` 는 그 사실을 안 알린다.
-        [sys.executable, str(FAKE), str(port), "--delay", "0", "--runs", "deliver", "--quiet-runs"],
+        #: `scan` 만 열고 `main` 은 안 여는 컴포넌트. `/health` 는 그 사실을 안 알린다.
+        [sys.executable, str(FAKE), str(port), "--delay", "0", "--runs", "scan", "--quiet-runs"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )

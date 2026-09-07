@@ -6,16 +6,22 @@
     activate_jobs   센서 30초   RUNNING 인데 run 0건인 Job → 1단계 run 생성
     dispatch_*      센서 30초   REQUESTED 인 그 단계 run 을 컨테이너로 (단계마다 하나)
     sweep_runs      스케줄 10분 만료된 run 회수
+    asset_events    센서 30초   끝난 단계 → 에셋 실체화 이벤트 · 시작된 Job → 파티션 등록
+    ardp/* × 6      에셋       Job 파티션 × 단계. 백필이 부르면 끊긴 자리를 «열어 두고» 끝난다
 
 폴링 센서는 없음. 끝은 콜백이 알리고, 다음 단계 run 을 만드는 것도 그 콜백.
-`make ui` → 잡 7개 · 센서 6개 · 스케줄 1개 (전부 기본 STOPPED).
+**에셋은 실행하지 않는다 — 기록하고 재개한다** (`stages/assets.py`). 정상 종료는
+`asset_events_sensor` 가 런 없이 실체화 이벤트로 적고, 백필 런은 실패한 run 에 새 시도를
+열어 두고 즉시 끝난다. 실제 전송은 그대로 `dispatch_*` 다. 그래서 에셋 런이 컴포넌트를
+기다리며 실행 슬롯을 쥐는 일이 없다 (CLAUDE.md 3장).
+`make ui` → 잡 9개 · 센서 8개 · 스케줄 1개 · 에셋 6개 (전부 기본 STOPPED).
 """
 
 from __future__ import annotations
 
 import dagster as dg
 
-from .stages import external
+from .stages import assets, external
 
 #: executor — op 를 «어디서» 돌릴지.
 #: run_launcher = 「런 1개에 파드 1개」, executor = 「op 1개에 파드 1개」.
@@ -24,7 +30,7 @@ _executor = dg.multi_or_in_process_executor
 
 #: **op 를 루프로 생성하지 않는다.** `dg.op(...)(fn)` 로 만들면 데코레이터가
 #: 사라져 `test_09` 의 검사 4개(얇음 · 제어흐름 · pool · 봉투)가 **영원히 skip**.
-#: 이 리포에서 4번 반복된 사고. 그래서 단계 5개를 손으로 5번 적는다.
+#: 이 리포에서 4번 반복된 사고. 그래서 단계 6개를 손으로 6번 적는다.
 #:
 #: **`context` 에 타입을 안 붙인다** — 이 파일은 `from __future__ import annotations`
 #: 를 쓰므로 주석이 문자열이 되고, dagster 가 그것을 못 풀어 «정의 로드 자체»가 깨짐.
@@ -44,10 +50,10 @@ def activate_jobs(context) -> None:
     context.add_output_metadata({"opened": made})
 
 
-# ── ② 단계별 제출 — 표(PIPELINE)의 다섯 줄과 1:1 ────────────────────
+# ── ② 단계별 제출 — 표(PIPELINE)의 여섯 줄과 1:1 ────────────────────
 #
-# `pool` 이 컴포넌트별로 갈리는 것이 이 다섯을 나눈 이유. 하나로 묶으면 가장 느린
-# 컴포넌트가 나머지를 굶긴다. `ardp-connector` 가 둘인 것은 `run` 이 다르기 때문.
+# `pool` 이 컴포넌트별로 갈리는 것이 이 여섯을 나눈 이유. 하나로 묶으면 가장 느린
+# 컴포넌트가 나머지를 굶긴다. 도메인 에이전트와 패키저가 둘씩인 것은 모듈이 다르기 때문.
 
 
 @dg.op(
@@ -73,34 +79,45 @@ def dispatch_extractor_main(context) -> None:
 
 
 @dg.op(
-    name="dispatch_domain_agent_main_op",
+    name="dispatch_domain_agent_semantic_analysis_op",
     pool="domain_agent",
-    description="REQUESTED 인 domain-agent/main run 을 보낸다",
+    description="REQUESTED 인 domain-agent/semantic_analysis run 을 보낸다",
 )
-def dispatch_domain_agent_main(context) -> None:
-    result = external.run_submit("ardp-domain-agent", "main", run_ref=context.run_id)
+def dispatch_domain_agent_semantic_analysis(context) -> None:
+    result = external.run_submit("ardp-domain-agent", "semantic_analysis", run_ref=context.run_id)
     context.log.info(str(result))
     context.add_output_metadata({"claimed": result.claimed, "ok": result.succeeded})
 
 
 @dg.op(
-    name="dispatch_packager_main_op",
+    name="dispatch_domain_agent_relation_extraction_op",
+    pool="domain_agent",
+    description="REQUESTED 인 domain-agent/relation_extraction run 을 보낸다",
+)
+def dispatch_domain_agent_relation_extraction(context) -> None:
+    result = external.run_submit("ardp-domain-agent", "relation_extraction", run_ref=context.run_id)
+    context.log.info(str(result))
+    context.add_output_metadata({"claimed": result.claimed, "ok": result.succeeded})
+
+
+@dg.op(
+    name="dispatch_packager_bundling_op",
     pool="packager",
-    description="REQUESTED 인 packager/main run 을 보낸다",
+    description="REQUESTED 인 packager/bundling run 을 보낸다",
 )
-def dispatch_packager_main(context) -> None:
-    result = external.run_submit("ardp-packager", "main", run_ref=context.run_id)
+def dispatch_packager_bundling(context) -> None:
+    result = external.run_submit("ardp-packager", "bundling", run_ref=context.run_id)
     context.log.info(str(result))
     context.add_output_metadata({"claimed": result.claimed, "ok": result.succeeded})
 
 
 @dg.op(
-    name="dispatch_connector_deliver_op",
-    pool="connector",
-    description="REQUESTED 인 connector/deliver run 을 보낸다",
+    name="dispatch_packager_publishing_op",
+    pool="packager",
+    description="REQUESTED 인 packager/publishing run 을 보낸다",
 )
-def dispatch_connector_deliver(context) -> None:
-    result = external.run_submit("ardp-connector", "deliver", run_ref=context.run_id)
+def dispatch_packager_publishing(context) -> None:
+    result = external.run_submit("ardp-packager", "publishing", run_ref=context.run_id)
     context.log.info(str(result))
     context.add_output_metadata({"claimed": result.claimed, "ok": result.succeeded})
 
@@ -140,19 +157,34 @@ def dispatch_extractor_main_job() -> None:
     dispatch_extractor_main()
 
 
-@dg.job(name="dispatch_domain_agent_main", description="분석 요청을 보낸다", executor_def=_executor)
-def dispatch_domain_agent_main_job() -> None:
-    dispatch_domain_agent_main()
+@dg.job(
+    name="dispatch_domain_agent_semantic_analysis",
+    description="의미 분석 요청을 보낸다",
+    executor_def=_executor,
+)
+def dispatch_domain_agent_semantic_analysis_job() -> None:
+    dispatch_domain_agent_semantic_analysis()
 
 
-@dg.job(name="dispatch_packager_main", description="봉인 요청을 보낸다", executor_def=_executor)
-def dispatch_packager_main_job() -> None:
-    dispatch_packager_main()
+@dg.job(
+    name="dispatch_domain_agent_relation_extraction",
+    description="관계 추출 요청을 보낸다",
+    executor_def=_executor,
+)
+def dispatch_domain_agent_relation_extraction_job() -> None:
+    dispatch_domain_agent_relation_extraction()
 
 
-@dg.job(name="dispatch_connector_deliver", description="전송 요청을 보낸다", executor_def=_executor)
-def dispatch_connector_deliver_job() -> None:
-    dispatch_connector_deliver()
+@dg.job(name="dispatch_packager_bundling", description="봉인 요청을 보낸다", executor_def=_executor)
+def dispatch_packager_bundling_job() -> None:
+    dispatch_packager_bundling()
+
+
+@dg.job(
+    name="dispatch_packager_publishing", description="발행 요청을 보낸다", executor_def=_executor
+)
+def dispatch_packager_publishing_job() -> None:
+    dispatch_packager_publishing()
 
 
 @dg.job(name="sweep_runs", description="콜백이 안 온 run 을 되돌린다", executor_def=_executor)
@@ -207,38 +239,50 @@ def extractor_main_sensor() -> dg.RunRequest | dg.SkipReason:
 
 
 @dg.sensor(
-    job=dispatch_domain_agent_main_job,
+    job=dispatch_domain_agent_semantic_analysis_job,
     minimum_interval_seconds=_INTERVAL,
     default_status=dg.DefaultSensorStatus.STOPPED,
-    description="domain-agent/main 대기열이 비지 않았을 때만",
+    description="domain-agent/semantic_analysis 대기열이 비지 않았을 때만",
 )
-def domain_agent_main_sensor() -> dg.RunRequest | dg.SkipReason:
-    if not external.has_work("ardp-domain-agent", "main"):
-        return dg.SkipReason("REQUESTED 인 domain-agent/main run 이 없다")
+def domain_agent_semantic_analysis_sensor() -> dg.RunRequest | dg.SkipReason:
+    if not external.has_work("ardp-domain-agent", "semantic_analysis"):
+        return dg.SkipReason("REQUESTED 인 domain-agent/semantic_analysis run 이 없다")
     return dg.RunRequest()
 
 
 @dg.sensor(
-    job=dispatch_packager_main_job,
+    job=dispatch_domain_agent_relation_extraction_job,
     minimum_interval_seconds=_INTERVAL,
     default_status=dg.DefaultSensorStatus.STOPPED,
-    description="packager/main 대기열이 비지 않았을 때만",
+    description="domain-agent/relation_extraction 대기열이 비지 않았을 때만",
 )
-def packager_main_sensor() -> dg.RunRequest | dg.SkipReason:
-    if not external.has_work("ardp-packager", "main"):
-        return dg.SkipReason("REQUESTED 인 packager/main run 이 없다")
+def domain_agent_relation_extraction_sensor() -> dg.RunRequest | dg.SkipReason:
+    if not external.has_work("ardp-domain-agent", "relation_extraction"):
+        return dg.SkipReason("REQUESTED 인 domain-agent/relation_extraction run 이 없다")
     return dg.RunRequest()
 
 
 @dg.sensor(
-    job=dispatch_connector_deliver_job,
+    job=dispatch_packager_bundling_job,
     minimum_interval_seconds=_INTERVAL,
     default_status=dg.DefaultSensorStatus.STOPPED,
-    description="connector/deliver 대기열이 비지 않았을 때만",
+    description="packager/bundling 대기열이 비지 않았을 때만",
 )
-def connector_deliver_sensor() -> dg.RunRequest | dg.SkipReason:
-    if not external.has_work("ardp-connector", "deliver"):
-        return dg.SkipReason("REQUESTED 인 connector/deliver run 이 없다")
+def packager_bundling_sensor() -> dg.RunRequest | dg.SkipReason:
+    if not external.has_work("ardp-packager", "bundling"):
+        return dg.SkipReason("REQUESTED 인 packager/bundling run 이 없다")
+    return dg.RunRequest()
+
+
+@dg.sensor(
+    job=dispatch_packager_publishing_job,
+    minimum_interval_seconds=_INTERVAL,
+    default_status=dg.DefaultSensorStatus.STOPPED,
+    description="packager/publishing 대기열이 비지 않았을 때만",
+)
+def packager_publishing_sensor() -> dg.RunRequest | dg.SkipReason:
+    if not external.has_work("ardp-packager", "publishing"):
+        return dg.SkipReason("REQUESTED 인 packager/publishing run 이 없다")
     return dg.RunRequest()
 
 
@@ -254,23 +298,208 @@ def sweep_schedule() -> dg.RunRequest:
     return dg.RunRequest()
 
 
+# ── 에셋 층 — 기록과 재개. 실행은 위의 센서·콜백이 한다 ────────────
+#
+# 에셋 하나 = 「Job 파티션 × 단계의 결과 집합」. 파일마다 에셋을 만들지 않는다
+# (100만 파티션). `deps` 가 표(`PIPELINE`)의 순서를 그대로 그린다.
+# 이름은 `{순번}_{컴포넌트}` 다 — 그래프의 노드 라벨이 마지막 세그먼트라 모듈 이름을
+# 붙이면 읽히지 않고, 순번이 없으면 목록이 알파벳순으로 흩어진다. 도메인 에이전트와
+# 패키저가 두 번씩 나오므로 순번이 곧 신원이다 (2026-09-07). 값의 출처는
+# `stages/assets.asset_key` 하나이고, 여기 적은 이름은 그것과 같아야 한다 (단위 테스트가 지킨다).
+#
+# **본문이 두 줄이고 `if` 가 없는 이유** — `resume_stage` 가 «목록»을 돌려준다.
+# 끝나 있으면 실체화 재료 1건, 아니면 빈 목록. 빈 목록을 `yield from` 하면 이 런은
+# 아무것도 실체화하지 않고 «성공»으로 끝나며(`output_required=False`), 뒤 단계는
+# 건너뛴다. 끝난 뒤의 실체화는 아래 `asset_events_sensor` 가 적는다.
+#
+# 백필의 선택 단위는 «Job × 단계»다. 그 단계에서 이미 성공한 파일은 다시 보내지 않고
+# 격리된(FAILED) run 만 새 시도를 받는다. 성공 결과의 재계산은 새 Job 이다.
+
+#: 파티션 = `job_id`. Job 이 `DRAFT` 를 떠나는 순간 센서가 등록한다.
+JOB_PARTITIONS = dg.DynamicPartitionsDefinition(name="ardp_jobs")
+
+_GROUP = "ardp_pipeline"
+
+
+@dg.asset(
+    name="1_ardp_connector",
+    key_prefix=["ardp"],
+    partitions_def=JOB_PARTITIONS,
+    output_required=False,
+    group_name=_GROUP,
+    pool="orchestrator",
+    description="1. ardp-connector/main — 수집. 백필은 실패한 run 만 다시 연다",
+)
+def connector_main(context):
+    done = assets.resume_stage(
+        "ardp-connector", "main", job_id=int(context.partition_key), engine_run_id=context.run_id
+    )
+    yield from (dg.MaterializeResult(metadata=m) for m in done)
+
+
+@dg.asset(
+    name="2_ardp_extractor",
+    key_prefix=["ardp"],
+    deps=[connector_main],
+    partitions_def=JOB_PARTITIONS,
+    output_required=False,
+    group_name=_GROUP,
+    pool="orchestrator",
+    description="2. ardp-extractor/main — 파싱·구조·청크. 백필은 실패한 run 만 다시 연다",
+)
+def extractor_main(context):
+    done = assets.resume_stage(
+        "ardp-extractor", "main", job_id=int(context.partition_key), engine_run_id=context.run_id
+    )
+    yield from (dg.MaterializeResult(metadata=m) for m in done)
+
+
+@dg.asset(
+    name="3_ardp_domain_agent",
+    key_prefix=["ardp"],
+    deps=[extractor_main],
+    partitions_def=JOB_PARTITIONS,
+    output_required=False,
+    group_name=_GROUP,
+    pool="orchestrator",
+    description="3. ardp-domain-agent/semantic_analysis — 의미 분석 (배리어)",
+)
+def domain_agent_semantic_analysis(context):
+    done = assets.resume_stage(
+        "ardp-domain-agent",
+        "semantic_analysis",
+        job_id=int(context.partition_key),
+        engine_run_id=context.run_id,
+    )
+    yield from (dg.MaterializeResult(metadata=m) for m in done)
+
+
+@dg.asset(
+    name="4_ardp_domain_agent",
+    key_prefix=["ardp"],
+    deps=[domain_agent_semantic_analysis],
+    partitions_def=JOB_PARTITIONS,
+    output_required=False,
+    group_name=_GROUP,
+    pool="orchestrator",
+    description="4. ardp-domain-agent/relation_extraction — 관계 추출 (배리어)",
+)
+def domain_agent_relation_extraction(context):
+    done = assets.resume_stage(
+        "ardp-domain-agent",
+        "relation_extraction",
+        job_id=int(context.partition_key),
+        engine_run_id=context.run_id,
+    )
+    yield from (dg.MaterializeResult(metadata=m) for m in done)
+
+
+@dg.asset(
+    name="5_ardp_packager",
+    key_prefix=["ardp"],
+    deps=[domain_agent_relation_extraction],
+    partitions_def=JOB_PARTITIONS,
+    output_required=False,
+    group_name=_GROUP,
+    pool="orchestrator",
+    description="5. ardp-packager/bundling — 팩 봉인 (배리어)",
+)
+def packager_bundling(context):
+    done = assets.resume_stage(
+        "ardp-packager",
+        "bundling",
+        job_id=int(context.partition_key),
+        engine_run_id=context.run_id,
+    )
+    yield from (dg.MaterializeResult(metadata=m) for m in done)
+
+
+@dg.asset(
+    name="6_ardp_packager",
+    key_prefix=["ardp"],
+    deps=[packager_bundling],
+    partitions_def=JOB_PARTITIONS,
+    output_required=False,
+    group_name=_GROUP,
+    pool="orchestrator",
+    description="6. ardp-packager/publishing — 목적지로 발행 (배리어 · 목적지)",
+)
+def packager_publishing(context):
+    done = assets.resume_stage(
+        "ardp-packager",
+        "publishing",
+        job_id=int(context.partition_key),
+        engine_run_id=context.run_id,
+    )
+    yield from (dg.MaterializeResult(metadata=m) for m in done)
+
+
+PIPELINE_ASSETS = [
+    connector_main,
+    extractor_main,
+    domain_agent_semantic_analysis,
+    domain_agent_relation_extraction,
+    packager_bundling,
+    packager_publishing,
+]
+
+#: 백필 UI 가 고를 «이름 있는» 잡. 없어도 엔진이 암묵 잡을 만들지만, 이름이 있어야
+#: 「무엇을 돌렸나」가 런 이력에서 읽힌다.
+ardp_assets_job = dg.define_asset_job(
+    name="ardp_assets",
+    selection=dg.AssetSelection.groups(_GROUP),
+    executor_def=_executor,
+    description="Job 파티션 × 단계 — 백필로 끊긴 자리를 다시 연다",
+)
+
+
+@dg.sensor(
+    minimum_interval_seconds=_INTERVAL,
+    default_status=dg.DefaultSensorStatus.STOPPED,
+    description="끝난 단계를 에셋 실체화로 기록하고, 시작된 Job 을 파티션으로 등록한다",
+)
+def asset_events_sensor(context) -> dg.SensorResult | dg.SkipReason:
+    seen = assets.poll(context.cursor)
+    if not seen.jobs and not seen.stages:
+        return dg.SkipReason("새로 끝난 단계가 없다")
+    return dg.SensorResult(
+        dynamic_partitions_requests=(
+            [JOB_PARTITIONS.build_add_request([str(j) for j in seen.jobs])] if seen.jobs else []
+        ),
+        asset_events=[
+            dg.AssetMaterialization(
+                asset_key=dg.AssetKey(assets.asset_key(s.component_nm, s.module_nm)),
+                partition=str(s.job_id),
+                metadata=assets.metadata_of(s),
+            )
+            for s in seen.stages
+        ],
+        cursor=seen.cursor,
+    )
+
+
 defs = dg.Definitions(
+    assets=PIPELINE_ASSETS,
     jobs=[
         activate_jobs_job,
         dispatch_connector_main_job,
         dispatch_extractor_main_job,
-        dispatch_domain_agent_main_job,
-        dispatch_packager_main_job,
-        dispatch_connector_deliver_job,
+        dispatch_domain_agent_semantic_analysis_job,
+        dispatch_domain_agent_relation_extraction_job,
+        dispatch_packager_bundling_job,
+        dispatch_packager_publishing_job,
         sweep_runs_job,
+        ardp_assets_job,
     ],
     sensors=[
         activate_jobs_sensor,
         connector_main_sensor,
         extractor_main_sensor,
-        domain_agent_main_sensor,
-        packager_main_sensor,
-        connector_deliver_sensor,
+        domain_agent_semantic_analysis_sensor,
+        domain_agent_relation_extraction_sensor,
+        packager_bundling_sensor,
+        packager_publishing_sensor,
+        asset_events_sensor,
     ],
     schedules=[sweep_schedule],
     executor=_executor,
