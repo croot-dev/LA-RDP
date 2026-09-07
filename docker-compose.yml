@@ -1,0 +1,128 @@
+# ARDP 개발서버 — 앱 컨테이너 (커넥터 · 오케스트레이터).
+#
+# 2026-09-07 복원. 원래 이 자리의 파일은 git 에 없이 쓰이다가 사라졌고, VS Code 로컬
+# 히스토리(2026-09-03 09:26 사본)를 바탕으로 «지금 구조»에 맞게 다시 적었다.
+# 그때와 달라진 것:
+#   · backend/ardp-connector-v2 → backend/ardp-connector, 모듈 `connector` → `src`
+#   · 오케스트레이터 모듈 `orchestrator` → `src`, 루트 extra `orchestrator` 삭제
+#   · 공용 build/Dockerfile.dev 가 사라짐 → 컴포넌트가 «자기» Dockerfile 로 뜬다 (CLAUDE.md 0장)
+# 옛 파일에 있던 app-api · frontend 는 아직 여기 없다. 그 둘은 옛 파일로 띄운 채 돌고
+# 있어서 `docker compose up` 이 「orphan」 경고를 낸다 — 정상이다.
+# `--remove-orphans` 를 **주지 말 것.** app-api · frontend 가 내려간다.
+#
+# 인프라(postgres · seaweedfs · ftp)는 ~/ardp/infra/docker-compose.yml 이 같은
+# 프로젝트 이름(ardp-dev)으로 띄운다. 그래서 `postgres` 라는 호스트명이 여기서 보인다.
+# 이 파일은 그 서비스를 모르므로 depends_on 으로 걸지 않는다 — 컴포넌트는 형제가
+# 없어도 스스로 서야 한다(0장). DB 가 없으면 migrate 가 «그 사실을 말하며» 실패한다.
+name: ardp-dev
+
+# ── 커넥터 — 워크스페이스 밖, 자기 락·자기 Dockerfile ─────────────────
+# 설정은 루트 .env 하나다. 커넥터는 CONNECTOR_ 접두사를 쓰지만 공용 값(ARDP_PG_DSN ·
+# ARDP_S3_*)은 alias 로 루트 키를 그대로 읽으므로 따로 매핑하지 않는다.
+x-connector: &connector
+  build:
+    context: ./backend/ardp-connector
+  image: ardp-dev-connector
+  env_file: .env
+  # 개발 편의 — 소스와 DDL 을 이미지 위에 덮어 «지금 체크아웃»으로 돈다.
+  # 이미지의 USER connector(10001) 그대로 돈다. 읽기만 하면 되므로 소유자가 달라도 된다.
+  volumes:
+    - ./backend/ardp-connector/src:/app/src
+    - ./backend/ardp-connector/schema:/app/schema:ro
+  extra_hosts:
+    - host.docker.internal:host-gateway
+
+# ── 오케스트레이터 — 체크인된 build/Dockerfile.orchestrator ─────────────
+# 이미지의 ENTRYPOINT(`uv run dagster`)는 쓰지 않는다. 워크스페이스 루트(/app)에서
+# `uv run` 은 기동 때마다 «루트 프로젝트»를 다시 sync 해 app-api · governance 를
+# 오케스트레이터 venv 에 끼워 넣고, 그러면 top-level `src` 가 app-api 로 풀려
+# `src.definitions` 를 못 찾는다. /app/.venv 의 실행 파일을 직접 부른다.
+x-orchestrator: &orchestrator
+  build:
+    context: .
+    dockerfile: build/Dockerfile.orchestrator
+  image: ardp-dev-orchestrator
+  env_file: .env
+  # 개발 전용. dagster-home 볼륨과 backend/ bind 마운트가 root 소유라 이미지의
+  # USER 10002 로는 못 쓴다. 배포는 이미지의 USER 그대로 간다.
+  user: root
+  volumes:
+    - ./backend:/app/backend
+  extra_hosts:
+    - host.docker.internal:host-gateway
+
+services:
+  # ═══ 커넥터 (:8110) ═══════════════════════════════════════════════
+  # DDL 을 적용하고 끝난다. 두 번째부터는 「이미 최신」.
+  connector-migrate:
+    <<: *connector
+    command: ["python", "-m", "src", "migrate"]
+    restart: "no"
+
+  connector:
+    <<: *connector
+    command: ["python", "-m", "src", "serve"]
+    ports:
+      - "${CONNECTOR_PORT:-8110}:8110"
+    restart: unless-stopped
+    depends_on:
+      connector-migrate:
+        condition: service_completed_successfully
+    networks:
+      default:
+        # 옛 서비스 이름. 옛 파일로 떠 있는 app-api 가 ARDP_CONNECTOR_URL 에 이 이름을
+        # 물고 있다. app-api 를 이 파일로 옮기고 나면 지운다.
+        aliases: [connector-v2]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8110/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  # ═══ 오케스트레이터 (:3071 콜백 · :3070 엔진 UI) ═══════════════════
+  orchestrator-migrate:
+    <<: *orchestrator
+    entrypoint: ["/app/.venv/bin/python", "-m", "src"]
+    command: ["migrate"]
+    restart: "no"
+
+  # 콜백 문 — 담당 컨테이너가 «끝났다»고 알리는 자리
+  orchestrator-api:
+    <<: *orchestrator
+    entrypoint: ["/app/.venv/bin/python", "-m", "src"]
+    command: ["serve"]
+    ports:
+      - "${ARDP_ORCHESTRATOR_CALLBACK_PORT:-3071}:3071"
+    restart: unless-stopped
+    depends_on:
+      orchestrator-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:3071/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  # 워크플로우 엔진 (webserver + daemon + code server)
+  orchestrator-ui:
+    <<: *orchestrator
+    entrypoint: ["/app/.venv/bin/dagster"]
+    command: ["dev", "--host", "0.0.0.0", "--port", "3070", "--module-name", "src.definitions"]
+    ports:
+      - "${ARDP_ORCHESTRATOR_PORT:-3070}:3070"
+    restart: unless-stopped
+    volumes:
+      - ./backend:/app/backend
+      - ./deploy/dagster/dagster-local.yaml:/app/dagster/dagster.yaml:ro
+      - dagster-home:/app/dagster/storage
+    depends_on:
+      orchestrator-api:
+        condition: service_started
+      orchestrator-migrate:
+        condition: service_completed_successfully
+
+volumes:
+  # 기존 볼륨 ardp-dev_dagster-home 을 그대로 이어 쓴다 (프로젝트 이름 + 키).
+  dagster-home:

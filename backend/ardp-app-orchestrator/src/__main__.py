@@ -259,8 +259,12 @@ def migrate() -> int:
         line("DDL", "패키지에 .sql 이 없다 — 빌드에서 빠졌다", False)
         return 1
     settings = OrchestratorSettings()
-    with psycopg.connect(settings.pg_dsn) as conn:
-        applied = apply_pending(conn)
+    try:
+        with psycopg.connect(settings.pg_dsn) as conn:
+            applied = apply_pending(conn)
+    except MigrationFailed as exc:
+        line(exc.filename, f"실패 — 이 파일의 변경은 되돌렸다. {exc.__cause__}", False)
+        return 1
     if not applied:
         line("DDL", "이미 최신. 적용할 마이그레이션이 없다", True)
     for name in applied:
@@ -278,6 +282,26 @@ _MIGRATIONS = "ardp.orc_migrations"
 #: 두 프로세스가 같은 순간에 migrate 를 돌려도 한 줄로 세운다. 값은 고정이면 된다.
 _LOCK_KEY = 3071_0001
 
+#: 기록 표가 생기기 «전»(2026-09-03, 1496d7e)에 있던 파일. 그때의 `migrate` 는 기록
+#: 없이 매번 전부를 돌렸으므로, 005 의 흔적이 있는 DB 는 이 다섯이 전부 적용된 DB 다.
+#: 그런 DB 에서 001 을 다시 돌리면 005 가 건 유니크 인덱스에 걸린다 — 돌리지 않고
+#: 이름만 적는다 (`_baseline`). 006 부터는 기록 표와 같이 태어났으므로 여기 없다.
+_PRE_RECORD_SCRIPTS = (
+    "001_init.sql",
+    "002_run_identity.sql",
+    "003_job_connection.sql",
+    "004_module_parameters.sql",
+    "005_catalog_unique.sql",
+)
+
+
+class MigrationFailed(RuntimeError):
+    """어느 파일에서 멈췄는지를 지닌다. 그 파일의 트랜잭션은 이미 되돌린 뒤다."""
+
+    def __init__(self, filename: str) -> None:
+        super().__init__(f"{filename} 적용 실패")
+        self.filename = filename
+
 
 def pending_scripts(applied: set[str]) -> list:
     """번호 순서로 정렬한 아직 안 돌린 .sql. 문자열 정렬이면 010 이 002 앞에 온다."""
@@ -285,11 +309,38 @@ def pending_scripts(applied: set[str]) -> list:
     return sorted(found, key=lambda p: int(p.name.split("_", 1)[0]))
 
 
+def _baseline(conn: psycopg.Connection) -> set[str]:
+    """기록이 비었는데 005 의 유니크 인덱스가 있으면 「기록 표 이전에 적용된 DB」다.
+
+    개발서버가 그랬다 (2026-09-07). 001~005 는 있는데 `orc_migrations` 가 비어 있어
+    001 이 다시 돌았고, `component_nm_key` 에 걸려 `migrate` 가 매번 죽었다.
+    인덱스가 있다는 것이 005 까지 돌았다는 증거이므로 그 다섯을 기록만 한다.
+
+    006 이 바꾼 새 이름도 본다 — 기록이 지워진 DB 에서 001 이 옛 이름의 표를 «하나
+    더» 만드는 것보다, 006 이 다시 돌다가 파일 이름과 함께 멈추는 쪽이 낫다.
+    """
+    marker = conn.execute(
+        "SELECT to_regclass('ardp.component_nm_key') IS NOT NULL"
+        "    OR to_regclass('ardp.orc_component_nm_key') IS NOT NULL"
+    ).fetchone()
+    present = marker["?column?"] if isinstance(marker, dict) else marker[0]
+    if not present:
+        return set()
+    for name in _PRE_RECORD_SCRIPTS:
+        conn.execute(f"INSERT INTO {_MIGRATIONS} (filename) VALUES (%s)", (name,))
+    conn.commit()
+    return set(_PRE_RECORD_SCRIPTS)
+
+
 def apply_pending(conn: psycopg.Connection) -> list[str]:
     """아직 안 돌린 파일만 적용하고 이름을 기록한다. 파일 하나가 한 트랜잭션이다.
 
-    두 번째 호출은 빈 목록이다. 이미 카탈로그가 쌓인 DB 에서는 001 이 기록에 없어
-    한 번 더 돌지만, 그다음 005 가 중복을 지우고 유니크 인덱스를 걸어 결과가 같다.
+    두 번째 호출은 빈 목록이다. 기록 표 이전의 DB 는 둘로 나뉜다 — 005 가 아직 안
+    돈 DB 는 001 이 한 번 더 돌고 005 가 중복을 지워 결과가 같다. 005 까지 돈 DB 는
+    001 이 유니크 인덱스에 걸리므로 `_baseline` 이 001~005 를 기록만 한다.
+
+    파일 하나가 실패하면 그 파일의 변경을 되돌리고 `MigrationFailed` 로 파일 이름을
+    말한다. 앞서 적용된 파일들은 이미 기록됐으므로 다음 호출은 그 파일부터 다시 본다.
     """
     conn.execute("SELECT pg_advisory_lock(%s)", (_LOCK_KEY,))
     try:
@@ -313,15 +364,24 @@ def apply_pending(conn: psycopg.Connection) -> list[str]:
         conn.commit()
         rows = conn.execute(f"SELECT filename FROM {_MIGRATIONS}").fetchall()
         applied = {r["filename"] if isinstance(r, dict) else r[0] for r in rows}
+        if not applied:
+            applied = _baseline(conn)
 
         done: list[str] = []
         for path in pending_scripts(applied):
-            conn.execute(path.read_text(encoding="utf-8"))
-            conn.execute(f"INSERT INTO {_MIGRATIONS} (filename) VALUES (%s)", (path.name,))
-            conn.commit()
+            try:
+                conn.execute(path.read_text(encoding="utf-8"))
+                conn.execute(f"INSERT INTO {_MIGRATIONS} (filename) VALUES (%s)", (path.name,))
+                conn.commit()
+            except psycopg.Error as exc:
+                conn.rollback()
+                raise MigrationFailed(path.name) from exc
             done.append(path.name)
         return done
     finally:
+        # 실패한 트랜잭션 위에서는 어떤 문장도 안 돈다 — unlock 도 그렇다. 되돌리고 푼다.
+        # 잠금은 세션 단위라 rollback 에 풀리지 않으므로 아래 unlock 이 꼭 필요하다.
+        conn.rollback()
         conn.execute("SELECT pg_advisory_unlock(%s)", (_LOCK_KEY,))
         conn.commit()
 
