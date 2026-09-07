@@ -337,6 +337,75 @@ docker run --rm --env-file .env -p 8110:8110 ardp-connector
 
 ---
 
+## 폴더 구조
+
+```
+ardp-connector/
+├── src/                    서비스 코드. import 이름은 `src`
+│   ├── __main__.py         명령 4개 (migrate · doctor · demo · serve)
+│   ├── config.py           `.env` 에서 설정 읽기
+│   ├── db.py               PostgreSQL 연결 풀
+│   ├── migrate.py          schema/ 의 .sql 을 번호 순으로 적용
+│   ├── domain.py           커넥션 · 스캔 · 항목의 데이터 클래스
+│   ├── enums.py            상태값 (스캔 상태 · 커넥션 상태 · 실패 이유)
+│   ├── schemas.py          API 요청 · 응답 모델
+│   ├── errors.py           오류 종류. 응답 `code` 의 출처
+│   ├── logging.py          JSON 한 줄 로그 · 요청 id
+│   ├── storage.py          오브젝트 스토리지 업로드 · 다운로드
+│   ├── api/                HTTP 라우트 (/connections · /scans · /main/execute)
+│   ├── services/           요청 한 건의 처리 절차
+│   ├── repositories/       DB 읽기 · 쓰기. SQL 은 여기에만
+│   └── drivers/            FTP · PostgreSQL 접속
+├── schema/                 테이블을 만드는 .sql. 번호를 매겨 앞으로만 추가
+├── tests/                  architecture · unit · integration · contract
+├── docs/                   설계문서 · API 계약 · 진행 상황
+├── pyproject.toml          의존성 · 빌드 선언
+├── uv.lock                 이 서비스만의 락파일
+├── Dockerfile              멀티스테이지 이미지
+├── docker-compose.yml      테스트용 로컬 Postgres
+├── .env.example            이 서비스가 읽는 설정 전부
+└── CLAUDE.md               고치기 전에 읽는 규칙
+```
+
+### 요청 하나가 지나가는 길
+
+`POST /scans` 를 예로 들면 이렇습니다.
+
+```
+api/scans.py             요청 수신 · 형식 확인
+   ↓
+services/scans.py        커넥션 조회 · 절차 진행
+   ├─▶ drivers/registry   유형에 맞는 드라이버 선택
+   │      └─▶ drivers/ftp   FTP 접속 · 파일 목록 읽기
+   └─▶ repositories/scans  DB 에 저장
+```
+
+계층마다 아는 것이 다릅니다. `api/` 는 HTTP 를 알고 DB 를 모릅니다. `drivers/` 는
+원천을 알고 우리 DB 를 모릅니다. `repositories/` 는 SQL 을 알고 원천을 모릅니다.
+
+### 여기에 넣지 않는 것
+
+| 폴더 | 넣지 않는 것 | 넣으면 무엇이 나빠지나 |
+|---|---|---|
+| `api/` | SQL | 어떤 쿼리가 실행되는지 알려면 라우트를 전부 읽어야 합니다 |
+| `services/` | SQL · HTTP 응답 조립 | 같은 이유입니다 |
+| `drivers/` | 우리 테이블 조회 | 드라이버가 고객 DB 와 우리 DB 를 둘 다 만지게 됩니다 |
+| 어디든 | `if connection_type == …` | 원천 유형을 하나 더할 때 고칠 자리가 여러 곳이 됩니다 |
+
+세 규칙 모두 [`tests/architecture/test_rules.py`](tests/architecture/test_rules.py) 가
+확인합니다. 사람이 매번 기억해야 하는 규칙은 잊히기 때문입니다.
+
+### `schema/` 가 `src/` 밖에 있는 이유
+
+`schema/` 는 코드가 아니라 배포 전에 `migrate` 로 실행하는 운영 자산입니다. 그래서
+패키지 밖에 둡니다.
+
+대신 두 곳에 함께 실립니다. 휠에는 `pyproject.toml` 의 `force-include` 가
+`src/schema` 로 싣고, 컨테이너에는 `Dockerfile` 이 `/app/schema` 로 싣습니다.
+`migrate.SCHEMA_DIR` 이 두 자리를 모두 확인합니다.
+
+---
+
 ## 문서
 
 | 알고 싶은 것 | 어디 |
