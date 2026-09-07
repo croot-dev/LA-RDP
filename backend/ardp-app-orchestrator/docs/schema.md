@@ -57,6 +57,18 @@ uv run --package ardp-app-orchestrator python -m src migrate
 **기록은 파일 이름이다.** 이미 적용된 파일은 이름을 바꾸지 않는다 — 바꾸면 그 DB
 에서 다시 돈다.
 
+**기록 표 이전의 DB** (2026-09-03 이전의 `migrate` 는 기록 없이 매번 전부를 돌렸다)
+는 둘로 나뉜다. 005 가 아직 안 돈 DB 는 001 이 한 번 더 돌고 005 가 중복을 지워
+결과가 같다. 005 까지 돈 DB 는 001 의 카탈로그 INSERT 가 005 의 유니크 인덱스
+(`component_nm_key`)에 걸린다 — 개발서버가 그랬다 (2026-09-07). 그래서 기록이
+비었는데 그 인덱스가 있으면 `apply_pending` 의 `_baseline` 이 001~005 를 **돌리지
+않고 기록만** 하고, 006 부터 적용한다.
+
+**파일 하나가 실패하면** 그 파일의 변경만 되돌리고 파일 이름과 원인을 말한다
+(`MigrationFailed`). 앞서 성공한 파일은 기록돼 있으므로 다음 호출은 실패한 파일부터
+다시 본다. 실패한 트랜잭션 위에서 unlock 을 돌리면 `InFailedSqlTransaction` 이 진짜
+원인을 가리므로, unlock 앞에 rollback 이 있다.
+
 ## 카탈로그는 샘플이 아니다
 
 `orc_run.module_id` 가 `orc_component_module` 의 한 줄을 가리킨다 — 없으면 Job 등록이

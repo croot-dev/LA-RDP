@@ -33,6 +33,9 @@ ALLOWED_OLD = {
     "run_identity",
     # 적용 기록 표의 옛 이름. `__main__.apply_pending` 의 rename 코드만 말한다.
     "orchestrator_migrations",
+    # 005 가 건 유니크 인덱스의 옛 이름. 기록 표 이전에 001~005 가 적용된 DB 를
+    # 알아보는 증거라 `__main__._baseline` 이 옛 이름으로 찾아야 한다.
+    "component_nm_key",
 }
 
 
