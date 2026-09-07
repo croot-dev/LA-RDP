@@ -1,0 +1,65 @@
+# Normalize detected text files to LF; binary files are left untouched.
+* text=auto eol=lf
+
+# Windows command scripts use CRLF in the working tree.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# binary = -text -diff -merge: no line-ending conversion or text diff/merge.
+
+# Executables and native libraries.
+*.exe binary
+*.dll binary
+*.so binary
+*.dylib binary
+*.pyd binary
+*.bin binary
+
+# PDF and Office documents. Markdown, CSV, XML and plain text remain diffable.
+*.pdf binary
+*.doc binary
+*.docx binary
+*.xls binary
+*.xlsx binary
+*.ppt binary
+*.pptx binary
+*.hwp binary
+*.hwpx binary
+*.odt binary
+*.ods binary
+*.odp binary
+
+# Raster images. SVG remains text.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.avif binary
+*.bmp binary
+*.ico binary
+*.tif binary
+*.tiff binary
+
+# Archives and packaged artifacts.
+*.zip binary
+*.7z binary
+*.rar binary
+*.tar binary
+*.gz binary
+*.tgz binary
+*.bz2 binary
+*.xz binary
+*.zst binary
+*.whl binary
+*.jar binary
+
+# Fonts.
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+
+# Extractor model weights and compiled inference engines.
+*.onnx binary
+*.engine binary
