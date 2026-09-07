@@ -84,9 +84,7 @@ def imports_of(path: Path) -> set[str]:
 def sources() -> list[Path]:
     """오케스트레이터의 소스. 테스트는 뺀다 — 검사 대상은 배포되는 것뿐이다."""
     return [
-        p
-        for p in python_sources(ORCHESTRATOR)
-        if not {"tests", "integration-tests"} & set(p.parts)
+        p for p in python_sources(ORCHESTRATOR) if not {"tests", "integration-tests"} & set(p.parts)
     ]
 
 
@@ -279,8 +277,8 @@ def test_transitions_are_carried_by_rows_not_by_return_values() -> None:
 
     #: 순서와 담당 — 이 표가 갖는 전부다.
     #: 단계 신원은 `(component_nm, module_nm)` 짝이고, `sequence_no` 는 표시·정렬용이다.
-    #: 짝이어야 하는 이유는 `ardp-connector` 가
-    #: 수집(`main`)과 전송(`deliver`)으로 표에 두 번 나오기 때문이다.
+    #: 짝이어야 하는 이유는 `ardp-domain-agent` · `ardp-packager` 가
+    #: 모듈 둘씩으로 표에 두 번 나오기 때문이다.
     assert {"sequence_no", "component_nm", "module_nm"} <= names, (
         "단계가 순서·담당으로 정의되지 않았다"
     )
@@ -333,8 +331,8 @@ def test_the_run_id_is_computed_not_drawn() -> None:
     assert first == identity.run_id(1, 2, 7, "nas://a/x.pdf")
     assert first != identity.run_id(1, 2, 7, "nas://a/y.pdf")
     #: 같은 컴포넌트의 «다른 모듈»은 다른 run 이다 (interface.md §2.2) —
-    #: 모듈이 다르면 `module_id` 가 다르다. 이것이 `ardp-connector` 를
-    #: 1번(`main`)과 5번(`deliver`)에 두 번 두는 근거다.
+    #: 모듈이 다르면 `module_id` 가 다르다. 이것이 `ardp-packager` 를
+    #: 5번(`bundling`)과 6번(`publishing`)에 두 번 두는 근거다.
     assert first != identity.run_id(1, 5, 7, "nas://a/x.pdf")
 
     source = (MODULE / "stages" / "external.py").read_text(encoding="utf-8")
@@ -366,7 +364,7 @@ def test_the_component_id_is_a_component_name() -> None:
 def test_the_pipeline_stage_is_a_pair() -> None:
     """**단계 신원은 `(component_nm, module_nm)` 짝이다.**
 
-    `ardp-connector` 가 수집(`main`)과 목적지 전송(`deliver`)으로 표에 두 번 나온다.
+    `ardp-packager` 가 봉인(`bundling`)과 발행(`publishing`)으로 표에 두 번 나온다.
     `component_id` 하나로 단계를 찾으면 그 둘이 섞이고, 섞이면 수집 대기열이
     전송 대기열을 집어간다.
     """

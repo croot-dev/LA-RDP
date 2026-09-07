@@ -70,8 +70,11 @@ def test_the_job_parameters_object_is_not_mutated() -> None:
     assert given == {"domain_code": "DOM-001"}
 
 
-def test_deliver_without_a_destination_is_refused_loudly() -> None:
+def test_publishing_without_a_destination_is_refused_loudly() -> None:
+    """목적지로 보내는 단계(packager/publishing)는 목적지 사본이 있어야 한다 (`OR-203`)."""
     repo = JobRepo({})
+    run = _run(module_nm="publishing", job_connection_id=None)
+    run.component_nm = "ardp-packager"
 
-    with pytest.raises(ValueError, match="deliver"):
-        _parameters(repo, _run(module_nm="deliver", job_connection_id=None))
+    with pytest.raises(ValueError, match="목적지"):
+        _parameters(repo, run)

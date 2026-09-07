@@ -7,9 +7,14 @@
 
 - `fail()` = 지금 시도를 닫고, 한계 안이면 **다음 시도 행을 INSERT** — 그 행이 곧
   재제출 대기열이다. 재제출 코드를 따로 쓰지 않는다
-- 계보 테이블이 없다 — 「몇 번째 시도가 무엇을 했나」는 run 행이 그대로 말한다
+- 시도 이력은 run 행이 그대로 말한다 — 「몇 번째 시도가 무엇을 했나」
+- **실행 «사이»의 계보는 `orc_run_edge` 다** (ddl/007) — 「이 run 은 어느 run 의
+  산출물을 먹었나」. 다음 run 을 INSERT 하는 그 트랜잭션에서 `link_inputs()` 가
+  같이 쓰고, 자식이 재시도되면 `fail()` 이 새 시도로 복사한다
 - 「한 run 에 열린 시도는 최대 하나」는 부분 유니크 인덱스가 지킨다
   (`run_one_open_attempt_idx`)
+- 전이(`mark_running` · `release` · `fail` · `settle`)는 `attempt_seq` 를 받으면
+  **그 시도만** 옮긴다 — 시도 1 의 늦은 콜백이 시도 2 를 닫지 못하게 하는 울타리
 
 ⚠️ 이 연결을 워커 스레드에 넘기지 말 것. 스레드는 I/O 만, DB 쓰기는
 메인 스레드에서 직렬로 (`stages/runner.py` 참고).
@@ -34,6 +39,7 @@ from ..state import (
     JobConnection,
     JobStatus,
     Run,
+    RunEdge,
     RunStatus,
 )
 
@@ -70,9 +76,19 @@ RUN_FIELDS = (
     "created_at",
     "requested_at",
     "completed_at",
+    #: 007 — 이 시도를 처리한 버전 · 백필이 준 한계 · 이 시도를 연 엔진 실행.
+    "component_version",
+    "retry_limit",
+    "engine_run_id",
 )
 
 _RUN_COLUMNS = ", ".join(f'r."{name}"' for name in RUN_FIELDS)
+
+#: 간선 한 줄을 읽는 자리는 이 하나다.
+_EDGE_COLUMNS = """
+    SELECT job_id, parent_run_id, parent_attempt_seq, child_run_id, child_attempt_seq, input_uri
+      FROM ardp.orc_run_edge
+"""
 
 #: 이름 붙은 행 — 조회 계열이 쓴다. `component_id`(경로 한 칸)와 이름 둘은
 #: 컬럼이 아니라 **조인 결과**다. run 은 `module_id` 만 가리킨다.
@@ -165,6 +181,20 @@ def to_run(row: dict[str, Any]) -> Run:
         requested_at=row.get("requested_at"),
         created_at=row.get("created_at"),
         completed_at=row.get("completed_at"),
+        component_version=row.get("component_version"),
+        retry_limit=row.get("retry_limit"),
+        engine_run_id=row.get("engine_run_id"),
+    )
+
+
+def to_edge(row: dict[str, Any]) -> RunEdge:
+    return RunEdge(
+        job_id=int(row["job_id"]),
+        parent_run_id=str(row["parent_run_id"]),
+        parent_attempt_seq=int(row["parent_attempt_seq"]),
+        child_run_id=str(row["child_run_id"]),
+        child_attempt_seq=int(row["child_attempt_seq"]),
+        input_uri=row["input_uri"],
     )
 
 
@@ -271,7 +301,7 @@ class Transitions:
                 "run_type": run_type,
                 "status": status.value,
                 "input_uri": input_uri,
-                #: `deliver` 만 채운다. 그 밖의 다음 단계는 우리 스토리지를 읽으므로 없다.
+                #: 목적지로 보내는 단계만 채운다. 그 밖의 다음 단계는 우리 스토리지를 읽으므로 없다.
                 "job_connection_id": job_connection_id,
             },
         ).fetchone()
@@ -331,34 +361,46 @@ class Transitions:
 
     # ── ③ 보냈다 · 되돌린다 ─────────────────────────────────────────
 
-    def mark_running(self, run_id: str) -> None:
+    def mark_running(self, run_id: str, *, attempt_seq: int | None = None) -> None:
         """202 수신. 이 «행»이 곧 그 시도다 — 세는 카운터가 따로 없다.
 
         `requested_at` 을 다시 찍는 이유 — 여기부터는 「보낸 시각」으로 읽히고
         (`RUNNING + 시각`), 타임아웃 스윕이 이 시각으로 콜백 유실을 잰다.
+
+        `attempt_seq` 가 있으면 그 시도만 옮긴다 — 늦게 돌아온 202 가 그 사이 열린
+        다음 시도를 «보냈다»로 만들지 못하게.
         """
         self._conn.execute(
             "UPDATE ardp.orc_run SET status = %(to)s, requested_at = now()"
-            " WHERE run_id = %(run_id)s AND status = %(from)s",
+            " WHERE run_id = %(run_id)s AND status = %(from)s"
+            " AND (%(seq)s::integer IS NULL OR attempt_seq = %(seq)s)",
             {
                 "to": RunStatus.RUNNING.value,
                 "from": RunStatus.REQUESTED.value,
                 "run_id": run_id,
+                "seq": attempt_seq,
             },
         )
 
-    def release(self, run_id: str) -> None:
+    def release(self, run_id: str, *, attempt_seq: int | None = None) -> None:
         """선점만 해제. 상태도 시도도 안 건드림.
 
         일시 신호(`Transient`)가 여기로 옴. 행이 `REQUESTED` 그대로라 되돌릴 것 없음.
         """
         self._conn.execute(
-            "UPDATE ardp.orc_run SET requested_at = NULL WHERE run_id = %s AND status = %s",
-            (run_id, RunStatus.REQUESTED.value),
+            "UPDATE ardp.orc_run SET requested_at = NULL WHERE run_id = %(run_id)s"
+            " AND status = %(status)s AND (%(seq)s::integer IS NULL OR attempt_seq = %(seq)s)",
+            {"run_id": run_id, "status": RunStatus.REQUESTED.value, "seq": attempt_seq},
         )
 
     def fail(
-        self, run_id: str, *, status_msg: str, max_attempt: int, permanent: bool = False
+        self,
+        run_id: str,
+        *,
+        status_msg: str,
+        max_attempt: int,
+        permanent: bool = False,
+        attempt_seq: int | None = None,
     ) -> bool:
         """실패 1건 반영. **시도 행을 닫고, 한계 안이면 다음 시도 행을 INSERT.**
 
@@ -369,24 +411,32 @@ class Transitions:
         - 사유가 시도마다 «자기 행»에 남는다 — 1차는 EOF, 3차는 타임아웃이
           각자 보인다. 카운터 모델이면 마지막 하나로 뭉개졌을 것
         - 새 시도 행이 곧 재제출 대기열이다. 늦은 신호(이미 닫힌 행)는 0행 — 안 덮는다
+        - 한계는 행의 `retry_limit` 이 있으면 그것, 없으면 설정(`max_attempt`)이다 —
+          백필이 살린 run 은 자기 예산으로 돈다
+        - **입력 간선을 새 시도로 복사한다.** 재시도는 같은 부모의 같은 산출물을 다시 먹는다
         """
         row = self._conn.execute(
             """
             UPDATE ardp.orc_run
                SET status = %(failed)s, status_msg = %(msg)s, completed_at = now()
              WHERE run_id = %(run_id)s AND status = ANY(%(active)s)
-         RETURNING attempt_seq, job_id, module_id, run_type, input_uri, job_connection_id
+               AND (%(seq)s::integer IS NULL OR attempt_seq = %(seq)s)
+         RETURNING attempt_seq, job_id, module_id, run_type, input_uri, job_connection_id,
+                   retry_limit, engine_run_id
             """,
             {
                 "failed": RunStatus.FAILED.value,
                 "msg": status_msg[:4000],
                 "active": [s.value for s in RUN_ACTIVE],
                 "run_id": run_id,
+                "seq": attempt_seq,
             },
         ).fetchone()
         if row is None:
             return False  # 이미 닫힘 — 늦은 신호는 결과를 덮지 않는다
 
+        #: 백필이 준 예산이 있으면 그것이 이 run 의 한계다. 없으면 설정값.
+        max_attempt = row["retry_limit"] or max_attempt
         if permanent or row["attempt_seq"] >= max_attempt:
             return True
 
@@ -395,9 +445,11 @@ class Transitions:
         self._conn.execute(
             """
             INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
-                                  run_type, status, input_uri, job_connection_id)
+                                  run_type, status, input_uri, job_connection_id,
+                                  retry_limit, engine_run_id)
                  VALUES (%(run_id)s, %(seq)s, %(job_id)s, %(module_id)s,
-                         %(run_type)s, %(requested)s, %(input_uri)s, %(job_connection_id)s)
+                         %(run_type)s, %(requested)s, %(input_uri)s, %(job_connection_id)s,
+                         %(retry_limit)s, %(engine_run_id)s)
             ON CONFLICT DO NOTHING
             """,
             {
@@ -411,8 +463,12 @@ class Transitions:
                 #: **재시도 행이 접속 정보를 잃으면 안 된다.** 앞 시도의 값을
                 #: 그대로 옮긴다 — 사본은 Job 이 사는 동안 바뀌지 않으므로 같은 값이다.
                 "job_connection_id": row["job_connection_id"],
+                #: 백필이 준 예산과 「누가 살렸나」도 그 예산이 다할 때까지 따라간다.
+                "retry_limit": row["retry_limit"],
+                "engine_run_id": row["engine_run_id"],
             },
         )
+        self.copy_input_edges(run_id, row["attempt_seq"], row["attempt_seq"] + 1)
         return False
 
     # ── ④ 끝났다 — 콜백이 부른다 ────────────────────────────────────
@@ -426,6 +482,7 @@ class Transitions:
         status_msg: str | None = None,
         component_version: str | None = None,
         max_attempt: int,
+        attempt_seq: int | None = None,
     ) -> tuple[str, Run | None]:
         """콜백 1건 반영. **커밋은 호출자 담당** — 다음 단계 run 생성이 같은 트랜잭션.
 
@@ -435,11 +492,16 @@ class Transitions:
         | `"already"` | 이미 끝난 run | **200** — 4xx 면 컨테이너가 재시도 |
         | `"completed"` | 전진 | 200 |
         | `"failed"` | 실패 기록 (한계 안이면 새 시도 행) | 200 |
+
+        `attempt_seq` 가 있으면 **그 시도가 열려 있을 때만** 반영한다. 시도 1 이
+        타임아웃으로 접히고 시도 2 가 나간 뒤 시도 1 의 콜백이 늦게 오면, 그것은
+        시도 2 의 결과가 아니다 — `"already"` 로 답하고 아무것도 안 옮긴다.
         """
         row = self._conn.execute(
             _RUN_VIEW + " WHERE r.run_id = %(run_id)s AND r.status = ANY(%(active)s)"
+            " AND (%(seq)s::integer IS NULL OR r.attempt_seq = %(seq)s)"
             " FOR UPDATE OF r",
-            {"run_id": run_id, "active": [s.value for s in RUN_ACTIVE]},
+            {"run_id": run_id, "active": [s.value for s in RUN_ACTIVE], "seq": attempt_seq},
         ).fetchone()
         if row is None:
             #: 열린 시도가 없다 — 이미 끝났거나 아예 모르는 run.
@@ -455,6 +517,15 @@ class Transitions:
 
         run = to_run(row)
         self.note_component_version(run.component_id, component_version)
+        #: 카탈로그는 «지금» 버전 하나만 갖는다. 이 시도를 «실제로» 처리한 버전은
+        #: 시도 행에 남긴다 — 과거 산출물이 어느 코드로 나왔는지의 답이 그것이다.
+        if component_version:
+            self._conn.execute(
+                "UPDATE ardp.orc_run SET component_version = %s"
+                " WHERE run_id = %s AND attempt_seq = %s",
+                (component_version, run_id, run.attempt_seq),
+            )
+            run.component_version = component_version
 
         if completed:
             self._conn.execute(
@@ -481,6 +552,7 @@ class Transitions:
             run_id,
             status_msg=status_msg or "컴포넌트가 실패를 알림 (사유 없음)",
             max_attempt=max_attempt,
+            attempt_seq=run.attempt_seq,
         )
         run.status = RunStatus.FAILED if confirmed else RunStatus.REQUESTED
         return "failed", run
@@ -848,7 +920,7 @@ class Transitions:
         return to_job_connection(row) if row else None
 
     def destination_of(self, job_id: int) -> JobConnection | None:
-        """그 Job 의 목적지 사본. `deliver` 를 열어도 되는지가 이것으로 갈린다."""
+        """그 Job 의 목적지 사본. 목적지로 보내는 단계를 열어도 되는지가 이것으로 갈린다."""
         row = self._conn.execute(
             _JOB_CONNECTION_COLUMNS + " WHERE job_id = %s AND role = 'destination'",
             (job_id,),
@@ -942,7 +1014,7 @@ class Transitions:
     def abort_job(self, job_id: int, reason: str) -> bool:
         """Job 을 `FAILED` 로 닫고 사유를 남김. 조건부 UPDATE 라 두 번 불러도 1행.
 
-        쓰는 곳 둘 — 대상 0건(`OR-103`) · `deliver` 목적지 없음(`OR-203`).
+        쓰는 곳 둘 — 대상 0건(`OR-103`) · 발행 단계의 목적지 없음(`OR-203`).
         둘 다 「성공도 실패도 아니지만 열어 둘 이유가 없음」.
         """
         row = self._conn.execute(
@@ -961,6 +1033,247 @@ class Transitions:
         ).fetchone()
         return row is not None
 
+    # ── ⑦ 계보 — 실행 «사이»의 관계 (ddl/007) ───────────────────────
+    #
+    # 시도 이력은 run 행이 말한다. 여기는 「이 run 은 어느 run 의 산출물을 먹었나」다.
+    # **다음 run 을 INSERT 하는 그 트랜잭션에서 쓴다** — 커밋은 호출자 담당.
+
+    def link_inputs(self, child: Run, parents: Sequence[Run]) -> int:
+        """자식 시도가 부모 시도들의 산출물을 입력으로 받았다고 기록. 만든 간선 수 반환.
+
+        - 부모는 **성공한 시도**여야 하고 `output_uri` 가 있어야 한다 — 실패한 부모는
+          줄 것이 없다. 조용히 넘기지 않고 멈춘다
+        - 같은 Job 이어야 한다 — DB 의 FK 도 거절하지만 사유를 먼저 말한다
+        - 두 번 불러도 행은 하나 (`ON CONFLICT DO NOTHING`) — 배리어의 형제 콜백이
+          같은 자식을 두 번 열어도 간선은 한 벌이다
+        - 앞→뒤 방향은 호출자(`external.open_next`)가 표로 보장한다 — 부모는 언제나
+          `PIPELINE` 의 바로 앞 단계다
+        """
+        made = 0
+        for parent in parents:
+            if parent.job_id != child.job_id or parent.run_id == child.run_id:
+                raise ValueError(
+                    f"{child.run_id}: 간선은 같은 Job 의 «다른» run 사이에만 놓인다"
+                    f" (부모 {parent.run_id}, Job {parent.job_id} → {child.job_id})"
+                )
+            if parent.status is not RunStatus.COMPLETED or not parent.output_uri:
+                raise ValueError(
+                    f"{child.run_id}: 부모 {parent.run_id} 가 성공한 시도가 아니거나 산출물이 없다"
+                )
+            row = self._conn.execute(
+                """
+                INSERT INTO ardp.orc_run_edge
+                    (job_id, parent_run_id, parent_attempt_seq,
+                     child_run_id, child_attempt_seq, input_uri)
+                VALUES (%(job_id)s, %(parent)s, %(parent_seq)s, %(child)s, %(child_seq)s, %(uri)s)
+                ON CONFLICT DO NOTHING
+                  RETURNING child_run_id
+                """,
+                {
+                    "job_id": child.job_id,
+                    "parent": parent.run_id,
+                    "parent_seq": parent.attempt_seq,
+                    "child": child.run_id,
+                    "child_seq": child.attempt_seq,
+                    "uri": parent.output_uri,
+                },
+            ).fetchone()
+            made += 1 if row is not None else 0
+        return made
+
+    def copy_input_edges(self, run_id: str, source_seq: int, target_seq: int) -> int:
+        """재시도가 같은 부모의 같은 산출물을 다시 먹는다 — 입력 간선을 새 시도로 복사."""
+        cursor = self._conn.execute(
+            """
+            INSERT INTO ardp.orc_run_edge
+                (job_id, parent_run_id, parent_attempt_seq,
+                 child_run_id, child_attempt_seq, input_uri)
+            SELECT job_id, parent_run_id, parent_attempt_seq, child_run_id, %(target)s, input_uri
+              FROM ardp.orc_run_edge
+             WHERE child_run_id = %(run_id)s AND child_attempt_seq = %(source)s
+            ON CONFLICT DO NOTHING
+            """,
+            {"run_id": run_id, "source": source_seq, "target": target_seq},
+        )
+        return cursor.rowcount
+
+    def run_edges(self, run_id: str) -> list[RunEdge]:
+        """이 run 이 부모이거나 자식인 간선 전부 — 시도별로."""
+        rows = self._conn.execute(
+            _EDGE_COLUMNS + " WHERE parent_run_id = %(run_id)s OR child_run_id = %(run_id)s"
+            " ORDER BY parent_run_id, parent_attempt_seq, child_run_id, child_attempt_seq",
+            {"run_id": run_id},
+        ).fetchall()
+        return [to_edge(r) for r in rows]
+
+    def job_edges(self, job_id: int, *, limit: int) -> list[RunEdge]:
+        """Job 의 간선 전부 — `limit + 1` 을 달라고 하면 잘렸는지를 호출자가 안다."""
+        rows = self._conn.execute(
+            _EDGE_COLUMNS + " WHERE job_id = %(job_id)s"
+            " ORDER BY parent_run_id, parent_attempt_seq, child_run_id, child_attempt_seq"
+            " LIMIT %(limit)s",
+            {"job_id": job_id, "limit": limit},
+        ).fetchall()
+        return [to_edge(r) for r in rows]
+
+    def stage_runs(self, job_id: int, module_id: int) -> list[Run]:
+        """그 Job 의 그 단계 run 전부 — run 마다 «최신 시도» 한 줄. 재개의 재료."""
+        rows = self._conn.execute(
+            _LATEST + " WHERE r.job_id = %s AND r.module_id = %s"
+            " ORDER BY r.run_id, r.attempt_seq DESC",
+            (job_id, module_id),
+        ).fetchall()
+        return [to_run(r) for r in rows]
+
+    def completed_runs_in_stage(self, job_id: int, module_id: int) -> list[Run]:
+        """그 Job 의 그 단계에서 성공한 run — 배리어가 여는 자식의 «부모들».
+
+        `completed_in_stage()` 의 목록판이다. 같은 이유로 `lock_stage()` 뒤에 읽는다.
+        """
+        rows = self._conn.execute(
+            f"""
+            SELECT * FROM ({_LATEST}
+             WHERE r.job_id = %(job_id)s AND r.module_id = %(module_id)s
+             ORDER BY r.run_id, r.attempt_seq DESC) t
+             WHERE t.status = %(completed)s
+             ORDER BY t.created_at
+            """,
+            {"job_id": job_id, "module_id": module_id, "completed": RunStatus.COMPLETED.value},
+        ).fetchall()
+        return [to_run(r) for r in rows]
+
+    # ── ⑧ 재개 — 백필이 부른다 ──────────────────────────────────────
+
+    def retry_failed(self, run: Run, *, retry_budget: int, engine_run_id: str) -> bool:
+        """격리된(`FAILED`) run 에 새 시도 행과 새 예산을 준다. 만들었으면 `True`.
+
+        - 논리 신원(`run_id`)은 그대로다 — 산출물 자리가 같고 중복 제출도 PK 가 막는다
+        - `retry_limit = 지금 시도 + 예산` — 「몇 번째 시도까지」로 적는다. 3회 실패 뒤
+          예산 3 을 주면 시도 4·5·6 이 허용된다
+        - 입력 간선은 새 시도로 복사된다 — 같은 부모의 같은 산출물을 다시 먹는다
+        - `FAILED` 가 아니면 아무것도 안 한다. 열린 시도가 있는 run 은 이미 돌고 있고,
+          성공한 run 은 다시 계산하지 않는다 (재계산은 새 Job 이다)
+        """
+        if run.status is not RunStatus.FAILED:
+            return False
+        row = self._conn.execute(
+            """
+            INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
+                                  run_type, status, input_uri, job_connection_id,
+                                  retry_limit, engine_run_id)
+                 VALUES (%(run_id)s, %(seq)s, %(job_id)s, %(module_id)s,
+                         %(run_type)s, %(requested)s, %(input_uri)s, %(job_connection_id)s,
+                         %(retry_limit)s, %(engine_run_id)s)
+            ON CONFLICT DO NOTHING
+              RETURNING attempt_seq
+            """,
+            {
+                "run_id": run.run_id,
+                "seq": run.attempt_seq + 1,
+                "job_id": run.job_id,
+                "module_id": run.module_id,
+                "run_type": run.run_type,
+                "requested": RunStatus.REQUESTED.value,
+                "input_uri": run.input_uri,
+                "job_connection_id": run.job_connection_id,
+                "retry_limit": run.attempt_seq + retry_budget,
+                "engine_run_id": engine_run_id,
+            },
+        ).fetchone()
+        if row is None:
+            return False
+        self.copy_input_edges(run.run_id, run.attempt_seq, run.attempt_seq + 1)
+        return True
+
+    def resume_job(self, job_id: int) -> bool:
+        """닫힌 Job(`FAILED` · `DONE`)을 다시 `RUNNING` 으로. 재개한 run 이 있을 때만 부른다.
+
+        안 열면 재개한 run 이 끝나도 `settle_job` 이 0행이라 Job 이 옛 상태로 남는다.
+        `DRAFT` · `CANCELED` 는 안 건드린다 — 시작은 사용자가, 취소는 되돌리지 않는다.
+        """
+        row = self._conn.execute(
+            "UPDATE ardp.orc_job SET status = %(running)s, status_msg = NULL,"
+            " status_changed_at = now()"
+            " WHERE job_id = %(job_id)s AND status = ANY(%(closed)s) RETURNING job_id",
+            {
+                "running": JobStatus.RUNNING.value,
+                "job_id": job_id,
+                "closed": [JobStatus.FAILED.value, JobStatus.DONE.value],
+            },
+        ).fetchone()
+        return row is not None
+
+    # ── ⑨ 에셋 층의 재료 — 「무엇이 새로 끝났나」 ───────────────────
+
+    def jobs_started_since(self, since: Any, *, limit: int) -> list[tuple[int, Any]]:
+        """`DRAFT` 를 떠난 Job — `(job_id, status_changed_at)`. 파티션 등록의 재료.
+
+        `since` 이후에 상태가 바뀐 것만 본다. 실패·완료로 바뀐 것도 포함된다 —
+        파티션은 한 번 있으면 되고 두 번 등록해도 해가 없다.
+        """
+        rows = self._conn.execute(
+            """
+            SELECT job_id, status_changed_at FROM ardp.orc_job
+             WHERE status <> %(draft)s
+               AND (%(since)s::timestamptz IS NULL OR status_changed_at >= %(since)s)
+             ORDER BY status_changed_at, job_id
+             LIMIT %(limit)s
+            """,
+            {"draft": JobStatus.DRAFT.value, "since": since, "limit": limit},
+        ).fetchall()
+        return [(int(r["job_id"]), r["status_changed_at"]) for r in rows]
+
+    def stages_completed_since(self, since: Any, *, limit: int) -> list[dict[str, Any]]:
+        """`since` 이후에 «단계 전체»가 성공으로 끝난 `(job, 단계)` — 에셋화의 재료.
+
+        단계가 끝났다 = 그 Job 의 그 단계 run 전부의 «최신 시도»가 `COMPLETED`.
+        `since` 이후(같은 시각 포함 — 한 주기의 상한에 잘린 동시각 단계를 다음 주기가
+        다시 보게)에 끝난 시도가 하나라도 있는 단계만 후보로 잡고(부분 인덱스
+        `orc_run_completed_idx`), 후보마다 전부 성공인지를 센다. 재개로 다시 끝난
+        단계도 여기 다시 나온다 — 그것이 맞다. 에셋은 최신 실체화를 보여 준다.
+
+        반환 행: `job_id` · `module_id` · `component_nm` · `module_nm` · `runs`(수) ·
+        `output_uris`(성공 시도의 산출물, 생성 순) · `versions` · `done_at`(마지막 완료 시각).
+        """
+        rows = self._conn.execute(
+            f"""
+            WITH recent AS (
+                SELECT DISTINCT job_id, module_id FROM ardp.orc_run
+                 WHERE status = %(completed)s
+                   AND (%(since)s::timestamptz IS NULL OR completed_at >= %(since)s)
+            ),
+            latest AS (
+                SELECT t.* FROM ({_LATEST}
+                  JOIN recent x ON x.job_id = r.job_id AND x.module_id = r.module_id
+                 ORDER BY r.run_id, r.attempt_seq DESC) t
+            )
+            SELECT job_id, module_id, component_nm, module_nm,
+                   count(*) AS runs,
+                   array_agg(output_uri ORDER BY created_at) AS output_uris,
+                   array_agg(DISTINCT component_version) AS versions,
+                   max(completed_at) AS done_at
+              FROM latest
+             GROUP BY job_id, module_id, component_nm, module_nm
+            HAVING bool_and(status = %(completed)s)
+             ORDER BY done_at, job_id, module_id
+             LIMIT %(limit)s
+            """,
+            {"completed": RunStatus.COMPLETED.value, "since": since, "limit": limit},
+        ).fetchall()
+        return [
+            {
+                "job_id": int(r["job_id"]),
+                "module_id": int(r["module_id"]),
+                "component_nm": r["component_nm"],
+                "module_nm": r["module_nm"],
+                "runs": int(r["runs"]),
+                "output_uris": [u for u in (r["output_uris"] or []) if u],
+                "versions": [v for v in (r["versions"] or []) if v],
+                "done_at": r["done_at"],
+            }
+            for r in rows
+        ]
+
     def commit(self) -> None:
         self._conn.commit()
 
@@ -976,6 +1289,7 @@ __all__ = [
     "SchemaMissing",
     "Transitions",
     "connect",
+    "to_edge",
     "to_job",
     "to_job_connection",
     "to_run",

@@ -139,8 +139,8 @@ def bundle_uri(bucket: str, job_id: int) -> str:
     `job_id` 기반이라 결정론적이다. 배리어가 크래시 후 재시도해도 같은 자리에
     덮어쓴다 — run 단위 URI 가 `run_id` 기반인 것과 같은 이유다.
 
-    **여기까지가 `ardp-packager` 의 일이다.** 이 자리에서 집어 목적지로 보내는 것은
-    `ardp-connector` 의 outbound connection 이 한다.
+    이 자리에서 집어 목적지로 보내는 것은 `ardp-packager/publishing` 이다.
+    실제 입력은 봉인 단계가 콜백으로 준 `output_uri` 이고, 이 값은 그것이 없을 때의 대비다.
     """
     return build("s3", bucket, f"job/{job_id}/bundle.tar.gz")
 

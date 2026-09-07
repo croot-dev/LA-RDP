@@ -54,11 +54,17 @@ class JobRepo:
 
     # ── run ──────────────────────────────────────────────────────────
 
-    def release(self, run_id: str) -> None:
+    def release(self, run_id: str, *, attempt_seq: int | None = None) -> None:
         pass
 
     def fail(
-        self, run_id: str, *, status_msg: str, max_attempt: int, permanent: bool = False
+        self,
+        run_id: str,
+        *,
+        status_msg: str,
+        max_attempt: int,
+        permanent: bool = False,
+        attempt_seq: int | None = None,
     ) -> bool:
         confirmed = permanent or max_attempt <= 1
         if confirmed:

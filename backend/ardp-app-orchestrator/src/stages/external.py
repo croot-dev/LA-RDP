@@ -9,6 +9,8 @@
 
 - 폴링 없음. `RUNNING → COMPLETED` 는 콜백 담당 (`api.py`, :3071)
 - 제출 «전» health 확인은 배치당 1회 (interface.md §2.1)
+- **다음 run 을 여는 자리가 계보를 쓰는 자리다** (`open_next` → `link_inputs`).
+  「이 run 다음은 어느 run 인가」는 추정이 아니라 그 트랜잭션의 행이다 (ddl/007)
 
 ⚠️ DB 를 건드림 → 스레드풀에 넣지 말 것. 연결·커서는 스레드 안전 아님.
 """
@@ -69,7 +71,7 @@ def start_jobs() -> int:
 def run_submit(component_nm: str, module_nm: str, *, run_ref: str) -> StageResult:
     """그 단계 대기열을 집어 컨테이너로 전송.
 
-    - 단계 신원은 `(component_nm, module_nm)` 짝. `ardp-connector` 가 두 번 나오므로
+    - 단계 신원은 `(component_nm, module_nm)` 짝. 한 컴포넌트가 두 번 나올 수 있으므로
     - 설정을 읽고 연결을 여는 자리가 여기. 배선(`definitions.py`)은 호출만
     """
     stage = stage_of(component_nm, module_nm)
@@ -133,6 +135,9 @@ def _sender(
     def work(batch: Sequence[Run]) -> Iterable[tuple[Run, None | Exception]]:
         for run in batch:
             try:
+                token = identity.callback_token(
+                    run.run_id, settings.callback_secret, run.attempt_seq
+                )
                 request = ExecuteRequest(
                     #: 우리 스토리지(`s3://`)든 원천 경로(`/upload/a.pdf`)든 그대로 넘긴다.
                     #: 앞엣것은 컴포넌트가 자격증명으로 직접 읽고, 뒤엣것은 그 커넥션을
@@ -145,10 +150,11 @@ def _sender(
                     ),
                     #: 신원은 이 주소가 짐 — 경로의 `run_id` 와 쿼리의 토큰.
                     #: 토큰은 저장돼 있지 않다. 여기서도 검증에서도 «계산»한다.
+                    #: `a=` 는 시도 번호다. 토큰이 그 시도에 묶이므로 시도 1 의 늦은
+                    #: 콜백은 시도 2 를 옮기지 못한다 (identity.py · `settle`).
                     callback_url=(
                         f"{settings.orchestrator_callback_url.rstrip('/')}"
-                        f"/callback/{run.run_id}"
-                        f"?t={identity.callback_token(run.run_id, settings.callback_secret)}"
+                        f"/callback/{run.run_id}?a={run.attempt_seq}&t={token}"
                     ),
                     parameters=_parameters(repo, run),
                 )
@@ -159,7 +165,7 @@ def _sender(
             except Exception as exc:  # noqa: BLE001 — 값으로 돌려주는 것이 의도
                 yield run, exc
                 continue
-            repo.mark_running(run.run_id)
+            repo.mark_running(run.run_id, attempt_seq=run.attempt_seq)
             yield run, None
 
     return work
@@ -168,21 +174,24 @@ def _sender(
 def _parameters(repo: Transitions, run: Run) -> dict:
     """run 실행 옵션 (interface.md §2.2). `job.parameters` 위에 접속 정보 참조를 얹는다.
 
-    `deliver` 만 목적지가 있어야 한다. 없으면 팩을 만들어 놓고 안 보내게 된다.
-    그 판정은 `run.job_connection_id` 로 한다. 배리어가 열 때 목적지 사본을
-    가리키게 해 두므로, 여기서 다시 조회할 이유가 없다.
+    목적지로 보내는 단계(`Stage.to_destination`)만 목적지가 있어야 한다. 없으면 팩을
+    만들어 놓고 안 보내게 된다. 그 판정은 `run.job_connection_id` 로 한다. 배리어가
+    열 때 목적지 사본을 가리키게 해 두므로, 여기서 다시 조회할 이유가 없다.
     """
     job = repo.job(run.job_id)
     if job is None:
         raise ValueError(f"{run.run_id}: Job 이 없다")
-    if run.module_nm == "deliver" and run.job_connection_id is None:
+    stage = stage_of(run.component_nm, run.module_nm)
+    if stage is not None and stage.to_destination and run.job_connection_id is None:
         #: 여기까지 왔으면 `open_next` 가 이미 걸렀어야 함. 그래도 조용히 안 보냄.
-        raise ValueError(f"{run.run_id}: deliver 인데 목적지 connection 이 없다")
+        raise ValueError(
+            f"{run.run_id}: {run.module_nm} 은 목적지로 보내는 단계인데 목적지 connection 이 없다"
+        )
     #: 사용자 옵션은 해석하지 않고 전달만 한다. 안에 든 것은 남의 어휘다.
     parameters = dict(job.parameters)
     if run.job_connection_id is not None:
-        #: 커넥터 단계만 채워진다 (CN-IF-002). 사용자 키와 겹치면 우리 값이 이긴다.
-        #: 어느 사본으로 접속할지는 사용자가 아니라 등록이 정한 것이다.
+        #: 원천에 접속하는 커넥터 단계(CN-IF-002)와 목적지로 보내는 단계만 채워진다.
+        #: 사용자 키와 겹치면 우리 값이 이긴다 — 어느 사본인지는 등록이 정한 것이다.
         parameters["job_connection_id"] = run.job_connection_id
     return parameters
 
@@ -239,7 +248,8 @@ def open_next(repo: Transitions, settings: OrchestratorSettings, run: Run) -> st
         return _open_barrier(repo, settings, run, stage, module)
 
     #: 다음 run 의 입력 = 앞 run 이 «실제로 쓴 위치». 봉투 없음.
-    return _open(repo, module, stage, job_id=run.job_id, input_uri=run.output_uri)
+    #: 부모는 방금 끝난 이 run 하나 — 1:1 이라도 간선은 행으로 남긴다.
+    return _open(repo, module, stage, job_id=run.job_id, input_uri=run.output_uri, parents=[run])
 
 
 def _open_barrier(
@@ -259,7 +269,9 @@ def _open_barrier(
     repo.lock_stage(run.job_id, run.module_id)
     if repo.open_in_stage(run.job_id, run.module_id) > 0:
         return None  # 아직 남음. 마지막으로 끝나는 run 이 이 자리를 맡음
-    if repo.completed_in_stage(run.job_id, run.module_id) == 0:
+    #: 자식의 «부모들» — 앞 단계에서 성공한 run 전부. 이것이 간선이 된다.
+    parents = repo.completed_runs_in_stage(run.job_id, run.module_id)
+    if not parents:
         #: 앞 단계가 전부 실패했다. 빈 프리픽스로 다음 단계를 여는 것은 뜻이 없고,
         #: 조용히 DONE 으로 닫는 것은 더 나쁘다. 사유를 남기고 닫는다.
         repo.abort_job(
@@ -268,13 +280,15 @@ def _open_barrier(
         )
         return None
 
-    #: `deliver` 만 접속 정보를 갖는다 — 목적지 사본이 그것이다.
+    #: 목적지로 보내는 단계(`to_destination`)만 접속 정보를 갖는다 — 목적지 사본이 그것이다.
     #: 나머지 배리어 단계는 우리 스토리지를 읽으므로 `None` 이고 그것이 정상이다.
-    destination = repo.destination_of(run.job_id) if stage.module_nm == "deliver" else None
-    if stage.module_nm == "deliver" and destination is None:
+    destination = repo.destination_of(run.job_id) if stage.to_destination else None
+    if stage.to_destination and destination is None:
         #: **조용히 건너뛰지 않음** (`OR-203`). 팩을 만들어 놓고 안 보내면
         #: 화면은 `DONE` 인데 고객에게는 아무것도 안 간 상태가 됨.
-        repo.abort_job(run.job_id, "목적지 connection 이 없음 — deliver 를 시작할 수 없다")
+        repo.abort_job(
+            run.job_id, f"목적지 connection 이 없음 — {stage.module_nm} 을 시작할 수 없다"
+        )
         return None
 
     return _open(
@@ -282,20 +296,28 @@ def _open_barrier(
         module,
         stage,
         job_id=run.job_id,
-        input_uri=_barrier_input(settings, run.job_id, stage),
+        input_uri=_barrier_input(settings, run.job_id, stage, parents),
         job_connection_id=destination.job_connection_id if destination else None,
+        parents=parents,
     )
 
 
-def _barrier_input(settings: OrchestratorSettings, job_id: int, stage: Stage) -> str:
+def _barrier_input(
+    settings: OrchestratorSettings, job_id: int, stage: Stage, parents: Sequence[Run]
+) -> str:
     """`n-file` 단계의 입력 위치.
 
-    `deliver` 만 packager 가 낸 번들 «파일»을 받고, 나머지는 Job 프리픽스를 받음 —
-    개별 파일이 아니라 **Job 이 지금까지 쌓은 것 전부**이고, 어느 파일을 읽을지는
-    그 컴포넌트가 정함 (`OR-204`).
+    목적지로 보내는 단계(`to_destination`)만 앞 단계가 **실제로 쓴** 번들 «파일»을 받고,
+    나머지는 Job 프리픽스를 받음 — 개별 파일이 아니라 **Job 이 지금까지 쌓은 것 전부**이고,
+    어느 파일을 읽을지는 그 컴포넌트가 정함 (`OR-204`). 어느 파일이 «실제로» 들어갔는지는
+    간선이 말한다.
+
+    번들 자리를 우리가 계산하지 않는 이유 — 봉인 단계가 다른 이름으로 썼으면
+    계산한 자리는 비어 있고, 콜백이 준 `output_uri` 는 «실제로 여기에 썼다»다.
     """
-    if stage.module_nm == "deliver":
-        return uri.bundle_uri(settings.s3_bucket, job_id)
+    if stage.to_destination:
+        (bundle,) = parents  # 봉인 단계는 Job 당 1건 — 둘이면 표가 바뀐 것이다
+        return bundle.output_uri or uri.bundle_uri(settings.s3_bucket, job_id)
     return uri.job_prefix(settings.s3_bucket, job_id)
 
 
@@ -307,11 +329,16 @@ def _open(
     job_id: int,
     input_uri: str,
     job_connection_id: int | None = None,
+    parents: Sequence[Run] = (),
 ) -> str | None:
-    """run 1개를 «계산해서» 생성. 이미 있으면 `None`.
+    """run 1개를 «계산해서» 생성하고 부모 간선을 쓴다. 이미 있으면 `None`.
 
-    `job_connection_id` 는 `deliver` 만 채운다. `run_id` 재료이기도 해서,
+    `job_connection_id` 는 목적지로 보내는 단계만 채운다. `run_id` 재료이기도 해서,
     같은 프리픽스라도 목적지가 다르면 다른 run 이 된다.
+
+    **간선은 행이 있든 없든 쓴다.** 배리어의 형제 콜백이 같은 자식을 두 번 «열면»
+    두 번째는 행이 없지만(`ON CONFLICT`), 그 사이 성공으로 바뀐 부모가 있을 수 있다.
+    간선도 `ON CONFLICT` 라 두 번 써도 한 벌이다.
     """
     rid = identity.run_id(job_id, module.module_id, job_connection_id, input_uri)
     created = repo.open_run(
@@ -322,6 +349,11 @@ def _open(
         input_uri=input_uri,
         job_connection_id=job_connection_id,
     )
+    if parents:
+        child = repo.run(rid)
+        if child is None:  # pragma: no cover — 방금 INSERT 했거나 이미 있던 행이다
+            raise RuntimeError(f"{rid}: 열었는데 읽히지 않는다")
+        repo.link_inputs(child, parents)
     return rid if created else None
 
 
@@ -357,7 +389,10 @@ def run_sweep() -> int:
         ):
             reason = f"{settings.execute_timeout_minutes}분 동안 콜백 없음"
             confirmed = repo.fail(
-                run.run_id, status_msg=reason, max_attempt=settings.max_attempt_count
+                run.run_id,
+                status_msg=reason,
+                max_attempt=settings.max_attempt_count,
+                attempt_seq=run.attempt_seq,
             )
             if confirmed:
                 close_run(repo, settings, run, completed=False)

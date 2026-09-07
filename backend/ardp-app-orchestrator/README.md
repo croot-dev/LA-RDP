@@ -22,7 +22,7 @@ src/                       개발 소스. import 패키지명은 `src` (ardp-app
 ├── adapters/              바깥과 말하는 것
 │   ├── protocol.py          ExecuteRequest · ExecuteAccepted · CallbackResult
 │   ├── component.py         HTTP — Transient(429·연결거부·health) 와 실패를 가른다
-│   └── transitions.py       Postgres — 선점 · 전이 · 계보 · Job 생애
+│   └── transitions.py       Postgres — 선점 · 전이 · 계보(orc_run_edge) · Job 생애
 ├── state.py               우리가 소유하는 테이블의 파이썬 모양
 ├── identity.py            run_id 를 «계산»한다 (재료 4개) · 콜백 토큰
 ├── uri.py                 산출물 주소를 «우리가» 정한다 (output_uri)
@@ -51,11 +51,12 @@ integration-tests/         실제 Postgres 가 필요한 검사 — 없으면 sk
 ## 파이프라인 — `(component_id, run)` 의 순서열
 
 ```
-1  ardp-connector     / main      1-file   수집
-2  ardp-extractor     / main      1-file   파싱·구조·청크
-3  ardp-domain-agent  / main      n-file   의미·관계 분석      ← 배리어
-4  ardp-packager      / main      n-file   팩 봉인            ← 배리어
-5  ardp-connector     / deliver   n-file   목적지 전송         ← 배리어
+1  ardp-connector     / main                 1-file   수집
+2  ardp-extractor     / main                 1-file   파싱·구조·청크
+3  ardp-domain-agent  / semantic_analysis    n-file   의미 분석          ← 배리어
+4  ardp-domain-agent  / relation_extraction  n-file   관계 추출          ← 배리어
+5  ardp-packager      / bundling             n-file   팩 봉인            ← 배리어
+6  ardp-packager      / publishing           n-file   목적지로 발행      ← 배리어 · 목적지
 ```
 
 **단계 신원은 «짝»이다.** `ardp-connector` 가 1번과 5번에 두 번 나오므로
@@ -68,11 +69,13 @@ integration-tests/         실제 Postgres 가 필요한 검사 — 없으면 sk
 
 ```
 activate_jobs   센서 30초   RUNNING 인데 run 이 0건인 Job → 1단계 run 생성
-dispatch_* × 5  센서 30초   REQUESTED 인 그 단계 run → POST /{모듈}/execute
+dispatch_* × 6  센서 30초   REQUESTED 인 그 단계 run → POST /{모듈}/execute
+asset_events    센서 30초   끝난 단계 → 에셋 실체화(런 없이) · 시작된 Job → 파티션 등록
+ardp/* × 6      에셋       Job 파티션 × 단계. 백필 = 실패한 run 만 다시 연다 (docs/architecture.md)
 sweep_runs      스케줄 10분  만료된 run 회수 — 콜백 유실을 되돌리는 유일한 장치
 ```
 
-`make ui` → **잡 7개 · 센서 6개 · 스케줄 1개.** 전부 기본 `STOPPED` 다 —
+`make ui` → **잡 9개 · 센서 8개 · 스케줄 1개 · 에셋 6개.** 전부 기본 `STOPPED` 다 —
 `dagster dev` 를 띄우는 것만으로 실제 DB 에 자동 처리가 시작되면 안 된다.
 켜는 것은 `python tools/dagsterctl.py sensor on <이름>`.
 

@@ -43,7 +43,7 @@ def _running_extractor_runs(repo: Transitions, job_id: int, names: list[str]) ->
 
 
 def _domain_agent_runs(repo: Transitions, job_id: int) -> int:
-    domain = repo.module("ardp-domain-agent", "main")
+    domain = repo.module("ardp-domain-agent", "semantic_analysis")
     assert domain is not None
     return repo.open_in_stage(job_id, domain.module_id)
 

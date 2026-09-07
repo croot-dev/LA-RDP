@@ -40,7 +40,16 @@ if not SCHEMA_DIR.is_dir():
     SCHEMA_DIR = Path(str(_PKG)).parent / "schema" / "ddl"
 
 #: `doctor` 가 있는지 확인하는 테이블 — 카탈로그 셋 · 지시서 · 접속 정보 사본 · 실행.
-EXPECTED_TABLES = ("component", "component_module", "run_type", "job", "job_connection", "run")
+EXPECTED_TABLES = (
+    "component",
+    "component_module",
+    "run_type",
+    "job",
+    "job_connection",
+    "run",
+    #: 007 — 실행 «사이»의 계보.
+    "run_edge",
+)
 
 #: 핵심 축 넷 + 그 축이 실제로 서려면 있어야 하는 컬럼.
 #: 마이그레이션이 덜 돌았으면 첫 SQL 에서 죽으므로 미리 확인한다.
@@ -56,6 +65,10 @@ EXPECTED_COLUMNS = (
     #: 003 이 안 돌았으면 등록이 첫 INSERT 에서 죽는다. 배포 뒤에 알 일이 아니다.
     ("run", "job_connection_id"),
     ("job_connection", "secret"),
+    #: 007 이 안 돌았으면 첫 콜백이 간선 INSERT 에서 죽는다.
+    ("run", "component_version"),
+    ("run", "retry_limit"),
+    ("run_edge", "input_uri"),
 )
 
 #: **돌아오면 안 되는 것.** 있는지만 보고 없는지를 안 보면
@@ -79,7 +92,8 @@ def doctor() -> int:
 
         jobs = len(list(defs.jobs or []))
         sensors = len(list(defs.sensors or []))
-        line("정의 로드", f"잡 {jobs}개 · 센서 {sensors}개", True)
+        assets = len(list(defs.assets or []))
+        line("정의 로드", f"잡 {jobs}개 · 센서 {sensors}개 · 에셋 {assets}개", True)
     except Exception as exc:  # noqa: BLE001 — 무엇이든 «로드 실패»로 보고
         line("정의 로드", f"{type(exc).__name__}: {exc}", False)
         ok = False
@@ -97,7 +111,7 @@ def doctor() -> int:
     #: 여기가 비면 컨테이너는 끝을 알릴 곳이 없고, 모든 run 이 타임아웃까지 매달림.
     line(
         "콜백 주소",
-        f"{settings.orchestrator_callback_url}/callback/{{run_id}}?t={{token}}"
+        f"{settings.orchestrator_callback_url}/callback/{{run_id}}?a={{attempt_seq}}&t={{token}}"
         f" (:{settings.orchestrator_callback_port} 에서 듣는다)",
         bool(settings.orchestrator_callback_url),
     )
@@ -198,23 +212,24 @@ def _check_components(settings: OrchestratorSettings) -> bool:
 
 def demo() -> int:
     """파이프라인 한 장. 어느 컴포넌트의 어느 모듈이 무엇을 하고, 다음은 무엇인가."""
-    print("  #  컴포넌트              모듈      묶음       다음")
+    print("  #  컴포넌트              모듈                  묶음       다음")
     for stage in PIPELINE:
         following = next_stage(stage.component_nm, stage.module_nm)
         nxt = f"{following.component_nm}/{following.module_nm}" if following else "(끝)"
         print(
             f"  {stage.sequence_no}  {stage.component_nm:<21} "
-            f"{stage.module_nm:<9} {stage.run_type:<10} {nxt}"
+            f"{stage.module_nm:<21} {stage.run_type:<10} {nxt}"
         )
     print()
     print("  관리 ID 넷 — job_id · component_id · module_id · run_id.")
     print("  run_id = uuid5(job_id : module_id : input_uri)   ← 재료 셋, 만들기 «전»에 정해진다")
     print("  run_type 은 축이지만 key 가 아니다 — PK·FK·UK·run_id 재료 어디에도 안 쓴다.")
-    print("  단계 신원은 (component_nm, module_nm) 짝 — ardp-connector 가 1번·5번에 두 번 나온다.")
+    print("  단계 신원은 (component_nm, module_nm) 짝 — domain-agent · packager 가 두 번씩 나온다.")
     print("  상태: REGISTERED → REQUESTED → RUNNING → COMPLETED | FAILED | ABORTED")
     print("  **재시도는 새 행이다** — (run_id, attempt_seq) 가 PK 라 사유가 시도마다 남는다.")
     print()
-    print("  실행 요청은 POST /{모듈}/execute, 끝은 POST /callback/{run_id}?t={토큰} 으로 온다.")
+    print("  실행 요청은 POST /{모듈}/execute 이고,")
+    print("  끝은 POST /callback/{run_id}?a={시도}&t={토큰} 으로 온다.")
     print("  RUNNING → COMPLETED 은 «콜백»이 하고, 그 트랜잭션이 다음 단계 run 을 만든다.")
     print("  n-file 단계는 배리어 — Job 의 앞단계가 전부 끝나야 1건이 생긴다.")
     return 0
@@ -425,10 +440,14 @@ def serve() -> int:
     return 0
 
 
+#: 우리 표는 전부 `orc_` 로 시작한다 (ddl/006). 목록은 «뜻»으로 적고 여기서 이름을 붙인다.
+_PREFIX = "orc_"
+
+
 def _missing_tables(conn: psycopg.Connection) -> list[str]:
     rows = conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'ardp'").fetchall()
     have = {r[0] for r in rows}
-    return [name for name in EXPECTED_TABLES if name not in have]
+    return [name for name in EXPECTED_TABLES if _PREFIX + name not in have]
 
 
 def _columns(conn: psycopg.Connection) -> set[tuple[str, str]]:
@@ -440,7 +459,7 @@ def _columns(conn: psycopg.Connection) -> set[tuple[str, str]]:
 
 def _missing_columns(conn: psycopg.Connection) -> list[str]:
     have = _columns(conn)
-    return [f"{t}.{c} 없음" for t, c in EXPECTED_COLUMNS if (t, c) not in have]
+    return [f"{t}.{c} 없음" for t, c in EXPECTED_COLUMNS if (_PREFIX + t, c) not in have]
 
 
 def _leftovers(conn: psycopg.Connection) -> list[str]:

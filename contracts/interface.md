@@ -90,10 +90,15 @@
 ① 작업등록   POST /module_id(전체작업(main), 개별작업1(main에 포함한 개별실행모듈), 개별작업2,...)/execute
            { "input_uri": "s3://ardp/job/{job_id}/{component_id}/{run_id}/2146252.pdf", 또는 "s3://ardp/job/{job_id}/{component_id}/{run_id}/"
              "output_uri": "s3://ardp/job/{job_id}/{component_id}/{run_id}/",
-             "callback_url": "http://orchestrator:3071/callback/{run_id}?t={token}",
+             "callback_url": "http://orchestrator:3071/callback/{run_id}?a={attempt_seq}&t={token}",
              "parameters": {run 실행시 필요한 옵션 조정} }
         →  202 Accepted   { "accepted": true, "component_version": "0.1.0" }
 ```
+
+**`callback_url` 은 받은 그대로 부른다 — 쿼리까지.** `a` 는 이 요청이 몇 번째 시도인지이고
+토큰 `t` 는 그 시도에 묶여 있다 (2026-09-07). 컴포넌트는 두 값을 해석하지 않는다.
+경로의 마지막 세그먼트가 `run_id` 라는 점만 안다 (커넥터의 멱등 판정이 그것을 쓴다).
+`a` 없는 옛 주소도 오케스트레이터가 받는다 — 롤링 중 이미 나간 요청을 위해서다.
 
 **`input_uri` · `output_uri` 의 스킴은 `s3` 다.** 컴포넌트는 다른 서버에 있을 수 있어
 자격증명 없는 filer HTTP 읽기를 전제할 수 없다 (2026-09-03 결정). 각 컴포넌트가
@@ -117,20 +122,25 @@
         →  200   { "ok": true }                    
 ```
 콜백URL 예시:
-  http://orchestrator:3071/callback/018f-b7c2-...?t=9c1e4a...
+  http://orchestrator:3071/callback/018f-b7c2-...?a=1&t=9c1e4a...
+
+같은 run 의 «옛 시도»가 늦게 보낸 콜백(시도 1 이 타임아웃으로 접히고 시도 2 가 나간 뒤
+시도 1 의 결과가 도착)은 **200 `{"ok": true, "outcome": "already"}`** 이고 아무것도 옮기지
+않는다. 컨테이너는 그 응답으로 멈추면 된다.
 
 ### 3. 인터페이스 목록 (예시)
 
 | ModuleID | ModuleNM | ComponentNM | Purpose | Protocol | Method | DESC |
 |---|---|---|---|---|---|---|
 | `CN-IF-001` | 커넥션 목록 조회 | `ardp-connector` | **연결 테스트** | HTTP | POST/GET | **상세설명** |
-| `OR-IF-001` | 작업 완료 콜백 | `ardp-app-orchestrator` | 컨테이너가 「끝났다」를 알리는 자리 | HTTP | POST | `POST /callback/{run_id}?t={token}` (:3071). §2.2 참조. 이미 끝난 run 도 **200** |
+| `OR-IF-001` | 작업 완료 콜백 | `ardp-app-orchestrator` | 컨테이너가 「끝났다」를 알리는 자리 | HTTP | POST | `POST /callback/{run_id}?a={attempt_seq}&t={token}` (:3071). §2.2 참조. 이미 끝난 run · 옛 시도의 늦은 콜백도 **200** |
 | `OR-IF-002` | 헬스 체크 | `ardp-app-orchestrator` | 자기 자신만 말한다 | HTTP | GET | `GET /health` (:3071). 뒤쪽 컴포넌트의 건강을 모아 보여주지 않는다 |
 | `OR-IF-003` | Job 생성 | `ardp-app-orchestrator` | 배포 지시서 등록 (`DRAFT`) | HTTP | POST | `POST /jobs`. 대상은 `scan_ids[]` 로 받는다. 커넥터의 스캔에서 선택된 항목이 1단계 run 으로 생성되고, **그 행들이 대상 목록이다.** 접속 정보는 등록 시점에 사본으로 고정한다. §4 참조 |
 | `CN-IF-002` | 수집 요청 | `ardp-connector` | 원천에서 1건을 가져와 스토리지에 적재한다 | HTTP | POST | `POST /main/execute`. §2.2 의 공통 본문 그대로이고 `parameters.job_connection_id` 가 필수다. 어느 접속 정보로 접속할지를 뜻한다 (설계: [`docs/design/0001`](../docs/design/0001-job-registration-and-collection.md)) |
 | `OR-IF-004` | Job 시작 | `ardp-app-orchestrator` | `DRAFT` → `RUNNING` | HTTP | POST | `POST /jobs/{job_id}/start`. 상태만 옮긴다. run 생성은 센서가 한다 |
 | `OR-IF-005` | Job 진행 조회 | `ardp-app-orchestrator` | Job 1건 + **5단계 진행** · run 목록 | HTTP | GET | `GET /jobs/{job_id}` · `GET /jobs/{job_id}/runs`. 진행은 **저장하지 않고 조회 때 만든다** — 표 × run 집계 |
-| `OR-IF-006` | run 계보 조회 | `ardp-app-orchestrator` | run 1건 + 시도 이력 | HTTP | GET | `GET /runs/{run_id}`. 계보 정본은 `ardp.orc_run` 의 시도 행 자체 — 재시도가 «새 행»이라(`attempt_seq`) 별도 이력 테이블이 없다 |
+| `OR-IF-006` | run 조회 | `ardp-app-orchestrator` | run 1건 + 시도 이력 | HTTP | GET | `GET /runs/{run_id}`. 시도 이력의 정본은 `ardp.orc_run` 의 시도 행 자체 — 재시도가 «새 행»이라(`attempt_seq`) 별도 이력 테이블이 없다. 시도마다 `component_version` · `engine_run_id`(백필이 연 시도) 가 있다 |
+| `OR-IF-007` | 실행 계보 조회 | `ardp-app-orchestrator` | 「이 run 다음은 어느 run 인가」 | HTTP | GET | `GET /runs/{run_id}/lineage` · `GET /jobs/{job_id}/lineage?limit=`. 정본은 `ardp.orc_run_edge` — **다음 run 을 만드는 그 트랜잭션에서 쓴 행**이지 추정이 아니다. 관계 하나가 행 하나(n:m)이고 부모의 «성공한 시도 번호»를 고정한다. 응답의 `next_runs_state` 는 `CREATED` · `NOT_CREATED`(배리어가 형제를 기다리는 중) · `TERMINAL`(마지막 단계) 셋이다. 007 이전의 run 은 `lineage_coverage=UNRECORDED` — 같은 경로·시각으로 관계를 «확정»하지 않는다 |
 
 
 ---
@@ -209,7 +219,9 @@
 - 접수 응답의 뜻: 4xx 는 다시 보내도 같다(오케스트레이터가 영구 실패로 닫는다), 503 은
   지금은 못 받는다(다음 주기에 재제출). 사본 조회 자체가 실패하면 503 이고, 조회는 됐는데
   행이 없을 때만 400 이다.
-- 목적지 전송(`POST /deliver/execute`)도 같은 필드를 받는다. 가리키는 사본이
-  `role = 'destination'` 인 행이라는 점만 다르다. **`deliver` 는 미구현이다.**
+- 팩을 목적지로 보내는 것은 커넥터가 아니라 **`ardp-packager` 의 `publishing`** 이다
+  (2026-09-07, 옛 `connector/deliver` 는 카탈로그에서 내렸다). 같은 4개 필드를 받고
+  `parameters.job_connection_id` 가 `role = 'destination'` 인 사본을 가리킨다.
+  `input_uri` 는 `bundling` 이 실제로 쓴 번들 파일이다. **`publishing` 은 미구현이다.**
 
 설계는 [`docs/design/0001-job-registration-and-collection.md`](../docs/design/0001-job-registration-and-collection.md) 에 있다.

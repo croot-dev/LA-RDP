@@ -26,9 +26,10 @@ JOB = 42
 _CATALOG = {
     ("ardp-connector", "main"): (3, 3),
     ("ardp-extractor", "main"): (4, 4),
-    ("ardp-domain-agent", "main"): (5, 5),
-    ("ardp-packager", "main"): (6, 6),
-    ("ardp-connector", "deliver"): (7, 3),
+    ("ardp-domain-agent", "semantic_analysis"): (5, 5),
+    ("ardp-domain-agent", "relation_extraction"): (6, 5),
+    ("ardp-packager", "bundling"): (7, 6),
+    ("ardp-packager", "publishing"): (8, 6),
 }
 
 
@@ -51,6 +52,7 @@ class BarrierRepo:
         self.job_status_msg: str | None = None
         self.locked: list[tuple[int, int]] = []
         self.opened: list[dict[str, Any]] = []
+        self.linked: list[tuple[str, list[str]]] = []
         self.settle_calls = 0
 
     def module(self, component_nm: str, module_nm: str) -> ModuleRef | None:
@@ -71,8 +73,22 @@ class BarrierRepo:
     def open_in_stage(self, job_id: int, module_id: int) -> int:
         return self.open_left
 
-    def completed_in_stage(self, job_id: int, module_id: int) -> int:
-        return self.completed
+    def completed_runs_in_stage(self, job_id: int, module_id: int) -> list[Run]:
+        """성공한 형제들 — 배리어가 여는 자식의 부모. 수만 맞으면 된다."""
+        return [
+            Run(
+                run_id=f"018f-parent-{i}",
+                job_id=job_id,
+                module_id=module_id,
+                status=RunStatus.COMPLETED,
+                run_type=RunType.ONE_FILE,
+                input_uri=f"s3://ardp/job/{job_id}/x/{i}.pdf",
+                output_uri=f"s3://ardp/job/{job_id}/4/018f-parent-{i}/{i}.json",
+                component_nm="ardp-extractor",
+                module_nm="main",
+            )
+            for i in range(self.completed)
+        ]
 
     def destination_of(self, job_id: int) -> None:
         return None
@@ -81,6 +97,24 @@ class BarrierRepo:
         self.opened.append(kwargs)
         self.open_left += 1
         return True
+
+    def run(self, run_id: str) -> Run:
+        """방금 연 자식 — 간선의 자식 쪽."""
+        opened = self.opened[-1]
+        return Run(
+            run_id=run_id,
+            job_id=opened["job_id"],
+            module_id=opened["module_id"],
+            status=RunStatus.REQUESTED,
+            run_type=opened["run_type"],
+            input_uri=opened["input_uri"],
+        )
+
+    def link_inputs(self, child: Run, parents: list[Run]) -> int:
+        """계보 간선 — 자식이 먹은 부모들. 부모는 성공한 시도여야 한다."""
+        assert all(p.status is RunStatus.COMPLETED and p.output_uri for p in parents)
+        self.linked.append((child.run_id, [p.run_id for p in parents]))
+        return len(parents)
 
     def abort_job(self, job_id: int, reason: str) -> bool:
         if self.job_status is not JobStatus.RUNNING:
@@ -132,6 +166,9 @@ def test_a_failed_last_run_opens_the_barrier_when_siblings_succeeded() -> None:
     assert opened["input_uri"] == f"s3://ardp/job/{JOB}/"
     assert repo.settle_calls == 1
     assert repo.job_status is JobStatus.RUNNING, "다음 단계 run 이 열렸으니 Job 은 아직이다"
+    #: 계보 — 배리어의 자식은 성공한 형제 «넷»을 부모로 갖는다. 실패한 하나는 없다.
+    ((_child, parents),) = repo.linked
+    assert len(parents) == 4, "n:1 간선이 성공한 부모 수만큼 안 놓였다"
 
 
 def test_a_failed_run_with_siblings_still_open_does_nothing() -> None:
@@ -188,6 +225,8 @@ def test_a_completed_run_still_opens_the_next_one_file_stage() -> None:
     assert opened["module_id"] == 4
     assert opened["input_uri"] == f"s3://ardp/job/{JOB}/3/x/a.pdf"
     assert repo.settle_calls == 1
+    #: 계보 — 1:1 이라도 간선은 행이다. 부모는 방금 끝난 그 run 하나.
+    assert repo.linked == [(opened["run_id"], ["018f-run"])]
 
 
 def test_a_completed_last_run_opens_the_barrier_as_before() -> None:

@@ -32,14 +32,15 @@ BUCKET = "ardp"
 
 _TERMINAL = frozenset({"COMPLETED", "FAILED", "ABORTED"})
 
-#: 파이프라인 5단계. `(component_nm, module_nm)` 으로 카탈로그를 찾는다 —
-#: `module_id` 는 bigserial 이라 여기 박아 둘 수 없다.
+#: 파이프라인 6단계. `(component_nm, module_nm)` 으로 카탈로그를 찾는다 —
+#: `module_id` 는 bigserial 이라 여기 박아 둘 수 없다. 정본은 `stages/table.py`.
 ORDER = (
     ("ardp-connector", "main", "1-file"),
     ("ardp-extractor", "main", "1-file"),
-    ("ardp-domain-agent", "main", "n-file"),
-    ("ardp-packager", "main", "n-file"),
-    ("ardp-connector", "deliver", "n-file"),
+    ("ardp-domain-agent", "semantic_analysis", "n-file"),
+    ("ardp-domain-agent", "relation_extraction", "n-file"),
+    ("ardp-packager", "bundling", "n-file"),
+    ("ardp-packager", "publishing", "n-file"),
 )
 
 
@@ -88,7 +89,7 @@ def _pipeline(conn) -> list[dict]:
 
 
 def _finished_job(conn, stage) -> int:
-    """5단계가 전부 끝난 Job. `deliver` 의 `output_uri` 가 「팩이 어디로 갔나」."""
+    """6단계가 전부 끝난 Job. `publishing` 의 `output_uri` 가 「팩이 어디로 갔나」."""
     job_id = _job(conn, "7월 정기 배포", "RUNNING", {"domain_code": "insurance"})
     source_id, destination_id = _connections(conn, job_id)
     made = 0
@@ -97,7 +98,7 @@ def _finished_job(conn, stage) -> int:
     for i, st in enumerate(stage):
         if st["run_type"] == "n-file":
             #: 배리어 — 앞 단계가 여럿이어도 여기서 1건으로 접힌다.
-            inputs = [_bundle(job_id) if st["module_nm"] == "deliver" else _job_prefix(job_id)]
+            inputs = [_bundle(job_id) if st["module_nm"] == "publishing" else _job_prefix(job_id)]
         outputs = []
         for source in inputs:
             run_id = _run(
@@ -202,13 +203,13 @@ def _job(conn, title: str, status: str, parameters: dict) -> int:
 
 
 def _conn_for(stage: dict, source_id: int, destination_id: int) -> int | None:
-    """그 단계가 가리킬 사본. **커넥터의 두 단계만 갖는다.**
+    """그 단계가 가리킬 사본. **수집(원천)과 발행(목적지)만 갖는다.**
 
-    extractor 부터는 원천이 우리 스토리지라 커넥션이 없다.
+    extractor 부터 봉인까지는 원천이 우리 스토리지라 커넥션이 없다.
     """
-    if stage["component_nm"] != "ardp-connector":
-        return None
-    return destination_id if stage["module_nm"] == "deliver" else source_id
+    if stage["module_nm"] == "publishing":
+        return destination_id
+    return source_id if stage["component_nm"] == "ardp-connector" else None
 
 
 def _connections(conn, job_id: int) -> tuple[int, int]:
@@ -251,13 +252,13 @@ def _job_prefix(job_id: int) -> str:
 
 
 def _bundle(job_id: int) -> str:
-    """packager 가 낸 번들. `deliver` 가 이것을 집어 목적지로 보낸다."""
+    """봉인(`bundling`)이 낸 번들. `publishing` 이 이것을 집어 목적지로 보낸다."""
     return f"s3://{BUCKET}/job/{job_id}/bundle.tar.gz"
 
 
 def _result(job_id: int, stage: dict, run_id: str) -> str:
     """그 run 이 «실제로 쓴» 자리. 다음 단계의 `input_uri` 가 된다."""
-    name = "bundle.tar.gz" if stage["component_nm"] == "ardp-packager" else "result.json"
+    name = "bundle.tar.gz" if stage["module_nm"] == "bundling" else "result.json"
     #: `/{job_id}/{component_id}/{run_id}/` — 계약 §1 의 경로 규격.
     return f"s3://{BUCKET}/job/{job_id}/{stage['component_id']}/{run_id}/{name}"
 
@@ -330,7 +331,7 @@ def _report(settings: OrchestratorSettings) -> None:
                    (SELECT count(*) FROM ardp.orc_run r WHERE r.job_id = j.job_id) AS runs,
                    (SELECT r.output_uri FROM ardp.orc_run r
                       JOIN ardp.orc_component_module m ON m.module_id = r.module_id
-                     WHERE r.job_id = j.job_id AND m.module_nm = 'deliver'
+                     WHERE r.job_id = j.job_id AND m.module_nm = 'publishing'
                        AND r.status = 'COMPLETED' LIMIT 1) AS delivered
               FROM ardp.orc_job j ORDER BY j.job_id
             """

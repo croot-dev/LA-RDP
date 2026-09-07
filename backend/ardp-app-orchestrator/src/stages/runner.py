@@ -7,7 +7,8 @@
 - `work` 의 결과는 둘뿐 — 보냈다(`None`) · 못 보냈다(예외)
 - 1건이 실패했다고 나머지 499건을 버리지 않음
 - 런이 죽으면 보낸 것은 남고 잔여 선점은 만료로 회수됨
-- 계보 기록이 «없는» 이유 — 시도가 행이라 `fail()`·콜백이 남긴 행이 곧 계보다
+- 시도 이력은 `fail()`·콜백이 남긴 행이 말한다. 실행 «사이»의 계보(어느 run 의
+  산출물을 먹었나)는 `orc_run_edge` 이고, 다음 run 을 여는 콜백이 같이 쓴다
 """
 
 from __future__ import annotations
@@ -78,7 +79,7 @@ def _apply(
     # (센서 30초 × 재시도 한계 3회) 그 배치가 영구 FAILED 로 격리됨.
     if isinstance(outcome, Transient):
         #: 선점만 해제. **행이 `REQUESTED` 그대로라 되돌릴 것 없음.**
-        repo.release(run.run_id)
+        repo.release(run.run_id, attempt_seq=run.attempt_seq)
         repo.commit()
         result.skipped += 1
         #: 사유를 «그대로» 실음. 「과부하」로 고정하면 실제로는 컴포넌트가
@@ -95,6 +96,8 @@ def _apply(
             status_msg=f"{type(outcome).__name__}: {outcome}",
             max_attempt=max_attempt,
             permanent=isinstance(outcome, Permanent),
+            #: **이 시도만.** 늦게 판정된 실패가 그 사이 열린 다음 시도를 닫지 않는다.
+            attempt_seq=run.attempt_seq,
         )
         if confirmed:
             #: run 이 terminal 이 되는 경로 중 하나 (`OR-101`). 뒤처리는 한 함수가 맡는다.

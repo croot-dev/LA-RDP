@@ -88,6 +88,28 @@ uv run --package ardp-app-orchestrator python -m src migrate
 없으면 패키지 «옆»의 `schema/ddl` (소스 트리). 리포 구조를 가정한 `parents[N]` 계산은
 안 한다 (`test_08` 이 집행).
 
+## 007 — 실행 «사이»의 계보
+
+시도 이력은 `orc_run` 의 행이 말한다. 「이 run 은 어느 run 의 산출물을 먹었나」는
+지금까지 없었고, `input_uri = 앞 run 의 output_uri` 로 «추정»할 수만 있었다 — 배리어
+(`n-file`) 는 입력이 Job 프리픽스라 그 추정조차 안 됐다. `007_run_lineage.sql` 이 둘을 더한다.
+
+| 무엇 | 어디 | 뜻 |
+|---|---|---|
+| `orc_run_edge` | 새 표 | 부모 시도 → 자식 시도, 관계 하나가 행 하나(n:m). `input_uri` 는 «실제로 준» 객체 |
+| `orc_run.component_version` | 컬럼 | 성공 콜백이 실어 온 «그 시도를 처리한» 버전 |
+| `orc_run.retry_limit` | 컬럼 | 백필이 준 이 run 의 재시도 한계(몇 번째 시도까지). NULL 이면 설정 |
+| `orc_run.engine_run_id` | 컬럼 | 이 시도를 «연» 워크플로우 엔진 실행 ID. 백필이 연 시도만 값이 있다 |
+
+**간선은 다음 run 을 INSERT 하는 그 트랜잭션에서 쓴다** (`external.open_next` →
+`Transitions.link_inputs`). 자식이 재시도되면 `fail()` 이 새 시도로 복사한다.
+양쪽 FK 가 `(run_id, attempt_seq, job_id)` 라 다른 Job 의 run 을 잇는 행은 DB 가 거절한다 —
+그래서 `orc_run` 에 그 셋의 유니크(`orc_run_attempt_job_key`)가 같이 생긴다.
+앞→뒤 방향은 코드가 지킨다. 부모는 언제나 표(`PIPELINE`)의 바로 앞 단계다.
+
+007 이전의 run 에는 간선이 없다. **되살리지 않는다** — 같은 경로·시각을 보고 관계를
+확정하면 그것은 기록이 아니라 추정이다. API 는 그런 run 을 `UNRECORDED` 로 표시한다.
+
 ## 파일을 늘릴 때
 
 | 무엇을 | 어디에 | 이름 |

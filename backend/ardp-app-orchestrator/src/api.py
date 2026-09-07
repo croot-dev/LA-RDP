@@ -1,8 +1,9 @@
 """오케스트레이터가 «듣는» 문 (:3071)
 
-    POST /callback/{run_id}?t=…   OR-IF-001      POST /jobs                  OR-IF-003
-    GET  /health                  OR-IF-002      POST /jobs/{job_id}/start   OR-IF-004
-    GET  /jobs/{job_id}           OR-IF-005      GET  /runs/{run_id}         OR-IF-006
+    POST /callback/{run_id}?a=…&t=…  OR-IF-001   POST /jobs                  OR-IF-003
+    GET  /health                     OR-IF-002   POST /jobs/{job_id}/start   OR-IF-004
+    GET  /jobs/{job_id}              OR-IF-005   GET  /runs/{run_id}         OR-IF-006
+    GET  /runs/{run_id}/lineage      OR-IF-007   GET  /jobs/{job_id}/lineage OR-IF-007
 
 - `/execute` 는 열지 않음 — 오케스트레이터가 «보내는» 자리이지 받는 자리가 아님
 - Dagster 와 다른 프로세스. 이 파일은 `dagster` 를 import 안 함 (`test_03`)
@@ -18,7 +19,7 @@ from contextlib import contextmanager
 from typing import Any
 
 import psycopg
-from fastapi import FastAPI
+from fastapi import FastAPI, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -31,8 +32,8 @@ from .adapters.protocol import (
 from .adapters.transitions import Transitions, connect
 from .settings import OrchestratorSettings
 from .stages import external
-from .stages.table import PIPELINE, first_stage
-from .state import Run, RunStatus
+from .stages.table import PIPELINE, first_stage, next_stage
+from .state import Run, RunEdge, RunStatus
 from .uri import MalformedUri, under
 
 COMPONENT = "ardp-app-orchestrator"
@@ -118,12 +119,14 @@ def create_app(
     # ── 콜백 (`OR-IF-001`) ───────────────────────────────────────────
 
     @app.post("/callback/{run_id}", tags=["callback"])
-    def callback(run_id: str, body: CallbackBody, t: str = "") -> Any:
+    def callback(run_id: str, body: CallbackBody, t: str = "", a: int | None = None) -> Any:
         #: **토큰은 저장돼 있지 않다 — 지금 다시 계산해 비교한다** (identity.py).
         #: `run_id` 는 재료만 알면 계산 가능하므로 비밀값이 그 자리를 지킨다.
         #: 「없다」와 「틀렸다」를 구분해 주지 않음 — 구분하면 존재 여부가 샌다.
         #: `compare_digest` 인 이유는 앞자리부터 맞혀 보는 것을 막기 위함.
-        expected = identity.callback_token(run_id, config.callback_secret)
+        #: `a` 는 시도 번호다. 토큰이 그 시도에 묶여 있어 시도 1 의 URL 로 시도 2 를
+        #: 옮길 수 없다. `a` 없는 URL 은 롤링 전에 나간 요청이라 그대로 받는다.
+        expected = identity.callback_token(run_id, config.callback_secret, a)
         if not secrets.compare_digest(expected, t):
             return _refuse(404, "모르는 run")
 
@@ -152,6 +155,8 @@ def create_app(
             elif result.completed:
                 return _refuse(422, "COMPLETED 인데 output_uri 없음 — 산출물 위치를 못 적음")
 
+            #: 시도 번호가 있으면 **그 시도만** 정산한다. 시도 1 이 타임아웃으로 접히고
+            #: 시도 2 가 나간 뒤 시도 1 의 콜백이 늦게 오면 열린 시도가 아니라 `already` 다.
             outcome, settled = repo.settle(
                 run_id,
                 completed=result.completed,
@@ -159,6 +164,7 @@ def create_app(
                 status_msg=result.status_msg,
                 component_version=result.component_version,
                 max_attempt=config.max_attempt_count,
+                attempt_seq=a,
             )
 
             #: 다음 단계 run 을 같은 트랜잭션에서 생성한다. 나뉘면 앞 run 은 끝났는데
@@ -250,7 +256,7 @@ def create_app(
             if job is None:
                 return _refuse(404, "모르는 job")
             counts = repo.stage_counts(job_id)
-            #: **컬럼이 아니라 질의 결과** — deliver run 의 output_uri 다.
+            #: **컬럼이 아니라 질의 결과** — 마지막 단계(발행) run 의 output_uri 다.
             deliver = repo.module(last.component_nm, last.module_nm)
             delivered = (
                 repo.stage_output(job_id, deliver.module_id) if deliver is not None else None
@@ -280,7 +286,7 @@ def create_app(
 
     @app.get("/runs/{run_id}", tags=["job"])
     def read_run(run_id: str) -> Any:
-        """run 1건 + 시도 이력. **행이 곧 계보다** — 별도 이벤트 테이블이 없다."""
+        """run 1건 + 시도 이력. 시도는 행이다. 실행 «사이»의 관계는 `/lineage` 가 답한다."""
         with open_repo() as repo:
             run = repo.run(run_id)
             if run is None:
@@ -288,18 +294,93 @@ def create_app(
             attempts = repo.attempts(run_id)
         return {
             **_run_row(run),
-            "input_uri": run.input_uri,
             "attempts": [
                 {
                     "attempt_seq": a.attempt_seq,
                     "status": a.status.value,
                     "status_msg": a.status_msg,
                     "output_uri": a.output_uri,
+                    "component_version": a.component_version,
+                    "engine_run_id": a.engine_run_id,
                     "requested_at": a.requested_at.isoformat() if a.requested_at else None,
                     "completed_at": a.completed_at.isoformat() if a.completed_at else None,
                 }
                 for a in attempts
             ],
+        }
+
+    # ── 계보 (`OR-IF-007`) ────────────────────────────────────────────
+
+    @app.get("/runs/{run_id}/lineage", tags=["lineage"])
+    def read_run_lineage(run_id: str) -> Any:
+        """이 run 의 앞과 뒤. **간선은 행이다** — 추정이 아니라 다음 run 을 연 트랜잭션의 기록.
+
+        - `upstream_run_ids` · `downstream_run_ids` — run 단위로 접은 것
+        - `edges` — 시도 단위 그대로. 부모의 «어느 성공 시도»를 먹었는지가 여기 있다
+        - `next_stage` — 표가 말하는 다음 단계. 마지막이면 `None`
+        - `next_runs_state` — `CREATED`(자식이 간선으로 있다) · `NOT_CREATED`(다음 단계에
+          이 Job 의 run 이 아직 없다 — 배리어는 형제가 남아 있는 동안 이 값이다) ·
+          `UNRECORDED`(다음 단계에 run 은 있는데 이 run 에서 나가는 간선이 없다 — 007 이전에
+          만들어진 자식이다) · `TERMINAL`(다음 단계가 없다)
+        - `lineage_coverage` — `EXPLICIT`(이 run 의 관계가 전부 기록돼 있다) ·
+          `UNRECORDED`(기록되지 않은 관계가 있다). 같은 경로·시각을 보고 관계를 «확정»하지
+          않는다 — 그것은 추정이다. 어느 run 이 자식인지는 답하지 않고 «모른다»고 답한다
+        """
+        with open_repo() as repo:
+            run = repo.run(run_id)
+            if run is None:
+                return _refuse(404, "모르는 run")
+            edges = repo.run_edges(run_id)
+            following = next_stage(run.component_nm, run.module_nm)
+            next_module = (
+                repo.module(following.component_nm, following.module_nm) if following else None
+            )
+            next_exists = bool(next_module and repo.stage_runs(run.job_id, next_module.module_id))
+        downstream = sorted({e.child_run_id for e in edges if e.parent_run_id == run_id})
+        upstream = sorted({e.parent_run_id for e in edges if e.child_run_id == run_id})
+        first = first_stage()
+        is_source = (run.component_nm, run.module_nm) == (first.component_nm, first.module_nm)
+        if downstream:
+            next_state = "CREATED"
+        elif following is None:
+            next_state = "TERMINAL"
+        elif next_exists and run.status is RunStatus.COMPLETED:
+            #: 이 run 은 끝났고 다음 단계에 run 이 있는데 여기서 나가는 간선이 없다 —
+            #: 007 이전의 자식이다. 안 끝난 run 의 자식은 «아직 없는» 것이 맞다.
+            next_state = "UNRECORDED"
+        else:
+            next_state = "NOT_CREATED"
+        #: 1단계는 부모가 없는 것이 정상이다 — 원천은 run 이 아니다.
+        upstream_known = is_source or bool(upstream)
+        return {
+            "run_id": run_id,
+            "attempt_seq": run.attempt_seq,
+            "status": run.status.value,
+            "upstream_run_ids": upstream,
+            "downstream_run_ids": downstream,
+            "edges": [_edge_row(e) for e in edges],
+            "next_stage": (
+                {"component_nm": following.component_nm, "module_nm": following.module_nm}
+                if following
+                else None
+            ),
+            "next_runs_state": next_state,
+            "lineage_coverage": (
+                "EXPLICIT" if upstream_known and next_state != "UNRECORDED" else "UNRECORDED"
+            ),
+        }
+
+    @app.get("/jobs/{job_id}/lineage", tags=["lineage"])
+    def read_job_lineage(job_id: int, limit: int = Query(default=1000, ge=1, le=10000)) -> Any:
+        """Job 의 간선 전부. 상한을 넘으면 `truncated=true` — 조용히 자르지 않는다."""
+        with open_repo() as repo:
+            if repo.job(job_id) is None:
+                return _refuse(404, "모르는 job")
+            edges = repo.job_edges(job_id, limit=limit + 1)
+        return {
+            "job_id": job_id,
+            "edges": [_edge_row(e) for e in edges[:limit]],
+            "truncated": len(edges) > limit,
         }
 
     @app.exception_handler(psycopg.Error)
@@ -357,13 +438,27 @@ def _run_row(run: Run) -> dict:
         "run_id": run.run_id,
         "job_id": run.job_id,
         "component_id": run.component_id,
+        "module_id": run.module_id,
         "component_nm": run.component_nm,
         "module_nm": run.module_nm,
         "run_type": run.run_type,
         "status": run.status.value,
         "attempt_seq": run.attempt_seq,
+        "input_uri": run.input_uri,
         "output_uri": run.output_uri,
         "status_msg": run.status_msg,
+        "component_version": run.component_version,
+    }
+
+
+def _edge_row(edge: RunEdge) -> dict:
+    return {
+        "job_id": edge.job_id,
+        "parent_run_id": edge.parent_run_id,
+        "parent_attempt_seq": edge.parent_attempt_seq,
+        "child_run_id": edge.child_run_id,
+        "child_attempt_seq": edge.child_attempt_seq,
+        "input_uri": edge.input_uri,
     }
 
 

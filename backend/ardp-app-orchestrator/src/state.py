@@ -3,7 +3,8 @@
 - 관리 ID: `job_id` · `component_id` · `module_id` · `run_id` (interface.md §1)
 - 상태를 갖는 것은 `ardp.orc_run` 하나. **이력도 `run` 하나다** — 재시도가 «새 행»이라
   「몇 번째 시도가 무엇을 했나」가 별도 테이블 없이 남는다 (schema/ddl/001_init.sql)
-- 다음 단계 = 행 INSERT. 앞 run 이 COMPLETED 되는 같은 트랜잭션에서 처리
+- 다음 단계 = 행 INSERT. 앞 run 이 COMPLETED 되는 같은 트랜잭션에서 처리 —
+  그리고 **같은 트랜잭션에서 계보 간선(`RunEdge`)도 쓴다** (schema/ddl/007)
 - `REQUESTED` 가 곧 대기열. 제출이 실패해도 되돌릴 것 없음
 - `parse_or_none()` 은 모르는 값에 `None`. 롤링 중 구·신 컴포넌트가 같이 뜸
 
@@ -89,7 +90,7 @@ class RunType:
     """
 
     ONE_FILE = "1-file"  # 파일 1개 — connector/main · extractor/main
-    N_FILE = "n-file"  # Job 전체 묶음 — domain-agent · packager · connector/deliver
+    N_FILE = "n-file"  # Job 전체 묶음 — domain-agent · packager 의 네 단계
     API = "api"  # 호출 1건
     BLOCK = "block"  # 파일 «안»의 블록
     SECTION = "section"  # 파일 «안»의 절
@@ -221,10 +222,34 @@ class Run:
     requested_at: datetime | None = None
     created_at: datetime | None = None
     completed_at: datetime | None = None
+    #: ── 007 — 계보와 재개 ────────────────────────────────────────────
+    #: 이 시도를 처리한 컴포넌트 버전. 성공 콜백이 실어 온 값이고 NULL 은 「안 실었다」.
+    component_version: str | None = None
+    #: 백필이 부여한 «이 run 의» 재시도 한계. `None` 이면 설정값.
+    retry_limit: int | None = None
+    #: 이 시도를 연 워크플로우 엔진 실행 ID. 백필이 연 시도만 값을 갖는다.
+    engine_run_id: str | None = None
 
     @property
     def is_open(self) -> bool:
         return self.status in RUN_OPEN
+
+
+@dataclass(frozen=True, slots=True)
+class RunEdge:
+    """계보 간선 1행 — `ardp.orc_run_edge`. **부모 시도의 산출물을 자식 시도가 먹었다.**
+
+    관계 하나가 행 하나다. 배리어 단계는 부모 n 개가 자식 하나를 가리키고, 분할
+    단계가 생기면 반대가 된다 — 컬럼 하나(`next_run_id`)로는 그것이 안 남는다.
+    """
+
+    job_id: int
+    parent_run_id: str
+    parent_attempt_seq: int
+    child_run_id: str
+    child_attempt_seq: int
+    #: 자식에게 «실제로 준» 객체 — 부모 시도의 `output_uri`.
+    input_uri: str
 
 
 __all__ = [
@@ -235,6 +260,7 @@ __all__ = [
     "JobConnection",
     "JobStatus",
     "Run",
+    "RunEdge",
     "RunStatus",
     "RunType",
     "parse_or_none",
