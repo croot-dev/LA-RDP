@@ -1,0 +1,27 @@
+# ardp-app-api — 유일한 문. 중계만 한다 (CLAUDE.md 3장).
+#
+# build/Dockerfile.orchestrator 와 같은 골격이다. 컨텍스트는 저장소 루트다 —
+# 워크스페이스 멤버라 uv.lock 이 루트에 하나뿐이기 때문이다.
+#
+# `--package ardp-app-api` 로 «이 컴포넌트만» 설치한다. 루트 프로젝트를 sync 하면
+# governance · packager 가 딸려 오는데 넷 다 import 이름이 `src` 라 한 환경에 못 산다.
+# 같은 이유로 실행은 `uv run` 이 아니라 /app/.venv 의 실행 파일을 직접 부른다 —
+# `uv run` 은 기동 때마다 루트 프로젝트를 다시 sync 해 그 충돌을 되살린다.
+
+FROM python:3.11-slim-bookworm
+
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+COPY backend/ backend/
+
+RUN uv sync --frozen --package ardp-app-api \
+    && useradd --system --uid 10003 ardp
+
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1
+
+USER 10003
+EXPOSE 8000
+CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]
