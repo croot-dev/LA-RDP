@@ -1,12 +1,8 @@
-"""`python -m governance` — 판정이 «근거와 함께» 나오는지 눈으로 본다.
-
-판정만 보면 맞는지 알 수 없다. 「어떤 규칙이 · 어떤 정책 버전에서 · 무엇을 보고」가
-같이 나와야 감사에 쓸 수 있고, 이 명령은 그것이 실제로 채워지는지 보여준다.
+"""Governance 운영 명령 — 상태 점검·서버 기동·스키마 적용·정책 봉인.
 
     doctor   내가 설 수 있는가 — 정책 번들 · Postgres · 소유 테이블
-    demo     대표 동작을 한 번 — 판정 셋을 근거와 함께
+    serve    HTTP 서버 기동 — `ardp-governance` 명령과 동일한 진입점
     migrate  소유 테이블의 DDL 적용 (CLAUDE.md 8장)
-    seed     Governance 3화면의 내용을 행으로
     release  지금의 판정 기준을 한 판으로 봉인 — job 이 무는 policy_version
 """
 
@@ -67,50 +63,6 @@ EXPECTED_TABLES = tuple(
 #: **뷰도 확인한다.** 판정은 표가 아니라 `active_*` 뷰만 읽고(003), 화면은
 #: `candidate` 뷰를 읽는다 — 뷰가 없으면 표가 다 있어도 아무것도 못 한다.
 EXPECTED_VIEWS = ("candidate", "active_rule", "active_expression")
-
-#: 눈으로 판정을 확인하기 위한 최소 번들. 운영 정책이 아니다 —
-#: 정책은 데이터이고, 그 출처는 ADR 0004 이후 아직 정해지지 않았다.
-SAMPLE_BUNDLE = {
-    "version": "demo-1",
-    "default": {
-        "id": "default.allow",
-        "classification": "internal",
-        "action": "allow",
-        "rationale": "규칙에 걸리지 않음",
-    },
-    "rules": [
-        {
-            "id": "pii.rrn",
-            "when": {"matches": r"\d{6}-\d{7}"},
-            "classification": "restricted",
-            "action": "deny",
-            "rationale": "주민등록번호 형태가 보인다",
-        },
-        {
-            "id": "internal.keyword",
-            "when": {"any_of": ["대외비", "internal only"]},
-            "classification": "confidential",
-            "action": "redact",
-            "rationale": "대외비 표기",
-        },
-    ],
-}
-
-SAMPLE_ITEMS = [
-    {"chunk_id": "c-1", "text": "분기 매출은 전년 대비 12% 늘었다."},
-    {"chunk_id": "c-2", "text": "담당자 주민번호 900101-1234567 확인 요망"},
-    {"chunk_id": "c-3", "text": "이 문서는 대외비입니다."},
-]
-
-
-def _loaded() -> BundleGovernance:
-    """`bind` 는 제품 정의를 받는다. 그 계층이 사라졌으므로 번들을 직접 얹는다."""
-    governance = BundleGovernance(strict=False)
-    governance._bundle = dict(SAMPLE_BUNDLE)  # noqa: SLF001 — 데모 전용 주입점
-    governance._rules = list(SAMPLE_BUNDLE["rules"])  # noqa: SLF001
-    governance.policy_version = str(SAMPLE_BUNDLE["version"])
-    return governance
-
 
 def doctor() -> int:
     """의존하는 것에 **하나씩** 닿아 본다. 「연결 실패」 한 줄로 끝내지 않는다.
@@ -265,21 +217,14 @@ def migrate() -> int:
     return 0
 
 
-def _seed() -> int:
-    """Governance 3화면의 내용을 행으로. `--reset` 이면 비우고 다시 넣는다."""
-    from .seed import seed
+def serve() -> int:
+    """`ardp-governance` 명령과 동일한 진입점을 호출한다.
 
-    return seed(reset="--reset" in sys.argv)
+    둘이 갈리면 수동 기동과 배포본의 동작이 상이해진다.
+    """
+    from .api.app import main
 
-
-def demo() -> int:
-    governance = _loaded()
-    for item in SAMPLE_ITEMS:
-        decision = governance.decide(item)
-        print(f"  {decision.subject_id:6} {decision.classification:12} {decision.action:7}")
-        print(
-            f"         규칙 {decision.rule_id} (v{decision.policy_version}) — {decision.rationale}"
-        )
+    main()
     return 0
 
 
@@ -289,9 +234,8 @@ if __name__ == "__main__":
             "ardp-governance",
             {
                 "doctor": doctor,
-                "demo": demo,
+                "serve": serve,
                 "migrate": migrate,
-                "seed": _seed,
                 "release": release,
             },
         )

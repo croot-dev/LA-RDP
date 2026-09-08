@@ -1,0 +1,202 @@
+"""용어·표현의 규칙. 질의는 `repository` 가 수행한다.
+
+라우트에 규칙을 두면 같은 판단이 화면 수만큼 복제되기 때문.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from psycopg_pool import ConnectionPool
+
+from . import repository as repo
+from .db import reading, writing
+from .errors import (
+    DuplicateExpression,
+    DuplicateTerm,
+    InvalidQuery,
+    InvalidStatus,
+    NotFound,
+    UnknownCode,
+)
+
+#: 화면에서 지정 가능한 상태. `CANDIDATE` 는 제외한다. 후보는 Domain Agent 가
+#: 발견 시 생성하는 상태이고, 승인된 항목을 되돌려 만드는 값이 아니기 때문.
+ASSIGNABLE = {"ACTIVE", "INACTIVE", "REJECTED"}
+
+MAX_PAGE_SIZE = 200
+
+
+class TermService:
+    def __init__(self, pool: ConnectionPool) -> None:
+        self._pool = pool
+
+    # ── 조회 ────────────────────────────────────────────────────────
+    def list_terms(
+        self,
+        *,
+        q: str = "",
+        domain_cd: str = "",
+        status: str = "",
+        sort: str = "updated_at",
+        desc: bool = True,
+        page: int = 1,
+        size: int = 20,
+    ) -> dict[str, Any]:
+        if size > MAX_PAGE_SIZE:
+            raise InvalidQuery(f"size 는 {MAX_PAGE_SIZE} 이하다 — 받은 값 {size}")
+        if sort not in repo.SORTABLE:
+            raise InvalidQuery(f"정렬할 수 없는 컬럼: {sort} — {', '.join(sorted(repo.SORTABLE))}")
+
+        with reading(self._pool) as conn:
+            rows, total = repo.list_terms(
+                conn,
+                q=q,
+                domain_cd=domain_cd,
+                status=status,
+                sort=sort,
+                desc=desc,
+                limit=size,
+                offset=(page - 1) * size,
+            )
+        return {"items": rows, "total": total, "page": page, "size": size}
+
+    def get_term(self, term_id: int) -> dict[str, Any]:
+        with reading(self._pool) as conn:
+            term = repo.get_term(conn, term_id)
+            if term is None:
+                raise NotFound(f"용어 {term_id} 이 없다")
+            term["expressions"] = repo.expressions_of(conn, term_id)
+        return term
+
+    def domains(self) -> list[dict[str, Any]]:
+        with reading(self._pool) as conn:
+            return repo.domains(conn)
+
+    def expression_types(self) -> list[dict[str, Any]]:
+        with reading(self._pool) as conn:
+            return repo.expression_types(conn)
+
+    def origins(self) -> list[dict[str, Any]]:
+        with reading(self._pool) as conn:
+            return repo.origins(conn)
+
+    # ── 용어 ────────────────────────────────────────────────────────
+    def create_term(self, *, domain_cd: str, term_nm: str, description: str) -> dict[str, Any]:
+        """용어를 등록한다.
+
+        중복을 미리 확인한다. DB 유일 인덱스가 최종 방어선이지만 위반 시 제약
+        이름만 올라와 화면이 중복 대상을 안내할 수 없기 때문.
+
+        Raises:
+            UnknownCode: 코드표에 없는 도메인일 때.
+            DuplicateTerm: 같은 도메인에 같은 용어명이 있을 때.
+        """
+        with writing(self._pool) as conn:
+            if not repo.code_exists(conn, "gov_domain", "domain_cd", domain_cd):
+                raise UnknownCode(f"없는 도메인이다: {domain_cd}")
+            if repo.find_term_by_name(conn, domain_cd, term_nm) is not None:
+                raise DuplicateTerm(f"{domain_cd} 에 이미 있는 용어명이다: {term_nm}")
+            created = repo.insert_term(
+                conn, domain_cd=domain_cd, term_nm=term_nm, description=description
+            )
+        return self.get_term(created["term_id"])
+
+    def update_term(self, term_id: int, changes: dict[str, Any]) -> dict[str, Any]:
+        given = {k: v for k, v in changes.items() if v is not None}
+        if not given:
+            return self.get_term(term_id)
+
+        with writing(self._pool) as conn:
+            current = repo.get_term(conn, term_id)
+            if current is None:
+                raise NotFound(f"용어 {term_id} 이 없다")
+
+            # 이름 변경 시 같은 도메인의 다른 용어와 충돌 가능.
+            new_name = given.get("term_nm")
+            if new_name and new_name != current["term_nm"]:
+                clash = repo.find_term_by_name(conn, current["domain_cd"], new_name)
+                if clash is not None and clash != term_id:
+                    raise DuplicateTerm(
+                        f"{current['domain_cd']} 에 이미 있는 용어명이다: {new_name}"
+                    )
+            repo.update_term(conn, term_id, given)
+        return self.get_term(term_id)
+
+    def change_term_status(self, term_id: int, status: str, comment: str | None) -> dict[str, Any]:
+        _check_assignable(status)
+        with writing(self._pool) as conn:
+            if repo.get_term(conn, term_id) is None:
+                raise NotFound(f"용어 {term_id} 이 없다")
+            repo.set_term_status(conn, term_id, status, comment)
+        return self.get_term(term_id)
+
+    # ── 표현 ────────────────────────────────────────────────────────
+    def add_expression(
+        self, term_id: int, *, expression: str, expression_type: str
+    ) -> dict[str, Any]:
+        with writing(self._pool) as conn:
+            if repo.get_term(conn, term_id) is None:
+                raise NotFound(f"용어 {term_id} 이 없다")
+            if not repo.code_exists(
+                conn, "gov_expression_type", "expression_type", expression_type
+            ):
+                raise UnknownCode(f"없는 표현 유형이다: {expression_type}")
+            if repo.find_expression(conn, term_id, expression) is not None:
+                raise DuplicateExpression(f"이 용어에 이미 있는 표현이다: {expression}")
+            created = repo.insert_expression(
+                conn, term_id=term_id, expression=expression, expression_type=expression_type
+            )
+            return repo.get_expression(conn, created["expression_id"])
+
+    def update_expression(self, expression_id: int, changes: dict[str, Any]) -> dict[str, Any]:
+        given = {k: v for k, v in changes.items() if v is not None}
+        with writing(self._pool) as conn:
+            current = repo.get_expression(conn, expression_id)
+            if current is None:
+                raise NotFound(f"표현 {expression_id} 이 없다")
+            if not given:
+                return current
+
+            new_type = given.get("expression_type")
+            if new_type and not repo.code_exists(
+                conn, "gov_expression_type", "expression_type", new_type
+            ):
+                raise UnknownCode(f"없는 표현 유형이다: {new_type}")
+
+            new_text = given.get("expression")
+            if new_text and new_text != current["expression"]:
+                clash = repo.find_expression(conn, current["term_id"], new_text)
+                if clash is not None and clash != expression_id:
+                    raise DuplicateExpression(f"이 용어에 이미 있는 표현이다: {new_text}")
+
+            repo.update_expression(conn, expression_id, given)
+            return repo.get_expression(conn, expression_id)
+
+    def change_expression_status(
+        self, expression_id: int, status: str, comment: str | None
+    ) -> dict[str, Any]:
+        """표현의 상태를 전환한다.
+
+        삭제 API 대신 이 전환을 제공한다. 표현을 지우면 비활성화 사유가 사라져
+        같은 표현이 다시 제안되기 때문 (001).
+
+        Raises:
+            InvalidStatus: `ASSIGNABLE` 밖의 상태일 때.
+            NotFound: 표현이 없을 때.
+        """
+        _check_assignable(status)
+        with writing(self._pool) as conn:
+            if repo.get_expression(conn, expression_id) is None:
+                raise NotFound(f"표현 {expression_id} 이 없다")
+            repo.set_expression_status(conn, expression_id, status, comment)
+            return repo.get_expression(conn, expression_id)
+
+
+def _check_assignable(status: str) -> None:
+    if status not in ASSIGNABLE:
+        allowed = ", ".join(sorted(ASSIGNABLE))
+        raise InvalidStatus(f"지정할 수 없는 상태: {status}. {allowed} 중 하나여야 한다")
+
+
+__all__ = ["ASSIGNABLE", "MAX_PAGE_SIZE", "TermService"]

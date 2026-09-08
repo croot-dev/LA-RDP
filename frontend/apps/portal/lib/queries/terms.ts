@@ -1,0 +1,79 @@
+import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+
+import {
+  changeExpressionStatus,
+  changeTermStatus,
+  getTerm,
+  listDomains,
+  listExpressionTypes,
+  listTerms,
+  type TermListParams,
+  type TermStatus,
+} from "@/lib/api/terms";
+
+/**
+ * 표준용어 캐시 키. 키를 아는 유일한 자리.
+ *
+ * @remarks
+ * 화면이 키를 직접 사용하면 무효화 지점이 분산되고, 누락 시 목록 미갱신으로만 노출.
+ */
+const TERMS = "terms";
+
+/** 코드표 캐시 키. 목록·상세와 무효화 시점이 달라 분리. */
+const CODES = "governance-codes";
+
+export function termsQueryOptions(params: TermListParams) {
+  return queryOptions({
+    queryKey: [TERMS, "list", params],
+    queryFn: () => listTerms(params),
+  });
+}
+
+export function termQueryOptions(termId: number | null) {
+  return queryOptions({
+    queryKey: [TERMS, "detail", termId],
+    queryFn: () => getTerm(termId as number),
+    enabled: termId !== null,
+  });
+}
+
+export function domainsQueryOptions() {
+  return queryOptions({
+    queryKey: [CODES, "domains"],
+    queryFn: listDomains,
+    // 코드표는 운영 중 거의 바뀌지 않는다. 화면 전환마다 다시 부르지 않는다.
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function expressionTypesQueryOptions() {
+  return queryOptions({
+    queryKey: [CODES, "expression-types"],
+    queryFn: listExpressionTypes,
+    staleTime: 5 * 60_000,
+  });
+}
+
+/**
+ * 표현의 활성·비활성 전환.
+ *
+ * @remarks
+ * 목록의 표현 수와 상세가 함께 바뀌므로 `TERMS` 전체를 무효화한다.
+ */
+export function useChangeExpressionStatus() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ expressionId, status }: { expressionId: number; status: TermStatus }) =>
+      changeExpressionStatus(expressionId, status),
+    onSuccess: () => client.invalidateQueries({ queryKey: [TERMS] }),
+  });
+}
+
+export function useChangeTermStatus() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ termId, status }: { termId: number; status: TermStatus }) =>
+      changeTermStatus(termId, status),
+    onSuccess: () => client.invalidateQueries({ queryKey: [TERMS] }),
+  });
+}

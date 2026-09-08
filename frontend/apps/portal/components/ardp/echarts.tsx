@@ -9,20 +9,32 @@ export function EChart({
   option,
   height = 300,
   className,
+  onEvents,
+  notMerge = true,
 }: {
   option: EChartsOption;
   height?: number;
   className?: string;
+  /**
+   * echarts 이벤트 핸들러. 키는 `graphroam` 처럼 echarts 가 정의한 이벤트 이름.
+   *
+   * @remarks
+   * 이벤트마다 params 모양이 달라 공통 타입이 없다. 받는 쪽에서 필요한 필드를 좁혀 쓴다.
+   */
+  onEvents?: Record<string, (params: Record<string, unknown>) => void>;
+  /** 기존 차트의 이동·확대 상태를 유지해야 하면 `false`. */
+  notMerge?: boolean;
 }) {
   return (
     <ReactEChartsCore
       className={className}
       echarts={echarts}
       option={option}
-      notMerge
+      notMerge={notMerge}
       lazyUpdate
       opts={{ renderer: "svg" }}
       style={{ height }}
+      onEvents={onEvents}
     />
   );
 }

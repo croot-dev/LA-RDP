@@ -225,8 +225,7 @@ CREATE TABLE IF NOT EXISTS ardp.gov_evidence (
 -- 5. 옛 제안 표를 내린다 — 뷰가 그 이름을 이어받는다
 -- ══════════════════════════════════════════════════════════════════════
 -- **배포된 적이 없는 스키마다.** 운영 중이라면 「앞으로만 더한다」(ADR 0011 §2)에
--- 따라 새 구조로 두 벌 쓰기를 한동안 유지했겠지만, 여기 있는 것은 시드뿐이고
--- 시드는 `seed --reset` 이 새 구조로 다시 만든다.
+-- 따라 새 구조로 두 벌 쓰기를 한동안 유지했겠지만, 작성 당시에는 샘플 데이터만 있었다.
 DROP TABLE IF EXISTS ardp.gov_candidate_evidence CASCADE;
 DROP TABLE IF EXISTS ardp.gov_candidate_type CASCADE;
 

@@ -1,6 +1,6 @@
 ---
 name: comments
-description: frontend/apps/portal 의 TypeScript·TSX 주석과 TSDoc 을 작성하거나 정리할 때 사용한다. 코드를 새로 쓰거나 기존 주석을 손볼 때 따른다. 화면 문구와 docs/ 문서, 백엔드 Python 에는 적용하지 않는다.
+description: frontend/apps/portal 의 TypeScript·TSX 주석과 TSDoc 을 작성하거나 정리할 때 사용한다. 주석 정리를 요청받은 경우뿐 아니라 기능 추가·리팩터링 중 주석을 한 줄이라도 새로 쓰거나 고칠 때도 따른다. 화면 문구와 docs/ 문서, 백엔드 Python 에는 적용하지 않는다.
 ---
 
 # TypeScript 코드 주석
@@ -56,6 +56,10 @@ description: frontend/apps/portal 의 TypeScript·TSX 주석과 TSDoc 을 작성
 | 조회하지 못한다 | 조회 불가 |
 | 유형에 따라 다르다 | 유형에 따라 상이 |
 | 초기값으로 되돌아간다 | 초기값으로 복귀 |
+| 자리를 잡는다 | 자리를 잡음, 정렬 |
+| 겹치지 않게 한다 | 겹침 방지 |
+| 함께 움직인다 | 연동해 이동 |
+| 주지 않으면 | 미지정 시 |
 
 ### 용어
 

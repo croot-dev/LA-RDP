@@ -1,0 +1,249 @@
+"""용어·표현의 SQL. 판단은 `service.py` 가 하고 여기서는 질의만 수행."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import psycopg
+
+#: 정렬 허용 컬럼의 화이트리스트. 정렬 키는 SQL 조각이라 파라미터 바인딩이 불가하고,
+#: 입력 문자열을 그대로 이으면 주입 경로가 되기 때문.
+SORTABLE = {
+    "term_nm": "t.term_nm",
+    "domain_cd": "t.domain_cd",
+    "updated_at": "t.updated_at",
+    "status": "t.status",
+}
+
+#: 목록·상세 공통 선택 목록. 표현 수는 저장하지 않고 집계 (001 규칙 ②).
+_TERM_COLUMNS = """
+    t.term_id, t.domain_cd, t.term_nm, t.description,
+    t.status, t.origin, t.updated_at, t.updated_by,
+    (SELECT count(*) FROM ardp.gov_term_expression e
+      WHERE e.term_id = t.term_id) AS expression_count
+"""
+
+
+def list_terms(
+    conn: psycopg.Connection,
+    *,
+    q: str,
+    domain_cd: str,
+    status: str,
+    sort: str,
+    desc: bool,
+    limit: int,
+    offset: int,
+) -> tuple[list[dict[str, Any]], int]:
+    """목록 한 페이지와 전체 건수를 조회한다.
+
+    `q` 는 용어명·설명뿐 아니라 변형표현까지 본다. 문서에 적힌 표기로 표준용어를
+    찾는 것이 이 검색의 주된 쓰임이기 때문. `sort` 는 `SORTABLE` 의 키이고
+    호출부가 이미 검증한 값을 받는다.
+
+    Returns:
+        행 목록과 필터 적용 후 전체 건수.
+    """
+    where = ["TRUE"]
+    args: dict[str, Any] = {}
+
+    if q:
+        where.append("""(
+            t.term_nm ILIKE %(q)s
+            OR t.description ILIKE %(q)s
+            OR EXISTS (SELECT 1 FROM ardp.gov_term_expression e
+                        WHERE e.term_id = t.term_id AND e.expression ILIKE %(q)s)
+        )""")
+        args["q"] = f"%{q}%"
+    if domain_cd:
+        where.append("t.domain_cd = %(domain_cd)s")
+        args["domain_cd"] = domain_cd
+    if status:
+        where.append("t.status = %(status)s")
+        args["status"] = status
+
+    clause = " AND ".join(where)
+    total = conn.execute(
+        f"SELECT count(*) AS n FROM ardp.gov_term t WHERE {clause}", args
+    ).fetchone()["n"]
+
+    order = SORTABLE.get(sort, SORTABLE["updated_at"])
+    # 마지막 정렬 키가 `term_id` 인 이유는 동순위 행의 순서가 페이지마다 달라지면
+    # 일부 행이 중복 노출되거나 누락되기 때문.
+    direction = "DESC" if desc else "ASC"
+    rows = conn.execute(
+        f"SELECT {_TERM_COLUMNS} FROM ardp.gov_term t"
+        f" WHERE {clause} ORDER BY {order} {direction}, t.term_id"
+        " LIMIT %(limit)s OFFSET %(offset)s",
+        {**args, "limit": limit, "offset": offset},
+    ).fetchall()
+
+    if q and rows:
+        _attach_matches(conn, rows, q)
+    return rows, total
+
+
+def _attach_matches(conn: psycopg.Connection, rows: list[dict[str, Any]], q: str) -> None:
+    """검색어에 매칭된 표현을 각 행에 붙인다.
+
+    한 번의 질의로 모아 온다. 행마다 조회하면 페이지 크기만큼 왕복이 발생하기 때문.
+    """
+    hits = conn.execute(
+        "SELECT term_id, expression FROM ardp.gov_term_expression"
+        " WHERE term_id = ANY(%(ids)s) AND expression ILIKE %(q)s"
+        " ORDER BY expression_id",
+        {"ids": [r["term_id"] for r in rows], "q": f"%{q}%"},
+    ).fetchall()
+    by_term: dict[int, list[str]] = {}
+    for hit in hits:
+        by_term.setdefault(hit["term_id"], []).append(hit["expression"])
+    for row in rows:
+        row["matched_expressions"] = by_term.get(row["term_id"], [])
+
+
+def get_term(conn: psycopg.Connection, term_id: int) -> dict[str, Any] | None:
+    return conn.execute(
+        f"SELECT {_TERM_COLUMNS}, t.review_comment, t.reviewed_by, t.reviewed_at"
+        " FROM ardp.gov_term t WHERE t.term_id = %s", (term_id,)
+    ).fetchone()
+
+
+def expressions_of(conn: psycopg.Connection, term_id: int) -> list[dict[str, Any]]:
+    return conn.execute(
+        "SELECT expression_id, term_id, expression, expression_type, status, origin"
+        "  FROM ardp.gov_term_expression WHERE term_id = %s ORDER BY expression_id",
+        (term_id,),
+    ).fetchall()
+
+
+def find_term_by_name(conn: psycopg.Connection, domain_cd: str, term_nm: str) -> int | None:
+    row = conn.execute(
+        "SELECT term_id FROM ardp.gov_term WHERE domain_cd = %s AND term_nm = %s",
+        (domain_cd, term_nm),
+    ).fetchone()
+    return row["term_id"] if row else None
+
+
+def insert_term(
+    conn: psycopg.Connection, *, domain_cd: str, term_nm: str, description: str
+) -> dict[str, Any]:
+    """표준용어 한 줄을 등록한다.
+
+    `status` 와 `origin` 은 요청에서 받지 않고 여기서 고정한다. 화면 등록은 레거시
+    조직 담당자가 넣는 활성 용어이므로 `LEGACY` (004). `EXPERT` 는 `source_ref` 가
+    필수라 별도 경로가 필요하고, `AGENT` 는 Domain Agent 가 생성한다.
+
+    Returns:
+        `term_id` 를 담은 행.
+    """
+    return conn.execute(
+        "INSERT INTO ardp.gov_term (domain_cd, term_nm, description, status, origin)"
+        " VALUES (%s, %s, %s, 'ACTIVE', 'LEGACY') RETURNING term_id",
+        (domain_cd, term_nm, description),
+    ).fetchone()
+
+
+def update_term(conn: psycopg.Connection, term_id: int, changes: dict[str, Any]) -> None:
+    """전달된 컬럼만 수정. `updated_at`·`updated_by` 는 트리거가 기록."""
+    sets = ", ".join(f"{col} = %({col})s" for col in changes)
+    conn.execute(
+        f"UPDATE ardp.gov_term SET {sets} WHERE term_id = %(term_id)s",
+        {**changes, "term_id": term_id},
+    )
+
+
+def set_term_status(
+    conn: psycopg.Connection, term_id: int, status: str, comment: str | None
+) -> None:
+    """상태를 전환하고 검토 흔적을 함께 기록한다.
+
+    상태값만으로는 판단 시점과 주체가 남지 않기 때문.
+    """
+    conn.execute(
+        "UPDATE ardp.gov_term"
+        "   SET status = %s, review_comment = %s,"
+        "       reviewed_by = ardp.actor(), reviewed_at = now()"
+        " WHERE term_id = %s",
+        (status, comment, term_id),
+    )
+
+
+def get_expression(conn: psycopg.Connection, expression_id: int) -> dict[str, Any] | None:
+    return conn.execute(
+        "SELECT expression_id, term_id, expression, expression_type, status, origin"
+        "  FROM ardp.gov_term_expression WHERE expression_id = %s",
+        (expression_id,),
+    ).fetchone()
+
+
+def find_expression(conn: psycopg.Connection, term_id: int, expression: str) -> int | None:
+    row = conn.execute(
+        "SELECT expression_id FROM ardp.gov_term_expression WHERE term_id = %s AND expression = %s",
+        (term_id, expression),
+    ).fetchone()
+    return row["expression_id"] if row else None
+
+
+def insert_expression(
+    conn: psycopg.Connection, *, term_id: int, expression: str, expression_type: str
+) -> dict[str, Any]:
+    return conn.execute(
+        "INSERT INTO ardp.gov_term_expression"
+        "       (term_id, expression, expression_type, status, origin)"
+        " VALUES (%s, %s, %s, 'ACTIVE', 'LEGACY') RETURNING expression_id",
+        (term_id, expression, expression_type),
+    ).fetchone()
+
+
+def update_expression(
+    conn: psycopg.Connection, expression_id: int, changes: dict[str, Any]
+) -> None:
+    sets = ", ".join(f"{col} = %({col})s" for col in changes)
+    conn.execute(
+        f"UPDATE ardp.gov_term_expression SET {sets} WHERE expression_id = %(expression_id)s",
+        {**changes, "expression_id": expression_id},
+    )
+
+
+def set_expression_status(
+    conn: psycopg.Connection, expression_id: int, status: str, comment: str | None
+) -> None:
+    conn.execute(
+        "UPDATE ardp.gov_term_expression"
+        "   SET status = %s, review_comment = %s,"
+        "       reviewed_by = ardp.actor(), reviewed_at = now()"
+        " WHERE expression_id = %s",
+        (status, comment, expression_id),
+    )
+
+
+def origins(conn: psycopg.Connection) -> list[dict[str, Any]]:
+    return conn.execute(
+        "SELECT origin AS code, description FROM ardp.gov_origin ORDER BY origin"
+    ).fetchall()
+
+
+def domains(conn: psycopg.Connection) -> list[dict[str, Any]]:
+    return conn.execute(
+        "SELECT domain_cd AS code, domain_nm AS name, description"
+        "  FROM ardp.gov_domain WHERE is_enabled ORDER BY domain_cd"
+    ).fetchall()
+
+
+def expression_types(conn: psycopg.Connection) -> list[dict[str, Any]]:
+    return conn.execute(
+        "SELECT expression_type AS code, description"
+        "  FROM ardp.gov_expression_type ORDER BY expression_type"
+    ).fetchall()
+
+
+def code_exists(conn: psycopg.Connection, table: str, column: str, value: str) -> bool:
+    """코드표에 그 값이 있는지 확인한다.
+
+    `table` 과 `column` 은 SQL 에 직접 삽입되므로 고정 문자열만 전달한다.
+    사용자 입력을 넘기면 주입 경로가 된다.
+    """
+    return (
+        conn.execute(f"SELECT 1 FROM ardp.{table} WHERE {column} = %s", (value,)).fetchone()
+        is not None
+    )

@@ -1,0 +1,124 @@
+"""용어·표현 API 의 요청·응답 스키마.
+
+필드 이름은 DB 컬럼명을 그대로 쓴다. 화면·API·DB 표기가 갈리면 이름이 바뀐 단계를
+추적하는 비용이 계속 발생하기 때문.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+#: 상태 어휘. DB 의 `*_status_known` CHECK 와 일치해야 한다.
+Status = Literal["CANDIDATE", "ACTIVE", "INACTIVE", "REJECTED"]
+
+#: 출처. 004 가 재정의한 값이며 `gov_origin` 코드표와 일치해야 한다.
+#: `AGENT` 는 Domain Agent 가, `EXPERT` 는 패치 적용 경로가 생성한다.
+Origin = Literal["AGENT", "EXPERT", "LEGACY"]
+
+
+class ExpressionOut(BaseModel):
+    """변형표현 한 줄입니다."""
+
+    expression_id: int
+    term_id: int
+    expression: str
+    expression_type: str
+    status: Status
+    origin: Origin
+
+
+class ExpressionCreate(BaseModel):
+    """표현 등록 요청입니다. `status` 와 `origin` 은 서버가 정합니다."""
+
+    expression: str = Field(min_length=1, max_length=200)
+    expression_type: str
+
+
+class ExpressionUpdate(BaseModel):
+    """표현 수정 요청입니다. 전달된 필드만 반영됩니다."""
+
+    expression: str | None = Field(default=None, min_length=1, max_length=200)
+    expression_type: str | None = None
+
+
+class TermOut(BaseModel):
+    """목록 한 줄입니다."""
+
+    term_id: int
+    domain_cd: str
+    term_nm: str
+    description: str
+    status: Status
+    origin: Origin
+    expression_count: int
+    updated_at: datetime
+    updated_by: str
+
+    #: 검색어에 매칭된 표현. `q` 로 검색했을 때만 채워진다. 표현으로 찾은 결과에서
+    #: 매칭 근거를 목록에 표시하기 위한 값.
+    matched_expressions: list[str] = Field(default_factory=list)
+
+
+class TermDetail(TermOut):
+    """상세입니다. 목록 필드에 표현 목록이 추가됩니다."""
+
+    expressions: list[ExpressionOut] = Field(default_factory=list)
+    review_comment: str | None = None
+    reviewed_by: str | None = None
+    reviewed_at: datetime | None = None
+
+
+class TermCreate(BaseModel):
+    """용어 등록 요청입니다.
+
+    `status` 와 `origin` 은 받지 않습니다. 서버가 `ACTIVE` · `LEGACY` 로 정하며,
+    `CANDIDATE` 는 Domain Agent 가 생성합니다.
+    """
+
+    domain_cd: str
+    term_nm: str = Field(min_length=1, max_length=200)
+    description: str = Field(min_length=1)
+
+
+class TermUpdate(BaseModel):
+    """용어 수정 요청입니다. 전달된 필드만 반영됩니다.
+
+    `domain_cd` 는 변경 불가. `(domain_cd, term_nm)` 이 유일 제약이라 도메인이
+    용어 신원의 일부이며, 도메인 이동은 다른 용어가 되는 것과 같기 때문.
+    """
+
+    term_nm: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, min_length=1)
+
+
+class StatusChange(BaseModel):
+    """상태 전환 요청입니다."""
+
+    status: Status
+    #: 판단 근거. `REJECTED` 전환 시 특히 필요.
+    review_comment: str | None = None
+
+
+class TermPage(BaseModel):
+    """목록 한 페이지입니다."""
+
+    items: list[TermOut]
+    total: int
+    page: int
+    size: int
+
+
+class CodeOut(BaseModel):
+    """코드표 한 줄입니다. 화면의 드롭다운이 조회합니다."""
+
+    code: str
+    description: str
+
+
+class DomainOut(CodeOut):
+    """도메인입니다. 표시용 이름을 별도로 갖습니다."""
+
+    name: str
