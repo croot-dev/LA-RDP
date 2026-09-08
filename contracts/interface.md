@@ -141,6 +141,8 @@
 | `OR-IF-005` | Job 진행 조회 | `ardp-app-orchestrator` | Job 1건 + **5단계 진행** · run 목록 | HTTP | GET | `GET /jobs/{job_id}` · `GET /jobs/{job_id}/runs`. 진행은 **저장하지 않고 조회 때 만든다** — 표 × run 집계 |
 | `OR-IF-006` | run 조회 | `ardp-app-orchestrator` | run 1건 + 시도 이력 | HTTP | GET | `GET /runs/{run_id}`. 시도 이력의 정본은 `ardp.orc_run` 의 시도 행 자체 — 재시도가 «새 행»이라(`attempt_seq`) 별도 이력 테이블이 없다. 시도마다 `component_version` · `engine_run_id`(백필이 연 시도) 가 있다 |
 | `OR-IF-007` | 실행 계보 조회 | `ardp-app-orchestrator` | 「이 run 다음은 어느 run 인가」 | HTTP | GET | `GET /runs/{run_id}/lineage` · `GET /jobs/{job_id}/lineage?limit=`. 정본은 `ardp.orc_run_edge` — **다음 run 을 만드는 그 트랜잭션에서 쓴 행**이지 추정이 아니다. 관계 하나가 행 하나(n:m)이고 부모의 «성공한 시도 번호»를 고정한다. 응답의 `next_runs_state` 는 `CREATED` · `NOT_CREATED`(배리어가 형제를 기다리는 중) · `TERMINAL`(마지막 단계) 셋이다. 007 이전의 run 은 `lineage_coverage=UNRECORDED` — 같은 경로·시각으로 관계를 «확정»하지 않는다 |
+| `OR-IF-008` | Job 버전 조회 | `ardp-app-orchestrator` | 「이 데이터의 버전들」 — 같은 계열의 Job 사슬 | HTTP | GET | `GET /jobs/{job_id}/versions`. 계열은 `orc_job.supersedes_job_id` 사슬이고 뿌리가 곧 데이터셋의 신원이다. Job 마다 `published_at`(마지막 성공한 publishing 시도)이 있고, 같은 목적지로 나간 것 중 가장 늦게 발행된 것이 `is_current` 다. **현재는 저장하지 않고 계산한다** |
+| `OR-IF-009` | 재발행 (복원) | `ardp-app-orchestrator` | 옛 버전의 팩을 목적지로 다시 보낸다 | HTTP | POST | `POST /jobs/{job_id}/publish`. 그 Job 의 publishing run 에 **새 시도**를 연다 — run_id 는 그대로, `attempt_seq + 1`. 팩은 다시 만들지 않는다 (재계산은 새 Job). Job 이 `DONE` 이 아니거나 publishing 이 성공한 적 없거나 시도가 열려 있으면 409 |
 
 
 ---
@@ -176,6 +178,7 @@
 | `destination.config` | `object` | ✅ | 접속 정보. 모양은 유형이 정하고 **오케스트레이터는 해석하지 않는다** |
 | `destination.secret` | `string` | 조건부 | 비밀번호. `ardp.orc_job_connection` 에만 저장하고 **어느 응답에도 포함하지 않는다** |
 | `parameters` | `object` | | 컴포넌트로 그대로 넘어가는 실행 옵션. `domain_code` 등 |
+| `supersedes_job_id` | `integer` | | 이 Job 이 «대체하는» 이전 Job. 같은 데이터를 새 코드·새 옵션으로 다시 만들 때 적는다 — 이것이 데이터의 버전 사슬이다 (`OR-IF-008`). 없는 Job 이면 404 |
 
 응답은 `201 { "job_id": …, "status": "DRAFT", "file_count": … }` 이고,
 `file_count` 는 방금 등록한 대상 수다.
@@ -195,6 +198,51 @@
 이다. `job_connection_id` 가 재료인 이유는, 커넥터 단계의 `input_uri` 가 원천 경로라서
 그것이 없으면 **서로 다른 서버의 같은 경로가 같은 run 이 되기 때문**이다.
 커넥션이 없는 단계(extractor 이후)는 그 자리에 0 이 들어간다.
+
+---
+
+### `OR-IF-008` · `OR-IF-009` — 데이터의 버전과 복원
+
+**데이터의 버전 단위는 Job 이다.** 완료된 산출물은 덮어써지지 않는다 — 재시도는 `FAILED`
+에만 열리고 성공 결과의 재계산은 새 Job 이며 경로에 `job_id` 가 들어간다. 그래서
+「Job 42 를 extractor 0.3.0 으로 다시 만든 Job 57」이 곧 두 번째 버전이고, 둘은 나란히 있다.
+
+`GET /jobs/{job_id}/versions`
+
+```json
+{ "job_id": 57, "root_job_id": 42, "current_job_id": 57,
+  "versions": [
+    { "job_id": 42, "title": "…", "status": "DONE", "supersedes_job_id": null,
+      "destination": "ftp.example:21", "created_at": "…", "published_at": "…", "is_current": false },
+    { "job_id": 57, "title": "…", "status": "DONE", "supersedes_job_id": 42,
+      "destination": "ftp.example:21", "created_at": "…", "published_at": "…", "is_current": true }
+  ] }
+```
+
+- 계열 = `supersedes_job_id` 사슬 전체(위로 뿌리까지, 아래로 자손 전부). `root_job_id` 가 데이터셋의 신원이다
+- `published_at` = 그 Job 의 publishing run 이 마지막으로 `COMPLETED` 된 시각. 없으면 `null`
+- `is_current` = 같은 `destination`(목적지 사본의 표시 이름) 으로 나간 것 중 `published_at` 이 가장 늦다.
+  **포인터 표를 두지 않는다** — 실제 발행 기록과 어긋날 수 없게 계산한다
+- 사슬이 끊기면(옛 Job 삭제 → `supersedes_job_id` 가 NULL) 그 뒤 Job 이 새 뿌리다
+
+`POST /jobs/{job_id}/publish`
+
+옛 버전으로 «되돌리기»의 실체다. 그 Job 의 publishing run 에 새 시도를 연다 — run_id 는
+그대로, `attempt_seq + 1`, 입력은 이전 시도와 같은 번들, 입력 간선은 새 시도로 복사된다.
+dispatch 센서가 여느 시도처럼 보내고 콜백이 정산하며, 그 시도가 끝나면 `published_at`
+이 갱신되어 이 Job 이 `is_current` 가 된다. Job 은 `RUNNING` 으로 돌아갔다가 끝나면 다시 `DONE`.
+
+응답은 `202 { "job_id": …, "run_id": "…", "attempt_seq": 2, "status": "REQUESTED" }`.
+
+| 상황 | 코드 |
+|---|---|
+| 모르는 Job | 404 |
+| Job 이 `DONE` 이 아니다 (돌고 있거나 실패·취소) | 409 |
+| publishing 이 성공한 적 없다 (run 이 없거나 최신 시도가 `COMPLETED` 가 아니다) | 409 |
+| 이미 열린 시도가 있다 | 409 |
+
+패키저의 publishing 은 같은 목적지에 같은 이름의 팩을 **덮어써야** 복원이 성립한다 — 그것은
+패키저의 계약이지 오케스트레이터가 확인하는 것이 아니다. **미정: 패키저 쪽 명세.**
 
 ---
 

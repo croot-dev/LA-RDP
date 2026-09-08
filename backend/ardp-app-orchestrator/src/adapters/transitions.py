@@ -38,6 +38,7 @@ from ..state import (
     Job,
     JobConnection,
     JobStatus,
+    JobVersion,
     Run,
     RunEdge,
     RunStatus,
@@ -206,6 +207,23 @@ def to_job(row: dict[str, Any]) -> Job:
         status_msg=row.get("status_msg"),
         parameters=row.get("parameters") or {},
         created_at=row.get("created_at"),
+        supersedes_job_id=(
+            int(row["supersedes_job_id"]) if row.get("supersedes_job_id") is not None else None
+        ),
+    )
+
+
+def to_job_version(row: dict[str, Any]) -> JobVersion:
+    return JobVersion(
+        job_id=int(row["job_id"]),
+        title=row["title"],
+        status=JobStatus(row["status"]),
+        supersedes_job_id=(
+            int(row["supersedes_job_id"]) if row.get("supersedes_job_id") is not None else None
+        ),
+        created_at=row.get("created_at"),
+        published_at=row.get("published_at"),
+        destination=row.get("destination"),
     )
 
 
@@ -753,16 +771,19 @@ class Transitions:
 
     # ── ⑥ Job 생애 ─────────────────────────────────────────────────
 
-    def create_job(self, *, title: str, parameters: dict | None) -> int:
+    def create_job(
+        self, *, title: str, parameters: dict | None, supersedes_job_id: int | None = None
+    ) -> int:
         """Job 을 `DRAFT` 로 만듦 (`OR-IF-003`). 대상 등록은 `open_run(REGISTERED)`.
 
         - `DRAFT` 가 기본 — 저장만 하고 닫은 Job 이 밤사이 혼자 돌면 안 됨
         - `parameters` 는 **해석하지 않고 보관.** 컴포넌트로 그대로 넘어감
+        - `supersedes_job_id` 는 데이터의 버전 사슬 (ddl/009). 존재 검증은 호출자가 한다
         """
         row = self._conn.execute(
-            "INSERT INTO ardp.orc_job (title, status, parameters)"
-            " VALUES (%s, %s, %s) RETURNING job_id",
-            (title, JobStatus.DRAFT.value, Json(parameters or {})),
+            "INSERT INTO ardp.orc_job (title, status, parameters, supersedes_job_id)"
+            " VALUES (%s, %s, %s, %s) RETURNING job_id",
+            (title, JobStatus.DRAFT.value, Json(parameters or {}), supersedes_job_id),
         ).fetchone()
         return int(row["job_id"])
 
@@ -938,11 +959,53 @@ class Transitions:
 
     def job(self, job_id: int) -> Job | None:
         row = self._conn.execute(
-            "SELECT job_id, title, status, status_msg, parameters, created_at"
+            "SELECT job_id, title, status, status_msg, parameters, created_at, supersedes_job_id"
             " FROM ardp.orc_job WHERE job_id = %s",
             (job_id,),
         ).fetchone()
         return to_job(row) if row else None
+
+    def job_versions(self, job_id: int, *, component_nm: str, module_nm: str) -> list[JobVersion]:
+        """이 Job 이 속한 버전 «계열» 전부 — 뿌리까지 올라가서 자손 전부를 내려온다 (`OR-IF-008`).
+
+        `(component_nm, module_nm)` 은 발행 단계 — `published_at` 은 그 단계 run 의 마지막
+        `COMPLETED` 시각이다. 표(`PIPELINE`)는 여기서 모르므로 호출자가 준다.
+        생성 순이다. 모르는 Job 이면 빈 목록.
+        """
+        rows = self._conn.execute(
+            """
+            WITH RECURSIVE up AS (
+                SELECT job_id, supersedes_job_id FROM ardp.orc_job WHERE job_id = %(job_id)s
+                UNION
+                SELECT j.job_id, j.supersedes_job_id
+                  FROM ardp.orc_job j JOIN up ON j.job_id = up.supersedes_job_id
+            ), family AS (
+                SELECT job_id FROM up WHERE supersedes_job_id IS NULL
+                UNION
+                SELECT j.job_id FROM ardp.orc_job j JOIN family f ON j.supersedes_job_id = f.job_id
+            )
+            SELECT j.job_id, j.title, j.status, j.supersedes_job_id, j.created_at,
+                   (SELECT max(r.completed_at)
+                      FROM ardp.orc_run r
+                      JOIN ardp.orc_component_module m ON m.module_id = r.module_id
+                      JOIN ardp.orc_component c ON c.component_id = m.component_id
+                     WHERE r.job_id = j.job_id AND r.status = %(completed)s
+                       AND c.component_nm = %(component_nm)s
+                       AND m.module_nm = %(module_nm)s) AS published_at,
+                   (SELECT d.connection_nm FROM ardp.orc_job_connection d
+                     WHERE d.job_id = j.job_id AND d.role = 'destination'
+                     LIMIT 1) AS destination
+              FROM ardp.orc_job j JOIN family USING (job_id)
+             ORDER BY j.created_at, j.job_id
+            """,
+            {
+                "job_id": job_id,
+                "completed": RunStatus.COMPLETED.value,
+                "component_nm": component_nm,
+                "module_nm": module_nm,
+            },
+        ).fetchall()
+        return [to_job_version(r) for r in rows]
 
     def jobs_to_activate(self, *, limit: int) -> list[int]:
         """시작해야 할 Job — `RUNNING` 인데 `REGISTERED` run 이 남아 있는 것.
@@ -1185,6 +1248,42 @@ class Transitions:
         self.copy_input_edges(run.run_id, run.attempt_seq, run.attempt_seq + 1)
         return True
 
+    def republish(self, run: Run) -> int | None:
+        """성공한 발행 run 에 새 시도를 연다 — 옛 버전으로 «되돌리기»의 실체 (`OR-IF-009`).
+
+        `retry_failed` 의 거울이다 — 그쪽은 `FAILED` 에만, 여기는 `COMPLETED` 에만 연다.
+        run_id 는 그대로(같은 Job · 같은 번들 · 같은 목적지), `attempt_seq + 1`. 입력 간선은
+        새 시도로 복사된다. 열린 시도가 있으면 부분 유니크(`run_one_open_attempt_idx`)가
+        막고 `None`. 만든 시도 번호를 돌려준다. 어느 단계인지는 호출자가 가린다 —
+        발행이 아닌 단계를 다시 돌리는 것은 재계산이고, 재계산은 새 Job 이다.
+        """
+        if run.status is not RunStatus.COMPLETED:
+            return None
+        row = self._conn.execute(
+            """
+            INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
+                                  run_type, status, input_uri, job_connection_id)
+                 VALUES (%(run_id)s, %(seq)s, %(job_id)s, %(module_id)s,
+                         %(run_type)s, %(requested)s, %(input_uri)s, %(job_connection_id)s)
+            ON CONFLICT DO NOTHING
+              RETURNING attempt_seq
+            """,
+            {
+                "run_id": run.run_id,
+                "seq": run.attempt_seq + 1,
+                "job_id": run.job_id,
+                "module_id": run.module_id,
+                "run_type": run.run_type,
+                "requested": RunStatus.REQUESTED.value,
+                "input_uri": run.input_uri,
+                "job_connection_id": run.job_connection_id,
+            },
+        ).fetchone()
+        if row is None:
+            return None
+        self.copy_input_edges(run.run_id, run.attempt_seq, run.attempt_seq + 1)
+        return int(row["attempt_seq"])
+
     def resume_job(self, job_id: int) -> bool:
         """닫힌 Job(`FAILED` · `DONE`)을 다시 `RUNNING` 으로. 재개한 run 이 있을 때만 부른다.
 
@@ -1233,7 +1332,9 @@ class Transitions:
         단계도 여기 다시 나온다 — 그것이 맞다. 에셋은 최신 실체화를 보여 준다.
 
         반환 행: `job_id` · `module_id` · `component_nm` · `module_nm` · `runs`(수) ·
-        `output_uris`(성공 시도의 산출물, 생성 순) · `versions` · `done_at`(마지막 완료 시각).
+        `output_uris`(성공 시도의 산출물, 생성 순) · `versions` · `done_at`(마지막 완료 시각) ·
+        `attempts`(성공한 시도 — `(run_id, attempt_seq, component_version)`, run_id 순.
+        에셋 층이 이것으로 결과 집합의 «지문»(data version)을 만든다).
         """
         rows = self._conn.execute(
             f"""
@@ -1251,6 +1352,8 @@ class Transitions:
                    count(*) AS runs,
                    array_agg(output_uri ORDER BY created_at) AS output_uris,
                    array_agg(DISTINCT component_version) AS versions,
+                   json_agg(json_build_array(run_id::text, attempt_seq, component_version)
+                            ORDER BY run_id) AS attempts,
                    max(completed_at) AS done_at
               FROM latest
              GROUP BY job_id, module_id, component_nm, module_nm
@@ -1269,6 +1372,7 @@ class Transitions:
                 "runs": int(r["runs"]),
                 "output_uris": [u for u in (r["output_uris"] or []) if u],
                 "versions": [v for v in (r["versions"] or []) if v],
+                "attempts": [(a[0], int(a[1]), a[2]) for a in (r["attempts"] or [])],
                 "done_at": r["done_at"],
             }
             for r in rows

@@ -110,11 +110,28 @@ uv run --package ardp-app-orchestrator python -m src migrate
 007 이전의 run 에는 간선이 없다. **되살리지 않는다** — 같은 경로·시각을 보고 관계를
 확정하면 그것은 기록이 아니라 추정이다. API 는 그런 run 을 `UNRECORDED` 로 표시한다.
 
+## 009 — 데이터의 버전은 Job 의 사슬이다
+
+완료된 산출물은 덮어써지지 않는다 — 재시도는 `FAILED` 에만 열리고, 성공 결과의 재계산은
+새 Job 이며, 경로에 `job_id` 가 들어간다. 그래서 **데이터의 버전 단위는 Job** 이고,
+없던 것은 「Job 57 이 Job 42 를 대체한다」는 행뿐이었다. `009_job_versions.sql` 이 그것을 더한다.
+
+| 무엇 | 어디 | 뜻 |
+|---|---|---|
+| `orc_job.supersedes_job_id` | 컬럼 | 이 Job 이 대체하는 이전 Job. 사슬의 뿌리가 데이터셋의 신원, 사슬이 버전 목록 |
+
+- **dataset 표를 두지 않는다.** 뿌리 Job 이 그 역할이다
+- **«현재» 포인터를 두지 않는다.** 같은 목적지로 나간 것 중 publishing run 이 마지막으로
+  `COMPLETED` 된 Job 이 현재다 — `GET /jobs/{job_id}/versions` 가 계산한다
+- **복원은 행이다.** `POST /jobs/{job_id}/publish` 가 그 Job 의 발행 run 에 `attempt_seq + 1`
+  을 연다 (`Transitions.republish`). `retry_failed` 의 거울 — 그쪽은 `FAILED`, 이쪽은 `COMPLETED`
+- `ON DELETE SET NULL` — 옛 버전을 지우면 그 뒤 Job 이 새 뿌리다
+
 ## 파일을 늘릴 때
 
 | 무엇을 | 어디에 | 이름 |
 |---|---|---|
-| 표·컬럼·인덱스·함수를 바꾼다 | `ddl/` | 다음 번호 (`007_...`) |
+| 표·컬럼·인덱스·함수를 바꾼다 | `ddl/` | 다음 번호 (`010_...`) |
 | 컴포넌트나 모듈을 늘린다 | `ddl/` | 다음 번호 — 카탈로그 INSERT 도 마이그레이션이다 (미정: seed/ 분리) |
 | `run_type` 값을 늘린다 | `ddl/` | `ardp.orc_run_type` 에 INSERT 한 줄 (CLAUDE.md §3) |
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import dagster as dg
 from ardp_app_orchestrator import definitions
@@ -72,6 +73,13 @@ class _PollRepo:
         self.asked.append(("stages", since))
         return [s for s in self.stages if since is None or s["done_at"] >= _parse(since)]
 
+    #: 업스트림 지문 — 앞 단계의 성공한 시도. 여기서는 카탈로그 한 줄과 빈 목록.
+    def module(self, component_nm, module_nm):
+        return SimpleNamespace(module_id=3)
+
+    def completed_runs_in_stage(self, job_id, module_id):
+        return []
+
 
 def _parse(value):
     return value if isinstance(value, datetime) else datetime.fromisoformat(value)
@@ -86,6 +94,7 @@ def _stage(job_id: int, module_id: int, done_at: datetime, uris=("s3://a/x",)) -
         "runs": len(uris),
         "output_uris": list(uris),
         "versions": ["0.2.0"],
+        "attempts": [(f"r{i}", 1, "0.2.0") for i in range(len(uris))],
         "done_at": done_at,
     }
 
@@ -109,7 +118,7 @@ def test_poll_reports_each_finished_stage_once_across_cursors(monkeypatch) -> No
 
     first = assets.poll(None)
     assert first.jobs == (1, 2)
-    assert [(s.job_id, s.runs) for s in first.stages] == [(1, 1), (2, 1)]
+    assert [(s.done.job_id, s.done.runs) for s in first.stages] == [(1, 1), (2, 1)]
 
     #: 다음 주기 — 아무것도 새로 안 끝났다. `>=` 라 마지막 단계가 다시 보이지만 `keys` 가 거른다.
     second = assets.poll(first.cursor)
@@ -118,7 +127,7 @@ def test_poll_reports_each_finished_stage_once_across_cursors(monkeypatch) -> No
     #: 그 뒤에 하나 더 끝났다.
     repo.stages.append(_stage(3, 4, T0 + timedelta(minutes=12)))
     third = assets.poll(second.cursor)
-    assert [s.job_id for s in third.stages] == [3]
+    assert [s.done.job_id for s in third.stages] == [3]
 
 
 def test_poll_survives_a_cursor_of_another_shape(monkeypatch) -> None:
@@ -126,7 +135,7 @@ def test_poll_survives_a_cursor_of_another_shape(monkeypatch) -> None:
     repo = _PollRepo(jobs=[], stages=[_stage(1, 4, T0)])
     _wire(monkeypatch, repo)
 
-    assert [s.job_id for s in assets.poll("not-json").stages] == [1]
+    assert [s.done.job_id for s in assets.poll("not-json").stages] == [1]
 
 
 def test_metadata_carries_pointers_and_bounds_the_sample() -> None:
@@ -139,8 +148,50 @@ def test_metadata_carries_pointers_and_bounds_the_sample() -> None:
     assert len(meta["output_uris_sample"]) == assets.SAMPLE and meta["output_uris_truncated"]
     assert meta["runs_url"].startswith("http://orchestrator.test:3071/jobs/1/runs")
 
-    single = assets.StageDone(1, "ardp-packager", "main", 1, many[:1], (), T0)
+    single = assets.StageDone(1, "ardp-packager", "bundling", 1, many[:1], (), T0)
     assert assets.metadata_of(single, _settings())["output_uri"] == many[0]
+
+
+# ── 버전 — 어느 코드가, 어느 입력에서, 이 결과를 냈나 ─────────────────
+
+
+def test_data_version_is_a_fingerprint_of_the_successful_attempts() -> None:
+    a = [("r1", 1, "0.2.0"), ("r2", 1, "0.2.0")]
+    assert assets.data_version(a) == assets.data_version(list(reversed(a))), (
+        "순서에 따라 값이 다르다"
+    )
+    assert assets.data_version(a) != assets.data_version(
+        [("r1", 2, "0.2.0"), ("r2", 1, "0.2.0")]
+    ), "재시도가 새 시도로 성공했는데 지문이 같다"
+    assert assets.data_version(a) != assets.data_version(
+        [("r1", 1, "0.3.0"), ("r2", 1, "0.2.0")]
+    ), "다른 버전이 처리했는데 지문이 같다"
+    assert assets.data_version([("r1", 1, None)]) == assets.data_version([("r1", 1, "")])
+
+
+def test_code_version_is_what_the_callbacks_reported() -> None:
+    assert assets.code_version(("0.2.0",)) == "0.2.0"
+    assert assets.code_version(("0.3.0", "0.2.0", "0.3.0")) == "0.2.0+0.3.0"
+    assert assets.code_version(()) is None, "콜백이 안 실었는데 버전을 지어낸다"
+
+
+def test_versions_point_at_the_previous_stage_only_when_there_is_one() -> None:
+    first = assets.StageDone(
+        1, "ardp-connector", "main", 1, ("s3://a",), ("0.1.0",), T0, (("r1", 1, "0.1.0"),)
+    )
+    assert assets.versions_of(first, upstream=[("x", 1, None)]).upstream == (), (
+        "1단계에 입력 버전이 붙는다"
+    )
+
+    second = assets.StageDone(
+        1, "ardp-extractor", "main", 1, ("s3://b",), ("0.2.0",), T0, (("r2", 1, "0.2.0"),)
+    )
+    v = assets.versions_of(second, upstream=[("r1", 1, "0.1.0")])
+    assert v.code == "0.2.0" and v.data == assets.data_version([("r2", 1, "0.2.0")])
+    assert v.upstream == (("ardp-connector", "main", assets.data_version([("r1", 1, "0.1.0")])),)
+    assert assets.versions_of(second, upstream=()).upstream == (), (
+        "앞 단계 시도를 모르는데 지문을 꾸민다"
+    )
 
 
 # ── ② 백필 런 — 재개만 하고 끝난다 ──────────────────────────────────
@@ -164,6 +215,22 @@ def _materialize(monkeypatch, outcome: list[dict], partition: str = "7"):
     return result, calls
 
 
+def _record(
+    job_id: int = 7, component_nm: str = "ardp-extractor", module_nm: str = "main"
+) -> assets.Record:
+    done = assets.StageDone(
+        job_id,
+        component_nm,
+        module_nm,
+        3,
+        ("s3://a", "s3://b", "s3://c"),
+        ("0.2.0",),
+        T0,
+        (("r1", 1, "0.2.0"), ("r2", 2, "0.2.0"), ("r3", 1, "0.2.0")),
+    )
+    return assets.record_of(done, _settings(), upstream=[("p1", 1, "0.1.0")])
+
+
 def test_a_backfill_that_only_reopens_work_succeeds_without_materializing(monkeypatch) -> None:
     result, calls = _materialize(monkeypatch, outcome=[])
 
@@ -173,7 +240,7 @@ def test_a_backfill_that_only_reopens_work_succeeds_without_materializing(monkey
 
 
 def test_a_finished_stage_materializes_its_partition(monkeypatch) -> None:
-    result, _ = _materialize(monkeypatch, outcome=[{"job_id": 7, "completed_runs": 3}])
+    result, _ = _materialize(monkeypatch, outcome=[_record()])
 
     events = result.get_asset_materialization_events()
     assert {e.asset_key.to_user_string() for e in events} == {
@@ -183,13 +250,32 @@ def test_a_finished_stage_materializes_its_partition(monkeypatch) -> None:
     assert all(e.partition == "7" for e in events)
 
 
+def test_a_backfill_materialization_carries_our_versions_not_the_engines(monkeypatch) -> None:
+    """code_version 은 컴포넌트 버전, data_version 은 시도의 지문 — 엔진이 계산한 값이 아니다."""
+    record = _record()
+    result, _ = _materialize(monkeypatch, outcome=[record])
+
+    (event,) = [
+        e
+        for e in result.get_asset_materialization_events()
+        if e.asset_key.path[-1] == "2_ardp_extractor"
+    ]
+    tags = event.step_materialization_data.materialization.tags
+    assert tags["dagster/data_version"] == record.versions.data
+    assert tags["dagster/code_version"] == "0.2.0"
+    assert (
+        tags["dagster/input_data_version/ardp/1_ardp_connector"] == record.versions.upstream[0][2]
+    )
+    assert dg.DataProvenance.from_tags(tags).is_user_provided
+
+
 # ── ③ 센서 — 런 없이 기록한다 ───────────────────────────────────────
 
 
 def test_the_sensor_emits_events_and_partitions_without_a_run(monkeypatch) -> None:
-    done = assets.StageDone(7, "ardp-extractor", "main", 3, ("s3://a", "s3://b", "s3://c"), (), T0)
+    record = _record()
     monkeypatch.setattr(assets, "OrchestratorSettings", _settings)
-    monkeypatch.setattr(assets, "poll", lambda cursor: assets.Poll((7,), (done,), "next"))
+    monkeypatch.setattr(assets, "poll", lambda cursor: assets.Poll((7,), (record,), "next"))
 
     result = definitions.asset_events_sensor.evaluate_tick(
         dg.build_sensor_context(instance=DagsterInstance.ephemeral())
@@ -199,6 +285,15 @@ def test_the_sensor_emits_events_and_partitions_without_a_run(monkeypatch) -> No
     (event,) = result.asset_events
     assert event.asset_key.to_user_string() == "ardp/2_ardp_extractor"
     assert event.partition == "7"
+    assert event.tags["dagster/data_version"] == record.versions.data
+    assert event.tags["dagster/code_version"] == "0.2.0"
+    assert (
+        event.tags["dagster/input_data_version/ardp/1_ardp_connector"]
+        == record.versions.upstream[0][2]
+    )
+    assert dg.DataProvenance.from_tags(event.tags).is_user_provided, (
+        "런 없는 실체화의 계보를 엔진이 못 읽는다"
+    )
     assert result.cursor == "next"
     (request,) = result.dynamic_partitions_requests
     assert request.partition_keys == ["7"]

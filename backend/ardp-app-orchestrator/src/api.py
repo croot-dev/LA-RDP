@@ -33,7 +33,7 @@ from .adapters.transitions import Transitions, connect
 from .settings import OrchestratorSettings
 from .stages import external
 from .stages.table import PIPELINE, first_stage, next_stage
-from .state import Run, RunEdge, RunStatus
+from .state import JobStatus, Run, RunEdge, RunStatus
 from .uri import MalformedUri, under
 
 COMPONENT = "ardp-app-orchestrator"
@@ -100,6 +100,8 @@ class JobIn(BaseModel):
     scan_ids: list[int] = Field(min_length=1)
     destination: DestinationIn
     parameters: dict = Field(default_factory=dict)
+    #: 이 Job 이 «대체하는» 이전 Job — 데이터의 버전 사슬 (`OR-IF-008`). 없으면 새 계열.
+    supersedes_job_id: int | None = None
 
 
 def create_app(
@@ -205,10 +207,16 @@ def create_app(
             refused = _check_scans(repo, body.scan_ids)
             if refused is not None:
                 return refused
+            if body.supersedes_job_id is not None and repo.job(body.supersedes_job_id) is None:
+                return _refuse(404, f"모르는 job: supersedes_job_id={body.supersedes_job_id}")
 
             #: **순서가 규칙이다.** 사본을 먼저 굳히고 그 사본을 조인해 run 을 만든다.
             #: 뒤집으면 run 이 가리킬 `job_connection_id` 가 아직 없다.
-            job_id = repo.create_job(title=body.job_name, parameters=body.parameters)
+            job_id = repo.create_job(
+                title=body.job_name,
+                parameters=body.parameters,
+                supersedes_job_id=body.supersedes_job_id,
+            )
             repo.snapshot_sources(job_id, body.scan_ids)
             repo.snapshot_destination(
                 job_id,
@@ -270,8 +278,90 @@ def create_app(
             "parameters": job.parameters,
             "delivered_uri": delivered,
             "status_msg": job.status_msg,
+            "supersedes_job_id": job.supersedes_job_id,
             "pipeline": _progress(counts),
         }
+
+    # ── 데이터의 버전 (`OR-IF-008` · `OR-IF-009`) ──────────────────────
+    #
+    # 버전 단위는 Job 이다 — 완료된 산출물은 덮어써지지 않고 재계산은 새 Job 이다.
+    # 여기서 하는 것은 그 Job 들을 «잇고»(사슬) «되돌리는»(재발행) 것뿐이다.
+
+    @app.get("/jobs/{job_id}/versions", tags=["job"])
+    def read_job_versions(job_id: int) -> Any:
+        """이 Job 의 버전 계열 — 뿌리부터 자손까지, 생성 순.
+
+        `is_current` 는 **계산한다** — 같은 목적지로 나간 것 중 `published_at` 이 가장 늦은 것.
+        포인터 표가 없으므로 실제 발행 기록과 어긋날 수 없다.
+        """
+        last = PIPELINE[-1]
+        with open_repo() as repo:
+            if repo.job(job_id) is None:
+                return _refuse(404, "모르는 job")
+            versions = repo.job_versions(
+                job_id, component_nm=last.component_nm, module_nm=last.module_nm
+            )
+        latest: dict[str | None, Any] = {}
+        for v in versions:
+            if v.published_at is not None and (
+                v.destination not in latest or v.published_at > latest[v.destination]
+            ):
+                latest[v.destination] = v.published_at
+        current = [
+            v.job_id
+            for v in versions
+            if v.published_at is not None and latest.get(v.destination) == v.published_at
+        ]
+        roots = [v.job_id for v in versions if v.supersedes_job_id is None]
+        return {
+            "job_id": job_id,
+            "root_job_id": roots[0] if roots else job_id,
+            "current_job_id": current[-1] if current else None,
+            "versions": [
+                {
+                    "job_id": v.job_id,
+                    "title": v.title,
+                    "status": v.status.value,
+                    "supersedes_job_id": v.supersedes_job_id,
+                    "destination": v.destination,
+                    "created_at": v.created_at.isoformat() if v.created_at else None,
+                    "published_at": v.published_at.isoformat() if v.published_at else None,
+                    "is_current": v.job_id in current,
+                }
+                for v in versions
+            ],
+        }
+
+    @app.post("/jobs/{job_id}/publish", status_code=202, tags=["job"])
+    def publish_job(job_id: int) -> Any:
+        """옛 버전으로 되돌리기 — 이 Job 의 발행 run 에 새 시도를 연다.
+
+        팩은 다시 만들지 않는다. 열어 두기만 하고 보내는 것은 dispatch 센서, 정산은 콜백이다
+        (3장 「보내고 기다리지 않는다」). Job 은 `RUNNING` 으로 돌아갔다가 끝나면 `settle_job`
+        이 다시 닫는다.
+        """
+        last = PIPELINE[-1]
+        with open_repo() as repo:
+            job = repo.job(job_id)
+            if job is None:
+                return _refuse(404, "모르는 job")
+            if job.status is not JobStatus.DONE:
+                return _refuse(409, f"끝난 Job 만 재발행한다 — 지금 상태: {job.status.value}")
+            module = repo.module(last.component_nm, last.module_nm)
+            if module is None:
+                return _refuse(503, f"카탈로그에 {last.component_nm}/{last.module_nm} 이 없다")
+            runs = repo.stage_runs(job_id, module.module_id)
+            if not runs:
+                return _refuse(409, "발행된 적 없는 Job 이다 — 재발행할 팩이 없다")
+            (run,) = runs  # 발행은 Job 당 1건 — 둘이면 표가 바뀐 것이다
+            if run.status is not RunStatus.COMPLETED:
+                return _refuse(409, f"발행 run 이 {run.status.value} 다 — 성공한 발행만 되돌린다")
+            seq = repo.republish(run)
+            if seq is None:
+                return _refuse(409, "이미 열린 발행 시도가 있다")
+            repo.resume_job(job_id)
+            repo.commit()
+        return {"job_id": job_id, "run_id": run.run_id, "attempt_seq": seq, "status": "REQUESTED"}
 
     @app.get("/jobs/{job_id}/runs", tags=["job"])
     def read_job_runs(
