@@ -1,16 +1,18 @@
 import { apiClient } from "@/lib/api/client";
 
-export const JOB_STATES = ["scanning", "running", "failed", "done", "inactive"] as const;
+/**
+ * Job 의 상태 어휘.
+ *
+ * @remarks
+ * 대문자는 서버 응답값 그대로. 화면에서 소문자로 변환하면 질의 시 재변환이 필요하고,
+ * 누락 시 상태 필터가 조용히 전체 조회로 동작.
+ *
+ * `DRAFT` 는 미실행 Job. 실행을 멈추고 되돌린 Job 도 동일.
+ */
+export const JOB_STATES = ["DRAFT", "RUNNING", "DONE", "FAILED"] as const;
 export type JobState = (typeof JOB_STATES)[number];
 
-export const STAGE_IDS = [
-  "target",
-  "ingest",
-  "extract",
-  "semantic",
-  "relation",
-  "package",
-] as const;
+export const STAGE_IDS = ["ingest", "extract", "semantic", "relation", "package"] as const;
 export type StageId = (typeof STAGE_IDS)[number];
 
 export const STAGE_STATUSES = ["waiting", "running", "completed", "failed"] as const;
@@ -104,13 +106,13 @@ export type JobRow = {
 
 export type JobCounts = {
   total: number;
-  scanning: number;
+  draft: number;
   running: number;
+  done: number;
   failed: number;
-  inactive: number;
 };
 
-const EMPTY_COUNTS: JobCounts = { total: 0, scanning: 0, running: 0, failed: 0, inactive: 0 };
+const EMPTY_COUNTS: JobCounts = { total: 0, draft: 0, running: 0, done: 0, failed: 0 };
 
 export type JobPage = {
   items: JobRow[];
@@ -210,8 +212,9 @@ export async function getJobDetails(id: string): Promise<JobPipelineDetails> {
   return data as JobPipelineDetails;
 }
 
-export async function deactivateJob(id: string): Promise<void> {
-  const path = `/api/mock/orchestrator/jobs/${id}/inactive` as const;
+/** 실행을 멈추고 `DRAFT` 로 되돌린다. */
+export async function draftJob(id: string): Promise<void> {
+  const path = `/api/mock/orchestrator/jobs/${id}/draft` as const;
   const { error } = await apiClient.POST(path);
-  if (error) throw new Error(`Job 비활성화 실패: ${formatApiError(error)}`);
+  if (error) throw new Error(`Job 을 작성 중으로 되돌리지 못했습니다: ${formatApiError(error)}`);
 }

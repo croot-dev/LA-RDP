@@ -11,15 +11,15 @@ import { JobCard } from "./job-card";
 const pipelineDetails: JobPipelineDetails = {
   stages: [
     {
-      id: "target",
+      id: "ingest",
       done: 120,
-      total: null,
+      total: 120,
       unit: "FILE",
       in_flight: 0,
       failed: 0,
     },
     {
-      id: "ingest",
+      id: "extract",
       done: 83,
       total: 120,
       unit: "FILE",
@@ -27,29 +27,29 @@ const pipelineDetails: JobPipelineDetails = {
       failed: 0,
     },
   ],
-  queues: [{ from: "target", to: "ingest", count: 37 }],
+  queues: [{ from: "ingest", to: "extract", count: 37 }],
   scan: null,
 };
 
 const runningJob: JobRow = {
   job_id: "job-1",
   title: "고객 상담 데이터 분석",
-  state: "running",
+  state: "RUNNING",
   created_at: "2026-08-28T01:00:00Z",
   progress: { percent: 42, at: "2026-08-28T01:03:00Z" },
-  current_stage: "ingest",
+  current_stage: "extract",
   stages: [
-    { id: "target", status: "completed", percent: 100 },
-    { id: "ingest", status: "running", percent: 69 },
+    { id: "ingest", status: "completed", percent: 100 },
+    { id: "extract", status: "running", percent: 69 },
   ],
   issues: { error: null, failed_files: 0, governance_reviews: 0 },
   scan: null,
 };
 
-/** 스캔 중 Job. 단계도 진행률도 아직 없고 발견 현황만 있다. */
+/** 스캔 중 Job. 상태는 `RUNNING` 이고 `scan` 이 채워진 것으로 가른다. */
 const scanningJob: JobRow = {
   ...runningJob,
-  state: "scanning",
+  state: "RUNNING",
   progress: null,
   current_stage: null,
   stages: [],
@@ -104,8 +104,8 @@ describe("JobCard", () => {
   it("keeps the stage summary in compact mode without detailed queue or count content", () => {
     const markup = renderCard(runningJob);
 
-    expect(markup).toContain(STAGE_LABEL.target);
     expect(markup).toContain(STAGE_LABEL.ingest);
+    expect(markup).toContain(STAGE_LABEL.extract);
     expect(markup).toContain("진행 중");
     expect(markup).not.toContain(">37<");
     expect(markup).not.toContain(">120<");
@@ -189,7 +189,7 @@ describe("JobCard", () => {
   it("shows the stop error of a collapsed card without waiting for details", () => {
     const stopped: JobRow = {
       ...runningJob,
-      state: "failed",
+      state: "FAILED",
       issues: {
         error: "관계분석에서 12개 Pair 처리에 실패했습니다.",
         failed_files: 0,

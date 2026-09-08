@@ -12,12 +12,12 @@ const noop = () => undefined;
 const running: JobRow = {
   job_id: "job-1",
   title: "계약서 조항 의미분석",
-  state: "running",
+  state: "RUNNING",
   created_at: "2026-08-31T08:10:00Z",
   progress: { percent: 58, at: "2026-08-31T09:38:00Z" },
   current_stage: "semantic",
   stages: [
-    { id: "target", status: "completed", percent: 100 },
+    { id: "ingest", status: "completed", percent: 100 },
     { id: "semantic", status: "running", percent: 55 },
   ],
   issues: { error: null, failed_files: 0, governance_reviews: 0 },
@@ -26,7 +26,7 @@ const running: JobRow = {
 
 const scanning: JobRow = {
   ...running,
-  state: "scanning",
+  state: "RUNNING",
   progress: null,
   current_stage: null,
   stages: [],

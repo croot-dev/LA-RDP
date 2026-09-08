@@ -10,7 +10,7 @@ import type { JobAction } from "../_lib/job-view";
 /** {@link JobCardActions} 의 props. */
 export interface JobCardActionsProps {
   /** 조치 판단에 필요한 최소 범위. 상세 수치 불필요 */
-  job: Pick<JobRow, "state" | "issues">;
+  job: Pick<JobRow, "state" | "issues" | "scan">;
   /** 버튼 선택 시 호출. 버튼별 콜백을 두지 않기 위한 단일 진입점 */
   onAction: (action: JobAction) => void;
 }
@@ -47,7 +47,8 @@ export function JobCardActions({ job, onAction }: JobCardActionsProps) {
     );
   }
 
-  if (job.state === "scanning") {
+  // 스캔은 상태가 아니라 스캔 정보 보유 여부로 판단.
+  if (job.scan) {
     return (
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="outline" onClick={() => onAction("stop-scan")}>
