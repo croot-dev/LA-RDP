@@ -11,15 +11,13 @@ import type {
 export type JobTone = "running" | "error" | "success" | "waiting" | "review";
 
 export const STATE_VIEW: Record<JobState, { label: string; tone: JobTone }> = {
-  scanning: { label: "스캔 중", tone: "running" },
-  running: { label: "실행 중", tone: "running" },
-  failed: { label: "실패", tone: "error" },
-  done: { label: "완료", tone: "success" },
-  inactive: { label: "비활성", tone: "waiting" },
+  DRAFT: { label: "작성 중", tone: "waiting" },
+  RUNNING: { label: "실행 중", tone: "running" },
+  DONE: { label: "완료", tone: "success" },
+  FAILED: { label: "실패", tone: "error" },
 };
 
 export const STAGE_LABEL: Record<StageId, string> = {
-  target: "원본데이터",
   ingest: "수집",
   extract: "추출",
   semantic: "의미분석",
@@ -33,7 +31,8 @@ export function isIdle(stage: JobStageSummary): boolean {
 
 export function idleLabel(stage: JobStageSummary, state: JobState): string | null {
   if (!isIdle(stage)) return null;
-  return state === "running" || state === "scanning" ? "대기" : "미수행";
+  // 실행 중 Job 의 미착수는 `대기`, 멈춘 Job 의 미착수는 `미수행`.
+  return state === "RUNNING" ? "대기" : "미수행";
 }
 
 const STAGE_STATUS_VIEW: Record<StageStatus, StageBadgeView> = {
@@ -79,7 +78,7 @@ export function stageBadge(
 export const PROGRESS_LABEL = "진행률";
 
 export function focusLabel(state: JobState): string {
-  return state === "failed" ? "중단 지점" : "현재 병목";
+  return state === "FAILED" ? "중단 지점" : "현재 병목";
 }
 
 function findPipelineStage(
@@ -152,19 +151,30 @@ export function connectorKind(previous: JobStageSummary, queued: number | null):
   return "plain";
 }
 
-export type JobMenuItem = "rerun" | "duplicate" | "details" | "inactive" | "stop-scan";
+export type JobMenuItem = "rerun" | "duplicate" | "details" | "draft" | "stop-scan";
 
-export function jobMenu(state: JobState): JobMenuItem[] {
-  if (state === "scanning") return ["stop-scan", "details"];
-  if (state === "inactive") return ["rerun", "duplicate", "details"];
-  return ["rerun", "duplicate", "details", "inactive"];
+/**
+ * 카드 메뉴에 넣을 항목.
+ *
+ * @remarks
+ * 스캔 중단은 스캔 정보를 가진 Job 에만 노출. 상태 어휘에 스캔이 없어 판단 근거가
+ * `JobRow.scan` 으로 이동.
+ *
+ * 이미 `DRAFT` 인 Job 은 되돌릴 대상이 없어 해당 항목 제외.
+ *
+ * @param scanning - 스캔 정보 보유 여부
+ */
+export function jobMenu(state: JobState, scanning = false): JobMenuItem[] {
+  if (scanning) return ["stop-scan", "details"];
+  if (state === "DRAFT") return ["rerun", "duplicate", "details"];
+  return ["rerun", "duplicate", "details", "draft"];
 }
 
 export const MENU_LABEL: Record<JobMenuItem, string> = {
   rerun: "Re-run",
   duplicate: "Duplicate",
   details: "Show Details",
-  inactive: "Inactive",
+  draft: "Draft",
   "stop-scan": "Stop Scanning",
 };
 

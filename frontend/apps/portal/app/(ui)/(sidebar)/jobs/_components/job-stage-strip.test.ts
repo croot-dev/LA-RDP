@@ -8,22 +8,22 @@ import { STAGE_LABEL } from "../_lib/job-view";
 import { JobStageStrip } from "./job-stage-strip";
 
 const stages: JobStageSummary[] = [
-  { id: "target", status: "completed", percent: 100 },
-  { id: "ingest", status: "running", percent: 16 },
-  { id: "extract", status: "failed", percent: 8 },
-  { id: "semantic", status: "waiting", percent: 0 },
+  { id: "ingest", status: "completed", percent: 100 },
+  { id: "extract", status: "running", percent: 16 },
+  { id: "semantic", status: "failed", percent: 8 },
+  { id: "relation", status: "waiting", percent: 0 },
 ];
 
-const job = { state: "running", current_stage: "ingest", stages } as const;
+const job = { state: "RUNNING", current_stage: "extract", stages } as const;
 
 const pipelineDetails: JobPipelineDetails = {
   stages: [
-    { id: "target", done: 150, total: null, unit: "FILE", in_flight: 0, failed: 0 },
-    { id: "ingest", done: 24, total: 150, unit: null, in_flight: 5, failed: 0 },
-    { id: "extract", done: 12, total: 150, unit: null, in_flight: 0, failed: 3 },
-    { id: "semantic", done: null, total: null, unit: null, in_flight: 0, failed: 0 },
+    { id: "ingest", done: 150, total: 150, unit: null, in_flight: 0, failed: 0 },
+    { id: "extract", done: 24, total: 150, unit: null, in_flight: 5, failed: 0 },
+    { id: "semantic", done: 12, total: 150, unit: null, in_flight: 0, failed: 3 },
+    { id: "relation", done: null, total: null, unit: null, in_flight: 0, failed: 0 },
   ],
-  queues: [{ from: "target", to: "ingest", count: 37 }],
+  queues: [{ from: "ingest", to: "extract", count: 37 }],
   scan: null,
 };
 
@@ -69,10 +69,11 @@ describe("JobStageStrip", () => {
       expect(expanded).toContain(STAGE_LABEL[stage.id]);
     }
 
-    // 펼침의 기본 표기는 처리 수치가 아니라 진행률. 수치는 마우스오버에서만 나온다.
+    // 펼침에서는 진행률과 처리 수치를 함께 표시.
     expect(expanded).toContain(">100%<");
     expect(expanded).toContain(">16%<");
-    expect(expanded).not.toContain(">150<");
+    expect(expanded).toContain(">150 / 150<");
+    expect(expanded).toContain(">24 / 150<");
     expect(expanded).toContain(">37<");
   });
 
@@ -81,7 +82,10 @@ describe("JobStageStrip", () => {
 
     // 마우스가 없는 환경에서 수치가 사라지면 안 된다.
     expect(markup).toContain('aria-label="진행률 16%, 처리 24 / 150"');
-    expect(markup).toContain('aria-label="진행률 100%, 처리 150 FILE"');
+    expect(markup).toContain('aria-label="진행률 100%, 처리 150 / 150"');
+    expect(markup).toMatch(/<span aria-hidden="true"[^>]*>24 \/ 150<\/span>/);
+    expect(markup).not.toContain('tabindex="0"');
+    expect(markup).not.toContain("ardp-focus-ring");
   });
 
   it("gives every stage box the same width rule in both view modes", () => {
@@ -102,8 +106,11 @@ describe("JobStageStrip", () => {
   });
 
   it("keeps a value line in every expanded box so the row stays level", () => {
-    // 의미분석은 done 이 null 이지만 진행률 자리는 남는다.
-    expect(render(pipelineDetails)).toContain(">0%<");
+    const markup = render(pipelineDetails);
+    expect(markup).toContain(">0%<");
+    expect(markup.match(/class="mt-2 flex min-h-11 /g)).toHaveLength(4);
+    expect(markup.match(/absolute inset-x-0 bottom-0 h-1.5 rounded-e-md/g)).toHaveLength(4);
+    expect(markup).toMatch(/aria-label="진행률 0%"[^>]*><span[^>]*>0%<\/span><\/p>/);
   });
 
   it("reserves the value slot while details are still on the way", () => {
@@ -112,6 +119,7 @@ describe("JobStageStrip", () => {
 
     // 값 자리와 막대 자리를 미리 잡는다 — 도착한 뒤 칸 높이가 늘어나면 띠가 튄다.
     expect(pending).toContain('data-slot="skeleton"');
+    expect(pending.match(/class="mt-2 flex h-11 items-start sm:h-7"/g)).toHaveLength(4);
     expect(pending).toContain("pb-3.5");
     expect(loaded).toContain("pb-3.5");
     // 아직 값이 아니므로 상태색 막대를 그리지 않는다.
@@ -159,10 +167,10 @@ describe("JobStageStrip", () => {
     expect(markup).toContain("실패 3");
   });
 
-  it("leaves a stage that has not started without a count to hover for", () => {
+  it("omits the count for a stage with nothing to count", () => {
     const markup = render(pipelineDetails);
 
-    // 의미분석은 done 이 null 이라 셀 것이 없다. 진행률 0% 와 뱃지의 대기로만 말한다.
+    // `relation`의 `done`이 `null`이면 진행률과 상태만 표시.
     expect(markup).toContain("대기");
     expect(markup).toContain('aria-label="진행률 0%"');
   });
@@ -171,7 +179,7 @@ describe("JobStageStrip", () => {
     const markup = renderToStaticMarkup(
       createElement(JobStageStrip, {
         job: {
-          state: "running",
+          state: "RUNNING",
           current_stage: "relation",
           stages: [{ id: "relation", status: "running", percent: null }],
         },
@@ -188,7 +196,8 @@ describe("JobStageStrip", () => {
     // 분모가 없어 비율을 만들 수 없다. 임의의 퍼센트는 남은 시간에 대한 오해를 부른다.
     expect(markup).toContain(">—<");
     expect(markup).not.toMatch(/>\d+%</);
-    // 수치 자체는 마우스오버에서 보이고, 보조기술에는 항상 실린다.
+    // 분모 없는 수치도 화면과 접근성 문구에 함께 표시.
+    expect(markup).toContain(">356 PAIR<");
     expect(markup).toContain('aria-label="진행률 —, 처리 356 PAIR"');
   });
 

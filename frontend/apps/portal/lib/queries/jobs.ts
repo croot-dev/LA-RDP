@@ -1,7 +1,7 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
-  deactivateJob,
+  draftJob,
   getJobDetails,
   listJobs,
   type JobFilter,
@@ -20,7 +20,7 @@ const JOBS = "jobs";
 
 /** 아직 끝나지 않은 Job 인가. 다시 받을지 가른다. */
 export function isJobLive(state: JobState): boolean {
-  return state === "running" || state === "scanning";
+  return state === "RUNNING";
 }
 
 /**
@@ -67,16 +67,16 @@ export function jobDetailsQueryOptions(
 }
 
 /**
- * Job 을 비활성으로.
+ * Job 을 작성 중(`DRAFT`)으로.
  *
  * @remarks
- * 성공하면 목록을 무효화한다 — 화면이 「다시 받아라」를 세지 않는다.
+ * 성공 시 목록을 무효화. 화면이 재조회 시점을 직접 관리하지 않기 위함.
  */
-export function useDeactivateJob() {
+export function useDraftJob() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (jobId: string) => deactivateJob(jobId),
+    mutationFn: (jobId: string) => draftJob(jobId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [JOBS] }),
   });
 }

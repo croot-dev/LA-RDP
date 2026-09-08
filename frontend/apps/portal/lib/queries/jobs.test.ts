@@ -4,7 +4,7 @@ import type { JobPage } from "@/lib/api/jobs";
 
 import { jobDetailsQueryOptions, jobRefreshInterval, jobsQueryOptions } from "./jobs";
 
-const filter = { q: "invoice", state: "running", page: 2, size: 25 };
+const filter = { q: "invoice", state: "RUNNING", page: 2, size: 25 };
 
 function pageWithStates(...states: JobPage["items"][number]["state"][]): JobPage {
   return {
@@ -20,18 +20,17 @@ function pageWithStates(...states: JobPage["items"][number]["state"][]): JobPage
       scan: null,
     })),
     total: states.length,
-    counts: { total: states.length, scanning: 0, running: 0, failed: 0, inactive: 0 },
+    counts: { total: states.length, draft: 0, running: 0, done: 0, failed: 0 },
   };
 }
 
 describe("jobRefreshInterval", () => {
   it("refreshes a page that still has work in flight", () => {
-    expect(jobRefreshInterval(pageWithStates("running"))).toBe(10_000);
-    expect(jobRefreshInterval(pageWithStates("scanning"))).toBe(10_000);
+    expect(jobRefreshInterval(pageWithStates("RUNNING"))).toBe(10_000);
   });
 
   it("stops refreshing once every job has settled", () => {
-    expect(jobRefreshInterval(pageWithStates("failed", "done", "inactive"))).toBe(false);
+    expect(jobRefreshInterval(pageWithStates("DRAFT", "DONE", "FAILED"))).toBe(false);
   });
 
   it("does not refresh when page data is missing", () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { CircleAlert, CircleCheck, CircleDashed, LoaderCircle } from "lucide-react";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment } from "react";
 
 import { StatusBadge } from "@/components/ardp/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -93,42 +93,13 @@ interface StageBoxProps {
   current: boolean;
 }
 
-/**
- * 마우스를 뗀 뒤 퍼센트로 돌아가기까지의 시간.
- *
- * @remarks
- * 곧바로 되돌리면 칸 사이를 스쳐 지나갈 때 값이 깜빡인다. 옆 칸으로 옮겨 가는 동안은
- * 읽던 수치가 남아 있어야 비교가 가능.
- */
-const COUNT_LINGER_MS = 1000;
-
 function StageBox({ stage, details, expanded, state, current }: StageBoxProps) {
   const badge = stageBadge(stage, state, details);
   const broken = stage.status === "failed" || (details?.failed ?? 0) > 0;
-  const [detailed, setDetailed] = useState(false);
-  const linger = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (linger.current) clearTimeout(linger.current);
-    };
-  }, []);
-
-  function reveal() {
-    if (linger.current) clearTimeout(linger.current);
-    setDetailed(true);
-  }
-
-  function restore() {
-    if (linger.current) clearTimeout(linger.current);
-    linger.current = setTimeout(() => setDetailed(false), COUNT_LINGER_MS);
-  }
 
   return (
     <li
       aria-current={current ? "step" : undefined}
-      onMouseEnter={details ? reveal : undefined}
-      onMouseLeave={details ? restore : undefined}
       className={cn(
         // 칸끼리 남는 폭을 나눠 가진다. 모드마다 폭을 따로 정하지 않아도 같아지고,
         // 좁아지면 `min-w-fit` 까지만 줄어든 뒤 띠가 가로 스크롤된다.
@@ -153,18 +124,10 @@ function StageBox({ stage, details, expanded, state, current }: StageBoxProps) {
       {expanded ? (
         <>
           {details ? (
-            <StageValue
-              stage={stage}
-              details={details}
-              broken={broken}
-              detailed={detailed}
-              onReveal={reveal}
-              onRestore={restore}
-            />
+            <StageValue stage={stage} details={details} broken={broken} />
           ) : (
-            // 값이 들어올 자리. 폭을 문자 수에 맞춰 두면 도착했을 때 덜 튄다.
-            // `Skeleton` 이 div 라 문단으로 감쌀 수 없다 — p 안의 div 는 hydration 오류.
-            <div className="mt-1 flex h-7 items-center">
+            // 로딩 전후 높이 유지를 위해 `StageValue`와 동일한 반응형 높이 확보.
+            <div className="mt-2 flex h-11 items-start sm:h-7">
               <Skeleton className="h-5 w-12 rounded-sm" />
             </div>
           )}
@@ -182,7 +145,9 @@ function StageBox({ stage, details, expanded, state, current }: StageBoxProps) {
                     ? "bg-status-success"
                     : "bg-status-running",
             )}
-            style={{ width: details ? `${Math.round(stageFill(stage, details) * 100)}%` : "100%" }}
+            style={{
+              width: details ? `${Math.round(stageFill(stage, details) * 100)}%` : "100%",
+            }}
           />
         </>
       ) : null}
@@ -240,62 +205,45 @@ interface StageValueProps {
   stage: JobStageSummary;
   details: JobPipelineStage;
   broken: boolean;
-  /** 상세 수치로 바꿔 보여줄 차례인가 */
-  detailed: boolean;
-  onReveal: () => void;
-  onRestore: () => void;
 }
 
 /**
- * 펼친 칸의 값 한 줄. 평소에는 진행률, 마우스오버 중에는 처리 수치.
+ * 펼친 칸의 진행률과 처리 수치 표시.
  *
  * @remarks
- * 두 표기의 자리와 글자 크기가 같아 전환해도 칸 높이가 유지된다. 셀 것이 없거나
- * 분모가 없어 비율을 만들 수 없으면 양쪽 모두 `—`.
- *
- * 마우스가 없는 환경을 위해 포커스로도 같은 전환이 일어나며, 보조기술에는 전환과
- * 무관하게 두 값을 함께 읽어 준다.
+ * 좁은 화면은 두 줄, 넓은 화면은 한 줄의 최소 높이 확보로 수치 유무에 따른 높이 변동 방지.
+ * 보조기술에는 `aria-label`로 두 값을 전달하고 시각 요소의 중복 낭독 방지.
  */
-function StageValue({ stage, details, broken, detailed, onReveal, onRestore }: StageValueProps) {
+function StageValue({ stage, details, broken }: StageValueProps) {
   const percent = stage.percent === null ? "—" : `${stage.percent}%`;
   const counted = details.done === null ? null : details.done.toLocaleString();
   const denominator = details.total === null ? "" : ` / ${details.total.toLocaleString()}`;
   const unit = details.unit ? ` ${details.unit}` : "";
+  const countLine = counted === null ? null : `${counted}${denominator}${unit}`;
 
   return (
     <p
-      tabIndex={0}
-      onFocus={onReveal}
-      onBlur={onRestore}
-      aria-label={`진행률 ${percent}${counted === null ? "" : `, 처리 ${counted}${denominator}${unit}`}`}
-      className="ardp-focus-ring mt-1 rounded-sm"
+      aria-label={`진행률 ${percent}${countLine === null ? "" : `, 처리 ${countLine}`}`}
+      className="mt-2 flex min-h-11 flex-col gap-x-3 sm:min-h-7 sm:flex-row sm:flex-wrap sm:items-baseline sm:justify-between"
     >
-      {detailed && counted !== null ? (
-        <span aria-hidden="true" className="flex items-baseline gap-1">
-          <span className={cn("text-xl font-semibold tabular-nums", broken && "text-status-error")}>
-            {counted}
-          </span>
-          {details.total !== null ? (
-            <span className="text-muted-foreground text-xs">
-              / {details.total.toLocaleString()}
-            </span>
-          ) : null}
-          {details.unit ? (
-            <span className="text-muted-foreground text-[0.625rem]">{details.unit}</span>
-          ) : null}
-        </span>
-      ) : (
+      <span
+        aria-hidden="true"
+        className={cn(
+          "block text-xl font-semibold tabular-nums",
+          broken && "text-status-error",
+          (stage.percent === null || stage.percent === 0) && "text-muted-foreground",
+        )}
+      >
+        {percent}
+      </span>
+      {countLine !== null ? (
         <span
           aria-hidden="true"
-          className={cn(
-            "block text-xl font-semibold tabular-nums",
-            broken && "text-status-error",
-            (stage.percent === null || stage.percent === 0) && "text-muted-foreground",
-          )}
+          className="text-muted-foreground block whitespace-nowrap text-xs tabular-nums"
         >
-          {percent}
+          {countLine}
         </span>
-      )}
+      ) : null}
     </p>
   );
 }

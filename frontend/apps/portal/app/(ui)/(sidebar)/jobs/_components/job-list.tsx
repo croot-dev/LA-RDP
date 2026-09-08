@@ -12,14 +12,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAlert } from "@/hooks/use-confirm";
 import type { JobRow } from "@/lib/api/jobs";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
-import { jobsQueryOptions, useDeactivateJob } from "@/lib/queries/jobs";
+import { jobsQueryOptions, useDraftJob } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
 
 import {
   ALL,
-  CHIPS,
   EMPTY_COUNTS,
   isFiltered,
+  STATE_OPTIONS,
+  toggleState,
   toQuery,
   type JobFilterState,
 } from "../_lib/job-filter";
@@ -31,11 +32,11 @@ const TYPING_PAUSE_MS = 500;
 
 export function JobList() {
   const alert = useAlert();
-  const deactivate = useDeactivateJob();
+  const toDraft = useDraftJob();
 
   const [filter, setFilter] = useState<JobFilterState>({
     keyword: "",
-    state: ALL,
+    states: [],
     page: 1,
     pageSize: DEFAULT_PAGE_SIZE,
   });
@@ -59,15 +60,15 @@ export function JobList() {
   }
 
   async function runMenu(job: JobRow, item: JobMenuItem) {
-    if (item !== "inactive") {
+    if (item !== "draft") {
       await notReady(job, MENU_LABEL[item]);
       return;
     }
     try {
-      await deactivate.mutateAsync(job.job_id);
+      await toDraft.mutateAsync(job.job_id);
     } catch (cause) {
       await alert({
-        title: "비활성으로 바꾸지 못했습니다.",
+        title: "작성 중으로 되돌리지 못했습니다.",
         description: cause instanceof Error ? cause.message : String(cause),
       });
     }
@@ -96,23 +97,36 @@ export function JobList() {
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex flex-wrap gap-2" role="group" aria-label="상태 필터">
-            {CHIPS.map((chip) => (
-              <Button
-                key={chip.key}
-                type="button"
-                variant="outline"
-                size="sm"
-                aria-pressed={filter.state === chip.key}
-                className={cn(
-                  "gap-1.5",
-                  filter.state === chip.key && "border-primary bg-secondary",
-                )}
-                onClick={() => narrow({ state: chip.key })}
-              >
-                <span className={chip.tone}>{chip.label}</span>
-                <span className="tabular-nums">{chip.count(counts)}</span>
-              </Button>
-            ))}
+            {/* 전체는 토글이 아니라 선택 해제. 눌린 상태는 선택이 비었을 때 */}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-pressed={filter.states.length === 0}
+              className={cn("gap-1.5", filter.states.length === 0 && "border-primary bg-secondary")}
+              onClick={() => narrow({ states: [] })}
+            >
+              <span className={ALL.tone}>{ALL.label}</span>
+              <span className="tabular-nums">{ALL.count(counts)}</span>
+            </Button>
+
+            {STATE_OPTIONS.map((option) => {
+              const selected = filter.states.includes(option.key);
+              return (
+                <Button
+                  key={option.key}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-pressed={selected}
+                  className={cn("gap-1.5", selected && "border-primary bg-secondary")}
+                  onClick={() => narrow({ states: toggleState(filter.states, option.key) })}
+                >
+                  <span className={option.tone}>{option.label}</span>
+                  <span className="tabular-nums">{option.count(counts)}</span>
+                </Button>
+              );
+            })}
           </div>
         </div>
       </div>

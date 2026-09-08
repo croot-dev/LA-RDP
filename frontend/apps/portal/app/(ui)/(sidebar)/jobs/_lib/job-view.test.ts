@@ -55,7 +55,7 @@ function job(overrides: Partial<JobRow> = {}): JobRow {
   return {
     job_id: "job-1",
     title: "고객 상담 데이터 분석",
-    state: "running",
+    state: "RUNNING",
     created_at: "2026-01-01T18:24:11Z",
     progress: { percent: 58, at: "2026-07-01T03:22:11Z" },
     current_stage: "semantic",
@@ -68,7 +68,6 @@ function job(overrides: Partial<JobRow> = {}): JobRow {
 
 const runningDetails = details({
   stages: [
-    pipelineStage({ id: "target", done: 150, total: null, unit: "FILE" }),
     pipelineStage({ id: "ingest", done: 142, total: 150, failed: 2 }),
     pipelineStage({ id: "extract", done: 118, total: 150, failed: 1 }),
     pipelineStage({ id: "semantic", done: 83, total: 150, in_flight: 5 }),
@@ -76,8 +75,8 @@ const runningDetails = details({
     pipelineStage({ id: "package", done: null, total: null }),
   ],
   queues: [
-    { from: "target", to: "semantic", count: 99 },
-    { from: "target", to: "ingest", count: 8 },
+    // 인접하지 않은 짝. `queuedBetweenStages` 가 이것을 고르면 안 된다
+    { from: "ingest", to: "semantic", count: 99 },
     { from: "ingest", to: "extract", count: 24 },
     { from: "extract", to: "semantic", count: 35 },
     { from: "semantic", to: "relation", count: null },
@@ -87,7 +86,6 @@ const runningDetails = details({
 
 const failedDetails = details({
   stages: [
-    pipelineStage({ id: "target", done: 80, total: null, unit: "FILE" }),
     pipelineStage({ id: "ingest", done: 80, total: 80 }),
     pipelineStage({ id: "extract", done: 80, total: 80 }),
     pipelineStage({ id: "semantic", done: 80, total: 80 }),
@@ -95,7 +93,6 @@ const failedDetails = details({
     pipelineStage({ id: "package", done: null, total: null }),
   ],
   queues: [
-    { from: "target", to: "ingest", count: null },
     { from: "ingest", to: "extract", count: null },
     { from: "extract", to: "semantic", count: null },
     { from: "semantic", to: "relation", count: null },
@@ -105,11 +102,10 @@ const failedDetails = details({
 
 describe("job view model", () => {
   it("labels every job state", () => {
-    expect(STATE_VIEW.running.label).toBe("실행 중");
-    expect(STATE_VIEW.failed.label).toBe("실패");
-    expect(STATE_VIEW.scanning.label).toBe("스캔 중");
-    expect(STATE_VIEW.inactive.label).toBe("비활성");
-    expect(STATE_VIEW.done.label).toBe("완료");
+    expect(STATE_VIEW.DRAFT.label).toBe("작성 중");
+    expect(STATE_VIEW.RUNNING.label).toBe("실행 중");
+    expect(STATE_VIEW.DONE.label).toBe("완료");
+    expect(STATE_VIEW.FAILED.label).toBe("실패");
   });
 
   it("names every stage the server can send", () => {
@@ -151,33 +147,33 @@ describe("job view model", () => {
   it("tells a waiting stage from one that will never run", () => {
     const unstarted = summaryStage({ id: "package", status: "waiting" });
 
-    expect(idleLabel(unstarted, "running")).toBe("대기");
-    expect(idleLabel(unstarted, "failed")).toBe("미수행");
-    expect(idleLabel(unstarted, "inactive")).toBe("미수행");
+    expect(idleLabel(unstarted, "RUNNING")).toBe("대기");
+    expect(idleLabel(unstarted, "FAILED")).toBe("미수행");
+    expect(idleLabel(unstarted, "DRAFT")).toBe("미수행");
   });
 
   it("gives no idle label to a stage that has started", () => {
-    expect(idleLabel(summaryStage({ status: "running" }), "running")).toBeNull();
-    expect(idleLabel(summaryStage({ status: "completed" }), "running")).toBeNull();
+    expect(idleLabel(summaryStage({ status: "running" }), "RUNNING")).toBeNull();
+    expect(idleLabel(summaryStage({ status: "completed" }), "RUNNING")).toBeNull();
   });
 
   it("names the stage status when there is no detailed data yet", () => {
-    expect(stageBadge(summaryStage({ status: "running" }), "running")).toEqual({
+    expect(stageBadge(summaryStage({ status: "running" }), "RUNNING")).toEqual({
       label: "진행 중",
       tone: "running",
     });
-    expect(stageBadge(summaryStage({ status: "completed" }), "running").label).toBe("완료");
-    expect(stageBadge(summaryStage({ status: "waiting" }), "failed").label).toBe("미수행");
+    expect(stageBadge(summaryStage({ status: "completed" }), "RUNNING").label).toBe("완료");
+    expect(stageBadge(summaryStage({ status: "waiting" }), "FAILED").label).toBe("미수행");
   });
 
   it("counts inside the same badge once detailed data arrives", () => {
     const running = summaryStage({ status: "running" });
 
-    expect(stageBadge(running, "running", pipelineStage({ in_flight: 5 }))).toEqual({
+    expect(stageBadge(running, "RUNNING", pipelineStage({ in_flight: 5 }))).toEqual({
       label: "처리 5",
       tone: "running",
     });
-    expect(stageBadge(running, "running", pipelineStage({ in_flight: 5, failed: 2 }))).toEqual({
+    expect(stageBadge(running, "RUNNING", pipelineStage({ in_flight: 5, failed: 2 }))).toEqual({
       label: "실패 2",
       tone: "error",
     });
@@ -185,21 +181,20 @@ describe("job view model", () => {
 
   it("falls back to the stage status when detailed counts are all zero", () => {
     expect(
-      stageBadge(summaryStage({ status: "completed" }), "running", pipelineStage()).label,
+      stageBadge(summaryStage({ status: "completed" }), "RUNNING", pipelineStage()).label,
     ).toBe("완료");
   });
 
   it("names the bottleneck differently once a job has stopped", () => {
     expect(PROGRESS_LABEL).toBe("진행률");
-    expect(focusLabel("running")).toBe("현재 병목");
-    expect(focusLabel("failed")).toBe("중단 지점");
+    expect(focusLabel("RUNNING")).toBe("현재 병목");
+    expect(focusLabel("FAILED")).toBe("중단 지점");
   });
 
   it("reads a bottleneck from current_stage and detailed queue counts", () => {
     const running = job({
       current_stage: "semantic",
       stages: [
-        summaryStage({ id: "target", status: "running" }),
         summaryStage({ id: "ingest", status: "running" }),
         summaryStage({ id: "extract", status: "running" }),
         summaryStage({ id: "semantic", status: "running" }),
@@ -213,10 +208,9 @@ describe("job view model", () => {
 
   it("counts pairs as pairs when the current failed stage has pair failures", () => {
     const stopped = job({
-      state: "failed",
+      state: "FAILED",
       current_stage: "relation",
       stages: [
-        summaryStage({ id: "target", status: "completed" }),
         summaryStage({ id: "ingest", status: "completed" }),
         summaryStage({ id: "extract", status: "completed" }),
         summaryStage({ id: "semantic", status: "completed" }),
@@ -245,12 +239,13 @@ describe("job view model", () => {
     expect(connectorKind(summaryStage({ status: "failed" }), null)).toBe("blocked");
   });
 
+  // 스캔은 상태가 아니라 Job 이 스캔 정보를 들고 있는가로 가른다.
   it("offers scan controls only while scanning", () => {
-    expect(jobMenu("scanning")).toEqual(["stop-scan", "details"]);
-    expect(jobMenu("running")).toEqual(["rerun", "duplicate", "details", "inactive"]);
+    expect(jobMenu("RUNNING", true)).toEqual(["stop-scan", "details"]);
+    expect(jobMenu("RUNNING")).toEqual(["rerun", "duplicate", "details", "draft"]);
   });
 
-  it("drops the deactivate action for an already inactive job", () => {
-    expect(jobMenu("inactive")).not.toContain("inactive");
+  it("drops the draft action for a job that is already a draft", () => {
+    expect(jobMenu("DRAFT")).not.toContain("draft");
   });
 });

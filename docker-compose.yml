@@ -56,7 +56,7 @@ x-orchestrator: &orchestrator
 x-governance: &governance
   build:
     context: .
-    dockerfile: ./backend/ardp-governance/Dockerfile
+    dockerfile: build/Dockerfile.governance
   image: ardp-dev-governance
   env_file: .env
   extra_hosts:
