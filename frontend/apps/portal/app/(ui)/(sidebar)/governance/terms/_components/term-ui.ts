@@ -10,11 +10,20 @@ type Tone = NonNullable<StatusBadgeProps["tone"]>;
  * `CANDIDATE` 가 `review` 인 이유는 그 토큰이 검토 대기를 뜻하기 때문. 상태 어휘는
  * DB 의 CHECK 제약이 정하므로 화면에서 값을 늘리지 않는다.
  */
-const STATUS_TONE: Record<TermStatus, Tone> = {
-  ACTIVE: "success",
-  CANDIDATE: "review",
-  INACTIVE: "waiting",
-  REJECTED: "error",
+export const STATUS_STYLE: Record<
+  TermStatus,
+  {
+    tone: Tone;
+    bg: string;
+    border: string;
+    text: string;
+    line: "solid" | "dashed" | "dotted";
+  }
+> = {
+  ACTIVE: { tone: "success", bg: "#eef7f3", border: "#7fbfa4", text: "#2f6f57", line: "solid" },
+  CANDIDATE: { tone: "review", bg: "#fff7ed", border: "#fb923c", text: "#9a3412", line: "dashed" },
+  INACTIVE: { tone: "waiting", bg: "#f8fafc", border: "#94a3b8", text: "#64748b", line: "dashed" },
+  REJECTED: { tone: "error", bg: "#fef2f2", border: "#f87171", text: "#991b1b", line: "dotted" },
 };
 
 /**
@@ -31,7 +40,7 @@ const ORIGIN_TONE: Record<TermOrigin, Tone> = {
 };
 
 export function statusTone(status: TermStatus): Tone {
-  return STATUS_TONE[status];
+  return STATUS_STYLE[status].tone;
 }
 
 export function originTone(origin: TermOrigin): Tone {

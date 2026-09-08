@@ -30,6 +30,8 @@ export interface DetailPageContainerProps {
   onSubmit?: (event: FormEvent) => void;
   /** 하단 버튼 영역. 2열 그리드 배치. */
   footer?: ReactNode;
+  /** 왼쪽 보조 작업. 지정하면 footer 버튼은 오른쪽에 묶어 배치. */
+  footerStart?: ReactNode;
   /** 드로어 폭. 표나 그래프를 담으면 `wide`. 기본값은 `default`. */
   size?: "default" | "wide";
   /** 스크롤 본문 영역. */
@@ -80,6 +82,7 @@ export function DetailPageContainer({
   closeOnBackdropClick = true,
   onSubmit,
   footer,
+  footerStart,
   size = "default",
   children,
 }: DetailPageContainerProps) {
@@ -95,8 +98,30 @@ export function DetailPageContainer({
         <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">{children}</div>
       </fieldset>
 
-      {footer ? (
-        <SheetFooter className="grid grid-cols-2 border-t px-6 py-4">{footer}</SheetFooter>
+      {footer || footerStart ? (
+        <SheetFooter className="border-t px-6 py-4">
+          <fieldset
+            disabled={busy}
+            className={
+              footerStart
+                ? "flex min-w-0 flex-wrap items-center justify-between gap-3"
+                : "grid grid-cols-2 gap-2"
+            }
+          >
+            {footerStart ? (
+              <>
+                <div className="flex flex-wrap items-center gap-2">{footerStart}</div>
+                {footer ? (
+                  <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                    {footer}
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              footer
+            )}
+          </fieldset>
+        </SheetFooter>
       ) : null}
     </>
   );

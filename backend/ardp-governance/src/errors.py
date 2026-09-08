@@ -14,6 +14,11 @@ class GovernanceError(Exception):
         self.detail = detail
 
 
+class DeletionConflict(GovernanceError):
+    status = 409
+    code = "deletion_conflict"
+
+
 class NotFound(GovernanceError):
     status = 404
     code = "not_found"
@@ -53,6 +58,7 @@ class InvalidQuery(GovernanceError):
 
 
 __all__ = [
+    "DeletionConflict",
     "DuplicateExpression",
     "DuplicateTerm",
     "GovernanceError",

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from psycopg.errors import ForeignKeyViolation
 from psycopg_pool import ConnectionPool
 
 from . import repository as repo
@@ -18,6 +19,7 @@ from .errors import (
     InvalidStatus,
     NotFound,
     UnknownCode,
+    DeletionConflict,
 )
 
 #: 화면에서 지정 가능한 상태. `CANDIDATE` 는 제외한다. 후보는 Domain Agent 가
@@ -30,6 +32,22 @@ MAX_PAGE_SIZE = 200
 class TermService:
     def __init__(self, pool: ConnectionPool) -> None:
         self._pool = pool
+
+    def delete_term(self, term_id: int) -> None:
+        try:
+            with writing(self._pool) as conn:
+                if not repo.delete_term(conn, term_id):
+                    raise NotFound(f"용어 {term_id} 이 없다")
+        except ForeignKeyViolation as exc:
+            raise DeletionConflict("다른 용어나 규칙에서 참조하는 용어는 삭제할 수 없습니다.") from exc
+
+    def delete_expression(self, expression_id: int) -> None:
+        try:
+            with writing(self._pool) as conn:
+                if not repo.delete_expression(conn, expression_id):
+                    raise NotFound(f"표현 {expression_id} 이 없다")
+        except ForeignKeyViolation as exc:
+            raise DeletionConflict("다른 기록에서 참조하는 표현은 삭제할 수 없습니다.") from exc
 
     # ── 조회 ────────────────────────────────────────────────────────
     def list_terms(
@@ -178,8 +196,7 @@ class TermService:
     ) -> dict[str, Any]:
         """표현의 상태를 전환한다.
 
-        삭제 API 대신 이 전환을 제공한다. 표현을 지우면 비활성화 사유가 사라져
-        같은 표현이 다시 제안되기 때문 (001).
+        비활성화 사유를 보존할 때 사용한다.
 
         Raises:
             InvalidStatus: `ASSIGNABLE` 밖의 상태일 때.

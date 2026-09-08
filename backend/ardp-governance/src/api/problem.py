@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from ..errors import GovernanceError
 
 _TITLES = {
+    "deletion_conflict": "Referenced item cannot be deleted",
     "not_found": "Not found",
     "duplicate_term": "Term name already exists in this domain",
     "duplicate_expression": "Expression already exists for this term",

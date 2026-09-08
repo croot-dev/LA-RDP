@@ -15,12 +15,11 @@ import { echarts } from "@/lib/charts/echarts";
 import {
   createTermGraphOption,
   getTermGraphHeight,
-  getTypePalette,
   MAX_HEIGHT,
   MAX_ZOOM,
   MIN_ZOOM,
 } from "./term-graph-options";
-import { getExpressionTypeLabel, STATUS_OPTIONS } from "./term-ui";
+import { getExpressionTypeLabel, STATUS_OPTIONS, STATUS_STYLE } from "./term-ui";
 
 echarts.use([GraphChart]);
 
@@ -159,10 +158,6 @@ export function TermGraph({ term, onExpressionSelect }: TermGraphProps) {
     [query, statuses, term],
   );
   const expressionCount = filteredTerm.expressions.length;
-  const types = useMemo(
-    () => [...new Set(term.expressions.map((expression) => expression.expression_type))].sort(),
-    [term.expressions],
-  );
   const filterKey = `${query}:${statuses.join(",")}`;
   const height = Math.min(MAX_HEIGHT, getTermGraphHeight(expressionCount));
   const baseOption = useMemo(
@@ -262,9 +257,9 @@ export function TermGraph({ term, onExpressionSelect }: TermGraphProps) {
           onChange={(event) => handleQueryChange(event.target.value)}
           placeholder="표현 또는 유형 검색"
           aria-label="표현 관계 검색"
-          className="h-8 min-w-44 flex-1"
+          className="h-8 w-full min-w-0 sm:w-56 sm:shrink-0"
         />
-        <div className="w-full sm:w-56">
+        <div className="w-full min-w-0 sm:w-auto sm:flex-1">
           <MultiSelect
             options={STATUS_OPTIONS}
             value={statuses}
@@ -273,25 +268,29 @@ export function TermGraph({ term, onExpressionSelect }: TermGraphProps) {
             getOptionLabel={(option) => option.name}
             placeholder="상태 선택"
             showSearch={false}
-            maxVisibleTags={2}
-            className="h-8"
+            maxVisibleTags={STATUS_OPTIONS.length}
+            className="h-auto min-h-8 py-1 [&>span]:flex-wrap"
           />
         </div>
       </div>
 
       <div
         className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600"
-        aria-label="표현 유형 범례"
+        aria-label="표현 상태 범례"
       >
-        {types.map((type) => {
-          const palette = getTypePalette(type);
+        {STATUS_OPTIONS.map(({ code, name }) => {
+          const palette = STATUS_STYLE[code];
           return (
-            <span key={type} className="inline-flex items-center gap-1">
+            <span key={code} className="inline-flex items-center gap-1">
               <span
                 className="size-2.5 rounded-full border"
-                style={{ backgroundColor: palette.bg, borderColor: palette.border }}
+                style={{
+                  backgroundColor: palette.bg,
+                  borderColor: palette.border,
+                  borderStyle: palette.line,
+                }}
               />
-              {getExpressionTypeLabel(type)}
+              {name}
             </span>
           );
         })}

@@ -1,8 +1,8 @@
 import type { EChartsOption, GraphSeriesOption, TooltipComponentOption } from "echarts";
 
-import type { Expression, TermDetail, TermStatus } from "@/lib/api/terms";
+import type { Expression, TermDetail } from "@/lib/api/terms";
 
-import { getDomainLabel, getExpressionTypeLabel, getStatusLabel } from "./term-ui";
+import { getDomainLabel, getExpressionTypeLabel, getStatusLabel, STATUS_STYLE } from "./term-ui";
 
 /** 표현이 적어도 hub 가 답답하지 않을 최소 높이. */
 const MIN_HEIGHT = 200;
@@ -111,40 +111,8 @@ type GraphNode = Extract<NonNullable<GraphSeriesOption["data"]>[number], { id?: 
   silent?: boolean;
 };
 
-/**
- * 표현 유형별 색.
- *
- * @remarks
- * 배경은 옅게, 테두리와 글자는 진하게 둔다. 노드를 진한 색으로 채우면 다섯 색이
- * 서로 경쟁해 중심이 흐려진다.
- */
-export const TYPE_PALETTE = [
-  { bg: "#eef4fb", border: "#7ea8d4", text: "#2d5f8a" },
-  { bg: "#eef7f3", border: "#7fbfa4", text: "#2f6f57" },
-  { bg: "#f6f0f9", border: "#b193c9", text: "#6b4a86" },
-  { bg: "#fdf4e8", border: "#dcae72", text: "#8a6224" },
-  { bg: "#fdeff0", border: "#dc9298", text: "#8f434b" },
-] as const;
-
-const STATUS_STYLE: Record<
-  TermStatus,
-  { bg?: string; border?: string; text?: string; line: "solid" | "dashed" | "dotted" }
-> = {
-  ACTIVE: { line: "solid" },
-  CANDIDATE: { bg: "#fff7ed", border: "#fb923c", text: "#9a3412", line: "dashed" },
-  INACTIVE: { bg: "#f8fafc", border: "#94a3b8", text: "#64748b", line: "dashed" },
-  REJECTED: { bg: "#fef2f2", border: "#f87171", text: "#991b1b", line: "dotted" },
-};
-
 const HUB_COLOR = "#174e73";
 const LINE = "#cbd5e1";
-
-/** 데이터 순서가 바뀌어도 같은 유형이 같은 색을 갖도록 문자열로 팔레트를 고른다. */
-export function getTypePalette(type: string) {
-  let hash = 0;
-  for (const character of type) hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
-  return TYPE_PALETTE[hash % TYPE_PALETTE.length];
-}
 
 function escapeHtml(value: string) {
   return value.replace(
@@ -230,10 +198,10 @@ function createHubNode(term: TermDetail): GraphNode {
       formatter: () =>
         detailTooltip(term.term_nm, [
           ["구분", "표준용어"],
+          ["설명", term.description],
           ["Domain", getDomainLabel(term.domain_cd)],
           ["상태", getStatusLabel(term.status)],
           ["출처", term.origin],
-          ["설명", term.description],
         ]),
     },
     emphasis: { scale: false },
@@ -248,8 +216,6 @@ function createExpressionNode(
 ): GraphNode {
   const { x, y } = position;
   const statusStyle = STATUS_STYLE[expression.status];
-  const palette =
-    expression.status === "ACTIVE" ? getTypePalette(expression.expression_type) : statusStyle;
 
   return {
     id: String(expression.expression_id),
@@ -260,13 +226,13 @@ function createExpressionNode(
     symbol: "roundRect",
     symbolSize: [NODE_W, NODE_H],
     itemStyle: {
-      color: palette.bg,
-      borderColor: palette.border,
+      color: statusStyle.bg,
+      borderColor: statusStyle.border,
       borderWidth: 1,
       borderType: statusStyle.line,
     },
     label: {
-      color: palette.text,
+      color: statusStyle.text,
       fontSize: 12,
       fontWeight: 500,
       align: "center",
@@ -282,8 +248,8 @@ function createExpressionNode(
       formatter: () =>
         detailTooltip(expression.expression, [
           ["구분", "변형표현"],
-          ["관계 유형", getExpressionTypeLabel(expression.expression_type)],
           ["표준용어", term.term_nm],
+          ["관계 유형", getExpressionTypeLabel(expression.expression_type)],
           ["상태", getStatusLabel(expression.status)],
           ["출처", expression.origin],
         ]),
