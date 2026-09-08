@@ -36,3 +36,6 @@ _to_delete/
 
 # 아키텍처 모델의 생성물 — `make arch-model` · `make arch-site` 가 만든다
 docs/architecture/.export/
+
+# SDD 작업 공간 — 계획 실행 중의 원장·브리프·리뷰 꾸러미. 기록은 git 히스토리다.
+.superpowers/

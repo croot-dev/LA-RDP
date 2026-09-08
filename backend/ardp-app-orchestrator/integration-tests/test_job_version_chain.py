@@ -2,6 +2,10 @@
 
 단위 테스트는 판정을 봤다. 여기서는 재귀 CTE 가 뿌리와 자손을 다 모으는지, 재발행이
 «새 시도 행»과 간선 복사를 남기는지, 그리고 끝나면 Job 이 다시 닫히는지를 본다.
+
+파일 이름이 `tests/unit/test_job_versions.py` 와 달라야 한다. 두 폴더에 `__init__.py`
+가 없어 pytest 가 파일 이름을 모듈 이름으로 쓰고, 같으면 수집 단계에서 멈춘다 —
+`make check` 의 `test-orchestrator` 가 두 폴더를 함께 돌린다.
 """
 
 from __future__ import annotations

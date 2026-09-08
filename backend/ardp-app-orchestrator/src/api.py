@@ -29,11 +29,11 @@ from .adapters.protocol import (
     CALLBACK_FAILED,
     CallbackResult,
 )
-from .adapters.transitions import Transitions, connect
+from .adapters.transitions import JobProgress, Transitions, connect
 from .settings import OrchestratorSettings
 from .stages import external
 from .stages.table import PIPELINE, first_stage, next_stage
-from .state import JobStatus, Run, RunEdge, RunStatus
+from .state import Job, JobStatus, Run, RunEdge, RunStatus
 from .uri import MalformedUri, under
 
 COMPONENT = "ardp-app-orchestrator"
@@ -254,6 +254,41 @@ def create_app(
             repo.commit()
         return {"job_id": job_id, "status": "RUNNING"}
 
+    @app.get("/jobs", tags=["job"])
+    def list_jobs(q: str = "", state: str = "", page: int = 1, size: int = 10) -> Any:
+        """Job 목록을 조회합니다.
+
+        행마다 단계 다섯 항목을 함께 싣습니다. 접힌 카드도 그 항목을 그리므로
+        따로 받게 하면 목록 한 번에 요청이 열 건 늘어납니다. 항목의 상태별 run
+        수는 `GET /jobs/{job_id}/details` 가 냅니다.
+
+        `counts` 는 필터와 무관한 전체 집계이고 `total` 은 필터를 적용한 건수입니다.
+        진행률 계산은 [`docs/design/0002`](../../docs/design/0002-job-list-and-detail-query.md)
+        를 참고합니다.
+
+        Args:
+            q: 제목 부분 일치. 대소문자를 가리지 않습니다.
+            state: `orc_job.status` 값. 콤마로 여럿을 줍니다 (`DRAFT,RUNNING`).
+                값은 대문자 그대로이고, 모르는 값은 아무것도 맞추지 않습니다.
+                이름이 `status` 가 아닌 것은 화면이 이미 그 이름으로 부르기 때문입니다.
+            page: 1부터입니다.
+            size: 한 쪽의 건수입니다.
+        """
+        with open_repo() as repo:
+            jobs, total = repo.list_jobs(q=q or None, state=state or None, page=page, size=size)
+            ids = [job.job_id for job in jobs]
+            progress = repo.job_progress(ids)
+            activity = repo.job_activity(ids)
+            by_status = repo.count_jobs_by_status()
+
+        return {
+            "total": total,
+            "counts": _counts(by_status),
+            "items": [
+                _job_row(job, progress.get(job.job_id), activity.get(job.job_id)) for job in jobs
+            ],
+        }
+
     @app.get("/jobs/{job_id}", tags=["job"])
     def read_job(job_id: int) -> Any:
         """Job 1건 + **5단계 진행**. 진행은 저장하지 않고 여기서 만듦."""
@@ -373,6 +408,28 @@ def create_app(
                 return _refuse(404, "모르는 job")
             runs = repo.runs_of_job(job_id, component_nm=component_nm, status=status)
         return {"job_id": job_id, "runs": [_run_row(r) for r in runs]}
+
+    @app.get("/jobs/{job_id}/details", tags=["job"])
+    def read_job_details(job_id: int) -> Any:
+        """Job 한 건의 단계 다섯 항목을 조회합니다.
+
+        목록 행보다 `percent` 와 `counts` 가 더 나갑니다. 목록이 그것까지 실으면
+        한 쪽이 20건일 때 쓰지 않는 수가 700개 나갑니다. 겹치는 `id` · `status` ·
+        실패 수는 목록과 언제나 같습니다.
+
+        펼친 카드 한 건만 짧은 주기로 갱신할 때 씁니다 — 목록 전체를 다시 받으면
+        폴링 한 번이 요청 열 건이 됩니다.
+
+        모르는 `job_id` 면 404 를 반환합니다.
+        """
+        with open_repo() as repo:
+            job = repo.job(job_id)
+            if job is None:
+                return _refuse(404, "모르는 job")
+            progress = repo.job_progress([job_id])
+
+        found = progress.get(job_id)
+        return {"job_id": job_id, "stages": found.stages if found else []}
 
     @app.get("/runs/{run_id}", tags=["job"])
     def read_run(run_id: str) -> Any:
@@ -521,6 +578,60 @@ def _stage_status(by_status: dict[str, int], total: int) -> str:
     if by_status.get(RunStatus.REGISTERED.value, 0) == total:
         return RunStatus.REGISTERED.value
     return RunStatus.RUNNING.value
+
+
+def _job_row(job: Job, progress: JobProgress | None, at: Any) -> dict:
+    """목록 한 행을 만든다.
+
+    진행률의 기준 시각은 run 이 없으면 Job 생성 시각이다. `null` 을 내보내면
+    화면이 빈칸을 그리고, 사람은 값이 안 온 것으로 읽는다.
+
+    Args:
+        job: `ardp.orc_job` 한 줄.
+        progress: 그 Job 의 단계 집계. 조회에서 빠졌으면 `None`.
+        at: run 이 마지막으로 움직인 시각. 없으면 `job.created_at` 으로 대체.
+    """
+    moved = at or job.created_at
+    return {
+        "job_id": job.job_id,
+        "title": job.title,
+        "status": job.status.value,
+        "created_at": job.created_at.isoformat() if job.created_at else None,
+        #: 1단계 run 수 = 등록할 때 고른 대상 수. 컬럼이 아니라 집계다.
+        "file_count": progress.file_count if progress else 0,
+        "progress": {
+            "percent": progress.percent if progress else 0,
+            "at": moved.isoformat() if moved else None,
+        },
+        "stages": _brief(progress.stages) if progress else [],
+    }
+
+
+def _brief(stages: list[dict]) -> list[dict]:
+    """목록 행이 싣는 단계 셋만 남긴다.
+
+    카드가 그리는 것은 단계 이름과 상태 아이콘, 실패 배지다. `percent` 와
+    `counts` 는 한 쪽이 20건이면 쓰지 않는 수가 700개 실려 나가므로 여기서 뗀다.
+    상세(`GET /jobs/{job_id}/details`)가 그것을 낸다.
+    """
+    return [
+        {"id": stage["id"], "status": stage["status"], "failed": stage["counts"]["failed"]}
+        for stage in stages
+    ]
+
+
+def _counts(by_status: dict[str, int]) -> dict[str, int]:
+    """상태별 Job 수. 없는 상태도 0 으로 채운다.
+
+    키가 빠지면 화면의 칩이 사라지고, 사람은 그 상태의 Job 이 없는 것이 아니라
+    기능이 없다고 읽는다.
+
+    키는 소문자다. 항목의 `counts` 가 `orc_run.status` 를 소문자로 내보내므로
+    한 응답 안에서 두 규칙이 섞이지 않게 맞춘다. `status` 필드의 값은 대문자
+    그대로다 — `state` 필터가 그 값으로 조회하기 때문.
+    """
+    out = {status.value.lower(): by_status.get(status.value, 0) for status in JobStatus}
+    return {"total": sum(out.values()), **out}
 
 
 def _run_row(run: Run) -> dict:
