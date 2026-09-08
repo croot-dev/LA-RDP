@@ -8,7 +8,6 @@ from pydantic import BaseModel, Field
 class HealthOut(BaseModel):
     """`GET /health` 의 응답입니다.
 
-    @remarks
     세 필드는 모든 컴포넌트가 공통으로 응답합니다. 오케스트레이터가 이 셋만으로
     작업 전송 가능 여부를 판단하므로 이름 변경 불가.
     """

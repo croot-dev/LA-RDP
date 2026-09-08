@@ -8,13 +8,17 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
+from ..db import create_pool
 from ..settings import GovernanceSettings
-from . import health
+from . import health, problem, terms
 
 _DESCRIPTION = """
-판정과 근거를 함께 반환한다.
+표준용어와 변형표현을 관리하고, 판정과 근거를 함께 반환한다.
 
 판정만 보관하면 감사 시점에 등급 산정 사유를 답변 불가. 적용된 규칙과 정책
 버전, 판정 대상이 판정과 동일한 레코드에 있어야 한다.
@@ -22,18 +26,32 @@ _DESCRIPTION = """
 
 
 def create_app() -> FastAPI:
-    """기동 시점에 Postgres 연결을 시도하지 않습니다.
+    """FastAPI 애플리케이션을 만든다.
 
-    @remarks
-    형제 컴포넌트가 없어도 단독 기동이 가능해야 하며(CLAUDE.md 0장), DB 지연
-    기동과 자체 기동 실패는 다른 사실입니다.
+    기동 시점에 Postgres 연결을 시도하지 않는다. 형제 컴포넌트가 없어도 단독
+    기동이 가능해야 하며(CLAUDE.md 0장), DB 지연 기동과 자체 기동 실패는 다른
+    사실이기 때문.
     """
+    settings = GovernanceSettings()
+
+    @asynccontextmanager
+    async def lifespan(started: FastAPI) -> AsyncIterator[None]:
+        pool = create_pool(settings.pg_dsn)
+        started.state.pool = pool
+        try:
+            yield
+        finally:
+            pool.close()
+
     app = FastAPI(
         title="ARDP Governance",
         version="0.1.0",
         description=_DESCRIPTION,
+        lifespan=lifespan,
     )
+    problem.install(app)
     app.include_router(health.router)
+    app.include_router(terms.router)
     return app
 
 
@@ -41,10 +59,10 @@ app = create_app()
 
 
 def main() -> None:
-    """`ardp-governance` 명령의 진입점입니다.
+    """`ardp-governance` 명령의 진입점이다.
 
-    @remarks
-    포트를 코드에 고정하면 컴포넌트 교체가 `.env` 한 줄이라는 전제가 무효(규칙 1).
+    포트를 코드에 고정하면 컴포넌트 교체가 `.env` 한 줄이라는 전제가 무효가
+    되므로 설정에서 읽는다 (규칙 1).
     """
     import uvicorn
 
