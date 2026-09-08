@@ -8,11 +8,9 @@
 from __future__ import annotations
 
 from ardp_app_orchestrator.stages.table import (
-    CELL_IDS,
     PIPELINE,
     SCREEN_STAGES,
     as_arrays,
-    cell_id_of,
     stages_of,
 )
 
@@ -72,44 +70,24 @@ def test_the_arrays_carry_the_whole_table() -> None:
         "modules",
         "run_types",
         "stage_ids",
-        "cell_ids",
     }
     assert all(len(value) == len(PIPELINE) for value in arrays.values())
     assert arrays["seqs"] == [s.sequence_no for s in PIPELINE]
     assert arrays["stage_ids"] == [s.stage_id for s in PIPELINE]
-    assert arrays["cell_ids"] == [cell_id_of(s) for s in PIPELINE]
 
 
-def test_a_cell_id_names_the_component_and_the_module() -> None:
-    """응답 항목의 이름은 컴포넌트와 모듈을 밑줄로 이은 것이다.
-
-    모듈 이름을 쓰는 이유는 한 컴포넌트가 여러 단계를 맡기 때문이다 —
-    `ardp-domain-agent` 하나에 의미분석과 관계추출이 있다.
-    """
-    assert cell_id_of(PIPELINE[0]) == "ardp-connector_main"
-    assert cell_id_of(PIPELINE[2]) == "ardp-domain-agent_semantic_analysis"
-    assert cell_id_of(PIPELINE[3]) == "ardp-domain-agent_relation_extraction"
+def test_the_screen_stages_are_five_in_pipeline_order() -> None:
+    """단계는 여섯인데 화면 칸은 다섯이다. 패키저 둘이 한 칸으로 합쳐진다."""
+    assert SCREEN_STAGES == ("ingest", "extract", "semantic", "relation", "package")
+    assert [s.stage_id for s in stages_of("package")] == ["package", "package"]
+    assert [s.module_nm for s in stages_of("package")] == ["bundling", "publishing"]
 
 
-def test_the_modules_of_one_cell_share_a_cell_id() -> None:
-    """봉인과 발행은 한 항목이다. 모듈이 둘이라 이름이 하나로 안 나오므로
-    모듈 이름 대신 칸 이름을 쓴다.
-    """
-    bundling, publishing = stages_of("package")
-
-    assert cell_id_of(bundling) == cell_id_of(publishing) == "ardp-packager_package"
-
-
-def test_the_cell_ids_are_five_in_pipeline_order() -> None:
-    """화면이 그리는 항목 다섯. 단계는 여섯인데 패키저 둘이 하나로 합쳐진다."""
-    assert CELL_IDS == (
-        "ardp-connector_main",
-        "ardp-extractor_main",
-        "ardp-domain-agent_semantic_analysis",
-        "ardp-domain-agent_relation_extraction",
-        "ardp-packager_package",
-    )
-    assert len(CELL_IDS) == len(SCREEN_STAGES)
+def test_the_query_arrays_no_longer_carry_cell_ids() -> None:
+    """조회 질의는 `stage_id` 로 접는다. `cell_id` 는 없앴다."""
+    arrays = as_arrays()
+    assert "cell_ids" not in arrays
+    assert arrays["stage_ids"] == [s.stage_id for s in PIPELINE]
 
 
 def test_the_arrays_keep_the_pipeline_order() -> None:
