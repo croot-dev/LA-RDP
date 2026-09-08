@@ -3,6 +3,8 @@ import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query
 import {
   changeExpressionStatus,
   changeTermStatus,
+  deleteTerm,
+  deleteExpression,
   getTerm,
   listDomains,
   listExpressionTypes,
@@ -21,6 +23,25 @@ const TERMS = "terms";
 
 /** 코드표 캐시 키. 목록·상세와 무효화 시점이 달라 분리. */
 const CODES = "governance-codes";
+
+export function useDeleteTerm() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: deleteTerm,
+    onSuccess: async (_, termId) => {
+      client.removeQueries({ queryKey: [TERMS, "detail", termId] });
+      await client.invalidateQueries({ queryKey: [TERMS, "list"] });
+    },
+  });
+}
+
+export function useDeleteExpression() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: deleteExpression,
+    onSuccess: () => client.invalidateQueries({ queryKey: [TERMS] }),
+  });
+}
 
 export function termsQueryOptions(params: TermListParams) {
   return queryOptions({

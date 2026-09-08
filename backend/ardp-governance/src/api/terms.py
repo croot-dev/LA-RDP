@@ -114,8 +114,7 @@ def change_term_status(
 ) -> TermDetail:
     """상태를 전환합니다. `ACTIVE` · `INACTIVE` · `REJECTED` 중 하나입니다.
 
-    삭제 대신 이 전환을 사용합니다. 용어를 지우면 그 용어로 판정된 과거 기록이
-    참조 대상을 잃기 때문입니다. `CANDIDATE` 로는 전환할 수 없습니다. 후보는
+    용어를 보존하면서 사용 여부를 변경합니다. `CANDIDATE` 로는 전환할 수 없습니다. 후보는
     Domain Agent 가 발견 시 생성하는 상태입니다.
     """
     return TermDetail(**service.change_term_status(term_id, payload.status, payload.review_comment))
@@ -165,12 +164,29 @@ def change_expression_status(
 ) -> ExpressionOut:
     """표현을 활성화하거나 비활성화합니다.
 
-    오탐이 발생하는 표현은 삭제하지 않고 `INACTIVE` 로 둡니다. 삭제하면 비활성화
-    사유가 사라져 같은 표현이 다시 제안되기 때문입니다.
+    오탐이 발생하는 표현의 비활성화 사유를 보존하려면 `INACTIVE` 로 둡니다.
     """
     return ExpressionOut(
         **service.change_expression_status(expression_id, payload.status, payload.review_comment)
     )
+
+
+@router.delete("/terms/{term_id}", status_code=204, summary="표준용어 삭제")
+def delete_term(
+    term_id: int,
+    service: TermService = Depends(get_service),  # noqa: B008
+) -> Response:
+    service.delete_term(term_id)
+    return Response(status_code=204)
+
+
+@router.delete("/expressions/{expression_id}", status_code=204, summary="변형표현 삭제")
+def delete_expression(
+    expression_id: int,
+    service: TermService = Depends(get_service),  # noqa: B008
+) -> Response:
+    service.delete_expression(expression_id)
+    return Response(status_code=204)
 
 
 @router.get("/domains", response_model=list[DomainOut], summary="도메인 목록")

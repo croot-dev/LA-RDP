@@ -221,7 +221,10 @@ export function MultiSelect<T>({
           variant="outline"
           disabled={disabled}
           aria-haspopup="listbox"
-          className={cn("h-9 w-full justify-between gap-2 px-3 font-normal", className)}
+          className={cn(
+            "hover:text-foreground dark:bg-input/30 dark:hover:bg-input/50 h-9 w-full justify-between gap-2 bg-transparent px-3 font-normal hover:bg-transparent",
+            className,
+          )}
         >
           {/* min-w-0이 없으면 태그가 늘어날 때 Trigger 폭이 부모를 넘어선다. */}
           <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">

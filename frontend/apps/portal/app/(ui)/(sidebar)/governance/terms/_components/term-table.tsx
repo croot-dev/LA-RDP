@@ -137,10 +137,10 @@ export function TermTable() {
               <TableHeader>
                 <TableRow className="bg-muted/70 hover:bg-muted/70">
                   <TableHead>용어명</TableHead>
-                  <TableHead>Domain</TableHead>
                   <TableHead>설명</TableHead>
-                  <TableHead className="text-right">표현 수</TableHead>
+                  <TableHead>Domain</TableHead>
                   <TableHead>상태</TableHead>
+                  <TableHead className="text-right">표현 수</TableHead>
                   <TableHead>출처</TableHead>
                   <TableHead>수정일</TableHead>
                 </TableRow>
@@ -173,14 +173,14 @@ export function TermTable() {
                           </span>
                         )}
                       </TableCell>
-                      <TableCell>{getDomainLabel(term.domain_cd)}</TableCell>
                       <TableCell className="max-w-72 truncate">{term.description}</TableCell>
-                      <TableCell className="text-right">{term.expression_count}</TableCell>
+                      <TableCell>{getDomainLabel(term.domain_cd)}</TableCell>
                       <TableCell>
                         <StatusBadge tone={statusTone(term.status)}>
                           {getStatusLabel(term.status)}
                         </StatusBadge>
                       </TableCell>
+                      <TableCell className="text-right">{term.expression_count}</TableCell>
                       <TableCell>
                         <StatusBadge tone={originTone(term.origin)} dot={false}>
                           {term.origin}

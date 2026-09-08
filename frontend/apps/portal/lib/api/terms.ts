@@ -74,6 +74,28 @@ export interface TermListParams {
  */
 const GOVERNANCE = "/api/v1/governance";
 
+export async function deleteTerm(termId: number): Promise<void> {
+  const { error, response } = await apiClient.DELETE(`${GOVERNANCE}/terms/${termId}` as any);
+  if (!response.ok)
+    throw new Error(
+      error && typeof error === "object" && "detail" in error && typeof error.detail === "string"
+        ? error.detail
+        : "용어를 삭제하지 못했습니다.",
+    );
+}
+
+export async function deleteExpression(expressionId: number): Promise<void> {
+  const { error, response } = await apiClient.DELETE(
+    `${GOVERNANCE}/expressions/${expressionId}` as any,
+  );
+  if (!response.ok)
+    throw new Error(
+      error && typeof error === "object" && "detail" in error && typeof error.detail === "string"
+        ? error.detail
+        : "표현을 삭제하지 못했습니다.",
+    );
+}
+
 export async function listTerms(params: TermListParams): Promise<TermPage> {
   const query = new URLSearchParams();
   for (const [key, raw] of Object.entries(params)) {

@@ -217,6 +217,19 @@ def set_expression_status(
     )
 
 
+def delete_term(conn: psycopg.Connection, term_id: int) -> bool:
+    return conn.execute(
+        "DELETE FROM ardp.gov_term WHERE term_id = %s RETURNING term_id", (term_id,)
+    ).fetchone() is not None
+
+
+def delete_expression(conn: psycopg.Connection, expression_id: int) -> bool:
+    return conn.execute(
+        "DELETE FROM ardp.gov_term_expression WHERE expression_id = %s RETURNING expression_id",
+        (expression_id,),
+    ).fetchone() is not None
+
+
 def origins(conn: psycopg.Connection) -> list[dict[str, Any]]:
     return conn.execute(
         "SELECT origin AS code, description FROM ardp.gov_origin ORDER BY origin"
