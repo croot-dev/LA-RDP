@@ -25,6 +25,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 import psycopg
@@ -32,6 +33,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Json
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from ..stages.table import as_arrays
 from ..state import (
     RUN_ACTIVE,
     RUN_OPEN,
@@ -134,6 +136,25 @@ class ScanRef:
     connection_id: int
     #: 선택된 항목 수. 0 이면 등록을 거절한다 — 대상 없는 Job 은 열어 둘 이유가 없다.
     selected_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class JobProgress:
+    """Job 하나의 진행. 질의가 만든 것을 그대로 담는다 — 계산이 여기 없다.
+
+    `stages` 원소는 `id` · `status` · `percent` · `counts` 다. 목록 행은 `counts` 와
+    `percent` 를 떼고 나가고(`api._brief`) 상세는 전부 나간다. 카드가 그리는 것은
+    단계 이름과 상태 아이콘이고, 상태별 run 수는 펼쳤을 때만 쓰이기 때문.
+
+    파이썬에서 한 번 더 접지 않는 이유는, 접으면 규칙이 두 곳에 생기고 어느 쪽이
+    화면에 나가는지 읽는 사람이 알 수 없게 되기 때문.
+    """
+
+    file_count: int
+    percent: int
+    current_stage: str | None
+    failed_files: int
+    stages: list[dict[str, Any]]
 
 
 #: 사본을 읽는 자리는 이 한 줄뿐이다. 컬럼을 늘리면 여기만 고친다.
@@ -753,6 +774,286 @@ class Transitions:
         for r in rows:
             out.setdefault((r["component_nm"], r["module_nm"]), {})[r["status"]] = int(r["n"])
         return out
+
+    def job_progress(self, job_ids: Sequence[int]) -> dict[int, JobProgress]:
+        """Job 마다 화면 항목 다섯. 진행은 저장하지 않고 조회 시점에 만든다.
+
+        계산 전부가 이 한 문장에 있다 — 최신 시도 추리기, 모수, 패키저 합치기,
+        퍼센트, 단계 상태까지. 파이썬으로 나눠 담지 않는 이유는, 나누면 어디까지가
+        SQL 이고 어디부터가 파이썬인지를 읽는 사람이 매번 되짚어야 하기 때문.
+
+        규칙의 정본은 `docs/design/0002-job-list-and-detail-query.md` §5 다.
+
+        눈여겨볼 CTE 는 여섯이다.
+
+        - `latest`: run 의 상태는 최신 시도의 상태다. 같은 `run_id` 에 `attempt_seq`
+          가 1·2·3 으로 쌓이므로, 안 거르면 run 하나가 세 건으로 세인다
+        - `counted`: `CROSS JOIN stage_table` 로 run 이 없는 단계도 행으로 남긴다.
+          안 그러면 미착수 항목이 사라져 화면이 다섯을 못 그린다
+        - `alive`: `dead_before` 는 그 단계 앞에서 죽은 `1-file` 행의 누적합이다.
+          `n-file` 의 실패는 행 하나이지 파일 하나가 아니라 안 뺀다
+        - `sized`: `total` 은 항목이 최종적으로 가질 수이지 지금 있는 행 수가 아니다.
+          그 단계의 행 수를 모수로 쓰면 run 이 하나씩 생길 때마다 모수가 늘어
+          퍼센트가 내려간다. 상태 여섯의 합도 아니다
+        - `cells`: 패키저는 봉인·발행 두 단계가 한 항목이라 상태 수도 모수도 더한다.
+          봉인만 끝나면 `1 / 2` 로 절반이 찬다
+        - `staged`: 단계 상태는 퍼센트에서 파생시킨 임시값이다. `ardp.orc_job_stage`
+          로 옮기기로 했고, 그때 이 절만 바뀐다
+
+        Args:
+            job_ids: 조회할 Job. 빈 목록이면 질의하지 않고 `{}` 를 돌려준다.
+
+        Returns:
+            `job_id` → `JobProgress`. 주지 않은 `job_id` 는 키에 없다.
+        """
+        if not job_ids:
+            #: `ANY('{}')` 는 전체 스캔의 입구다. 부를 이유가 없으면 안 부른다.
+            return {}
+
+        rows = self._conn.execute(
+            f"""
+            WITH stage_table AS (
+                SELECT * FROM unnest(
+                    %(seqs)s::int[], %(components)s::text[], %(modules)s::text[],
+                    %(run_types)s::text[], %(stage_ids)s::text[], %(cell_ids)s::text[]
+                ) AS t(seq, component_nm, module_nm, run_type, stage_id, cell_id)
+            ),
+            latest AS (
+                {_LATEST}
+                 WHERE r.job_id = ANY(%(job_ids)s)
+                 ORDER BY r.run_id, r.attempt_seq DESC
+            ),
+            counted AS (
+                SELECT j.job_id, s.seq, s.cell_id, s.stage_id, s.run_type,
+                       count(l.status) AS rows,
+                       count(*) FILTER (WHERE l.status = 'REGISTERED') AS registered,
+                       count(*) FILTER (WHERE l.status = 'REQUESTED')  AS requested,
+                       count(*) FILTER (WHERE l.status = 'RUNNING')    AS running,
+                       count(*) FILTER (WHERE l.status = 'COMPLETED')  AS completed,
+                       count(*) FILTER (WHERE l.status = 'FAILED')     AS failed,
+                       count(*) FILTER (WHERE l.status = 'ABORTED')    AS aborted,
+                       count(*) FILTER (
+                           WHERE l.status IN ('COMPLETED', 'FAILED', 'ABORTED')
+                       ) AS settled,
+                       count(*) FILTER (WHERE l.status IN ('FAILED', 'ABORTED')) AS dead
+                  FROM unnest(%(job_ids)s::bigint[]) AS j(job_id)
+                 CROSS JOIN stage_table s
+                  LEFT JOIN latest l ON l.job_id = j.job_id
+                                    AND l.component_nm = s.component_nm
+                                    AND l.module_nm    = s.module_nm
+                 GROUP BY j.job_id, s.seq, s.cell_id, s.stage_id, s.run_type
+            ),
+            alive AS (
+                SELECT c.*,
+                       first_value(c.rows) OVER (
+                           PARTITION BY c.job_id ORDER BY c.seq
+                       ) AS file_count,
+                       coalesce(sum(
+                           CASE WHEN c.run_type = '1-file' THEN c.dead ELSE 0 END
+                       ) OVER (
+                           PARTITION BY c.job_id ORDER BY c.seq
+                           ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+                       ), 0) AS dead_before
+                  FROM counted c
+            ),
+            sized AS (
+                SELECT a.*,
+                       CASE WHEN a.stage_id = 'package' THEN 1
+                            WHEN a.stage_id = 'relation'
+                            THEN (a.file_count - a.dead_before)
+                                 * (a.file_count - a.dead_before - 1) / 2
+                            ELSE  a.file_count - a.dead_before END AS total
+                  FROM alive a
+            ),
+            cells AS (
+                SELECT job_id, cell_id,
+                       min(seq)         AS seq,
+                       sum(rows)        AS rows,
+                       sum(registered)  AS registered,
+                       sum(requested)   AS requested,
+                       sum(running)     AS running,
+                       sum(completed)   AS completed,
+                       sum(failed)      AS failed,
+                       sum(aborted)     AS aborted,
+                       sum(settled)     AS settled,
+                       sum(total)       AS total,
+                       max(file_count)  AS file_count,
+                       --  단계 구분 없이 실패한 run 을 전부 센다. 각 항목
+                       --  `counts.failed` 의 합과 맞아야 두 수를 대조할 수 있다.
+                       sum(failed)      AS failed_here
+                  FROM sized
+                 GROUP BY job_id, cell_id
+            ),
+            scored AS (
+                SELECT c.*,
+                       CASE WHEN c.rows = 0 OR c.total = 0 THEN 0
+                            ELSE least(100, round(c.settled::numeric * 100 / c.total))::int
+                       END AS percent
+                  FROM cells c
+            ),
+            --  단계 상태는 임시로 퍼센트에서 파생시킨다. 상태를 갖는 축이
+            --  `orc_run.status` 하나뿐이라 단계에는 적을 자리가 없다.
+            --  `ardp.orc_job_stage` 를 만들어 전이를 기록하기로 했고, 그때
+            --  이 절이 그 표를 읽는 것으로 바뀐다.
+            --
+            --      FAILED    실패한 run 이 하나라도 있다
+            --      DONE      percent = 100
+            --      RUNNING   percent 1 ~ 99
+            --      DRAFT     percent = 0
+            --
+            --  취소(`ABORTED`)는 실패로 안 센다 — `failed_files` 와 같은 판단이다.
+            staged AS (
+                SELECT s.*,
+                       CASE WHEN s.failed > 0    THEN 'FAILED'
+                            WHEN s.percent >= 100 THEN 'DONE'
+                            WHEN s.percent > 0    THEN 'RUNNING'
+                            ELSE 'DRAFT' END AS status
+                  FROM scored s
+            ),
+            current AS (
+                SELECT DISTINCT ON (job_id) job_id, cell_id
+                  FROM staged
+                 WHERE rows > 0
+                 ORDER BY job_id,
+                          CASE WHEN running > 0 OR requested > 0 OR registered > 0 THEN 1
+                               WHEN failed > 0 THEN 2 ELSE 3 END,
+                          CASE WHEN running > 0 OR requested > 0 OR registered > 0
+                                 OR failed > 0 THEN seq ELSE -seq END
+            )
+            SELECT s.job_id, s.cell_id, s.seq, s.percent, s.status,
+                   CASE WHEN s.rows = 0 THEN NULL ELSE s.total END AS total,
+                   s.registered, s.requested, s.running,
+                   s.completed, s.failed, s.aborted,
+                   s.file_count,
+                   round(avg(s.percent) OVER (PARTITION BY s.job_id))::int AS job_percent,
+                   coalesce(sum(s.failed_here) OVER (PARTITION BY s.job_id), 0)::int
+                       AS failed_files,
+                   cur.cell_id AS current_stage
+              FROM staged s
+              LEFT JOIN current cur ON cur.job_id = s.job_id
+             ORDER BY s.job_id, s.seq
+            """,
+            {"job_ids": list(job_ids), **as_arrays()},
+        ).fetchall()
+
+        out: dict[int, JobProgress] = {}
+        cells: dict[int, list[dict[str, Any]]] = {}
+        for row in rows:
+            job_id = int(row["job_id"])
+            cells.setdefault(job_id, []).append(
+                {
+                    "id": row["cell_id"],
+                    "status": row["status"],
+                    "percent": int(row["percent"]),
+                    "counts": {
+                        "total": None if row["total"] is None else int(row["total"]),
+                        "registered": int(row["registered"]),
+                        "requested": int(row["requested"]),
+                        "running": int(row["running"]),
+                        "completed": int(row["completed"]),
+                        "failed": int(row["failed"]),
+                        "aborted": int(row["aborted"]),
+                    },
+                }
+            )
+            out[job_id] = JobProgress(
+                file_count=int(row["file_count"]),
+                percent=int(row["job_percent"]),
+                current_stage=row["current_stage"],
+                failed_files=int(row["failed_files"]),
+                stages=cells[job_id],
+            )
+        return out
+
+    def list_jobs(
+        self,
+        *,
+        q: str | None = None,
+        state: str | None = None,
+        page: int = 1,
+        size: int = 10,
+    ) -> tuple[list[Job], int]:
+        """목록 한 쪽과 필터를 적용한 전체 건수.
+
+        페이지를 서버가 자르는 이유 — 화면이 전부 받아 자르면 Job 수에 비례해
+        첫 렌더링이 늦어지고, 그 코드는 목록이 커지는 날 다시 써야 한다.
+
+        `ORDER BY` 에 `job_id` 를 덧붙이는 이유 — `created_at` 이 같은 Job 이
+        둘이면 페이지 경계에서 순서가 흔들려 한 건이 두 번 나오거나 빠진다.
+
+        Args:
+            q: 제목 부분 일치. 대소문자를 안 가린다.
+            state: `orc_job.status` 값. 콤마로 여럿을 준다 (`DRAFT,RUNNING`).
+                모르는 값은 아무것도 안 맞춘다 — 조용히 거르는 편이 오타로
+                500 을 내는 것보다 낫다.
+            page: 1부터.
+            size: 한 쪽의 건수.
+        """
+        states = [value.strip() for value in state.split(",") if value.strip()] if state else []
+
+        narrow = ""
+        if q:
+            narrow += " AND title ILIKE %(like)s"
+        if states:
+            narrow += " AND status = ANY(%(states)s)"
+
+        args = {
+            "like": f"%{q}%" if q else None,
+            "states": states,
+            "limit": max(1, size),
+            "offset": max(0, (max(1, page) - 1) * max(1, size)),
+        }
+        total = int(
+            self._conn.execute(
+                f"SELECT count(*) AS n FROM ardp.orc_job WHERE TRUE {narrow}", args
+            ).fetchone()["n"]
+        )
+        rows = self._conn.execute(
+            f"""
+            SELECT job_id, title, status, status_msg, parameters, created_at
+              FROM ardp.orc_job
+             WHERE TRUE {narrow}
+             ORDER BY created_at DESC, job_id DESC
+             LIMIT %(limit)s OFFSET %(offset)s
+            """,
+            args,
+        ).fetchall()
+        return [to_job(row) for row in rows], total
+
+    def count_jobs_by_status(self) -> dict[str, int]:
+        """상태별 Job 수. 필터와 무관한 전체 집계다.
+
+        화면 상단 칩에 붙는 건수이고, 필터를 걸어도 안 변해야 사람이 다른
+        상태로 옮겨 갈 수 있다.
+        """
+        rows = self._conn.execute(
+            "SELECT status, count(*) AS n FROM ardp.orc_job GROUP BY status"
+        ).fetchall()
+        return {row["status"]: int(row["n"]) for row in rows}
+
+    def job_activity(self, job_ids: Sequence[int]) -> dict[int, datetime]:
+        """Job 마다 run 이 가장 최근에 움직인 시각. 진행률의 기준 시각이다.
+
+        여기만 최신 시도로 안 거른다. 옛 시도의 시각은 어차피 더 이르므로
+        거르나 안 거르나 `max` 가 같고, 안 거르는 쪽이 문장이 짧다.
+
+        세 시각을 접는 이유 — 끝난 run 은 `completed_at`, 보낸 run 은
+        `requested_at`, 등록만 된 run 은 `created_at` 밖에 없다. 하나만 보면
+        아직 아무것도 안 끝난 Job 의 시각이 통째로 빈다.
+        """
+        if not job_ids:
+            return {}
+        rows = self._conn.execute(
+            """
+            SELECT job_id,
+                   max(coalesce(completed_at, requested_at, created_at)) AS at
+              FROM ardp.orc_run
+             WHERE job_id = ANY(%(job_ids)s)
+             GROUP BY job_id
+            """,
+            {"job_ids": list(job_ids)},
+        ).fetchall()
+        return {int(row["job_id"]): row["at"] for row in rows if row["at"] is not None}
 
     def queue_depth(self) -> list[tuple[str, str, str, int]]:
         """`(component_nm, module_nm, status, 건수)` — `__main__ status` 의 재료.
@@ -1388,6 +1689,7 @@ class Transitions:
 __all__ = [
     "RUN_FIELDS",
     "ConnectionSettings",
+    "JobProgress",
     "ModuleRef",
     "ScanRef",
     "SchemaMissing",
