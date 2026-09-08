@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
 
 export default function GovernancePage() {
-  redirect("/governance/policies");
+  redirect("/governance/terms");
 }

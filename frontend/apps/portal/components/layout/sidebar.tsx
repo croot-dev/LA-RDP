@@ -36,7 +36,10 @@ const navigation: readonly NavItem[] = [
     label: "Governance",
     href: "/governance",
     icon: Package,
-    items: [{ label: "데이터 정책", href: "/governance/policies" }],
+    items: [
+      { label: "용어 관리", href: "/governance/terms" },
+      { label: "데이터 정책", href: "/governance/policies" },
+    ],
   },
 ];
 
