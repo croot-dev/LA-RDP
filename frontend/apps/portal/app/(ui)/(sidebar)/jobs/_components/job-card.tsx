@@ -103,14 +103,14 @@ export function JobCard({ job, defaultOpen = false, onMenu, onAction }: JobCardP
     <Card className="relative overflow-hidden py-0">
       <span aria-hidden="true" className={cn("absolute inset-y-0 left-0 w-1", ACCENT[job.state])} />
 
-      <CardContent className="space-y-4 py-5 pl-6">
+      <CardContent className="space-y-3 px-4 py-3 pl-5">
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-base font-semibold">{job.title}</h3>
               <StatusBadge tone={view.tone}>{view.label}</StatusBadge>
             </div>
-            <p className="text-muted-foreground mt-1 text-xs">
+            <p className="text-muted-foreground mt-0.5 text-xs">
               {formatWhen(job.created_at, { seconds: true })}
             </p>
           </div>
@@ -161,7 +161,7 @@ export function JobCard({ job, defaultOpen = false, onMenu, onAction }: JobCardP
         {hasSummary || expanded ? (
           <div className="bg-muted/40 divide-y rounded-lg border">
             {hasSummary ? (
-              <div className="space-y-3 p-4">
+              <div className="space-y-2 p-3">
                 {job.progress || focus ? (
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     {job.progress ? (
@@ -184,7 +184,7 @@ export function JobCard({ job, defaultOpen = false, onMenu, onAction }: JobCardP
                     {focus ? (
                       <p
                         className={cn(
-                          "ml-auto flex items-center gap-2 rounded-md px-3 py-1.5 text-xs",
+                          "ml-auto flex items-center gap-2 rounded-md px-2 py-1 text-xs",
                           job.state === "FAILED" ? "bg-status-error-subtle" : "bg-secondary",
                         )}
                       >
@@ -232,7 +232,7 @@ export function JobCard({ job, defaultOpen = false, onMenu, onAction }: JobCardP
 function ExpandedSection({ className, children, ...rest }: ComponentProps<"div">) {
   return (
     <div
-      className={cn("animate-in fade-in slide-in-from-top-1 p-4 duration-300", className)}
+      className={cn("animate-in fade-in slide-in-from-top-1 p-3 duration-300", className)}
       {...rest}
     >
       {children}
