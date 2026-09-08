@@ -6,7 +6,7 @@ import type { HTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
 const statusBadgeVariants = cva(
-  "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[0.6875rem] font-semibold leading-none",
+  "inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full border px-1.5 text-[0.6875rem] font-semibold leading-none",
   {
     variants: {
       tone: {

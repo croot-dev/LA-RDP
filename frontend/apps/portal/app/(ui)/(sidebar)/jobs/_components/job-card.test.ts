@@ -117,8 +117,9 @@ describe("JobCard", () => {
 
     expect(markup).toContain(">37<");
     expect(markup).toContain(">69%<");
-    // 처리 수치는 마우스오버에서만 보이고, 그 전에는 접근성 문구로만 실린다.
+    // 처리 수치의 상시 표시와 기존 접근성 문구 유지 검증.
     expect(markup).toContain("처리 83 / 120 FILE");
+    expect(markup).toContain(">83 / 120 FILE<");
   });
 
   it("collapses back even though the fetched details stay in cache", () => {
