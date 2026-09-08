@@ -2,35 +2,60 @@ import { describe, expect, it } from "vitest";
 
 import type { JobCounts } from "@/lib/api/jobs";
 
-import { ALL, CHIPS, isFiltered, toQuery, type JobFilterState } from "./job-filter";
+import {
+  isFiltered,
+  STATE_OPTIONS,
+  toggleState,
+  toQuery,
+  type JobFilterState,
+} from "./job-filter";
 
-const COUNTS: JobCounts = { total: 24, scanning: 1, running: 3, failed: 1, inactive: 4 };
+const COUNTS: JobCounts = { total: 24, draft: 4, running: 3, done: 16, failed: 1 };
 
 function filter(overrides: Partial<JobFilterState> = {}): JobFilterState {
-  return { keyword: "", state: ALL, page: 1, pageSize: 10, ...overrides };
+  return { keyword: "", states: [], page: 1, pageSize: 10, ...overrides };
 }
 
 describe("job list filter", () => {
-  it("keeps the five chips of the screen design", () => {
-    expect(CHIPS.map((chip) => chip.key)).toEqual([
-      ALL,
-      "scanning",
-      "running",
-      "failed",
-      "inactive",
+  // `전체` 는 선택지가 아니라 아무것도 안 고른 상태. 값으로 두면 「전체 + 실패」가 가능해진다.
+  it("offers every job state without an all option", () => {
+    expect(STATE_OPTIONS.map((option) => option.key)).toEqual([
+      "DRAFT",
+      "RUNNING",
+      "DONE",
+      "FAILED",
     ]);
   });
 
-  it("counts each chip from the server totals", () => {
-    const counted = Object.fromEntries(CHIPS.map((chip) => [chip.key, chip.count(COUNTS)]));
+  it("counts each option from the server totals", () => {
+    const counted = Object.fromEntries(
+      STATE_OPTIONS.map((option) => [option.key, option.count(COUNTS)]),
+    );
 
-    expect(counted).toEqual({ all: 24, scanning: 1, running: 3, failed: 1, inactive: 4 });
+    expect(counted).toEqual({ DRAFT: 4, RUNNING: 3, DONE: 16, FAILED: 1 });
   });
 
-  // `전체` 는 상태 미선택. 그대로 보내면 서버가 `state=all` 인 Job 을 조회한다.
-  it("sends no state when everything is selected", () => {
-    expect(toQuery(filter({ state: ALL })).state).toBe("");
-    expect(toQuery(filter({ state: "failed" })).state).toBe("failed");
+  // 빈 배열이 전체. 그대로 보내면 서버가 상태로 거르지 않는다.
+  it("sends no state when nothing is selected", () => {
+    expect(toQuery(filter()).state).toBe("");
+  });
+
+  // 서버가 쉼표로 나눠 읽는다. 화면에서 거르면 페이지 분할과 어긋난다.
+  it("joins several states with commas", () => {
+    expect(toQuery(filter({ states: ["FAILED"] })).state).toBe("FAILED");
+    expect(toQuery(filter({ states: ["RUNNING", "FAILED"] })).state).toBe("RUNNING,FAILED");
+  });
+
+  it("turns a chip on and off", () => {
+    expect(toggleState([], "FAILED")).toEqual(["FAILED"]);
+    expect(toggleState(["FAILED"], "FAILED")).toEqual([]);
+    expect(toggleState(["RUNNING"], "FAILED")).toEqual(["RUNNING", "FAILED"]);
+  });
+
+  // 고른 차례가 아니라 선택지 순서. 같은 선택이 매번 같은 배열이어야 캐시가 한 벌이다.
+  it("keeps the option order no matter the click order", () => {
+    expect(toggleState(["FAILED"], "DRAFT")).toEqual(["DRAFT", "FAILED"]);
+    expect(toggleState(["DONE", "DRAFT"], "RUNNING")).toEqual(["DRAFT", "RUNNING", "DONE"]);
   });
 
   it("trims the keyword before it becomes a query", () => {
@@ -46,6 +71,6 @@ describe("job list filter", () => {
     expect(isFiltered(filter())).toBe(false);
     expect(isFiltered(filter({ keyword: "   " }))).toBe(false);
     expect(isFiltered(filter({ keyword: "상담" }))).toBe(true);
-    expect(isFiltered(filter({ state: "inactive" }))).toBe(true);
+    expect(isFiltered(filter({ states: ["DRAFT"] }))).toBe(true);
   });
 });

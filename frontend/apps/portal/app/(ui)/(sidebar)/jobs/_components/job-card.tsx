@@ -28,11 +28,10 @@ import { JobScanSummary } from "./job-scan-summary";
 import { JobStageStrip } from "./job-stage-strip";
 
 const ACCENT: Record<JobRow["state"], string> = {
-  scanning: "bg-status-running",
-  running: "bg-status-running",
-  failed: "bg-status-error",
-  done: "bg-status-success",
-  inactive: "bg-status-waiting",
+  DRAFT: "bg-status-waiting",
+  RUNNING: "bg-status-running",
+  DONE: "bg-status-success",
+  FAILED: "bg-status-error",
 };
 
 /** {@link JobCard} 의 props. */
@@ -140,14 +139,14 @@ export function JobCard({ job, defaultOpen = false, onMenu, onAction }: JobCardP
                 </Button>
               </PopoverTrigger>
               <PopoverContent align="end" className="w-44 p-1">
-                {jobMenu(job.state).map((item) => (
+                {jobMenu(job.state, job.scan !== null).map((item) => (
                   <Button
                     key={item}
                     type="button"
                     variant="ghost"
                     className={cn(
                       "w-full justify-start font-normal",
-                      item === "inactive" && "text-status-error",
+                      item === "draft" && "text-status-error",
                     )}
                     onClick={() => onMenu(item)}
                   >
@@ -171,7 +170,7 @@ export function JobCard({ job, defaultOpen = false, onMenu, onAction }: JobCardP
                         <span
                           className={cn(
                             "text-xl font-semibold",
-                            job.state === "failed" ? "text-status-error" : "text-foreground",
+                            job.state === "FAILED" ? "text-status-error" : "text-foreground",
                           )}
                         >
                           {job.progress.percent}%
@@ -186,7 +185,7 @@ export function JobCard({ job, defaultOpen = false, onMenu, onAction }: JobCardP
                       <p
                         className={cn(
                           "ml-auto flex items-center gap-2 rounded-md px-3 py-1.5 text-xs",
-                          job.state === "failed" ? "bg-status-error-subtle" : "bg-secondary",
+                          job.state === "FAILED" ? "bg-status-error-subtle" : "bg-secondary",
                         )}
                       >
                         <span className="text-muted-foreground">{focusLabel(job.state)}</span>

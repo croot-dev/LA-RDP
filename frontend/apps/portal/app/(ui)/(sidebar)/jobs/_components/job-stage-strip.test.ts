@@ -8,22 +8,22 @@ import { STAGE_LABEL } from "../_lib/job-view";
 import { JobStageStrip } from "./job-stage-strip";
 
 const stages: JobStageSummary[] = [
-  { id: "target", status: "completed", percent: 100 },
-  { id: "ingest", status: "running", percent: 16 },
-  { id: "extract", status: "failed", percent: 8 },
-  { id: "semantic", status: "waiting", percent: 0 },
+  { id: "ingest", status: "completed", percent: 100 },
+  { id: "extract", status: "running", percent: 16 },
+  { id: "semantic", status: "failed", percent: 8 },
+  { id: "relation", status: "waiting", percent: 0 },
 ];
 
-const job = { state: "running", current_stage: "ingest", stages } as const;
+const job = { state: "RUNNING", current_stage: "extract", stages } as const;
 
 const pipelineDetails: JobPipelineDetails = {
   stages: [
-    { id: "target", done: 150, total: null, unit: "FILE", in_flight: 0, failed: 0 },
-    { id: "ingest", done: 24, total: 150, unit: null, in_flight: 5, failed: 0 },
-    { id: "extract", done: 12, total: 150, unit: null, in_flight: 0, failed: 3 },
-    { id: "semantic", done: null, total: null, unit: null, in_flight: 0, failed: 0 },
+    { id: "ingest", done: 150, total: 150, unit: null, in_flight: 0, failed: 0 },
+    { id: "extract", done: 24, total: 150, unit: null, in_flight: 5, failed: 0 },
+    { id: "semantic", done: 12, total: 150, unit: null, in_flight: 0, failed: 3 },
+    { id: "relation", done: null, total: null, unit: null, in_flight: 0, failed: 0 },
   ],
-  queues: [{ from: "target", to: "ingest", count: 37 }],
+  queues: [{ from: "ingest", to: "extract", count: 37 }],
   scan: null,
 };
 
@@ -81,7 +81,7 @@ describe("JobStageStrip", () => {
 
     // 마우스가 없는 환경에서 수치가 사라지면 안 된다.
     expect(markup).toContain('aria-label="진행률 16%, 처리 24 / 150"');
-    expect(markup).toContain('aria-label="진행률 100%, 처리 150 FILE"');
+    expect(markup).toContain('aria-label="진행률 100%, 처리 150 / 150"');
   });
 
   it("gives every stage box the same width rule in both view modes", () => {
@@ -171,7 +171,7 @@ describe("JobStageStrip", () => {
     const markup = renderToStaticMarkup(
       createElement(JobStageStrip, {
         job: {
-          state: "running",
+          state: "RUNNING",
           current_stage: "relation",
           stages: [{ id: "relation", status: "running", percent: null }],
         },

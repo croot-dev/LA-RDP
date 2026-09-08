@@ -28,7 +28,8 @@ export function toggleValue(values: string[], selected: string[], target: string
 
 /** {@link MultiSelect}의 props. */
 export interface MultiSelectProps<T> {
-  options: T[];
+  /** 읽기만 한다. `as const` 로 선언한 선택지를 복사 없이 넘기기 위해 `readonly`. */
+  options: readonly T[];
   /** 선택된 값. 정렬은 {@link MultiSelectProps.options} 순서를 따른다. */
   value: string[];
   onValueChange: (value: string[]) => void;
