@@ -113,32 +113,6 @@ SCREEN_STAGES: tuple[str, ...] = tuple(
     dict.fromkeys(stage.stage_id for stage in PIPELINE if stage.stage_id)
 )
 
-#: 한 칸을 여러 단계가 이루는 경우. 그 칸의 `cell_id` 는 모듈 이름이 아니라
-#: 칸 이름을 쓴다 — 모듈이 둘이라 이름이 하나로 안 나오기 때문.
-_SHARED_STAGE_IDS: frozenset[str] = frozenset(
-    stage_id
-    for stage_id in SCREEN_STAGES
-    if sum(1 for stage in PIPELINE if stage.stage_id == stage_id) > 1
-)
-
-
-def cell_id_of(stage: Stage) -> str:
-    """조회 응답의 항목 이름. `component_nm` 과 모듈을 밑줄로 잇는다.
-
-    모듈 이름을 쓰는 이유는 한 컴포넌트가 여러 단계를 맡기 때문. 다만 여러
-    단계가 한 칸으로 합쳐지면 (`bundling` · `publishing` → `package`) 모듈
-    이름이 하나로 안 나오므로 칸 이름을 대신 쓴다.
-
-        ardp-connector_main · ardp-domain-agent_semantic_analysis
-        ardp-packager_package                       (봉인 + 발행)
-    """
-    tail = stage.stage_id if stage.stage_id in _SHARED_STAGE_IDS else stage.module_nm
-    return f"{stage.component_nm}_{tail}"
-
-
-#: 응답에 나가는 항목 이름의 순서. `PIPELINE` 에서 처음 나온 순서를 따른다.
-CELL_IDS: tuple[str, ...] = tuple(dict.fromkeys(cell_id_of(stage) for stage in PIPELINE))
-
 
 def first_stage() -> Stage:
     """Job 생성 시 이 단계의 run 이 `REGISTERED` 로 등록된다."""
@@ -183,7 +157,6 @@ def as_arrays() -> dict[str, list]:
         "modules": [stage.module_nm for stage in PIPELINE],
         "run_types": [stage.run_type for stage in PIPELINE],
         "stage_ids": [stage.stage_id for stage in PIPELINE],
-        "cell_ids": [cell_id_of(stage) for stage in PIPELINE],
     }
 
 
@@ -213,14 +186,12 @@ class StageResult:
 
 
 __all__ = [
-    "CELL_IDS",
     "COMPONENT_NAMES",
     "PIPELINE",
     "SCREEN_STAGES",
     "Stage",
     "StageResult",
     "as_arrays",
-    "cell_id_of",
     "first_stage",
     "next_stage",
     "stage_of",

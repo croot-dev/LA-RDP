@@ -95,11 +95,11 @@ GET /jobs?q=&state=&page=1&size=10
       "file_count": 150,
       "progress": { "percent": 40, "at": "2026-08-31T09:38:12Z" },
       "stages": [
-        { "id": "ardp-connector_main",                   "status": "DONE",   "failed": 0 },
-        { "id": "ardp-extractor_main",                   "status": "FAILED", "failed": 3 },
-        { "id": "ardp-domain-agent_semantic_analysis",   "status": "DRAFT",  "failed": 0 },
-        { "id": "ardp-domain-agent_relation_extraction", "status": "DRAFT",  "failed": 0 },
-        { "id": "ardp-packager_package",                 "status": "DRAFT",  "failed": 0 }
+        { "id": "ingest",   "status": "DONE",   "failed": 0 },
+        { "id": "extract",  "status": "FAILED", "failed": 3 },
+        { "id": "semantic", "status": "DRAFT",  "failed": 0 },
+        { "id": "relation", "status": "DRAFT",  "failed": 0 },
+        { "id": "package",  "status": "DRAFT",  "failed": 0 }
       ]
     }
   ]
@@ -123,15 +123,15 @@ GET /jobs?q=&state=&page=1&size=10
 {
   "job_id": 12,
   "stages": [
-    { "id": "ardp-connector_main", "status": "DONE", "percent": 100,
+    { "id": "ingest", "status": "DONE", "percent": 100,
       "counts": { "total": 150, "registered": 0, "requested": 0, "running": 0, "completed": 150, "failed": 0, "aborted": 0 } },
-    { "id": "ardp-extractor_main", "status": "FAILED", "percent": 100,
+    { "id": "extract", "status": "FAILED", "percent": 100,
       "counts": { "total": 150, "registered": 0, "requested": 0, "running": 0, "completed": 147, "failed": 3, "aborted": 0 } },
-    { "id": "ardp-domain-agent_semantic_analysis", "status": "DRAFT", "percent": 0,
+    { "id": "semantic", "status": "DRAFT", "percent": 0,
       "counts": { "total": 147, "registered": 0, "requested": 0, "running": 1, "completed": 0, "failed": 0, "aborted": 0 } },
-    { "id": "ardp-domain-agent_relation_extraction", "status": "DRAFT", "percent": 0,
+    { "id": "relation", "status": "DRAFT", "percent": 0,
       "counts": { "total": null, "registered": 0, "requested": 0, "running": 0, "completed": 0, "failed": 0, "aborted": 0 } },
-    { "id": "ardp-packager_package", "status": "DRAFT", "percent": 0,
+    { "id": "package", "status": "DRAFT", "percent": 0,
       "counts": { "total": null, "registered": 0, "requested": 0, "running": 0, "completed": 0, "failed": 0, "aborted": 0 } }
   ]
 }
@@ -157,7 +157,7 @@ GET /jobs?q=&state=&page=1&size=10
 
 | 필드 | 값 |
 |---|---|
-| `id` | `component_nm` + `_` + `module_nm`. 여러 단계가 한 항목이면 모듈 이름 대신 칸 이름 (`ardp-packager_package`) |
+| `id` | 화면 칸 이름 — `ingest` · `extract` · `semantic` · `relation` · `package`. 여러 단계가 한 항목이면 그 값이 같아서 자연히 합쳐진다 (`bundling` · `publishing` → `package`) |
 | `status` | 5.7. 목록·상세 둘 다 |
 | `percent` | 5.3. **상세에만** |
 | `counts.total` | 5.2 의 모수. **상세에만** |
@@ -189,6 +189,11 @@ GET /jobs?q=&state=&page=1&size=10
 
 `unit` 은 없다. 항목마다 자가 다르지만(`파일`·`페어`·`run`) 항목 이름이 이미 그것을
 가르고, 자를 필드로 내보내면 화면이 그 값에 따라 분기하는 코드를 갖게 된다.
+
+**2026-09-08** — `id` 값이 `component_nm_module_nm` 에서 화면 칸 이름으로 바뀌었고,
+`cell_id_of()` 는 삭제됐다. 이유는 다섯 중 `ardp-packager_package` 가 카탈로그에
+«없는» 짝이어서 DB 짝처럼 보이는데 조인하면 0행이 나왔기 때문이다. 실행 단계의
+신원 `(component_nm, module_nm)` 은 `GET /jobs/{job_id}` 의 `pipeline`(6행)이 그대로 낸다.
 
 ### 5.2 모수
 
@@ -371,9 +376,9 @@ SELECT job_id, component_nm, module_nm, run_type, status, count(*) AS n
 run 이 아직 그것을 가리킨다. 이름 짝으로 `PIPELINE` 을 찾으면 표에 없는 단계는 자연히
 빠지고, 그 Job 은 해당 항목이 미착수로 보인다.
 
-응답 항목의 이름(`id`)도 그 짝에서 만든다 — `stages/table.py` 의 `cell_id_of()` 다.
-여러 단계가 한 항목이면 모듈 이름이 하나로 안 나오므로 칸 이름을 쓴다
-(`ardp-packager_package`).
+응답 항목의 이름(`id`)은 그 단계의 «화면 칸 이름»이다 — `stages/table.py` 의
+`Stage.stage_id` 값이 그대로 나간다. 여러 단계가 한 칸을 이루면 그 값이 같아서
+질의의 `GROUP BY` 가 한 항목으로 접는다 (`bundling` · `publishing` → `package`).
 
 ---
 
@@ -397,7 +402,7 @@ run 이 아직 그것을 가리킨다. 이름 짝으로 `PIPELINE` 을 찾으면
   `gov_term_expression` 의 `status = 'CANDIDATE'` 인데 셋 다 `job_id` 컬럼이 없다.
   Job 별로 셀 방법이 지금 없다.
 - **`publishing` 을 별도 항목으로.** 화면을 여섯으로 늘리지 않기로 했다. 봉인과
-  발행은 `ardp-packager_package` 하나이고 모수 2 로 절반씩 찬다 (5.1).
+  발행은 `package` 한 칸이고 모수 2 로 절반씩 찬다 (5.1).
 - **`target`(원본데이터) 칸.** 대상 파일 수는 목록 행의 `file_count` 가 말한다.
 - **스캔 중 Job.** 5.6 참고.
 - **단계 사이 계류(`queues`).** 각 항목의 `counts.requested` 가 그 자리를 대신한다.
@@ -415,13 +420,13 @@ run 이 아직 그것을 가리킨다. 이름 짝으로 `PIPELINE` 을 찾으면
 - 단계 `status` 넷이 퍼센트에서 나오는가. 실패가 퍼센트를 제치는가
 - 목록 행에 `counts` 가 «안» 실리고 상세에는 실리는가
 - `file_count` 가 1단계 run 수인가
-- `ardp-packager_package` 가 `bundling` 과 `publishing` 을 합치는가.
+- `package` 가 `bundling` 과 `publishing` 을 합치는가.
   봉인만 끝난 Job 이 `total: 2` · `completed: 1` · `percent: 50` 인가
 - 행이 없는 항목의 `total` 이 `0` 이 아니라 `null` 인가
 - `counts` 의 여섯 상태가 각각 세이는가
 - 재시도한 run 이 두 번 세이지 않는가
 - 추출에서 실패했지만 의미분석이 도는 Job 의 `current_stage` 가
-  `ardp-domain-agent_semantic_analysis` 인가
+  `semantic` 인가
 - `details` 와 목록 행의 `id` · `status` · 실패 수가 같은가
 - Job 20건 목록이 질의 몇 번인가 — 단계 집계가 한 번인가
 - `is_enabled = false` 인 옛 모듈의 run 만 있는 Job 이 500 없이 조회되는가

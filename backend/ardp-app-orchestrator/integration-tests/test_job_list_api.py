@@ -15,13 +15,7 @@ CONNECTOR = ("ardp-connector", "main")
 EXTRACTOR = ("ardp-extractor", "main")
 SEMANTIC = ("ardp-domain-agent", "semantic_analysis")
 
-CELL_IDS = [
-    "ardp-connector_main",
-    "ardp-extractor_main",
-    "ardp-domain-agent_semantic_analysis",
-    "ardp-domain-agent_relation_extraction",
-    "ardp-packager_package",
-]
+STAGE_IDS = ["ingest", "extract", "semantic", "relation", "package"]
 
 
 @pytest.fixture()
@@ -55,10 +49,10 @@ def test_a_row_carries_five_cells(db, client, make_job, make_runs) -> None:
     assert item["status"] == "RUNNING"
     #: 1단계 run 수 = 대상 파일 수다.
     assert item["file_count"] == 10
-    assert [s["id"] for s in item["stages"]] == CELL_IDS
+    assert [s["id"] for s in item["stages"]] == STAGE_IDS
     #: 8 완료 + 2 실패 = 10/10 이라 퍼센트는 100 인데, 실패가 그것보다 앞선다.
     assert item["stages"][1] == {
-        "id": "ardp-extractor_main",
+        "id": "extract",
         "status": "FAILED",
         "failed": 2,
     }
@@ -198,7 +192,7 @@ def test_details_answers_the_same_five_cells(db, client, make_job, make_runs) ->
     body = client.get(f"/jobs/{job_id}/details").json()
 
     assert body["job_id"] == job_id
-    assert [s["id"] for s in body["stages"]] == CELL_IDS
+    assert [s["id"] for s in body["stages"]] == STAGE_IDS
     assert body["stages"][0]["counts"]["completed"] == 3
 
 

@@ -22,11 +22,11 @@ RELATION = ("ardp-domain-agent", "relation_extraction")
 BUNDLING = ("ardp-packager", "bundling")
 PUBLISHING = ("ardp-packager", "publishing")
 
-INGEST = "ardp-connector_main"
-EXTRACT = "ardp-extractor_main"
-SEM = "ardp-domain-agent_semantic_analysis"
-REL = "ardp-domain-agent_relation_extraction"
-PACKAGE = "ardp-packager_package"
+INGEST = "ingest"
+EXTRACT = "extract"
+SEM = "semantic"
+REL = "relation"
+PACKAGE = "package"
 
 #: 상태 여섯이 모두 0 인 `counts`. 검사는 여기에 필요한 것만 덮어써서 «전체»를
 #: 비교한다. 관심 있는 키만 보면 다른 키가 틀려도 초록이 된다.
@@ -49,8 +49,8 @@ def progress_of(db, job_id: int):
     return Transitions(db).job_progress([job_id])[job_id]
 
 
-def cell(view, cell_id: str) -> dict:
-    return next(s for s in view.stages if s["id"] == cell_id)
+def cell(view, stage_id: str) -> dict:
+    return next(s for s in view.stages if s["id"] == stage_id)
 
 
 # ── ① 최신 시도만 센다 ──────────────────────────────────────────────

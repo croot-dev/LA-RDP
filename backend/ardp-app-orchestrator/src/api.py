@@ -13,13 +13,15 @@
 
 from __future__ import annotations
 
+import json
 import secrets
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from typing import Any
 
 import psycopg
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Path, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -32,7 +34,7 @@ from .adapters.protocol import (
 from .adapters.transitions import JobProgress, Transitions, connect
 from .settings import OrchestratorSettings
 from .stages import external
-from .stages.table import PIPELINE, first_stage, next_stage
+from .stages.table import PIPELINE, SCREEN_STAGES, first_stage, next_stage
 from .state import Job, JobStatus, Run, RunEdge, RunStatus
 from .uri import MalformedUri, under
 
@@ -102,6 +104,115 @@ class JobIn(BaseModel):
     parameters: dict = Field(default_factory=dict)
     #: 이 Job 이 «대체하는» 이전 Job — 데이터의 버전 사슬 (`OR-IF-008`). 없으면 새 계열.
     supersedes_job_id: int | None = None
+
+
+# ── 조회 응답의 모양 ──────────────────────────────────────────────
+#
+# **모델을 선언하는 이유** — `ardp-app-api` 는 컴포넌트의 `openapi.json` 을 그대로
+# 중계하고(`swagger.py`), 프론트는 거기서 타입을 만든다. 라우트가 `-> Any` 면
+# 스펙이 비고 화면은 `any` 를 쓴다.
+#
+# 모양을 새로 만들지 않는다. `counts` 는 `GET /jobs/{job_id}/details` 가 이미
+# 내보내는 객체이고, 같은 여섯 수를 배열로 다시 내면 화면 한 곳이 같은 값을 두
+# 방식으로 읽는다.
+
+
+class StageCounts(BaseModel):
+    """단계 한 칸의 상태별 run 수. 키는 `ardp.orc_run.status` 를 소문자로 한 것이다.
+
+    `total` 은 상태의 합이 아니라 «분모»다 — 그 단계까지 살아온 대상 수. 그 단계에
+    run 이 하나도 없으면 `None` 이고, 그것이 「없다」와 「0건이다」를 가른다.
+    """
+
+    total: int | None = Field(
+        description="상태의 합이 아니라 «분모»다. 그 단계에 run 이 하나도 없으면 "
+        "`null` 이고, 그것이 「없다」와 「0건이다」를 가른다"
+    )
+    registered: int
+    requested: int
+    running: int
+    completed: int
+    failed: int
+    aborted: int
+
+
+class StagePipelineOut(BaseModel):
+    """`GET /jobs/{job_id}/steps/{stage_id}/pipeline` 의 응답.
+
+    `/details` 의 `stages[]` 한 칸에 `job_id` 와 `stage_id` 를 앞에 붙인 것이다.
+    """
+
+    job_id: int
+    stage_id: str
+    status: str = Field(
+        description="`DRAFT` · `RUNNING` · `DONE` · `FAILED`. 퍼센트에서 파생시킨 "
+        "«칸»의 표시 상태이고 `orc_run.status` 어휘가 아니다"
+    )
+    percent: int
+    counts: StageCounts
+
+
+class JobConnectionRow(BaseModel):
+    """Job 의 원천 커넥션 한 줄과 1단계 결과.
+
+    `config` 는 해석하지 않고 그대로 낸다 — 모양은 유형이 정한다 (`ddl/003`).
+    `secret` 은 여기 없다. 평문이라 나가면 그대로 샌다.
+    """
+
+    job_connection_id: int
+    connection_nm: str
+    connection_type: str
+    config: dict
+    total: int
+    completed: int
+    failed: int
+    aborted: int
+
+
+class JobConnectionsOut(BaseModel):
+    """`GET /jobs/{job_id}/connections` 의 응답."""
+
+    job_id: int
+    items: list[JobConnectionRow]
+
+
+class StageOutputRow(BaseModel):
+    """산출물 한 줄 = run 한 건의 «최신 시도».
+
+    `input_uri` 는 URI 가 아니라 원천 «안»의 경로다. FTP 는 `/archive/…`,
+    PostgreSQL 은 `voc.consult_log` 처럼 유형마다 모양이 다르다. 어느 서버인지는
+    `orc_run.job_connection_id` 가 안다.
+    """
+
+    run_id: str
+    attempt_seq: int
+    name: str = Field(description="`input_uri` 의 마지막 세그먼트")
+    input_uri: str = Field(
+        description="원천 «안»의 경로다. URI 가 아니고 유형마다 모양이 다르다 — "
+        "FTP 는 `/download/manual_en.pdf`, PostgreSQL 은 `voc.consult_log`"
+    )
+    output_uri: str | None
+    status: str = Field(
+        description="`ardp.orc_run.status` 그대로. 단계 칸의 표시 상태와 낱말이 "
+        "겹치지만 가리키는 것이 다르다 — 이쪽은 run 한 건이다"
+    )
+    size_text: str | None = Field(
+        description="산출물 크기입니다. 컴포넌트가 알려 준 값이 없거나 읽을 수 없으면 `null` 입니다"
+    )
+    completed_at: datetime | None
+
+
+class StageOutputsOut(BaseModel):
+    """`GET /jobs/{job_id}/steps/{stage_id}/outputs` 의 응답.
+
+    `total` 은 «거른 뒤»의 건수다. 실패·중단 행도 들어 있고 그 행의 `output_uri` 는
+    `None` 이다.
+    """
+
+    items: list[StageOutputRow]
+    total: int
+    page: int
+    size: int
 
 
 def create_app(
@@ -254,25 +365,27 @@ def create_app(
             repo.commit()
         return {"job_id": job_id, "status": "RUNNING"}
 
-    @app.get("/jobs", tags=["job"])
-    def list_jobs(q: str = "", state: str = "", page: int = 1, size: int = 10) -> Any:
-        """Job 목록을 조회합니다.
+    # 접힌 카드도 단계 항목을 그리므로 따로 받게 하면 목록 한 번에 요청이 열 건 늘어난다.
+    # 진행률 계산은 docs/design/0002-job-list-and-detail-query.md 참고.
+    # `state` 라는 이름을 쓰는 이유 — 화면이 이미 그 이름으로 부른다. `status` 로 지으면
+    # 응답의 `status` 필드와 겹친다.
+    # 칸의 상태별 run 수는 `GET /jobs/{job_id}/details` 가 낸다.
+    @app.get("/jobs", tags=["job"], summary="Job 목록")
+    def list_jobs(
+        q: str = Query(default="", description="제목 부분일치. 대소문자를 안 가린다"),
+        state: str = Query(
+            default="",
+            description="`orc_job.status` 값. 콤마로 여럿을 준다. 대문자 그대로이고 "
+            "모르는 값은 0건이다",
+        ),
+        page: int = Query(default=1, description="1부터 센다"),
+        size: int = Query(default=10, description="한 쪽에 담을 건수"),
+    ) -> Any:
+        """등록된 Job 목록을 페이지 단위로 조회합니다. 행마다 단계 다섯의 상태가 함께 옵니다.
 
-        행마다 단계 다섯 항목을 함께 싣습니다. 접힌 카드도 그 항목을 그리므로
-        따로 받게 하면 목록 한 번에 요청이 열 건 늘어납니다. 항목의 상태별 run
-        수는 `GET /jobs/{job_id}/details` 가 냅니다.
-
-        `counts` 는 필터와 무관한 전체 집계이고 `total` 은 필터를 적용한 건수입니다.
-        진행률 계산은 [`docs/design/0002`](../../docs/design/0002-job-list-and-detail-query.md)
-        를 참고합니다.
-
-        Args:
-            q: 제목 부분 일치. 대소문자를 가리지 않습니다.
-            state: `orc_job.status` 값. 콤마로 여럿을 줍니다 (`DRAFT,RUNNING`).
-                값은 대문자 그대로이고, 모르는 값은 아무것도 맞추지 않습니다.
-                이름이 `status` 가 아닌 것은 화면이 이미 그 이름으로 부르기 때문입니다.
-            page: 1부터입니다.
-            size: 한 쪽의 건수입니다.
+        - `q` 로 제목을 검색합니다. 대소문자를 가리지 않습니다.
+        - `state` 로 상태를 좁힙니다. 콤마로 여럿을 줍니다.
+        - `counts` 는 필터와 무관한 상태별 Job 수이고 `total` 은 필터를 적용한 건수입니다.
         """
         with open_repo() as repo:
             jobs, total = repo.list_jobs(q=q or None, state=state or None, page=page, size=size)
@@ -409,18 +522,17 @@ def create_app(
             runs = repo.runs_of_job(job_id, component_nm=component_nm, status=status)
         return {"job_id": job_id, "runs": [_run_row(r) for r in runs]}
 
-    @app.get("/jobs/{job_id}/details", tags=["job"])
-    def read_job_details(job_id: int) -> Any:
-        """Job 한 건의 단계 다섯 항목을 조회합니다.
+    # 목록이 percent·counts 까지 실으면 한 쪽이 20건일 때 쓰지 않는 수가 700개 나간다.
+    # 목록 전체를 다시 받으면 폴링 한 번이 요청 열 건이 된다.
+    # 겹치는 id·status·실패 수는 목록과 언제나 같다.
+    # 펼친 카드 하나만 짧은 주기로 갱신할 때 쓴다.
+    @app.get("/jobs/{job_id}/details", tags=["job"], summary="Job 단계 진행")
+    def read_job_details(job_id: int = Path(description="Job 번호")) -> Any:
+        """Job 한 건의 단계별 진행을 조회합니다. 다섯 단계가 모두 옵니다.
 
-        목록 행보다 `percent` 와 `counts` 가 더 나갑니다. 목록이 그것까지 실으면
-        한 쪽이 20건일 때 쓰지 않는 수가 700개 나갑니다. 겹치는 `id` · `status` ·
-        실패 수는 목록과 언제나 같습니다.
-
-        펼친 카드 한 건만 짧은 주기로 갱신할 때 씁니다 — 목록 전체를 다시 받으면
-        폴링 한 번이 요청 열 건이 됩니다.
-
-        모르는 `job_id` 면 404 를 반환합니다.
+        - 단계마다 진행률과 상태별 처리 건수(`counts`)가 들어 있습니다.
+        - 목록에는 없는 수치입니다. 카드를 펼쳤을 때 받습니다.
+        - 모르는 `job_id` 면 404 를 반환합니다.
         """
         with open_repo() as repo:
             job = repo.job(job_id)
@@ -430,6 +542,125 @@ def create_app(
 
         found = progress.get(job_id)
         return {"job_id": job_id, "stages": found.stages if found else []}
+
+    # `/details` 의 같은 칸과 값이 언제나 같다. 집계가 한 자리에서 나온다.
+    @app.get(
+        "/jobs/{job_id}/steps/{stage_id}/pipeline",
+        tags=["job"],
+        summary="단계 상태별 run 수",
+        response_model=StagePipelineOut,
+    )
+    def read_stage_pipeline(
+        job_id: int = Path(description="Job 번호"),
+        stage_id: str = Path(
+            description="화면 칸 이름. `ingest` · `extract` · `semantic` · `relation` · "
+            "`package` 중 하나"
+        ),
+    ) -> Any:
+        """단계 한 개의 진행을 조회합니다. 상태별 처리 건수를 냅니다.
+
+        - `counts` 는 그 단계가 처리한 건을 상태별로 센 수입니다.
+        - `counts.total` 은 처리해야 할 전체 수입니다. `null` 이면 아직 시작 전입니다.
+        - 모르는 `job_id` 나 `stage_id` 면 404 를 반환합니다.
+        """
+        #: 빈 값이면 오타가 조용히 0 으로 보인다 — 그래서 여기서 막는다.
+        if stage_id not in SCREEN_STAGES:
+            return _refuse(404, f"모르는 단계: {stage_id!r}")
+        with open_repo() as repo:
+            if repo.job(job_id) is None:
+                return _refuse(404, "모르는 job")
+            progress = repo.job_progress([job_id])
+
+        found = progress.get(job_id)
+        cell = next((s for s in found.stages if s["id"] == stage_id), None) if found else None
+        if cell is None:
+            return _refuse(404, f"모르는 단계: {stage_id!r}")
+        return StagePipelineOut(
+            job_id=job_id,
+            stage_id=stage_id,
+            status=cell["status"],
+            percent=cell["percent"],
+            counts=cell["counts"],
+        )
+
+    # 단계 범위가 아니라 Job 범위다 — 커넥션은 Job 에 딸린 것이고, 다른 단계에서
+    # 부르면 늘 빈 배열이 나올 경로를 둘 이유가 없다.
+    # run 이 없는 커넥션도 0 으로 낸다. 빠지면 화면에서 사라진다.
+    # 수치는 1단계 run 을 커넥션별로 센 것이다.
+    @app.get(
+        "/jobs/{job_id}/connections",
+        tags=["job"],
+        summary="Job 커넥션별 수집 결과",
+        response_model=JobConnectionsOut,
+    )
+    def read_job_connections(job_id: int = Path(description="Job 번호")) -> Any:
+        """Job 이 어느 원천에서 얼마나 가져왔는지 조회합니다.
+
+        - 커넥션마다 대상 · 완료 · 실패 · 중단 수가 들어 있습니다.
+        - 가져온 곳만 냅니다. 보낼 목적지와 비밀번호는 나가지 않습니다.
+        - 모르는 `job_id` 면 404 를 반환합니다.
+        """
+        with open_repo() as repo:
+            if repo.job(job_id) is None:
+                return _refuse(404, "모르는 job")
+            rows = repo.connection_progress(job_id)
+        return JobConnectionsOut(job_id=job_id, items=rows)
+
+    # 1행은 run 한 건의 «최신 시도»다. 시도 이력은 `GET /runs/{run_id}` 가 낸다.
+    # `COMPLETED` 인 run 만 낸다 — 이 판은 «만들어진 것»의 목록이고, 실패·중단
+    # run 은 `output_uri` 가 없어 실을 것이 없다. 실패 건수는 같은 화면의
+    # `/steps/{stage_id}/pipeline`(counts.failed) 과 `/connections`(failed) 가 낸다.
+    @app.get(
+        "/jobs/{job_id}/steps/{stage_id}/outputs",
+        tags=["job"],
+        summary="단계 산출물 목록",
+        response_model=StageOutputsOut,
+    )
+    def read_stage_outputs(
+        job_id: int = Path(description="Job 번호"),
+        stage_id: str = Path(
+            description="화면 칸 이름. `ingest` · `extract` · `semantic` · `relation` · "
+            "`package` 중 하나"
+        ),
+        q: str = Query(default="", description="이름 부분일치"),
+        page: int = Query(default=1, ge=1, description="1부터 센다"),
+        size: int = Query(default=10, ge=1, le=100, description="한 쪽에 담을 건수"),
+    ) -> Any:
+        """단계 한 개가 만들어 낸 파일 목록을 페이지 단위로 조회합니다.
+
+        - `q` 로 파일 이름을 검색합니다. `total` 은 검색으로 거른 뒤의 건수입니다.
+        - 한 줄이 파일 하나입니다. 완료된 것만 나옵니다.
+        - 모르는 `job_id` 나 `stage_id` 면 404 를 반환합니다.
+        """
+        #: 빈 값이면 오타가 조용히 0 으로 보인다 — 그래서 여기서 막는다.
+        if stage_id not in SCREEN_STAGES:
+            return _refuse(404, f"모르는 단계: {stage_id!r}")
+        with open_repo() as repo:
+            if repo.job(job_id) is None:
+                return _refuse(404, "모르는 job")
+            rows, total = repo.stage_outputs(job_id, stage_id, q=q, page=page, size=size)
+            #: 쪽이 범위를 넘으면 행이 없어 건수를 못 읽는다. 1쪽으로 다시 세어
+            #: 채운다 — 0 으로 두면 화면의 페이지가 통째로 사라진다.
+            if not rows and page > 1:
+                _, total = repo.stage_outputs(job_id, stage_id, q=q, page=1, size=size)
+        return StageOutputsOut(
+            items=[
+                StageOutputRow(
+                    run_id=row["run_id"],
+                    attempt_seq=row["attempt_seq"],
+                    name=row["name"],
+                    input_uri=row["input_uri"],
+                    output_uri=row["output_uri"],
+                    status=row["status"],
+                    size_text=size_text(size_of(row["status_msg"])),
+                    completed_at=row["completed_at"],
+                )
+                for row in rows
+            ],
+            total=total,
+            page=page,
+            size=size,
+        )
 
     @app.get("/runs/{run_id}", tags=["job"])
     def read_run(run_id: str) -> Any:
@@ -541,6 +772,47 @@ def create_app(
         )
 
     return app
+
+
+def size_of(status_msg: str | None) -> int | None:
+    """`status_msg` 에서 산출물 크기를 읽는다. 못 읽으면 `None`.
+
+    커넥터는 `json.dumps({"size_bytes": …, "source_hash": …})` 를 보낸다
+    (`services/collect.py`). 그런데 그 칸은 `text` 이고 JSON 이라는 «보장이 없다» —
+    실패 경로는 평문을 넣고, 컴포넌트가 문자열 대신 객체를 보내면
+    `_as_text`(`adapters/protocol.py`)가 `repr()` 을 씌워 작은따옴표가 된다.
+
+    그래서 예외를 삼킨다. 여기서 500 을 내면 평문 한 줄이 산출물 목록 전체를
+    못 보게 만든다.
+    """
+    if not status_msg:
+        return None
+    try:
+        found = json.loads(status_msg)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(found, dict):
+        return None
+    size = found.get("size_bytes")
+    return size if isinstance(size, int) else None
+
+
+def size_text(size_bytes: int | None) -> str | None:
+    """바이트 수를 사람이 읽는 문구로 바꾼다. 모르면 `None`.
+
+    1024 로 나눈다 — 파일 크기를 보는 사람은 OS 의 표기에 익숙하다.
+    값이 10 미만이면 소수 첫째 자리까지 보인다. `9.7 MB` 와 `10 MB` 가 그 경계다.
+    """
+    if size_bytes is None:
+        return None
+    value = float(size_bytes)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if value < 1024 or unit == "TB":
+            if unit == "B" or value >= 10:
+                return f"{value:.0f} {unit}"
+            return f"{value:.1f} {unit}"
+        value /= 1024
+    return None
 
 
 def _progress(counts: dict[tuple[str, str], dict[str, int]]) -> list[dict]:
