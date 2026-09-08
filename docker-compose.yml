@@ -53,6 +53,15 @@ x-orchestrator: &orchestrator
   extra_hosts:
     - host.docker.internal:host-gateway
 
+x-governance: &governance
+  build:
+    context: .
+    dockerfile: ./backend/ardp-governance/Dockerfile
+  image: ardp-dev-governance
+  env_file: .env
+  extra_hosts:
+    - host.docker.internal:host-gateway
+
 services:
   # ═══ 커넥터 (:8110) ═══════════════════════════════════════════════
   # DDL 을 적용하고 끝난다. 두 번째부터는 「이미 최신」.
@@ -119,6 +128,27 @@ services:
         condition: service_started
       orchestrator-migrate:
         condition: service_completed_successfully
+
+  governance-migrate:
+    <<: *governance
+    entrypoint: ["/app/.venv/bin/python", "-m", "src"]
+    command: ["migrate"]
+    restart: "no"
+
+  governance:
+    <<: *governance
+    ports:
+      - "${ARDP_GOVERNANCE_PORT:-8103}:${ARDP_GOVERNANCE_PORT:-8103}"
+    restart: unless-stopped
+    depends_on:
+      governance-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import os,urllib.request as u; u.urlopen('http://127.0.0.1:'+os.environ.get('ARDP_GOVERNANCE_PORT','8103')+'/health', timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
 
   # ═══ app-api (:8000) — 프론트가 아는 유일한 주소 ═══════════════════
   # 컴포넌트 URL 은 전부 .env 에서 읽는다. compose 안의 것(connector · orchestrator-api)은
