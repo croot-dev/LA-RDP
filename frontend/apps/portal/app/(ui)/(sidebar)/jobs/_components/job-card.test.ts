@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/components/ardp/toast-provider", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 
 import type { JobPipelineDetails, JobRow } from "@/lib/api/jobs";
 
@@ -60,7 +62,7 @@ const noop = () => undefined;
 /**
  * 카드 한 장을 그린다.
  *
- * @param seeded - 상세 조회 결과. 주면 캐시에 미리 넣어 「이미 받은 펼친 카드」가 된다
+ * @param seeded - 상세 조회 결과. 지정 시 캐시에 미리 넣어 이미 받은 펼친 카드가 된다
  */
 function renderCard(
   job: JobRow,
@@ -90,12 +92,13 @@ function renderCard(
 }
 
 describe("JobCard", () => {
-  it("restores the registered queue badge only while expanded", () => {
+  it("restores the queued connector badge only while expanded", () => {
     const seeded = {
       ...pipelineDetails,
       stages: pipelineDetails.stages.map((stage) => ({
         ...stage,
-        counts: { ...stage.counts, registered: stage.id === "extract" ? 37 : 91 },
+        // 파이프는 앞 단계와 뒤 단계 사이에 하나뿐이라 extract 의 수만 배지가 된다.
+        counts: { ...stage.counts, requested: stage.id === "extract" ? 37 : 91 },
       })),
     };
     const expanded = renderCard(runningJob, { seeded });
@@ -168,9 +171,9 @@ describe("JobCard", () => {
 
     expect(markup).not.toContain(">37<");
     expect(markup).toContain(">69%<");
-    // 처리 수치의 상시 표시와 기존 접근성 문구 유지 검증.
-    expect(markup).toContain("처리 83 / 120");
-    expect(markup).toContain(">83 / 120<");
+    // 표시값은 도는 수(running 3)이고 완료 83 은 aria-label 이 따로 말한다.
+    expect(markup).toContain("처리 3 / 120");
+    expect(markup).toContain(">3 / 120<");
   });
 
   it("collapses back even though the fetched details stay in cache", () => {

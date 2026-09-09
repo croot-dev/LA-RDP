@@ -58,8 +58,8 @@ export function JobStageStrip({
         {job.stages.map((stage, index) => {
           const previous = job.stages[index - 1];
           const details = pipelineDetails?.stages.find((candidate) => candidate.id === stage.id);
-          // 해당 단계 진입 전 대기 수치는 그 단계의 `registered` 사용.
-          const queued = details?.counts.registered ?? null;
+          // 파이프 위의 수는 이 단계가 받아 두고 아직 시작하지 않은 일감(`requested`).
+          const queued = details?.counts.requested ?? null;
 
           return (
             <Fragment key={stage.id}>
@@ -103,7 +103,8 @@ interface StageBoxProps {
 function StageBox({ stage, details, expanded, state, current }: StageBoxProps) {
   const status = details?.status ?? stage.status;
   const badge = stageBadge(stage, state, details);
-  const broken = status === "FAILED" || (details?.counts.failed ?? stage.failed) > 0;
+  // 실패 여부는 상태가 정한다. `counts.failed` 가 있어도 끝난 단계는 완료다.
+  const broken = status === "FAILED";
 
   return (
     <li
@@ -226,9 +227,11 @@ interface StageValueProps {
 function StageValue({ details, broken }: StageValueProps) {
   const { percent: progress, counts } = details;
   const percent = `${progress}%`;
-  const settled = counts.completed + counts.failed + counts.aborted;
+  // 표시하는 값은 `running` 이다. 끝난 수는 `aria-label` 의 완료·실패·중단이 담당.
   const countLine =
-    counts.total === null ? null : `${settled.toLocaleString()} / ${counts.total.toLocaleString()}`;
+    counts.total === null
+      ? null
+      : `${counts.running.toLocaleString()} / ${counts.total.toLocaleString()}`;
 
   return (
     <p
@@ -282,10 +285,11 @@ interface ConnectorProps {
  *
  * 접힌 카드에서는 `h-1` 로 가늘어진다. 칸이 이름과 상태까지만 담아 낮아지므로 같은
  * 두께면 파이프가 칸보다 도드라진다.
- *
  */
 function Connector({ kind, count, detailed }: ConnectorProps) {
-  const queued = kind === "queued" && count !== null;
+  // `queued` 는 `connectorKind` 가 수를 1 이상으로 확인한 경우에만 나온다.
+  const flowing = kind === "queued" && count !== null;
+
   return (
     <li
       aria-hidden="true"
@@ -298,9 +302,9 @@ function Connector({ kind, count, detailed }: ConnectorProps) {
           PIPE_TONE[kind],
         )}
       >
-        {queued ? <span className="ardp-pipe-flow block size-full" /> : null}
+        {flowing ? <span className="ardp-pipe-flow block size-full" /> : null}
       </span>
-      {queued ? (
+      {flowing ? (
         <span className="bg-card text-muted-foreground relative rounded-full border px-1.5 py-0.5 text-[0.625rem] font-semibold tabular-nums">
           {count}
         </span>

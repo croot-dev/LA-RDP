@@ -87,7 +87,7 @@ describe("JobStageStrip", () => {
   it("shows server percentages and settled counts including failures and aborts", () => {
     const html = render(pipelineDetails);
     expect(html).toContain(">16%<");
-    expect(html).toContain(">24 / 150<");
+    expect(html).toContain(">3 / 150<");
     expect(html).toContain("완료 20, 실패 3, 중단 1");
   });
   it("does not derive percentages from counts", () => {
@@ -96,7 +96,7 @@ describe("JobStageStrip", () => {
       stages: pipelineDetails.stages.map((stage) => ({ ...stage, percent: 7 })),
     });
     expect(html).toContain(">7%<");
-    expect(html).toContain(">24 / 150<");
+    expect(html).toContain(">3 / 150<");
   });
   it("omits counts when total is null", () => {
     const html = render(pipelineDetails);
@@ -106,18 +106,33 @@ describe("JobStageStrip", () => {
     const pending = renderToStaticMarkup(createElement(JobStageStrip, { job, pending: true }));
     expect(pending.match(/data-slot="skeleton"/g)).toHaveLength(4);
   });
-  it("shows the registered queue count", () => {
-    expect(render(pipelineDetails)).toContain(">8<");
+  it("labels the connector with the queued count", () => {
+    // extract 는 requested 2 · registered 8. 파이프 위의 수는 받아 둔 일감인 2 다.
+    const html = render(pipelineDetails);
+    expect(html).toContain(">2<");
+    expect(html).not.toContain(">8<");
   });
-  it("shows in-flight counts as requested plus running", () => {
+
+  it("draws no connector badge when nothing is queued", () => {
     const html = render({
       ...pipelineDetails,
       stages: pipelineDetails.stages.map((stage) => ({
         ...stage,
-        counts: { ...stage.counts, failed: 0 },
+        counts: { ...stage.counts, requested: 0 },
       })),
     });
-    expect(html).toContain("처리 5");
+    expect(html).not.toContain(">0<");
+  });
+  it("counts only what is running, not what finished", () => {
+    const html = render({
+      ...pipelineDetails,
+      stages: pipelineDetails.stages.map((stage) => ({
+        ...stage,
+        counts: { ...stage.counts, running: 7, completed: 99 },
+      })),
+    });
+    expect(html).toContain("처리 7 / 150");
+    expect(html).not.toContain(">99 / 150<");
   });
   it("uses the list stage order and falls back to an unknown stage name", () => {
     const html = renderToStaticMarkup(

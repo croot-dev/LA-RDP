@@ -24,14 +24,24 @@ describe("Job display from API fields", () => {
     expect(connectorKind("DONE", 0)).toBe("done");
     expect(connectorKind("FAILED", 37)).toBe("blocked");
   });
-  it("prioritizes detail failures over in-flight counts", () => {
-    expect(stageBadge(stage, "RUNNING", detail)).toEqual({ label: "실패 3", tone: "error" });
-    expect(
-      stageBadge(stage, "RUNNING", { ...detail, counts: { ...detail.counts, failed: 0 } }),
-    ).toEqual({ label: "처리 5", tone: "running" });
+  it("keeps a running stage running even when some files failed", () => {
+    // `counts.failed` 가 3 이어도 단계는 아직 돈다. 수치로 상태를 되짚지 않는다.
+    expect(stageBadge(stage, "RUNNING", detail)).toEqual({ label: "처리 3", tone: "running" });
   });
-  it("uses list failures before details are available", () => {
-    expect(stageBadge({ ...stage, failed: 4 }, "RUNNING").label).toBe("실패 4");
+  it("falls back to the status label when nothing is running yet", () => {
+    // 받아 두기만 하고 아직 안 도는 것은 배지에 세지 않는다. 그 수는 파이프 위에 있다.
+    expect(
+      stageBadge(stage, "RUNNING", {
+        ...detail,
+        counts: { ...detail.counts, running: 0, requested: 10 },
+      }),
+    ).toEqual({ label: "진행 중", tone: "running" });
+  });
+  it("counts failures once the stage itself has failed", () => {
+    const failed = { ...stage, status: "FAILED" as const, failed: 4 };
+    expect(stageBadge(failed, "RUNNING").label).toBe("실패 4");
+    // 상세가 오면 그쪽 수를 쓴다.
+    expect(stageBadge(failed, "RUNNING", { ...detail, status: "FAILED" }).label).toBe("실패 3");
   });
   it("uses detail status when it is newer than the list", () => {
     expect(
@@ -65,5 +75,13 @@ describe("Job display from API fields", () => {
     expect(STATE_VIEW.CANCELED.label).toBe("취소");
     expect(stageBadge({ ...stage, status: "CANCELED" }, "CANCELED").label).toBe("취소");
   });
-  it("offers only the connected detail action", () => expect(jobMenu()).toEqual(["details"]));
+  it("offers start and details for draft jobs", () => {
+    expect(jobMenu("DRAFT")).toEqual(["start", "details"]);
+  });
+  it.each(["RUNNING", "DONE", "FAILED", "CANCELED"] as const)(
+    "does not offer start for %s",
+    (status) => {
+      expect(jobMenu(status)).toEqual(["details"]);
+    },
+  );
 });
