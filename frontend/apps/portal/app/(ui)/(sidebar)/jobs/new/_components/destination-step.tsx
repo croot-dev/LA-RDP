@@ -25,11 +25,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { messageOf } from "@/hooks/use-form-submit";
 import { testConnection, type ConnectionRow, type ConnectionType } from "@/lib/api/connections";
 import { createJob, type JobCreate } from "@/lib/api/jobs";
 import { connectionUriOf } from "@/lib/connection-uri";
 import { connectionTypesQueryOptions } from "@/lib/queries/connection-types";
 import { connectionsQueryOptions } from "@/lib/queries/connections";
+import { useStartJob } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
 
 import {
@@ -61,6 +63,9 @@ export function DestinationStep({
   const [picking, setPicking] = useState(false);
   const [testing, setTesting] = useState(false);
   const [registering, setRegistering] = useState(false);
+  const [createdJobId, setCreatedJobId] = useState<number | null>(null);
+  const [created, setCreated] = useState(false);
+  const start = useStartJob();
   const [testState, setTestState] = useState<TestState>(null);
   const { data: types = [] } = useQuery(connectionTypesQueryOptions);
   const { data: connectionPage, isPending: loadingConnections } = useQuery({
@@ -110,7 +115,7 @@ export function DestinationStep({
         message: result.detail ?? result.code,
       });
     } catch (cause) {
-      setTestState({ ok: false, message: cause instanceof Error ? cause.message : String(cause) });
+      setTestState({ ok: false, message: messageOf(cause) });
     } finally {
       setTesting(false);
     }
@@ -118,9 +123,10 @@ export function DestinationStep({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (registering || (created && createdJobId === null)) return;
     const found = validateDestinationDraft(draft);
     setErrors(found);
-    if (Object.keys(found).length > 0 || !testState?.ok) return;
+    if (!created && (Object.keys(found).length > 0 || !testState?.ok)) return;
 
     const payload: JobCreate = {
       job_name: sourceSelection.jobName,
@@ -132,20 +138,21 @@ export function DestinationStep({
       },
     };
     setRegistering(true);
+    let jobId = createdJobId;
+    let creationSucceeded = created;
     try {
-      const response = await createJob(payload);
+      if (jobId === null) {
+        jobId = await createJob(payload);
+        creationSucceeded = true;
+        setCreated(true);
+        setCreatedJobId(jobId);
+      }
+      // 시작 실패 시 같은 Job으로 재시도하여 중복 생성 방지.
+      await start.mutateAsync(jobId);
       toast({
         type: "success",
-        title: "Job을 등록했습니다.",
-        description:
-          typeof response === "object" &&
-          response !== null &&
-          "job_id" in response &&
-          typeof response.job_id === "number" &&
-          "file_count" in response &&
-          typeof response.file_count === "number"
-            ? `Job #${response.job_id} · 대상 ${response.file_count.toLocaleString()}건`
-            : undefined,
+        title: "Job을 시작했습니다.",
+        description: `Job #${jobId}`,
       });
       // 이동 중에도 버튼은 잠근 채로 둔다. 여기서 풀면 등록이 두 번 눌린다.
       router.push("/jobs");
@@ -153,183 +160,196 @@ export function DestinationStep({
       setRegistering(false);
       toast({
         type: "error",
-        title: "Job 등록에 실패했습니다.",
-        description: cause instanceof Error ? cause.message : String(cause),
+        title: creationSucceeded
+          ? "Job은 생성됐지만 시작하지 못했습니다."
+          : "Job 등록에 실패했습니다.",
+        description: messageOf(cause),
       });
     }
   }
 
   return (
     <form className="space-y-6" onSubmit={(event) => void submit(event)}>
-      <Card>
-        <CardContent className="divide-y p-0">
-          <section className="flex flex-col gap-4 p-6 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <CardTitle>Destination 설정</CardTitle>
-              <p className="text-muted-foreground mt-1 text-sm">
-                저장 위치의 접속 정보를 입력하거나 기존 Connection을 불러오세요.
-              </p>
-            </div>
-            <Button type="button" variant="outline" onClick={() => setPicking(true)}>
-              <Plus /> Connection 불러오기
-            </Button>
-          </section>
-
-          <section className="space-y-5 p-6">
-            <div>
-              <h3 className="font-semibold">기본 및 접속 정보</h3>
-              <p className="text-muted-foreground mt-1 text-xs">
-                산출물을 저장할 Destination과 인증 정보를 설정합니다.
-              </p>
-            </div>
-            <div className="grid gap-4 md:grid-cols-[18rem_1fr]">
-              <Field id="destination-type" label="Destination 유형" required>
-                <Select value={draft.connection_type} onValueChange={changeType}>
-                  <SelectTrigger id="destination-type" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {types.map((type) => (
-                      <SelectItem key={type.connection_type} value={type.connection_type}>
-                        {type.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-[1fr_9rem]">
-              <Field id="destination-host" label="Host" error={errors.host} required>
-                <Input
-                  id="destination-host"
-                  value={draft.host}
-                  onChange={(event) => change("host", event.target.value)}
-                  placeholder="server.company.internal"
-                />
-              </Field>
-              <Field id="destination-port" label="Port" error={errors.port} required>
-                <Input
-                  id="destination-port"
-                  type="number"
-                  min={1}
-                  max={65535}
-                  value={draft.port}
-                  onChange={(event) => change("port", event.target.value)}
-                />
-              </Field>
-            </div>
-
-            <Field
-              id="destination-path"
-              label={draft.connection_type === "postgres" ? "데이터베이스" : "저장 경로"}
-              error={errors.path}
-              required
-            >
-              <Input
-                id="destination-path"
-                value={draft.path}
-                onChange={(event) => change("path", event.target.value)}
-                placeholder={
-                  draft.connection_type === "postgres" ? "예: analytics" : "예: /ardp/output"
-                }
-              />
-            </Field>
-
-            <div className="grid gap-4 md:grid-cols-2">
-              <Field id="destination-user" label="사용자 ID" error={errors.username} required>
-                <Input
-                  id="destination-user"
-                  value={draft.username}
-                  onChange={(event) => change("username", event.target.value)}
-                  placeholder="ardp_writer"
-                />
-              </Field>
-              <Field id="destination-password" label="비밀번호" error={errors.password} required>
-                <div className="relative">
-                  <Input
-                    id="destination-password"
-                    type={showPassword ? "text" : "password"}
-                    value={draft.password}
-                    onChange={(event) => change("password", event.target.value)}
-                    className="pr-10"
-                    placeholder="연결 테스트에 사용할 비밀번호"
-                  />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    className="absolute right-1 top-1/2 -translate-y-1/2"
-                    aria-label={showPassword ? "비밀번호 숨기기" : "비밀번호 보기"}
-                    onClick={() => setShowPassword((shown) => !shown)}
-                  >
-                    {showPassword ? <EyeOff /> : <Eye />}
-                  </Button>
-                </div>
-              </Field>
-            </div>
-          </section>
-
-          <section className="space-y-3 p-6">
-            <div>
-              <h3 className="font-semibold">연결 테스트</h3>
-              <p className="text-muted-foreground mt-1 text-xs">
-                현재 정보로 Destination 접근 및 쓰기 권한을 확인합니다.
-              </p>
-            </div>
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={testing}
-                onClick={() => void runTest()}
-              >
-                {testing ? <LoaderCircle className="animate-spin" /> : null}
-                {testing ? "확인 중" : "연결 테스트"}
+      <fieldset disabled={registering || created}>
+        <Card>
+          <CardContent className="divide-y p-0">
+            <section className="flex flex-col gap-4 p-6 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <CardTitle>Destination 설정</CardTitle>
+                <p className="text-muted-foreground mt-1 text-sm">
+                  저장 위치의 접속 정보를 입력하거나 기존 Connection을 불러오세요.
+                </p>
+              </div>
+              <Button type="button" variant="outline" onClick={() => setPicking(true)}>
+                <Plus /> Connection 불러오기
               </Button>
-              {testState ? (
-                <div
-                  role="status"
-                  className={cn(
-                    "flex flex-1 items-center gap-2 rounded-md border px-4 py-2 text-sm",
-                    testState.ok
-                      ? "border-status-success-border bg-status-success-subtle text-status-success"
-                      : "border-status-error-border bg-status-error-subtle text-status-error",
-                  )}
-                >
-                  {testState.ok ? <CheckCircle2 /> : <XCircle />}
-                  <span>{testState.message}</span>
-                </div>
-              ) : null}
-            </div>
-            <p className="text-muted-foreground text-xs">
-              Connection을 다시 불러오거나 입력값을 수정하면 테스트 결과가 초기화됩니다.
-            </p>
-          </section>
+            </section>
 
-          <section className="p-6">
-            <CardTitle>패키징 옵션</CardTitle>
-            <p className="text-muted-foreground mt-1 text-xs">
-              기본값이 적용되며 변경할 수 없습니다.
-            </p>
-            <div className="mt-5 grid gap-5 sm:grid-cols-2">
-              <ReadonlyOption
-                checked={false}
-                label="원본파일 포함"
-                description="수집 원본을 산출물에 포함"
-              />
-              <ReadonlyOption checked label="압축" description="산출물을 tar 패키지로 압축" />
-            </div>
-          </section>
-        </CardContent>
-      </Card>
+            <section className="space-y-5 p-6">
+              <div>
+                <h3 className="font-semibold">기본 및 접속 정보</h3>
+                <p className="text-muted-foreground mt-1 text-xs">
+                  산출물을 저장할 Destination과 인증 정보를 설정합니다.
+                </p>
+              </div>
+              <div className="grid gap-4 md:grid-cols-[18rem_1fr]">
+                <Field id="destination-type" label="Destination 유형" required>
+                  <Select value={draft.connection_type} onValueChange={changeType}>
+                    <SelectTrigger id="destination-type" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {types.map((type) => (
+                        <SelectItem key={type.connection_type} value={type.connection_type}>
+                          {type.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-[1fr_9rem]">
+                <Field id="destination-host" label="Host" error={errors.host} required>
+                  <Input
+                    id="destination-host"
+                    value={draft.host}
+                    onChange={(event) => change("host", event.target.value)}
+                    placeholder="server.company.internal"
+                  />
+                </Field>
+                <Field id="destination-port" label="Port" error={errors.port} required>
+                  <Input
+                    id="destination-port"
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={draft.port}
+                    onChange={(event) => change("port", event.target.value)}
+                  />
+                </Field>
+              </div>
+
+              <Field
+                id="destination-path"
+                label={draft.connection_type === "postgres" ? "데이터베이스" : "저장 경로"}
+                error={errors.path}
+                required
+              >
+                <Input
+                  id="destination-path"
+                  value={draft.path}
+                  onChange={(event) => change("path", event.target.value)}
+                  placeholder={
+                    draft.connection_type === "postgres" ? "예: analytics" : "예: /ardp/output"
+                  }
+                />
+              </Field>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <Field id="destination-user" label="사용자 ID" error={errors.username} required>
+                  <Input
+                    id="destination-user"
+                    value={draft.username}
+                    onChange={(event) => change("username", event.target.value)}
+                    placeholder="ardp_writer"
+                  />
+                </Field>
+                <Field id="destination-password" label="비밀번호" error={errors.password} required>
+                  <div className="relative">
+                    <Input
+                      id="destination-password"
+                      type={showPassword ? "text" : "password"}
+                      value={draft.password}
+                      onChange={(event) => change("password", event.target.value)}
+                      className="pr-10"
+                      placeholder="연결 테스트에 사용할 비밀번호"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="absolute right-1 top-1/2 -translate-y-1/2"
+                      aria-label={showPassword ? "비밀번호 숨기기" : "비밀번호 보기"}
+                      onClick={() => setShowPassword((shown) => !shown)}
+                    >
+                      {showPassword ? <EyeOff /> : <Eye />}
+                    </Button>
+                  </div>
+                </Field>
+              </div>
+            </section>
+
+            <section className="space-y-3 p-6">
+              <div>
+                <h3 className="font-semibold">연결 테스트</h3>
+                <p className="text-muted-foreground mt-1 text-xs">
+                  현재 정보로 Destination 접근 및 쓰기 권한을 확인합니다.
+                </p>
+              </div>
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={testing}
+                  onClick={() => void runTest()}
+                >
+                  {testing ? <LoaderCircle className="animate-spin" /> : null}
+                  {testing ? "확인 중" : "연결 테스트"}
+                </Button>
+                {testState ? (
+                  <div
+                    role="status"
+                    className={cn(
+                      "flex flex-1 items-center gap-2 rounded-md border px-4 py-2 text-sm",
+                      testState.ok
+                        ? "border-status-success-border bg-status-success-subtle text-status-success"
+                        : "border-status-error-border bg-status-error-subtle text-status-error",
+                    )}
+                  >
+                    {testState.ok ? <CheckCircle2 /> : <XCircle />}
+                    <span>{testState.message}</span>
+                  </div>
+                ) : null}
+              </div>
+              <p className="text-muted-foreground text-xs">
+                Connection을 다시 불러오거나 입력값을 수정하면 테스트 결과가 초기화됩니다.
+              </p>
+            </section>
+
+            <section className="p-6">
+              <CardTitle>패키징 옵션</CardTitle>
+              <p className="text-muted-foreground mt-1 text-xs">
+                기본값이 적용되며 변경할 수 없습니다.
+              </p>
+              <div className="mt-5 grid gap-5 sm:grid-cols-2">
+                <ReadonlyOption
+                  checked={false}
+                  label="원본파일 포함"
+                  description="수집 원본을 산출물에 포함"
+                />
+                <ReadonlyOption checked label="압축" description="산출물을 tar 패키지로 압축" />
+              </div>
+            </section>
+          </CardContent>
+        </Card>
+      </fieldset>
 
       <div className="flex justify-end gap-3">
-        <Button type="button" variant="outline" onClick={onBack}>
+        <Button type="button" variant="outline" onClick={onBack} disabled={registering || created}>
           이전
         </Button>
-        <Button type="submit" disabled={!testState?.ok || registering}>
-          {registering ? "등록 중" : "등록"}
+        <Button
+          type="submit"
+          disabled={registering || (created ? createdJobId === null : !testState?.ok)}
+        >
+          {registering
+            ? created
+              ? "시작 중"
+              : "등록 중"
+            : createdJobId !== null
+              ? "시작 재시도"
+              : "등록"}
         </Button>
       </div>
 

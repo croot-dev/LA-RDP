@@ -1,11 +1,61 @@
 import type { components } from "@ardp/api-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getJobDetails, listJobs, toJobListQuery } from "./jobs";
+import type * as ApiClientModule from "@/lib/api/client";
 
-const { get } = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock("@/lib/api/client", () => ({ apiClient: { GET: get } }));
-beforeEach(() => get.mockReset());
+import { createJob, getJobDetails, listJobs, startJob, toJobListQuery } from "./jobs";
+
+const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+// `detailOf` 는 실제 구현을 쓴다. 오류 문구를 검증하는 테스트가 그 결과를 본다.
+vi.mock("@/lib/api/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiClientModule>()),
+  apiClient: { GET: get, POST: post },
+}));
+beforeEach(() => {
+  get.mockReset();
+  post.mockReset();
+});
+
+describe("createJob", () => {
+  const payload = { job_name: "분석", scan_ids: [1] } as Parameters<typeof createJob>[0];
+
+  it("returns the created job id", async () => {
+    post.mockResolvedValue({ data: { job_id: 42 } });
+    await expect(createJob(payload)).resolves.toBe(42);
+  });
+
+  it("refuses a response without a usable job id", async () => {
+    // 그 값이 없으면 호출부가 시작도 조회도 하지 못한다. 조용히 넘기면 늦게 드러난다.
+    for (const data of [{}, { job_id: 0 }, { job_id: -1 }, { job_id: "42" }, { job_id: 1.5 }]) {
+      post.mockResolvedValue({ data });
+      await expect(createJob(payload)).rejects.toThrow("Job 번호");
+    }
+  });
+
+  it("surfaces creation failures", async () => {
+    post.mockResolvedValue({ error: { detail: "생성 불가" } });
+    await expect(createJob(payload)).rejects.toThrow("생성 불가");
+  });
+});
+
+describe("startJob", () => {
+  it("posts the created job id to the gateway start endpoint", async () => {
+    post.mockResolvedValue({ response: { ok: true } });
+    await startJob(42);
+    expect(post).toHaveBeenCalledWith("/api/v1/jobs/definitions/jobs/{job_id}/start", {
+      params: { path: { job_id: 42 } },
+    });
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+  it("surfaces start failures", async () => {
+    post.mockResolvedValue({ error: { error: "시작 불가" }, response: { ok: false } });
+    await expect(startJob(42)).rejects.toThrow("시작 불가");
+  });
+  it("rejects an invalid id without sending a request", async () => {
+    await expect(startJob(0)).rejects.toThrow("Job 번호");
+    expect(post).not.toHaveBeenCalled();
+  });
+});
 
 describe("toJobListQuery", () => {
   it("sends pagination as numbers for the generated API contract", () => {

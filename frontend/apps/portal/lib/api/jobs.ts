@@ -1,6 +1,6 @@
 import type { components, paths } from "@ardp/api-client";
 
-import { apiClient } from "@/lib/api/client";
+import { apiClient, detailOf } from "@/lib/api/client";
 
 /**
  * Job 의 상태 어휘.
@@ -44,28 +44,13 @@ export function toJobListQuery(filter: JobFilter): JobListQuery {
   };
 }
 
-function formatApiError(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "string") return error;
-  if (error && typeof error === "object") {
-    if ("detail" in error && typeof error.detail === "string") return error.detail;
-    if ("message" in error && typeof error.message === "string") return error.message;
-  }
-
-  try {
-    return JSON.stringify(error);
-  } catch {
-    return String(error);
-  }
-}
-
 export async function listJobs(filter: JobFilter): Promise<JobPage> {
   const { data, error } = await apiClient.GET("/api/v1/jobs/definitions/jobs", {
     params: { query: toJobListQuery(filter) },
   });
 
   if (error) {
-    throw new Error(`Failed to load jobs: ${formatApiError(error)}`);
+    throw new Error(`Failed to load jobs: ${detailOf(error)}`);
   }
 
   if (!data) {
@@ -75,13 +60,32 @@ export async function listJobs(filter: JobFilter): Promise<JobPage> {
   return data;
 }
 
-/** Job 등록. 게이트웨이가 `/api/v1/jobs/definitions/*` 를 오케스트레이터로 중계. */
-export async function createJob(input: JobCreate) {
+/**
+ * Job 등록. 게이트웨이가 `/api/v1/jobs/definitions/*` 를 오케스트레이터로 중계.
+ *
+ * @returns 생성된 Job 번호
+ * @throws 응답에 쓸 수 있는 `job_id` 가 없을 때. 그 값 없이는 시작도 조회도 불가
+ */
+export async function createJob(input: JobCreate): Promise<JobRow["job_id"]> {
   const { data, error } = await apiClient.POST("/api/v1/jobs/definitions/jobs", {
     body: input,
   });
-  if (error || !data) throw new Error(`Job 생성 실패: ${formatApiError(error)}`);
-  return data;
+  if (error || !data) throw new Error(`Job 생성 실패: ${detailOf(error)}`);
+
+  const jobId = (data as { job_id?: unknown }).job_id;
+  if (typeof jobId !== "number" || !Number.isSafeInteger(jobId) || jobId <= 0) {
+    throw new Error("생성 응답에 유효한 Job 번호가 없습니다. 목록에서 생성 결과를 확인해 주세요.");
+  }
+  return jobId;
+}
+
+/** 생성된 Job의 실행 시작 요청. */
+export async function startJob(jobId: JobRow["job_id"]): Promise<void> {
+  if (!Number.isSafeInteger(jobId) || jobId <= 0) throw new Error("올바르지 않은 Job 번호입니다.");
+  const { error, response } = await apiClient.POST("/api/v1/jobs/definitions/jobs/{job_id}/start", {
+    params: { path: { job_id: jobId } },
+  });
+  if (error || !response.ok) throw new Error(`Job 시작 실패: ${detailOf(error)}`);
 }
 
 /**
@@ -98,7 +102,7 @@ export async function getJobDetails(jobId: JobRow["job_id"]): Promise<JobPipelin
   });
 
   if (error) {
-    throw new Error(`Job 상세를 불러오지 못했습니다: ${formatApiError(error)}`);
+    throw new Error(`Job 상세를 불러오지 못했습니다: ${detailOf(error)}`);
   }
 
   if (!data) {

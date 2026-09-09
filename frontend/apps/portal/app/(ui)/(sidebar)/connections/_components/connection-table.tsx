@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAlert, useConfirm } from "@/hooks/use-confirm";
+import { messageOf } from "@/hooks/use-form-submit";
 import { type ConnectionRow } from "@/lib/api/connections";
 import { connectionUriOf } from "@/lib/connection-uri";
 import { formatWhen } from "@/lib/format";
@@ -40,7 +41,7 @@ import { ConnectionSheet } from "./connection-sheet";
 
 import { badgeOf } from "./connection-ui";
 
-/** 유형 필터의 «전체». Radix Select 는 빈 문자열을 값으로 쓰지 못한다. */
+/** 유형 필터의 `전체`. Radix Select 는 빈 문자열을 값으로 쓰지 못한다. */
 const ALL_TYPES = "all";
 
 /** 검색어 입력이 멈춘 뒤 질의를 보내기까지의 대기 시간. */
@@ -93,7 +94,7 @@ export function ConnectionTable() {
     } catch (cause) {
       await alert({
         title: "삭제하지 못했습니다.",
-        description: cause instanceof Error ? cause.message : String(cause),
+        description: messageOf(cause),
       });
     }
   }

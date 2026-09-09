@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { DetailPageContainer } from "@/components/ardp/detail-page-container";
 import { Button } from "@/components/ui/button";
 import { useFieldErrors } from "@/hooks/use-field-errors";
-import { useFormSubmit } from "@/hooks/use-form-submit";
+import { useFormSubmit, messageOf } from "@/hooks/use-form-submit";
 import { testConnection, testSavedConnection, type ConnectionRow } from "@/lib/api/connections";
 import { connectionTypesQueryOptions } from "@/lib/queries/connection-types";
 import { useCreateConnection, useUpdateConnection } from "@/lib/queries/connections";
@@ -106,8 +106,8 @@ export function ConnectionSheet({
     const valid = validate(draft);
     if (!valid) return;
 
-    // 접속 정보를 고쳤다면 고친 값으로 시험해야 한다. 커넥터에는 「고친 config +
-    // 저장된 secret」 경로가 없어 비밀번호를 받아야 한다.
+    // 접속 정보를 고쳤다면 고친 값으로 시험해야 한다. 커넥터에는 `고친 config +
+    // 저장된 secret` 경로가 없어 비밀번호를 받아야 한다.
     const plan = testPlanFor(valid, row);
     if (plan === "needs-password") {
       setFieldError(
@@ -145,7 +145,7 @@ export function ConnectionSheet({
       if (testGuard.current.isCurrent(requestGeneration)) {
         setTestState({
           ok: false,
-          message: cause instanceof Error ? cause.message : String(cause),
+          message: messageOf(cause),
         });
       }
     } finally {
