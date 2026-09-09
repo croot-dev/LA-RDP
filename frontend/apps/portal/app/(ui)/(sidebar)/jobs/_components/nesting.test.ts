@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/components/ardp/toast-provider", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 
 import type { JobRow } from "@/lib/api/jobs";
 

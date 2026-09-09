@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/sidebar";
 import { BrandLogo } from "./logo";
 
-// href 가 없는 항목은 갈 곳이 없는 «묶음»이다 — 링크를 걸지 않고 하위만 펼친다.
+// href 가 없는 항목은 갈 곳이 없는 묶음이다 — 링크를 걸지 않고 하위만 펼친다.
 type NavItem = {
   label: string;
   href?: string;

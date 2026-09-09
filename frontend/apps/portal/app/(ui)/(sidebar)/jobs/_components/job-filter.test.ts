@@ -17,7 +17,7 @@ function filter(overrides: Partial<JobFilterState> = {}): JobFilterState {
 }
 
 describe("job list filter", () => {
-  // `전체` 는 선택지가 아니라 아무것도 안 고른 상태. 값으로 두면 「전체 + 실패」가 가능해진다.
+  // `전체` 는 선택지가 아니라 아무것도 안 고른 상태. 값으로 두면 `전체 + 실패` 가 가능해진다.
   it("offers every job state without an all option", () => {
     expect(STATE_OPTIONS.map((option) => option.key)).toEqual([
       "DRAFT",

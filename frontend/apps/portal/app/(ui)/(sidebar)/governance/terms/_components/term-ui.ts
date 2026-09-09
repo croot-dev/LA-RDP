@@ -71,7 +71,7 @@ export function getDomainLabel(code: string) {
  * 표현 유형의 화면 표시명.
  *
  * @remarks
- * `gov_expression_type` 의 `description` 은 「같은 뜻으로 쓰이는 다른 말 — 장비번호」
+ * `gov_expression_type` 의 `description` 은 `같은 뜻으로 쓰이는 다른 말 — 장비번호`
  * 처럼 설명문이라 뱃지나 드롭다운에 넣을 수 없다. 표시용 짧은 이름을 화면에서 갖는다.
  * 코드표에 값이 늘면 여기에도 한 줄을 더한다.
  */
