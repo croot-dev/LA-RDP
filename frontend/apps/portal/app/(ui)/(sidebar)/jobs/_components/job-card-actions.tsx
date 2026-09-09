@@ -3,14 +3,12 @@
 import { Diamond, TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import type { JobRow } from "@/lib/api/jobs";
-
-import type { JobAction } from "../_lib/job-view";
+import type { JobAction, JobPresentation } from "./job-view";
 
 /** {@link JobCardActions} 의 props. */
 export interface JobCardActionsProps {
   /** 조치 판단에 필요한 최소 범위. 상세 수치 불필요 */
-  job: Pick<JobRow, "state" | "issues" | "scan">;
+  job: Pick<JobPresentation, "issues" | "scan">;
   /** 버튼 선택 시 호출. 버튼별 콜백을 두지 않기 위한 단일 진입점 */
   onAction: (action: JobAction) => void;
 }
@@ -26,7 +24,11 @@ export interface JobCardActionsProps {
  * 상황 방지.
  */
 export function JobCardActions({ job, onAction }: JobCardActionsProps) {
-  const { error, failed_files: failedFiles, governance_reviews: governanceReviews } = job.issues;
+  const {
+    error,
+    failed_files: failedFiles,
+    governance_reviews: governanceReviews,
+  } = job.issues ?? { error: null, failed_files: 0, governance_reviews: 0 };
 
   if (error) {
     return (

@@ -137,7 +137,7 @@ export function DetailPageContainer({
         className={SIZE_CLASS[size]}
         showCloseButton={!busy}
         onPointerDownOutside={(event) => {
-          if (shouldPreventBackdropClose(closeOnBackdropClick, busy)) event.preventDefault();
+          if (!closeOnBackdropClick || busy) event.preventDefault();
         }}
       >
         {onSubmit ? (
@@ -150,8 +150,4 @@ export function DetailPageContainer({
       </SheetContent>
     </Sheet>
   );
-}
-
-export function shouldPreventBackdropClose(closeOnBackdropClick: boolean, busy: boolean) {
-  return !closeOnBackdropClick || busy;
 }

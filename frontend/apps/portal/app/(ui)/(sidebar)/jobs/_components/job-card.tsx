@@ -13,6 +13,9 @@ import { formatWhen } from "@/lib/format";
 import { isJobLive, jobDetailsQueryOptions } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
 
+import { JobCardActions } from "./job-card-actions";
+import { JobScanSummary } from "./job-scan-summary";
+import { JobStageStrip } from "./job-stage-strip";
 import {
   focusDetail,
   focusLabel,
@@ -21,22 +24,22 @@ import {
   PROGRESS_LABEL,
   STATE_VIEW,
   type JobAction,
+  type JobPresentation,
   type JobMenuItem,
-} from "../_lib/job-view";
-import { JobCardActions } from "./job-card-actions";
-import { JobScanSummary } from "./job-scan-summary";
-import { JobStageStrip } from "./job-stage-strip";
+} from "./job-view";
 
-const ACCENT: Record<JobRow["state"], string> = {
+const ACCENT: Record<JobRow["status"], string> = {
   DRAFT: "bg-status-waiting",
   RUNNING: "bg-status-running",
   DONE: "bg-status-success",
   FAILED: "bg-status-error",
+  CANCELED: "bg-status-waiting",
 };
 
 /** {@link JobCard} 의 props. */
 export interface JobCardProps {
   job: JobRow;
+  presentation?: JobPresentation;
   /** 처음부터 펼친 채로 그릴지. 기본값 접힘 */
   defaultOpen?: boolean;
   /** 케밥 메뉴 선택 시 호출 */
@@ -56,12 +59,18 @@ export interface JobCardProps {
  * {@link JobCardActions} 만 예외로 양쪽 모두 노출 — 목록을 훑어 조치 대상을 고를 수
  * 있어야 하기 때문.
  */
-export function JobCard({ job, defaultOpen = false, onMenu, onAction }: JobCardProps) {
-  const view = STATE_VIEW[job.state];
+export function JobCard({
+  job,
+  presentation,
+  defaultOpen = false,
+  onMenu,
+  onAction,
+}: JobCardProps) {
+  const view = STATE_VIEW[job.status];
   const [open, setOpen] = useState(defaultOpen);
 
   const query = useQuery(
-    jobDetailsQueryOptions(job.job_id, { enabled: open, live: isJobLive(job.state) }),
+    jobDetailsQueryOptions(job.job_id, { enabled: open, live: isJobLive(job.status) }),
   );
   /**
    * 지금 그릴 상세.
@@ -77,10 +86,10 @@ export function JobCard({ job, defaultOpen = false, onMenu, onAction }: JobCardP
     ? { pending: query.isPending, error: query.isError, onRetry: () => void query.refetch() }
     : undefined;
   // 병목·중단 지점은 상세 수치가 근거이므로 펼친 카드에만 노출.
-  const focus = focusDetail(job, pipelineDetails);
+  const focus = focusDetail(presentation?.currentStage, pipelineDetails);
   // 스캔 중 Job 은 진행률도 단계도 아직 없다. 그 자리를 스캔 현황이 대신한다.
   const hasSummary =
-    Boolean(job.progress) || Boolean(focus) || Boolean(job.scan) || job.stages.length > 0;
+    Boolean(job.progress) || Boolean(focus) || Boolean(presentation?.scan) || job.stages.length > 0;
 
   /**
    * 요약 아래에 덧붙는 영역.
@@ -101,7 +110,10 @@ export function JobCard({ job, defaultOpen = false, onMenu, onAction }: JobCardP
 
   return (
     <Card className="relative overflow-hidden py-0">
-      <span aria-hidden="true" className={cn("absolute inset-y-0 left-0 w-1", ACCENT[job.state])} />
+      <span
+        aria-hidden="true"
+        className={cn("absolute inset-y-0 left-0 w-1", ACCENT[job.status])}
+      />
 
       <CardContent className="space-y-3 px-4 py-3 pl-5">
         <div className="flex items-start justify-between gap-3">
@@ -111,7 +123,8 @@ export function JobCard({ job, defaultOpen = false, onMenu, onAction }: JobCardP
               <StatusBadge tone={view.tone}>{view.label}</StatusBadge>
             </div>
             <p className="text-muted-foreground mt-0.5 text-xs">
-              {formatWhen(job.created_at, { seconds: true })}
+              {job.created_at ? formatWhen(job.created_at, { seconds: true }) : "생성 시각 미기록"}
+              {job.file_count !== undefined ? ` · 대상 ${job.file_count.toLocaleString()}건` : ""}
             </p>
           </div>
 
@@ -139,7 +152,7 @@ export function JobCard({ job, defaultOpen = false, onMenu, onAction }: JobCardP
                 </Button>
               </PopoverTrigger>
               <PopoverContent align="end" className="w-44 p-1">
-                {jobMenu(job.state, job.scan !== null).map((item) => (
+                {jobMenu().map((item) => (
                   <Button
                     key={item}
                     type="button"
@@ -170,13 +183,13 @@ export function JobCard({ job, defaultOpen = false, onMenu, onAction }: JobCardP
                         <span
                           className={cn(
                             "text-xl font-semibold",
-                            job.state === "FAILED" ? "text-status-error" : "text-foreground",
+                            job.status === "FAILED" ? "text-status-error" : "text-foreground",
                           )}
                         >
                           {job.progress.percent}%
                         </span>
                         <span className="text-muted-foreground text-xs">
-                          {job.progress.at.slice(0, 10)}
+                          {job.progress.at?.slice(0, 10) ?? ""}
                         </span>
                       </p>
                     ) : null}
@@ -185,10 +198,10 @@ export function JobCard({ job, defaultOpen = false, onMenu, onAction }: JobCardP
                       <p
                         className={cn(
                           "ml-auto flex items-center gap-2 rounded-md px-2 py-1 text-xs",
-                          job.state === "FAILED" ? "bg-status-error-subtle" : "bg-secondary",
+                          job.status === "FAILED" ? "bg-status-error-subtle" : "bg-secondary",
                         )}
                       >
-                        <span className="text-muted-foreground">{focusLabel(job.state)}</span>
+                        <span className="text-muted-foreground">{focusLabel(job.status)}</span>
                         <span className="font-semibold">{focus}</span>
                       </p>
                     ) : null}
@@ -196,15 +209,16 @@ export function JobCard({ job, defaultOpen = false, onMenu, onAction }: JobCardP
                 ) : null}
 
                 {/* 스캔 중에는 단계가 아직 정해지지 않아 띠에 그릴 칸이 없다. */}
-                {job.scan ? (
+                {presentation?.scan ? (
                   <JobScanSummary
-                    headline={job.scan}
-                    scan={pipelineDetails?.scan ?? undefined}
+                    headline={presentation?.scan}
+                    scan={open ? presentation?.scanDetails : undefined}
                     pending={details?.pending ?? false}
                   />
                 ) : (
                   <JobStageStrip
                     job={job}
+                    currentStage={presentation?.currentStage}
                     pipelineDetails={pipelineDetails}
                     pending={details?.pending ?? false}
                   />
@@ -216,7 +230,7 @@ export function JobCard({ job, defaultOpen = false, onMenu, onAction }: JobCardP
           </div>
         ) : null}
 
-        <JobCardActions job={job} onAction={onAction} />
+        <JobCardActions job={presentation ?? {}} onAction={onAction} />
       </CardContent>
     </Card>
   );

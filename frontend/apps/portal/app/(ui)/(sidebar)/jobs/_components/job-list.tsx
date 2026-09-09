@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { Pagination } from "@/components/ardp/pagination";
@@ -12,9 +13,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAlert } from "@/hooks/use-confirm";
 import type { JobRow } from "@/lib/api/jobs";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
-import { jobsQueryOptions, useDraftJob } from "@/lib/queries/jobs";
+import { jobsQueryOptions } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
 
+import { JobCard } from "./job-card";
 import {
   ALL,
   EMPTY_COUNTS,
@@ -23,16 +25,15 @@ import {
   toggleState,
   toQuery,
   type JobFilterState,
-} from "../_lib/job-filter";
-import { MENU_LABEL, type JobAction, type JobMenuItem } from "../_lib/job-view";
-import { JobCard } from "./job-card";
+} from "./job-filter";
+import { MENU_LABEL, type JobAction, type JobMenuItem } from "./job-view";
 
 /** 검색어 입력이 멈춘 뒤 질의를 보내기까지의 대기 시간. */
 const TYPING_PAUSE_MS = 500;
 
 export function JobList() {
   const alert = useAlert();
-  const toDraft = useDraftJob();
+  const router = useRouter();
 
   const [filter, setFilter] = useState<JobFilterState>({
     keyword: "",
@@ -60,18 +61,11 @@ export function JobList() {
   }
 
   async function runMenu(job: JobRow, item: JobMenuItem) {
-    if (item !== "draft") {
+    if (item !== "details") {
       await notReady(job, MENU_LABEL[item]);
       return;
     }
-    try {
-      await toDraft.mutateAsync(job.job_id);
-    } catch (cause) {
-      await alert({
-        title: "작성 중으로 되돌리지 못했습니다.",
-        description: cause instanceof Error ? cause.message : String(cause),
-      });
-    }
+    router.push(`/jobs/${encodeURIComponent(job.job_id)}`);
   }
 
   async function notReady(job: JobRow, what: string) {

@@ -26,7 +26,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { testConnection, type ConnectionRow, type ConnectionType } from "@/lib/api/connections";
-import { createJob } from "@/lib/api/jobs";
+import { createJob, type JobCreate } from "@/lib/api/jobs";
 import { connectionUriOf } from "@/lib/connection-uri";
 import { connectionTypesQueryOptions } from "@/lib/queries/connection-types";
 import { connectionsQueryOptions } from "@/lib/queries/connections";
@@ -42,7 +42,7 @@ import {
   type ConnectionDraftErrors,
 } from "../../../connections/_components/connection-form";
 import { badgeOf } from "../../../connections/_components/connection-ui";
-import type { JobCreatePayload, JobSourceSelection } from "./job-create-payload";
+import type { JobSourceSelection } from "./job-source-selection";
 
 type TestState = { ok: boolean; message: string } | null;
 
@@ -122,7 +122,7 @@ export function DestinationStep({
     setErrors(found);
     if (Object.keys(found).length > 0 || !testState?.ok) return;
 
-    const payload: JobCreatePayload = {
+    const payload: JobCreate = {
       job_name: sourceSelection.jobName,
       scan_ids: sourceSelection.scanIds,
       destination: {
@@ -137,7 +137,15 @@ export function DestinationStep({
       toast({
         type: "success",
         title: "Job을 등록했습니다.",
-        description: `Job #${response.job_id} · 대상 ${response.file_count.toLocaleString()}건`,
+        description:
+          typeof response === "object" &&
+          response !== null &&
+          "job_id" in response &&
+          typeof response.job_id === "number" &&
+          "file_count" in response &&
+          typeof response.file_count === "number"
+            ? `Job #${response.job_id} · 대상 ${response.file_count.toLocaleString()}건`
+            : undefined,
       });
       // 이동 중에도 버튼은 잠근 채로 둔다. 여기서 풀면 등록이 두 번 눌린다.
       router.push("/jobs");

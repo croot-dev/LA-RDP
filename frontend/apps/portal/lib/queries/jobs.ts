@@ -1,11 +1,11 @@
-import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { queryOptions } from "@tanstack/react-query";
 
 import {
-  draftJob,
   getJobDetails,
   listJobs,
   type JobFilter,
   type JobPage,
+  type JobRow,
   type JobState,
 } from "@/lib/api/jobs";
 
@@ -33,7 +33,7 @@ export function isJobLive(state: JobState): boolean {
  */
 export function jobRefreshInterval(page: JobPage | undefined): 10_000 | false {
   if (!page) return false;
-  return page.items.some(({ state }) => isJobLive(state)) ? 10_000 : false;
+  return page.items.some(({ status }) => isJobLive(status)) ? 10_000 : false;
 }
 
 export function jobsQueryOptions(filter: JobFilter) {
@@ -43,7 +43,7 @@ export function jobsQueryOptions(filter: JobFilter) {
     // 쪽을 넘기는 동안 옛 목록을 그대로 둔다. 매번 비우면 표가 깜빡이고,
     // 그 사이 높이가 무너져 스크롤 위치가 튄다.
     placeholderData: (previous) => previous,
-    // refetchInterval: (query) => jobRefreshInterval(query.state.data),
+    refetchInterval: (query) => jobRefreshInterval(query.state.data),
   });
 }
 
@@ -55,7 +55,7 @@ export function jobsQueryOptions(filter: JobFilter) {
  * 즉시 그려진다. 폴링은 아직 도는 Job 에만 건다.
  */
 export function jobDetailsQueryOptions(
-  jobId: string,
+  jobId: JobRow["job_id"],
   options: { enabled: boolean; live: boolean },
 ) {
   return queryOptions({
@@ -63,20 +63,5 @@ export function jobDetailsQueryOptions(
     queryFn: () => getJobDetails(jobId),
     enabled: options.enabled,
     refetchInterval: options.live ? 10_000 : false,
-  });
-}
-
-/**
- * Job 을 작성 중(`DRAFT`)으로.
- *
- * @remarks
- * 성공 시 목록을 무효화. 화면이 재조회 시점을 직접 관리하지 않기 위함.
- */
-export function useDraftJob() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: (jobId: string) => draftJob(jobId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [JOBS] }),
   });
 }

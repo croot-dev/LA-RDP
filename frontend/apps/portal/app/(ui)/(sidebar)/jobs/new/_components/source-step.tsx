@@ -23,7 +23,6 @@ import {
 } from "@/lib/queries/scans";
 
 import { FileSelectTable, PAGE_SIZE } from "./file-select-table";
-import type { JobSourceSelection } from "./job-create-payload";
 import {
   canProceed,
   isDuplicateSource,
@@ -31,6 +30,7 @@ import {
   sourceState,
   type JobSource,
 } from "./job-source";
+import type { JobSourceSelection } from "./job-source-selection";
 import { SourceAddDialog } from "./source-add-dialog";
 import { SourceTable } from "./source-table";
 
