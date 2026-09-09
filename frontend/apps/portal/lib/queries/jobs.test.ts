@@ -1,38 +1,25 @@
 import { describe, expect, it } from "vitest";
 
-import type { JobPage } from "@/lib/api/jobs";
-
-import { jobDetailsQueryOptions, jobRefreshInterval, jobsQueryOptions } from "./jobs";
+import { jobDetailsQueryOptions, jobsQueryOptions } from "./jobs";
 
 const filter = { q: "invoice", state: "RUNNING", page: 2, size: 25 };
 
-function pageWithStates(...states: JobPage["items"][number]["status"][]): JobPage {
-  return {
-    items: states.map((state, index) => ({
-      job_id: index + 1,
-      title: `Job ${index}`,
-      status: state,
-      created_at: "2026-08-28T00:00:00.000Z",
-      progress: { percent: 0, at: null },
-      file_count: 0,
-      stages: [],
-    })),
-    total: states.length,
-    counts: { total: states.length, draft: 0, running: 0, done: 0, failed: 0 },
-  };
+/** `refetchInterval` 함수에 넘길 최소한의 query 형태. */
+function withItems(items: { status: string }[]) {
+  return { state: { data: { items } } } as never;
 }
 
-describe("jobRefreshInterval", () => {
-  it("refreshes a page that still has work in flight", () => {
-    expect(jobRefreshInterval(pageWithStates("RUNNING"))).toBe(10_000);
+describe("jobsQueryOptions", () => {
+  const interval = jobsQueryOptions(filter).refetchInterval as (query: never) => number | false;
+
+  it("polls while a job is still running", () => {
+    expect(interval(withItems([{ status: "DONE" }, { status: "RUNNING" }]))).toBe(10_000);
   });
 
-  it("stops refreshing once every job has settled", () => {
-    expect(jobRefreshInterval(pageWithStates("DRAFT", "DONE", "FAILED"))).toBe(false);
-  });
-
-  it("does not refresh when page data is missing", () => {
-    expect(jobRefreshInterval(undefined)).toBe(false);
+  it("stops once every job has settled", () => {
+    expect(interval(withItems([{ status: "DONE" }, { status: "FAILED" }]))).toBe(false);
+    // 첫 응답 전에는 데이터가 없다. 그때 폴링을 걸면 빈 목록을 계속 부른다.
+    expect(interval({ state: { data: undefined } } as never)).toBe(false);
   });
 });
 

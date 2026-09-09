@@ -1,39 +1,35 @@
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
   getJobDetails,
   listJobs,
+  startJob,
   type JobFilter,
-  type JobPage,
   type JobRow,
   type JobState,
 } from "@/lib/api/jobs";
 
 /**
- * Job 목록의 캐시 키. **키를 아는 곳은 여기뿐이다.**
+ * Job 목록의 캐시 키. 키를 아는 유일한 자리.
  *
  * @remarks
- * 화면이 키를 직접 쓰기 시작하면 무효화할 자리가 여러 곳이 되고, 한 곳을 빠뜨렸을 때
- * 「목록이 안 바뀐다」로만 보인다. 그래서 조회도 무효화도 이 파일을 거친다.
+ * 화면이 키를 직접 사용하면 무효화 지점이 분산되고, 누락 시 목록 미갱신으로만 노출.
  */
 const JOBS = "jobs";
+
+/** 시작 요청 완료 후 Job 목록과 상세 캐시 갱신. */
+export function useStartJob() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: startJob,
+    retry: false,
+    onSettled: () => client.invalidateQueries({ queryKey: [JOBS] }),
+  });
+}
 
 /** 아직 끝나지 않은 Job 인가. 다시 받을지 가른다. */
 export function isJobLive(state: JobState): boolean {
   return state === "RUNNING";
-}
-
-/**
- * 목록을 다시 받을 주기.
- *
- * @remarks
- * 도는 Job 이 한 건도 없으면 값이 변할 일이 없어 폴링하지 않는다.
- *
- * @returns 갱신이 필요 없으면 `false`
- */
-export function jobRefreshInterval(page: JobPage | undefined): 10_000 | false {
-  if (!page) return false;
-  return page.items.some(({ status }) => isJobLive(status)) ? 10_000 : false;
 }
 
 export function jobsQueryOptions(filter: JobFilter) {
@@ -43,7 +39,9 @@ export function jobsQueryOptions(filter: JobFilter) {
     // 쪽을 넘기는 동안 옛 목록을 그대로 둔다. 매번 비우면 표가 깜빡이고,
     // 그 사이 높이가 무너져 스크롤 위치가 튄다.
     placeholderData: (previous) => previous,
-    refetchInterval: (query) => jobRefreshInterval(query.state.data),
+    // 도는 Job 이 없으면 값이 변할 일이 없어 폴링을 멈춘다.
+    refetchInterval: (query) =>
+      query.state.data?.items.some((job) => isJobLive(job.status)) ? 10_000 : false,
   });
 }
 

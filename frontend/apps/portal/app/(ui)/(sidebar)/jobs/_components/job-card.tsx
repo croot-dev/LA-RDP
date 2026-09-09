@@ -2,15 +2,18 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, MoreVertical } from "lucide-react";
-import { useState, type ComponentProps } from "react";
+import { useRef, useState, type ComponentProps } from "react";
 
 import { StatusBadge } from "@/components/ardp/status-badge";
+import { useToast } from "@/components/ardp/toast-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { messageOf } from "@/hooks/use-form-submit";
+import { useSince } from "@/hooks/use-since";
 import type { JobRow } from "@/lib/api/jobs";
 import { formatWhen } from "@/lib/format";
-import { isJobLive, jobDetailsQueryOptions } from "@/lib/queries/jobs";
+import { isJobLive, jobDetailsQueryOptions, useStartJob } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
 
 import { JobCardActions } from "./job-card-actions";
@@ -21,7 +24,6 @@ import {
   focusLabel,
   jobMenu,
   MENU_LABEL,
-  PROGRESS_LABEL,
   STATE_VIEW,
   type JobAction,
   type JobPresentation,
@@ -68,10 +70,31 @@ export function JobCard({
 }: JobCardProps) {
   const view = STATE_VIEW[job.status];
   const [open, setOpen] = useState(defaultOpen);
+  const start = useStartJob();
+  const starting = useRef(false);
+  const { toast } = useToast();
 
-  const query = useQuery(
-    jobDetailsQueryOptions(job.job_id, { enabled: open, live: isJobLive(job.status) }),
-  );
+  async function runStart() {
+    if (job.status !== "DRAFT" || starting.current) return;
+    starting.current = true;
+    try {
+      await start.mutateAsync(job.job_id);
+      toast({ type: "success", title: "Job을 시작했습니다.", description: job.title });
+    } catch (cause) {
+      toast({
+        type: "error",
+        title: "Job 시작에 실패했습니다.",
+        description: messageOf(cause),
+      });
+    } finally {
+      starting.current = false;
+    }
+  }
+
+  const live = isJobLive(job.status);
+  const query = useQuery(jobDetailsQueryOptions(job.job_id, { enabled: open, live }));
+  /** 마지막 보고가 얼마나 지난 것인지. 진행 중이면 초마다 흐른다. */
+  const since = useSince(job.progress?.at, live);
   /**
    * 지금 그릴 상세.
    *
@@ -81,7 +104,7 @@ export function JobCard({
    * 캐시는 남겨 두어야 하므로, 지우는 대신 접힌 동안만 안 보게 한다.
    */
   const pipelineDetails = open ? query.data : undefined;
-  // 펼친 뒤 상세가 도착하기 전까지만 「불러오는 중」이다. 접혀 있으면 조회 자체를 안 한다.
+  // 펼친 뒤 상세가 도착하기 전까지만 불러오는 중이다. 접혀 있으면 조회 자체를 안 한다.
   const details = open
     ? { pending: query.isPending, error: query.isError, onRetry: () => void query.refetch() }
     : undefined;
@@ -95,7 +118,7 @@ export function JobCard({
    * 요약 아래에 덧붙는 영역.
    *
    * @remarks
-   * 조회 «실패» 만 남는다. 불러오는 중은 별도 절을 만들지 않고 채워질 자리에서 직접
+   * 조회 실패만 남는다. 불러오는 중은 별도 절을 만들지 않고 채워질 자리에서 직접
    * 알린다 — 오지 않을 블록을 예고하면 도착한 뒤 화면이 어긋난다.
    */
   const expanded =
@@ -124,7 +147,6 @@ export function JobCard({
             </div>
             <p className="text-muted-foreground mt-0.5 text-xs">
               {job.created_at ? formatWhen(job.created_at, { seconds: true }) : "생성 시각 미기록"}
-              {job.file_count !== undefined ? ` · 대상 ${job.file_count.toLocaleString()}건` : ""}
             </p>
           </div>
 
@@ -152,7 +174,7 @@ export function JobCard({
                 </Button>
               </PopoverTrigger>
               <PopoverContent align="end" className="w-44 p-1">
-                {jobMenu().map((item) => (
+                {jobMenu(job.status).map((item) => (
                   <Button
                     key={item}
                     type="button"
@@ -161,9 +183,10 @@ export function JobCard({
                       "w-full justify-start font-normal",
                       item === "draft" && "text-status-error",
                     )}
-                    onClick={() => onMenu(item)}
+                    disabled={item === "start" && start.isPending}
+                    onClick={() => (item === "start" ? void runStart() : onMenu(item))}
                   >
-                    {MENU_LABEL[item]}
+                    {item === "start" && start.isPending ? "실행 중…" : MENU_LABEL[item]}
                   </Button>
                 ))}
               </PopoverContent>
@@ -179,7 +202,7 @@ export function JobCard({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     {job.progress ? (
                       <p className="flex flex-wrap items-baseline gap-2 text-sm">
-                        <span className="text-muted-foreground">{PROGRESS_LABEL}</span>
+                        <span className="text-muted-foreground">진행률</span>
                         <span
                           className={cn(
                             "text-xl font-semibold",
@@ -187,9 +210,6 @@ export function JobCard({
                           )}
                         >
                           {job.progress.percent}%
-                        </span>
-                        <span className="text-muted-foreground text-xs">
-                          {job.progress.at?.slice(0, 10) ?? ""}
                         </span>
                       </p>
                     ) : null}
@@ -204,6 +224,13 @@ export function JobCard({
                         <span className="text-muted-foreground">{focusLabel(job.status)}</span>
                         <span className="font-semibold">{focus}</span>
                       </p>
+                    ) : null}
+
+                    {/* 진행률과 같은 행의 오른쪽 끝. focus 가 있으면 그 뒤에 붙는다. */}
+                    {since ? (
+                      <span className={cn("text-muted-foreground text-xs", !focus && "ml-auto")}>
+                        {since} 업데이트 됨
+                      </span>
                     ) : null}
                   </div>
                 ) : null}
