@@ -1,7 +1,7 @@
 # ardp-web — Next.js (화면 전용). Node.js 런타임.
 #
-# 계약(contracts/openapi.json)은 «리포에 커밋된 생성물»이다. 여기서 다시 뽑지 않는다 —
-# 이미지 빌드에 파이썬이 필요해지면 프론트 빌드가 백엔드 빌드에 묶인다.
+# 계약 타입(packages/api-client/generated/)은 «리포에 커밋된 생성물»이다. 여기서 다시
+# 뽑지 않는다 — 이미지 빌드에 파이썬이 필요해지면 프론트 빌드가 백엔드 빌드에 묶인다.
 
 FROM node:22-slim AS deps
 RUN corepack enable
@@ -18,7 +18,6 @@ WORKDIR /app
 COPY --from=deps /app/node_modules node_modules
 COPY --from=deps /app/apps/portal/node_modules apps/portal/node_modules
 COPY frontend/ ./
-COPY contracts/openapi.json /contracts/openapi.json
 RUN pnpm --filter portal build
 
 FROM node:22-slim AS runtime

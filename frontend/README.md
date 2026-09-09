@@ -106,7 +106,7 @@ frontend/
 | `pnpm typecheck` | 워크스페이스 전체 `tsc --noEmit`                             |
 | `pnpm test`      | Vitest                                                       |
 | `pnpm format`    | Prettier 적용 (`format:check` 는 검사만)                     |
-| `pnpm codegen`   | `contracts/openapi.json` → `packages/api-client/schema.d.ts` |
+| `pnpm codegen`   | 컴포넌트 OpenAPI → `packages/api-client/generated/*.schema.d.ts` |
 
 저장소 루트의 `make check`는 구조 및 계약 검사를 포함한 전체 검사를 실행한다.
 

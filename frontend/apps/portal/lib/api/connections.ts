@@ -10,9 +10,9 @@ import { apiClient, detailOf } from "@/lib/api/client";
  * `/api/v1/data-connector/*` 아래에 그대로 있고, 커넥터 주소(`.env` 의
  * `ARDP_CONNECTOR_URL`)는 `ardp-app-api` 만 안다.
  *
- * 경로도 타입도 손으로 쓰지 않는다 — `packages/api-client/schema.d.ts` 는 `make codegen`
- * 이 `openapi.json` 에서 만들고, 여기 있는 것은 화면이 부르는 이름을 붙인 별칭뿐이다.
- * 계약에 없는 경로를 적으면 컴파일이 깨진다.
+ * 경로도 타입도 손으로 작성 불가 — `packages/api-client/schema.d.ts` 는 `pnpm codegen`
+ * 이 컴포넌트 OpenAPI 에서 생성하고, 여기 있는 것은 화면이 부르는 이름을 붙인 별칭뿐.
+ * 계약에 없는 경로는 컴파일 실패.
  *
  * 같은 커넥터의 scan API 는 {@link ../api/scans} 에 있다.
  *

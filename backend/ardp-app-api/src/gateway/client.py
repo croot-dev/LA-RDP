@@ -46,7 +46,7 @@ def create_forward_handler(component_name: str, base_url: str):
     async def forward(request: Request, rest: str) -> Response:
         # 접두사는 «게이트웨이 쪽 이름»이다 — 컴포넌트는 자기 경로를 루트에 서비스한다.
         # 붙인 채로 넘기면 계약(`/api/v1/data-connector/connections` → 커넥터의
-        # `/connections`)과 어긋나 404 가 된다. 계약을 만드는 export_openapi 도
+        # `/connections`)과 어긋나 404 가 된다. 계약 타입을 만드는 codegen 도
         # 「접두사 + 컴포넌트 경로」로 합친다.
         target = f"{base_url}/{rest}" if rest else base_url
         body = await request.body()

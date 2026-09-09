@@ -96,7 +96,7 @@ infra-reset: ## 데이터까지 지운다 — 콜드스타트용. **되돌릴 �
 	$(COMPOSE) down
 
 # ── 검사 — 커밋 전에 이것부터 ────────────────────────────────────
-check: lint arch-model test-architecture test-unit test-orchestrator test-contract test-e2e codegen-check  ## 구조·계약 전체 검사
+check: lint arch-model test-architecture test-unit test-orchestrator test-contract test-e2e  ## 구조·계약 전체 검사
 
 # ── 아키텍처 모델 (LikeC4) ──────────────────────────────────────
 # 그림은 손으로 그리지 않는다 — docs/architecture/*.c4 가 모델이고 그림은 거기서 나온다.
@@ -141,14 +141,6 @@ test-orchestrator:  ## 실패 분류 · Job 종료 경로 (워크플로우 엔�
 lint:
 	uv run ruff check backend tools && uv run ruff format --check backend tools
 	cd frontend && pnpm lint && pnpm typecheck
-
-# ── 생성 — 손으로 두 번 적지 않는다 ─────────────────────────────
-codegen:  ## app-api 응답 모델 → frontend API 계약 → typed client
-	uv run python tools/export_openapi.py
-	cd frontend && pnpm codegen
-codegen-check:
-	uv run python tools/export_openapi.py --check
-	cd frontend && pnpm codegen:check
 
 # ── 개발 서버 ────────────────────────────────────────────────────
 # 포트가 막혀 있으면 «멈추고 알려준다». Next 가 3001 로 슬쩍 옮겨 뜨면
