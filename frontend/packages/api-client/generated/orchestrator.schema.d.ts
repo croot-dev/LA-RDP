@@ -1,0 +1,1104 @@
+export interface paths {
+    "/api/v1/jobs/definitions/callback/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Callback */
+        post: operations["callback_callback__run_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Health
+         * @description 자기 자신만 말함. 뒤쪽을 모아 보여주면 우리 건강이 남의 건강에 묶임.
+         */
+        get: operations["health_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job 목록
+         * @description 등록된 Job 목록을 페이지 단위로 조회합니다. 행마다 단계 다섯의 상태가 함께 옵니다.
+         *
+         *     - `q` 로 제목을 검색합니다. 대소문자를 가리지 않습니다.
+         *     - `state` 로 상태를 좁힙니다. 콤마로 여럿을 줍니다.
+         *     - `counts` 는 필터와 무관한 상태별 Job 수이고 `total` 은 필터를 적용한 건수입니다.
+         */
+        get: operations["list_jobs_jobs_get"];
+        put?: never;
+        /**
+         * Create Job
+         * @description Job 을 `DRAFT` 로 만들고 1단계 run 을 `REGISTERED` 로 등록.
+         *
+         *     **그 run 들이 곧 대상 목록이다** — 별도 원장 테이블이 없다 (schema 참고).
+         *     `REGISTERED` 는 대기열이 아니라서 저장만 하고 닫은 Job 이 밤사이 돌지 않는다.
+         *
+         *     접속 정보는 이때 `ardp.orc_job_connection` 에 **사본으로 굳는다.** 사용자가
+         *     나중에 커넥션을 고치거나 지워도 이 Job 은 등록할 때 고른 그 정보로 끝까지 돈다.
+         */
+        post: operations["create_job_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Job
+         * @description Job 1건 + **5단계 진행**. 진행은 저장하지 않고 여기서 만듦.
+         */
+        get: operations["read_job_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/jobs/{job_id}/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job 커넥션별 수집 결과
+         * @description Job 이 어느 원천에서 얼마나 가져왔는지 조회합니다.
+         *
+         *     - 커넥션마다 대상 · 완료 · 실패 · 중단 수가 들어 있습니다.
+         *     - 가져온 곳만 냅니다. 보낼 목적지와 비밀번호는 나가지 않습니다.
+         *     - 모르는 `job_id` 면 404 를 반환합니다.
+         */
+        get: operations["read_job_connections_jobs__job_id__connections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/jobs/{job_id}/details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job 단계 진행
+         * @description Job 한 건의 단계별 진행을 조회합니다. 다섯 단계가 모두 옵니다.
+         *
+         *     - 단계마다 진행률과 상태별 처리 건수(`counts`)가 들어 있습니다.
+         *     - 목록에는 없는 수치입니다. 카드를 펼쳤을 때 받습니다.
+         *     - 모르는 `job_id` 면 404 를 반환합니다.
+         */
+        get: operations["read_job_details_jobs__job_id__details_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/jobs/{job_id}/lineage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Job Lineage
+         * @description Job 의 간선 전부. 상한을 넘으면 `truncated=true` — 조용히 자르지 않는다.
+         */
+        get: operations["read_job_lineage_jobs__job_id__lineage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/jobs/{job_id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish Job
+         * @description 옛 버전으로 되돌리기 — 이 Job 의 발행 run 에 새 시도를 연다.
+         *
+         *     팩은 다시 만들지 않는다. 열어 두기만 하고 보내는 것은 dispatch 센서, 정산은 콜백이다
+         *     (3장 「보내고 기다리지 않는다」). Job 은 `RUNNING` 으로 돌아갔다가 끝나면 `settle_job`
+         *     이 다시 닫는다.
+         */
+        post: operations["publish_job_jobs__job_id__publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/jobs/{job_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Job Runs */
+        get: operations["read_job_runs_jobs__job_id__runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/jobs/{job_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Job
+         * @description `DRAFT` → `RUNNING`. `REGISTERED → REQUESTED` 는 `activate_jobs` 센서가 함.
+         *
+         *     여기서 옮기지 않는 이유 — 화면 요청 1건이 10만 행 UPDATE 를
+         *     기다리게 됨. 상태만 옮기고 나머지는 센서가 집어감.
+         */
+        post: operations["start_job_jobs__job_id__start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/outputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 단계 산출물 목록
+         * @description 단계 한 개가 만들어 낸 파일 목록을 페이지 단위로 조회합니다.
+         *
+         *     - `q` 로 파일 이름을 검색합니다. `total` 은 검색으로 거른 뒤의 건수입니다.
+         *     - 한 줄이 파일 하나입니다. 완료된 것만 나옵니다.
+         *     - 모르는 `job_id` 나 `stage_id` 면 404 를 반환합니다.
+         */
+        get: operations["read_stage_outputs_jobs__job_id__steps__stage_id__outputs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/pipeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 단계 상태별 run 수
+         * @description 단계 한 개의 진행을 조회합니다. 상태별 처리 건수를 냅니다.
+         *
+         *     - `counts` 는 그 단계가 처리한 건을 상태별로 센 수입니다.
+         *     - `counts.total` 은 처리해야 할 전체 수입니다. `null` 이면 아직 시작 전입니다.
+         *     - 모르는 `job_id` 나 `stage_id` 면 404 를 반환합니다.
+         */
+        get: operations["read_stage_pipeline_jobs__job_id__steps__stage_id__pipeline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/jobs/{job_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Job Versions
+         * @description 이 Job 의 버전 계열 — 뿌리부터 자손까지, 생성 순.
+         *
+         *     `is_current` 는 **계산한다** — 같은 목적지로 나간 것 중 `published_at` 이 가장 늦은 것.
+         *     포인터 표가 없으므로 실제 발행 기록과 어긋날 수 없다.
+         */
+        get: operations["read_job_versions_jobs__job_id__versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Run
+         * @description run 1건 + 시도 이력. 시도는 행이다. 실행 «사이»의 관계는 `/lineage` 가 답한다.
+         */
+        get: operations["read_run_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/runs/{run_id}/lineage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Run Lineage
+         * @description 이 run 의 앞과 뒤. **간선은 행이다** — 추정이 아니라 다음 run 을 연 트랜잭션의 기록.
+         *
+         *     - `upstream_run_ids` · `downstream_run_ids` — run 단위로 접은 것
+         *     - `edges` — 시도 단위 그대로. 부모의 «어느 성공 시도»를 먹었는지가 여기 있다
+         *     - `next_stage` — 표가 말하는 다음 단계. 마지막이면 `None`
+         *     - `next_runs_state` — `CREATED`(자식이 간선으로 있다) · `NOT_CREATED`(다음 단계에
+         *       이 Job 의 run 이 아직 없다 — 배리어는 형제가 남아 있는 동안 이 값이다) ·
+         *       `UNRECORDED`(다음 단계에 run 은 있는데 이 run 에서 나가는 간선이 없다 — 007 이전에
+         *       만들어진 자식이다) · `TERMINAL`(다음 단계가 없다)
+         *     - `lineage_coverage` — `EXPLICIT`(이 run 의 관계가 전부 기록돼 있다) ·
+         *       `UNRECORDED`(기록되지 않은 관계가 있다). 같은 경로·시각을 보고 관계를 «확정»하지
+         *       않는다 — 그것은 추정이다. 어느 run 이 자식인지는 답하지 않고 «모른다»고 답한다
+         */
+        get: operations["read_run_lineage_runs__run_id__lineage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
+export type webhooks = Record<string, never>;
+export interface components {
+    schemas: {
+        /**
+         * CallbackBody
+         * @description §2.2 의 콜백 본문.
+         *
+         *         { "status": COMPLETED | FAILED, "status_msg": …,
+         *           "output_uri": …, "component_version": … }
+         *
+         *     - **모르는 필드는 통과** (`extra="allow"`). 필드를 더하는 일이 곧 다운타임이면 안 됨
+         *     - `status_msg` 의 타입을 강제하지 않음 — 계약이 모양을 안 정했다
+         */
+        CallbackBody: {
+            /** Component Version */
+            component_version?: string | null;
+            /** Output Uri */
+            output_uri?: string | null;
+            /** Status */
+            status: string;
+            /** Status Msg */
+            status_msg?: unknown;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * DestinationIn
+         * @description 팩을 보낼 곳. **등록 요청 본문이 곧 원본이다.**
+         *
+         *     목적지는 미리 등록해 두는 것이 아니라 Job 마다 정해진다. 그래서 커넥터의
+         *     `connections` 에 없고, 여기 온 값을 `ardp.orc_job_connection` 에 그대로 굳힌다.
+         *
+         *     `config` 의 모양은 유형이 정한다 — **우리는 검증하지 않는다.** 유형별 스키마를
+         *     아는 곳은 커넥터의 드라이버뿐이고, 여기서 흉내 내면 두 곳이 갈린다.
+         */
+        DestinationIn: {
+            /** Config */
+            config?: {
+                [key: string]: unknown;
+            };
+            /** Connection Type */
+            connection_type: string;
+            /** Secret */
+            secret?: string | null;
+        };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * JobConnectionRow
+         * @description Job 의 원천 커넥션 한 줄과 1단계 결과.
+         *
+         *     `config` 는 해석하지 않고 그대로 낸다 — 모양은 유형이 정한다 (`ddl/003`).
+         *     `secret` 은 여기 없다. 평문이라 나가면 그대로 샌다.
+         */
+        JobConnectionRow: {
+            /** Aborted */
+            aborted: number;
+            /** Completed */
+            completed: number;
+            /** Config */
+            config: {
+                [key: string]: unknown;
+            };
+            /** Connection Nm */
+            connection_nm: string;
+            /** Connection Type */
+            connection_type: string;
+            /** Failed */
+            failed: number;
+            /** Job Connection Id */
+            job_connection_id: number;
+            /** Total */
+            total: number;
+        };
+        /**
+         * JobConnectionsOut
+         * @description `GET /jobs/{job_id}/connections` 의 응답.
+         */
+        JobConnectionsOut: {
+            /** Items */
+            items: components["schemas"]["JobConnectionRow"][];
+            /** Job Id */
+            job_id: number;
+        };
+        /**
+         * JobIn
+         * @description `POST /jobs` 본문 (`OR-IF-003`).
+         *
+         *     - 대상은 **`scan_ids` 로 받는다.** 선택의 정본이 커넥터의
+         *       `scan_items.is_selected` 라, 화면이 그것을 내려받아 되올릴 이유가 없다.
+         *       수만 줄짜리 요청 본문도 사라진다
+         *     - `parameters` 는 컴포넌트의 `parameters` 로 **그대로** 넘어감 (§2.2).
+         *       `domain_code` 같은 «남의» 어휘가 여기 담긴다
+         */
+        JobIn: {
+            destination: components["schemas"]["DestinationIn"];
+            /** Job Name */
+            job_name: string;
+            /** Parameters */
+            parameters?: {
+                [key: string]: unknown;
+            };
+            /** Scan Ids */
+            scan_ids: number[];
+            /** Supersedes Job Id */
+            supersedes_job_id?: number | null;
+        };
+        /**
+         * StageCounts
+         * @description 단계 한 칸의 상태별 run 수. 키는 `ardp.orc_run.status` 를 소문자로 한 것이다.
+         *
+         *     `total` 은 상태의 합이 아니라 «분모»다 — 그 단계까지 살아온 대상 수. 그 단계에
+         *     run 이 하나도 없으면 `None` 이고, 그것이 「없다」와 「0건이다」를 가른다.
+         */
+        StageCounts: {
+            /** Aborted */
+            aborted: number;
+            /** Completed */
+            completed: number;
+            /** Failed */
+            failed: number;
+            /** Registered */
+            registered: number;
+            /** Requested */
+            requested: number;
+            /** Running */
+            running: number;
+            /**
+             * Total
+             * @description 상태의 합이 아니라 «분모»다. 그 단계에 run 이 하나도 없으면 `null` 이고, 그것이 「없다」와 「0건이다」를 가른다
+             */
+            total: number | null;
+        };
+        /**
+         * StageOutputRow
+         * @description 산출물 한 줄 = run 한 건의 «최신 시도».
+         *
+         *     `input_uri` 는 URI 가 아니라 원천 «안»의 경로다. FTP 는 `/archive/…`,
+         *     PostgreSQL 은 `voc.consult_log` 처럼 유형마다 모양이 다르다. 어느 서버인지는
+         *     `orc_run.job_connection_id` 가 안다.
+         */
+        StageOutputRow: {
+            /** Attempt Seq */
+            attempt_seq: number;
+            /** Completed At */
+            completed_at: string | null;
+            /**
+             * Input Uri
+             * @description 원천 «안»의 경로다. URI 가 아니고 유형마다 모양이 다르다 — FTP 는 `/download/manual_en.pdf`, PostgreSQL 은 `voc.consult_log`
+             */
+            input_uri: string;
+            /**
+             * Name
+             * @description `input_uri` 의 마지막 세그먼트
+             */
+            name: string;
+            /** Output Uri */
+            output_uri: string | null;
+            /** Run Id */
+            run_id: string;
+            /**
+             * Size Text
+             * @description 산출물 크기입니다. 컴포넌트가 알려 준 값이 없거나 읽을 수 없으면 `null` 입니다
+             */
+            size_text: string | null;
+            /**
+             * Status
+             * @description `ardp.orc_run.status` 그대로. 단계 칸의 표시 상태와 낱말이 겹치지만 가리키는 것이 다르다 — 이쪽은 run 한 건이다
+             */
+            status: string;
+        };
+        /**
+         * StageOutputsOut
+         * @description `GET /jobs/{job_id}/steps/{stage_id}/outputs` 의 응답.
+         *
+         *     `total` 은 «거른 뒤»의 건수다. 실패·중단 행도 들어 있고 그 행의 `output_uri` 는
+         *     `None` 이다.
+         */
+        StageOutputsOut: {
+            /** Items */
+            items: components["schemas"]["StageOutputRow"][];
+            /** Page */
+            page: number;
+            /** Size */
+            size: number;
+            /** Total */
+            total: number;
+        };
+        /**
+         * StagePipelineOut
+         * @description `GET /jobs/{job_id}/steps/{stage_id}/pipeline` 의 응답.
+         *
+         *     `/details` 의 `stages[]` 한 칸에 `job_id` 와 `stage_id` 를 앞에 붙인 것이다.
+         */
+        StagePipelineOut: {
+            counts: components["schemas"]["StageCounts"];
+            /** Job Id */
+            job_id: number;
+            /** Percent */
+            percent: number;
+            /** Stage Id */
+            stage_id: string;
+            /**
+             * Status
+             * @description `DRAFT` · `RUNNING` · `DONE` · `FAILED`. 퍼센트에서 파생시킨 «칸»의 표시 상태이고 `orc_run.status` 어휘가 아니다
+             */
+            status: string;
+        };
+        /** ValidationError */
+        ValidationError: {
+            /** Context */
+            ctx?: Record<string, never>;
+            /** Input */
+            input?: unknown;
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+        };
+    };
+    responses: never;
+    parameters: never;
+    requestBodies: never;
+    headers: never;
+    pathItems: never;
+}
+export type $defs = Record<string, never>;
+export interface operations {
+    callback_callback__run_id__post: {
+        parameters: {
+            query?: {
+                a?: number | null;
+                t?: string;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CallbackBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    health_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+    };
+    list_jobs_jobs_get: {
+        parameters: {
+            query?: {
+                /** @description 1부터 센다 */
+                page?: number;
+                /** @description 제목 부분일치. 대소문자를 안 가린다 */
+                q?: string;
+                /** @description 한 쪽에 담을 건수 */
+                size?: number;
+                /** @description `orc_job.status` 값. 콤마로 여럿을 준다. 대문자 그대로이고 모르는 값은 0건이다 */
+                state?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_job_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_job_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_job_connections_jobs__job_id__connections_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobConnectionsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_job_details_jobs__job_id__details_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_job_lineage_jobs__job_id__lineage_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_job_jobs__job_id__publish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_job_runs_jobs__job_id__runs_get: {
+        parameters: {
+            query?: {
+                component_nm?: string | null;
+                status?: string | null;
+            };
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_job_jobs__job_id__start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_stage_outputs_jobs__job_id__steps__stage_id__outputs_get: {
+        parameters: {
+            query?: {
+                /** @description 1부터 센다 */
+                page?: number;
+                /** @description 이름 부분일치 */
+                q?: string;
+                /** @description 한 쪽에 담을 건수 */
+                size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+                /** @description 화면 칸 이름. `ingest` · `extract` · `semantic` · `relation` · `package` 중 하나 */
+                stage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StageOutputsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_stage_pipeline_jobs__job_id__steps__stage_id__pipeline_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+                /** @description 화면 칸 이름. `ingest` · `extract` · `semantic` · `relation` · `package` 중 하나 */
+                stage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StagePipelineOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_job_versions_jobs__job_id__versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_run_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_run_lineage_runs__run_id__lineage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+}
