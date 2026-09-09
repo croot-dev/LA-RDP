@@ -8,14 +8,9 @@ import { DetailPageContainer } from "@/components/ardp/detail-page-container";
 import { Button } from "@/components/ui/button";
 import { useFieldErrors } from "@/hooks/use-field-errors";
 import { useFormSubmit } from "@/hooks/use-form-submit";
-import {
-  createConnection,
-  testConnection,
-  testSavedConnection,
-  updateConnection,
-  type ConnectionRow,
-} from "@/lib/api/connections";
+import { testConnection, testSavedConnection, type ConnectionRow } from "@/lib/api/connections";
 import { connectionTypesQueryOptions } from "@/lib/queries/connection-types";
+import { useCreateConnection, useUpdateConnection } from "@/lib/queries/connections";
 
 import { ConnectionFields } from "./connection-fields";
 import {
@@ -41,9 +36,16 @@ export function ConnectionSheet({
   onSaved,
 }: {
   open: boolean;
+  /** 수정 대상. `null` 이면 등록. */
   row: ConnectionRow | null;
   onClose: () => void;
-  onSaved: () => void;
+  /**
+   * 저장 성공 콜백. 인자는 등록·수정된 행.
+   *
+   * @remarks
+   * 목록 갱신은 mutation 의 무효화가 처리하므로, 저장된 행이 따로 필요할 때만 전달.
+   */
+  onSaved?: (saved: ConnectionRow) => void;
 }) {
   const editing = row !== null;
   const [draft, setDraft] = useState<ConnectionDraft>(emptyConnectionDraft);
@@ -52,6 +54,8 @@ export function ConnectionSheet({
   const [showPassword, setShowPassword] = useState(false);
   const { data: types = [] } = useQuery(connectionTypesQueryOptions);
   const testGuard = useRef(createRequestGuard());
+  const create = useCreateConnection();
+  const update = useUpdateConnection();
 
   // 비밀번호 필수 여부가 등록·수정에 따라 갈리므로 row 에 맞춰 검증기를 만든다.
   const validator = useCallback(
@@ -70,10 +74,11 @@ export function ConnectionSheet({
     const valid = validate(draft);
     if (!valid) return;
 
-    if (row) await updateConnection(row.connection_id, updateFromDraft(valid));
-    else await createConnection(createFromDraft(valid));
+    const saved = row
+      ? await update.mutateAsync({ id: row.connection_id, input: updateFromDraft(valid) })
+      : await create.mutateAsync(createFromDraft(valid));
 
-    onSaved();
+    onSaved?.(saved);
     onClose();
   });
 

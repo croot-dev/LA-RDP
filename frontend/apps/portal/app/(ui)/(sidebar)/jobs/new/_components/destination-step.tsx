@@ -25,15 +25,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  listConnections,
-  testConnection,
-  type ConnectionRow,
-  type ConnectionType,
-} from "@/lib/api/connections";
+import { testConnection, type ConnectionRow, type ConnectionType } from "@/lib/api/connections";
 import { createJob } from "@/lib/api/jobs";
 import { connectionUriOf } from "@/lib/connection-uri";
 import { connectionTypesQueryOptions } from "@/lib/queries/connection-types";
+import { connectionsQueryOptions } from "@/lib/queries/connections";
 import { cn } from "@/lib/utils";
 
 import {
@@ -68,8 +64,7 @@ export function DestinationStep({
   const [testState, setTestState] = useState<TestState>(null);
   const { data: types = [] } = useQuery(connectionTypesQueryOptions);
   const { data: connectionPage, isPending: loadingConnections } = useQuery({
-    queryKey: ["connections", "for-destination"],
-    queryFn: () => listConnections({ size: 100 }),
+    ...connectionsQueryOptions({ size: 100 }),
     enabled: picking,
   });
 

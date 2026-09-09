@@ -28,11 +28,12 @@ import {
 } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAlert, useConfirm } from "@/hooks/use-confirm";
-import { deleteConnection, listConnections, type ConnectionRow } from "@/lib/api/connections";
+import { type ConnectionRow } from "@/lib/api/connections";
 import { connectionUriOf } from "@/lib/connection-uri";
 import { formatWhen } from "@/lib/format";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { connectionTypesQueryOptions } from "@/lib/queries/connection-types";
+import { connectionsQueryOptions, useDeleteConnection } from "@/lib/queries/connections";
 import { cn } from "@/lib/utils";
 
 import { ConnectionSheet } from "./connection-sheet";
@@ -42,47 +43,41 @@ import { badgeOf } from "./connection-ui";
 /** 유형 필터의 «전체». Radix Select 는 빈 문자열을 값으로 쓰지 못한다. */
 const ALL_TYPES = "all";
 
+/** 검색어 입력이 멈춘 뒤 질의를 보내기까지의 대기 시간. */
+const TYPING_PAUSE_MS = 250;
+
 export function ConnectionTable() {
   const confirm = useConfirm();
   const alert = useAlert();
 
   const [keyword, setKeyword] = useState("");
   const [type, setType] = useState<string>(ALL_TYPES);
-  const [rows, setRows] = useState<ConnectionRow[]>([]);
   const { data: types = [] } = useQuery(connectionTypesQueryOptions);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<ConnectionRow | null>(null);
   const [creating, setCreating] = useState(false);
-  /** 고치거나 지운 뒤 목록을 다시 받는 신호. */
-  const [reload, setReload] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
+  /** 질의에 실리는 검색어. 글자마다 부르면 like 검색이 타자 속도만큼 돈다. */
+  const [settled, setSettled] = useState(keyword);
+
   useEffect(() => {
-    let alive = true;
-    setLoading(true);
+    const timer = setTimeout(() => setSettled(keyword), TYPING_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [keyword]);
 
-    // 글자마다 부르면 like 검색이 타자 속도만큼 돈다.
-    const timer = setTimeout(() => {
-      void listConnections({
-        q: keyword,
-        connection_type: type === ALL_TYPES ? "" : type,
-        page,
-        size: pageSize,
-      }).then((found) => {
-        if (!alive) return;
-        setRows(found.items);
-        setTotal(found.total);
-        setLoading(false);
-      });
-    }, 250);
+  const { data, isPending } = useQuery(
+    connectionsQueryOptions({
+      q: settled,
+      connection_type: type === ALL_TYPES ? "" : type,
+      page,
+      size: pageSize,
+    }),
+  );
+  const rows = data?.items ?? [];
+  const total = data?.total ?? 0;
 
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, [keyword, type, page, pageSize, reload]);
+  const removal = useDeleteConnection();
 
   async function remove(row: ConnectionRow) {
     const answered = await confirm({
@@ -94,8 +89,7 @@ export function ConnectionTable() {
     if (!answered) return;
 
     try {
-      await deleteConnection(row.connection_id);
-      setReload((n) => n + 1);
+      await removal.mutateAsync(row.connection_id);
     } catch (cause) {
       await alert({
         title: "삭제하지 못했습니다.",
@@ -164,7 +158,7 @@ export function ConnectionTable() {
               </TableHeader>
 
               <TableBody>
-                {loading ? (
+                {isPending ? (
                   Array.from({ length: 4 }, (_, index) => (
                     <TableRow key={index}>
                       <TableCell colSpan={5}>
@@ -258,7 +252,7 @@ export function ConnectionTable() {
             </Table>
           </div>
 
-          {loading ? null : (
+          {isPending ? null : (
             <Pagination
               page={page}
               pageSize={pageSize}
@@ -277,7 +271,6 @@ export function ConnectionTable() {
           setCreating(false);
           setEditing(null);
         }}
-        onSaved={() => setReload((n) => n + 1)}
       />
     </TooltipProvider>
   );
