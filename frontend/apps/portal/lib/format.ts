@@ -29,7 +29,7 @@ export function formatBytes(bytes: number): string {
 }
 
 /**
- * ISO 8601 시각을 `YYYY-MM-DD HH:mm` 으로 바꾼다. 표시 시간대는 UTC 로 고정한다.
+ * ISO 8601 시각을 `YYYY-MM-DD HH:mm` 으로 바꾼다. 시간대는 보는 사람의 것.
  *
  * @param iso - ISO 8601 문자열.
  * @param options - 표시 옵션.
@@ -38,13 +38,13 @@ export function formatBytes(bytes: number): string {
  *
  * @example
  * ```ts
- * formatWhen("2026-07-20T10:15:32Z");                     // "2026-07-20 10:15"
- * formatWhen("2026-07-20T10:15:32Z", { seconds: true });   // "2026-07-20 10:15:32"
+ * // KST 브라우저에서
+ * formatWhen("2026-07-20T10:15:32Z"); // "2026-07-20 19:15"
  * ```
  */
 export function formatWhen(iso: string, options?: { seconds?: boolean }): string {
   if (!iso) return "-";
-  const at = day.utc(iso);
+  const at = day(iso);
   if (!at.isValid()) return iso;
   return at.format(options?.seconds ? "YYYY-MM-DD HH:mm:ss" : "YYYY-MM-DD HH:mm");
 }

@@ -15,7 +15,7 @@ export type MockJobState = "DRAFT" | "RUNNING" | "DONE" | "FAILED";
  * 파이프라인 한 단계. 단위는 관계분석만 PAIR, 나머지는 FILE.
  *
  * @remarks
- * 표시 문구는 미포함. 단계 이름과 `대기`·`미수행` 표기는 화면(`_lib/job-view.ts`)이
+ * 표시 문구는 미포함. 단계 이름과 `대기`·`미수행` 표기는 화면(`_components/job-view.ts`)이
  * `id` 와 상태로 결정. mock 이 문구를 내려주면 표시 결정이 mock 에 생겨 실제 API
  * 교체 시 추적 불가.
  */

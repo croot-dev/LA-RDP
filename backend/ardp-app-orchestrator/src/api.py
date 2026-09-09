@@ -136,6 +136,53 @@ class StageCounts(BaseModel):
     aborted: int
 
 
+class JobProgressOut(BaseModel):
+    percent: int
+    at: str | None
+
+
+class JobStageSummaryOut(BaseModel):
+    id: str
+    status: JobStatus
+    failed: int
+
+
+class JobListRowOut(BaseModel):
+    job_id: int
+    title: str
+    status: JobStatus
+    created_at: str | None
+    file_count: int
+    progress: JobProgressOut
+    stages: list[JobStageSummaryOut]
+
+
+class JobCountsOut(BaseModel):
+    total: int
+    draft: int
+    running: int
+    done: int
+    failed: int
+
+
+class JobPageOut(BaseModel):
+    total: int
+    counts: JobCountsOut
+    items: list[JobListRowOut]
+
+
+class JobStageDetailOut(BaseModel):
+    id: str
+    status: JobStatus
+    percent: int
+    counts: StageCounts
+
+
+class JobDetailsOut(BaseModel):
+    job_id: int
+    stages: list[JobStageDetailOut]
+
+
 class StagePipelineOut(BaseModel):
     """`GET /jobs/{job_id}/steps/{stage_id}/pipeline` 의 응답.
 
@@ -370,7 +417,7 @@ def create_app(
     # `state` 라는 이름을 쓰는 이유 — 화면이 이미 그 이름으로 부른다. `status` 로 지으면
     # 응답의 `status` 필드와 겹친다.
     # 칸의 상태별 run 수는 `GET /jobs/{job_id}/details` 가 낸다.
-    @app.get("/jobs", tags=["job"], summary="Job 목록")
+    @app.get("/jobs", tags=["job"], summary="Job 목록", response_model=JobPageOut)
     def list_jobs(
         q: str = Query(default="", description="제목 부분일치. 대소문자를 안 가린다"),
         state: str = Query(
@@ -380,7 +427,7 @@ def create_app(
         ),
         page: int = Query(default=1, description="1부터 센다"),
         size: int = Query(default=10, description="한 쪽에 담을 건수"),
-    ) -> Any:
+    ) -> JobPageOut:
         """등록된 Job 목록을 페이지 단위로 조회합니다. 행마다 단계 다섯의 상태가 함께 옵니다.
 
         - `q` 로 제목을 검색합니다. 대소문자를 가리지 않습니다.
@@ -394,13 +441,13 @@ def create_app(
             activity = repo.job_activity(ids)
             by_status = repo.count_jobs_by_status()
 
-        return {
-            "total": total,
-            "counts": _counts(by_status),
-            "items": [
+        return JobPageOut(
+            total=total,
+            counts=_counts(by_status),
+            items=[
                 _job_row(job, progress.get(job.job_id), activity.get(job.job_id)) for job in jobs
             ],
-        }
+        )
 
     @app.get("/jobs/{job_id}", tags=["job"])
     def read_job(job_id: int) -> Any:
@@ -526,8 +573,8 @@ def create_app(
     # 목록 전체를 다시 받으면 폴링 한 번이 요청 열 건이 된다.
     # 겹치는 id·status·실패 수는 목록과 언제나 같다.
     # 펼친 카드 하나만 짧은 주기로 갱신할 때 쓴다.
-    @app.get("/jobs/{job_id}/details", tags=["job"], summary="Job 단계 진행")
-    def read_job_details(job_id: int = Path(description="Job 번호")) -> Any:
+    @app.get("/jobs/{job_id}/details", tags=["job"], summary="Job 단계 진행", response_model=JobDetailsOut)
+    def read_job_details(job_id: int = Path(description="Job 번호")) -> JobDetailsOut | JSONResponse:
         """Job 한 건의 단계별 진행을 조회합니다. 다섯 단계가 모두 옵니다.
 
         - 단계마다 진행률과 상태별 처리 건수(`counts`)가 들어 있습니다.
@@ -541,7 +588,7 @@ def create_app(
             progress = repo.job_progress([job_id])
 
         found = progress.get(job_id)
-        return {"job_id": job_id, "stages": found.stages if found else []}
+        return JobDetailsOut(job_id=job_id, stages=found.stages if found else [])
 
     # `/details` 의 같은 칸과 값이 언제나 같다. 집계가 한 자리에서 나온다.
     @app.get(

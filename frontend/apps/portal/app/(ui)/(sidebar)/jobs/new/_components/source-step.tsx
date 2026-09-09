@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useFormSubmit } from "@/hooks/use-form-submit";
+import { useFormSubmit, messageOf } from "@/hooks/use-form-submit";
 import type { ConnectionRow } from "@/lib/api/connections";
 import type { Scan, ScanItem } from "@/lib/api/scans";
 import {
@@ -23,7 +23,6 @@ import {
 } from "@/lib/queries/scans";
 
 import { FileSelectTable, PAGE_SIZE } from "./file-select-table";
-import type { JobSourceSelection } from "./job-create-payload";
 import {
   canProceed,
   isDuplicateSource,
@@ -31,6 +30,7 @@ import {
   sourceState,
   type JobSource,
 } from "./job-source";
+import type { JobSourceSelection } from "./job-source-selection";
 import { SourceAddDialog } from "./source-add-dialog";
 import { SourceTable } from "./source-table";
 
@@ -146,7 +146,11 @@ export function SourceStep({ onNext }: { onNext?: (selection: JobSourceSelection
         ),
       );
     } catch (cause) {
-      toast({ type: "error", title: "Scan 을 시작하지 못했습니다.", description: message(cause) });
+      toast({
+        type: "error",
+        title: "Scan 을 시작하지 못했습니다.",
+        description: messageOf(cause),
+      });
       setSources((current) => current.filter((found) => found.key !== key));
       setActiveKey((current) => (current === key ? null : current));
     }
@@ -166,7 +170,7 @@ export function SourceStep({ onNext }: { onNext?: (selection: JobSourceSelection
     try {
       await cancelScan.mutateAsync(scanId);
     } catch (cause) {
-      toast({ type: "error", title: "Scan 을 멈추지 못했습니다.", description: message(cause) });
+      toast({ type: "error", title: "Scan 을 멈추지 못했습니다.", description: messageOf(cause) });
     }
   }
 
@@ -186,7 +190,7 @@ export function SourceStep({ onNext }: { onNext?: (selection: JobSourceSelection
       toast({
         type: "error",
         title: "Scan 을 다시 시작하지 못했습니다.",
-        description: message(cause),
+        description: messageOf(cause),
       });
     }
   }
@@ -206,7 +210,7 @@ export function SourceStep({ onNext }: { onNext?: (selection: JobSourceSelection
     try {
       await updateSelection.mutateAsync(input);
     } catch (cause) {
-      toast({ type: "error", title: "선택을 바꾸지 못했습니다.", description: message(cause) });
+      toast({ type: "error", title: "선택을 바꾸지 못했습니다.", description: messageOf(cause) });
     }
   }
 
@@ -332,9 +336,4 @@ export function SourceStep({ onNext }: { onNext?: (selection: JobSourceSelection
       />
     </>
   );
-}
-
-/** 예외에서 토스트 표시용 문구 추출. */
-function message(cause: unknown) {
-  return cause instanceof Error ? cause.message : String(cause);
 }

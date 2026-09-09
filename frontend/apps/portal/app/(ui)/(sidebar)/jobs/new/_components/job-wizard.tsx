@@ -6,7 +6,7 @@ import { StepProgress, type ArdpStep } from "@/components/ardp/step-progress";
 import { cn } from "@/lib/utils";
 
 import { DestinationStep } from "./destination-step";
-import type { JobSourceSelection } from "./job-create-payload";
+import type { JobSourceSelection } from "./job-source-selection";
 import { SourceStep } from "./source-step";
 
 export function JobWizard() {

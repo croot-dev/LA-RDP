@@ -6,7 +6,6 @@ import { useState } from "react";
 
 import { PageHeader } from "@/components/ardp/page-header";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getJobOverview } from "@/lib/api/job-detail";
@@ -51,10 +50,6 @@ export function JobDetailView({ jobId }: { jobId: string }) {
             <Badge className="bg-status-success-subtle text-status-success hover:bg-status-success-subtle">
               {job.status}
             </Badge>
-            <Button variant="outline">
-              <RotateCcw className="size-4" />
-              재실행
-            </Button>
           </>
         }
       />
@@ -62,21 +57,21 @@ export function JobDetailView({ jobId }: { jobId: string }) {
         <TabsList className="bg-muted/50 h-11 w-fit rounded-lg border p-1">
           <TabsTrigger
             value="status"
-            className="group h-8 gap-2 rounded-md px-4 data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm"
+            className="data-[state=active]:bg-background data-[state=active]:text-primary group h-8 gap-2 rounded-md px-4 data-[state=active]:shadow-sm"
           >
             <Activity className="size-4" />
             실행 현황
           </TabsTrigger>
           <TabsTrigger
             value="analyze"
-            className="group h-8 gap-2 rounded-md px-4 data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm"
+            className="data-[state=active]:bg-background data-[state=active]:text-primary group h-8 gap-2 rounded-md px-4 data-[state=active]:shadow-sm"
           >
             <ChartNoAxesCombined className="size-4" />
             Analyze
           </TabsTrigger>
           <TabsTrigger
             value="review"
-            className="group h-8 gap-2 rounded-md px-4 data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm"
+            className="data-[state=active]:bg-background data-[state=active]:text-primary group h-8 gap-2 rounded-md px-4 data-[state=active]:shadow-sm"
           >
             <ClipboardCheck className="size-4" />
             Review

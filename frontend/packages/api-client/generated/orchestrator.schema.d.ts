@@ -432,6 +432,26 @@ export interface components {
             /** Job Id */
             job_id: number;
         };
+        /** JobCountsOut */
+        JobCountsOut: {
+            /** Done */
+            done: number;
+            /** Draft */
+            draft: number;
+            /** Failed */
+            failed: number;
+            /** Running */
+            running: number;
+            /** Total */
+            total: number;
+        };
+        /** JobDetailsOut */
+        JobDetailsOut: {
+            /** Job Id */
+            job_id: number;
+            /** Stages */
+            stages: components["schemas"]["JobStageDetailOut"][];
+        };
         /**
          * JobIn
          * @description `POST /jobs` 본문 (`OR-IF-003`).
@@ -455,6 +475,63 @@ export interface components {
             /** Supersedes Job Id */
             supersedes_job_id?: number | null;
         };
+        /** JobListRowOut */
+        JobListRowOut: {
+            /** Created At */
+            created_at: string | null;
+            /** File Count */
+            file_count: number;
+            /** Job Id */
+            job_id: number;
+            progress: components["schemas"]["JobProgressOut"];
+            /** Stages */
+            stages: components["schemas"]["JobStageSummaryOut"][];
+            status: components["schemas"]["JobStatus"];
+            /** Title */
+            title: string;
+        };
+        /** JobPageOut */
+        JobPageOut: {
+            counts: components["schemas"]["JobCountsOut"];
+            /** Items */
+            items: components["schemas"]["JobListRowOut"][];
+            /** Total */
+            total: number;
+        };
+        /** JobProgressOut */
+        JobProgressOut: {
+            /** At */
+            at: string | null;
+            /** Percent */
+            percent: number;
+        };
+        /** JobStageDetailOut */
+        JobStageDetailOut: {
+            counts: components["schemas"]["StageCounts"];
+            /** Id */
+            id: string;
+            /** Percent */
+            percent: number;
+            status: components["schemas"]["JobStatus"];
+        };
+        /** JobStageSummaryOut */
+        JobStageSummaryOut: {
+            /** Failed */
+            failed: number;
+            /** Id */
+            id: string;
+            status: components["schemas"]["JobStatus"];
+        };
+        /**
+         * JobStatus
+         * @description 지시서 생애
+         *
+         *     - `DRAFT → RUNNING` 은 사용자가 「시작」을 누를 때. 자동 승격 없음
+         *     - `RUNNING → DONE` 은 `settle_job()`. Job 의 run 이 전부 terminal 인 순간
+         *     - `RUNNING → FAILED` 는 `abort_job()`. 대상 0건 · 목적지 없음
+         * @enum {string}
+         */
+        JobStatus: "DRAFT" | "RUNNING" | "DONE" | "FAILED" | "CANCELED";
         /**
          * StageCounts
          * @description 단계 한 칸의 상태별 run 수. 키는 `ardp.orc_run.status` 를 소문자로 한 것이다.
@@ -662,7 +739,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["JobPageOut"];
                 };
             };
             /** @description Validation Error */
@@ -790,7 +867,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["JobDetailsOut"];
                 };
             };
             /** @description Validation Error */
