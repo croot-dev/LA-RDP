@@ -308,10 +308,9 @@ make install          # 검사용 루트 .venv
 make install-modules  # 모듈별 런타임 .venv
 make infra-up         # Postgres(둘) + SeaweedFS + otel-collector (로컬 흉내)
 make doctor           # 여섯 컴포넌트가 «자기 환경에서» 서는가  ← 배포 전 확인의 실체
-make check            # lint → architecture → unit → contract → e2e → codegen-check
+make check            # lint → architecture → unit → contract → e2e
 make dev              # `ardp-app-api`(:8000) + 화면(:3000)
 make ui               # Dagster UI (:3070)
-make codegen          # app-api 응답 모델 → frontend API 계약 → api-client
 ```
 
 - `doctor` 출력의 **`[자기 환경]`** 표시를 확인한다. `[공유 환경]` 에서 나온 초록은

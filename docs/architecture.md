@@ -424,7 +424,8 @@ s3://ardp/job/{job_id}/bundle.tar.gz               ← Job 단위 번들 (packag
 가려진다. 이것이 낳는 것:
 
 - **루트 `.venv`(검사용)에서 `src` 는 app-api 다.** governance · orchestrator 는 깔려 있어도
-  `src` 로 닿을 수 없다. `tools/export_openapi.py` 가 app-api 를 얻는 것은 알파벳 순서 덕이다.
+  `src` 로 닿을 수 없다. 그래서 `tools/export_api_schema.py` 는 컴포넌트마다 그 컴포넌트의
+  `.venv` 로 «따로» 불린다 (`frontend/packages/api-client/scripts/generate-api-schema.mjs`).
 - **이미지 안에서 `uv run` 을 쓰면 안 된다.** 워크스페이스 루트에서 `uv run` 은 기동 때마다
   루트 프로젝트를 sync 해 형제를 끼워 넣는다. 그래서 `Dockerfile.api` 와 compose 는 venv 의
   실행 파일을 직접 부른다. `Dockerfile.orchestrator` 의 ENTRYPOINT 를 어느 쪽으로 고정할지
@@ -471,7 +472,7 @@ s3://ardp/job/{job_id}/bundle.tar.gz               ← Job 단위 번들 (packag
 | packager 의 `bundling` · `publishing` | 카탈로그 · 표에는 있고 packager 서비스가 없다 |
 | Dagster 센서 · 스케줄 | 전부 `STOPPED`. 켜야 파이프라인이 움직인다 |
 | 포털의 Job 목록 · 상세 | `app/api/mock/orchestrator/*` **Next Route Handler 목업**을 부른다. 4장 「BFF 없음」과 어긋난다. 등록(`jobs/new`)만 실제 경로(`/api/v1/jobs/definitions/*`)를 쓴다 |
-| `ardp-app-api` 의 응답 모델 | 중계 라우트는 스키마에서 숨겨져 있다. 프론트 타입 생성은 `contracts/openapi.json` 에 의존하고, 그것은 손으로 갱신된다 |
+| `ardp-app-api` 의 응답 모델 | 중계 라우트는 스키마에서 숨겨져 있다. 프론트 타입은 컴포넌트 앱에서 직접 뽑고, 생성물(`packages/api-client/generated/`)은 커밋된다 — `pnpm codegen:check` 가 드리프트를 잡는다 |
 | 아키텍처 검사 test_02 | main 에서 빨강. connector 의 `CONNECTOR_*` 키가 루트 `.env.example` 에 없다 |
 | 오케스트레이터 `doctor` 의 표 목록 | 아직 옛 이름(`component` · `run` …)을 찾는다. 실동작에는 영향 없음 |
 | `deploy/chart/` | 없다. `make deploy` 는 죽는다 |

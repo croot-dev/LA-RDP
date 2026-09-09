@@ -182,8 +182,7 @@ export async function listJobs(filter: JobFilter): Promise<JobPage> {
 /** Job 등록. 게이트웨이가 `/api/v1/jobs/definitions/*` 를 오케스트레이터로 중계. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createJob(input: any): Promise<any> {
-  const { data, error } = await apiClient.POST("/api/v1/jobs/definitions/{rest}", {
-    params: { path: { rest: "jobs" } },
+  const { data, error } = await apiClient.POST("/api/v1/jobs/definitions/jobs", {
     body: input,
   });
   if (error || !data) throw new Error(`Job 생성 실패: ${formatApiError(error)}`);

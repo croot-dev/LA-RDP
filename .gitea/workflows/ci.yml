@@ -7,7 +7,6 @@
 #
 #   uv.lock                존재한다 (uv lock 으로 생성, 커밋)
 #   frontend/pnpm-lock.yaml 존재한다 (pnpm install 로 생성, 커밋)
-#   contracts/openapi.json  존재한다 (make codegen 으로 생성, 커밋)
 #   _aot_registry.py        커밋하지 «않는다» — 그래서 aot-check 는
 #                           «entry point ↔ 모듈 기술서» 일치를 본다
 name: ci
@@ -40,8 +39,6 @@ jobs:
       - run: uv sync --frozen --extra local --extra dev --extra orchestrator --extra otel --extra s3
       - run: uv run pytest tests/unit tests/contract tests/e2e -q
       - run: uv run pytest backend/ardp-app-orchestrator/tests -q
-      - name: 계약 드리프트 — 응답 모델을 바꿨으면 openapi.json 도 바뀌어야 한다
-        run: uv run python tools/export_openapi.py --check
       - name: 스모크 — 계측이 «실제로» 스팬을 내는가
         run: |
           uv run python tools/trace_smoke.py
