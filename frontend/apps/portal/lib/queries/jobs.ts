@@ -1,7 +1,10 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
+  getJobConnections,
   getJobDetails,
+  getStageOutputs,
+  getStagePipeline,
   listJobs,
   startJob,
   type JobFilter,
@@ -72,6 +75,41 @@ export function jobDetailsQueryOptions(
     queryKey: [JOBS, "details", jobId],
     queryFn: () => getJobDetails(jobId),
     enabled: options.enabled,
+    refetchInterval: options.live ? JOB_DETAILS_POLL_MS : false,
+  });
+}
+
+/** 수집 단계의 원천별 결과. 등록 시 고른 Connection 과 그 수집 건수. */
+export function jobConnectionsQueryOptions(jobId: JobRow["job_id"]) {
+  return queryOptions({
+    queryKey: [JOBS, "connections", jobId],
+    queryFn: () => getJobConnections(jobId),
+  });
+}
+
+/** 고른 STEP 하나가 다룬 파일 목록. */
+export function stageOutputsQueryOptions(
+  jobId: JobRow["job_id"],
+  stageId: string,
+  query: { q?: string; page: number; size: number },
+) {
+  return queryOptions({
+    queryKey: [JOBS, "outputs", jobId, stageId, query],
+    queryFn: () => getStageOutputs(jobId, stageId, query),
+    // 쪽을 넘기는 동안 옛 목록을 그대로 둔다. 매번 비우면 칸 높이가 무너진다.
+    placeholderData: (previous) => previous,
+  });
+}
+
+/** 고른 STEP 하나의 진행. 단계가 도는 동안은 값이 바뀌므로 상세와 같은 주기로 받는다. */
+export function stagePipelineQueryOptions(
+  jobId: JobRow["job_id"],
+  stageId: string,
+  options: { live: boolean } = { live: false },
+) {
+  return queryOptions({
+    queryKey: [JOBS, "pipeline", jobId, stageId],
+    queryFn: () => getStagePipeline(jobId, stageId),
     refetchInterval: options.live ? JOB_DETAILS_POLL_MS : false,
   });
 }

@@ -29,7 +29,10 @@ import { messageOf } from "@/hooks/use-form-submit";
 import { testConnection, type ConnectionRow, type ConnectionType } from "@/lib/api/connections";
 import { createJob, type JobCreate } from "@/lib/api/jobs";
 import { connectionUriOf } from "@/lib/connection-uri";
-import { connectionTypesQueryOptions } from "@/lib/queries/connection-types";
+import {
+  connectionTypesQueryOptions,
+  useConnectionTypeLabel,
+} from "@/lib/queries/connection-types";
 import { connectionsQueryOptions } from "@/lib/queries/connections";
 import { useStartJob } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
@@ -71,15 +74,11 @@ export function DestinationStep({
   const start = useStartJob();
   const [testState, setTestState] = useState<TestState>(null);
   const { data: types = [] } = useQuery(connectionTypesQueryOptions);
+  const labelOfType = useConnectionTypeLabel();
   const { data: connectionPage, isPending: loadingConnections } = useQuery({
     ...connectionsQueryOptions({ size: 100 }),
     enabled: picking,
   });
-
-  /** 유형의 표시 이름. 목록에 없는 유형은 코드를 그대로 표시. */
-  function labelOfType(type: ConnectionType) {
-    return types.find((info) => info.connection_type === type)?.label ?? type;
-  }
 
   function change<K extends keyof ConnectionDraft>(key: K, value: ConnectionDraft[K]) {
     setDraft((current) => ({ ...current, [key]: value }));

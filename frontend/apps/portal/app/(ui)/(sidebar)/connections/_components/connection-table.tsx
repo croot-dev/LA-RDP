@@ -26,7 +26,10 @@ import { type ConnectionRow } from "@/lib/api/connections";
 import { connectionUriOf } from "@/lib/connection-uri";
 import { formatWhen } from "@/lib/format";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
-import { connectionTypesQueryOptions } from "@/lib/queries/connection-types";
+import {
+  connectionTypesQueryOptions,
+  useConnectionTypeLabel,
+} from "@/lib/queries/connection-types";
 import { connectionsQueryOptions, useDeleteConnection } from "@/lib/queries/connections";
 import { cn } from "@/lib/utils";
 
@@ -47,6 +50,7 @@ export function ConnectionTable() {
   const [keyword, setKeyword] = useState("");
   const [type, setType] = useState<string>(ALL_TYPES);
   const { data: types = [] } = useQuery(connectionTypesQueryOptions);
+  const labelOfType = useConnectionTypeLabel();
   const [editing, setEditing] = useState<ConnectionRow | null>(null);
   const [creating, setCreating] = useState(false);
   const [page, setPage] = useState(1);
@@ -181,8 +185,7 @@ export function ConnectionTable() {
                       badgeOf(row.connection_type),
                     )}
                   >
-                    {types.find((info) => info.connection_type === row.connection_type)?.label ??
-                      row.connection_type}
+                    {labelOfType(row.connection_type)}
                   </Badge>
                 </TableCell>
 
@@ -202,7 +205,7 @@ export function ConnectionTable() {
                     </HoverCardTrigger>
                     <HoverCardContent className="w-auto max-w-[28rem] p-3">
                       <p className="select-text break-all font-mono text-xs">
-                        {connectionUriOf(row, true)}
+                        {connectionUriOf(row, { withScheme: true })}
                       </p>
                     </HoverCardContent>
                   </HoverCard>

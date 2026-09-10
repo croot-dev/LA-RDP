@@ -2,13 +2,22 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import dynamic from "next/dynamic";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { ECHARTS_THEME } from "@/lib/charts/theme";
+import { Skeleton } from "@/components/ui/skeleton";
+import { jobConnectionsQueryOptions, stagePipelineQueryOptions } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
+
+import {
+  collectSankeyData,
+  pipelineStatusRows,
+  stageIdOf,
+  statusColor,
+} from "./stage-pipeline-view";
 
 const JobSankeyChart = dynamic(
   () => import("./job-sankey-chart").then((module) => module.JobSankeyChart),
@@ -18,25 +27,14 @@ const JobSankeyChart = dynamic(
   },
 );
 
-function summaryColor(id: string) {
-  const colors = ECHARTS_THEME.sankey;
-  if (id === "input" || id === "REGISTERED") return colors.input;
-  if (id === "REQUESTED") return colors.source;
-  if (id === "RUNNING") return colors.scan;
-  if (id === "success" || id === "COMPLETED") return colors.success;
-  if (id === "failed" || id === "FAILED") return colors.failed;
-  if (id === "review") return colors.review;
-  return colors.excluded;
-}
-
 export function JobStepOverview({
   steps,
-  connections,
+  jobId,
   selectedId,
   onSelect,
 }: {
   steps: any[];
-  connections: any[];
+  jobId: string;
   selectedId: string;
   onSelect: (id: string) => void;
 }) {
@@ -45,8 +43,20 @@ export function JobStepOverview({
     0,
   );
   const step = steps[selectedIndex];
-  const pipelineStatuses = step.pipelineStatuses ?? [];
-  const input = step.total ?? 0;
+
+  // 상태 목록과 sankey 의 결과는 pipeline 이, sankey 의 원천 칸만 connections 가 낸다.
+  const pipeline = useQuery(stagePipelineQueryOptions(Number(jobId), stageIdOf(step.id)));
+  const connectionsQuery = useQuery(jobConnectionsQueryOptions(Number(jobId)));
+
+  const counts = pipeline.data?.counts;
+  const statusRows = counts ? pipelineStatusRows(counts) : [];
+  // 비율의 분모는 그 단계의 대상 건수다. run 이 없으면 `total` 이 null 이라 0 으로 둔다.
+  const input = counts?.total ?? 0;
+
+  // 수집만 원천별 흐름을 그린다. 나머지 단계는 원천 개념이 아직 없다.
+  const rows = connectionsQuery.data?.items ?? [];
+  const sankey = step.id === "collect" ? collectSankeyData(rows, counts) : { nodes: [], links: [] };
+  const sankeyPending = step.id === "collect" && (connectionsQuery.isPending || pipeline.isPending);
 
   return (
     <Card className="">
@@ -95,34 +105,43 @@ export function JobStepOverview({
 
           <div className="mt-3 lg:grid lg:grid-cols-[minmax(0,1fr)_240px] lg:divide-x">
             <section className="pb-5 lg:pb-0">
-              <JobSankeyChart step={step} connections={connections} />
+              {sankeyPending ? (
+                <Skeleton className="h-72 w-full" />
+              ) : (
+                <JobSankeyChart data={sankey} total={input} />
+              )}
             </section>
 
             <section className="border-t pt-5 lg:border-t-0 lg:pl-5 lg:pt-0">
               <h3 className="font-semibold">{step.label} Pipeline 상태</h3>
               <div className="mt-4 space-y-3">
-                {pipelineStatuses.map((node: any) => (
-                  <div key={node.id} className="flex items-center justify-between gap-4 text-sm">
-                    <span className="flex min-w-0 items-center gap-2">
-                      <i
-                        className="size-2 rounded-full"
-                        style={{ background: summaryColor(node.id) }}
-                      />
-                      {node.label}
-                    </span>
-                    <strong>
-                      {node.value.toLocaleString()}{" "}
-                      <span className="text-muted-foreground text-xs font-normal">
-                        {input ? ((node.value / input) * 100).toFixed(1) : 0}%
-                      </span>
-                    </strong>
-                  </div>
-                ))}
-                {!pipelineStatuses.length ? (
-                  <p className="text-muted-foreground py-8 text-center text-sm">
-                    요약 데이터가 없습니다.
+                {pipeline.isPending ? (
+                  Array.from({ length: 6 }, (_, index) => (
+                    <Skeleton key={index} className="h-5 w-full" />
+                  ))
+                ) : pipeline.isError ? (
+                  <p className="text-status-error py-8 text-center text-sm">
+                    진행 정보를 불러오지 못했습니다.
                   </p>
-                ) : null}
+                ) : (
+                  statusRows.map((node) => (
+                    <div key={node.id} className="flex items-center justify-between gap-4 text-sm">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <i
+                          className="size-2 rounded-full"
+                          style={{ background: statusColor(node.id) }}
+                        />
+                        {node.label}
+                      </span>
+                      <strong className="tabular-nums">
+                        {node.value.toLocaleString()}{" "}
+                        <span className="text-muted-foreground text-xs font-normal">
+                          {input ? ((node.value / input) * 100).toFixed(1) : 0}%
+                        </span>
+                      </strong>
+                    </div>
+                  ))
+                )}
               </div>
             </section>
           </div>
