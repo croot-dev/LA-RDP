@@ -349,6 +349,19 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * CallbackAckOut
+         * @description `POST /callback/{run_id}` 의 응답.
+         */
+        CallbackAckOut: {
+            /** Ok */
+            ok: boolean;
+            /**
+             * Outcome
+             * @description `completed`(전진) · `failed`(실패 기록) · `already`(이미 끝난 run 이라 아무것도 안 옮겼다)
+             */
+            outcome: string;
+        };
+        /**
          * CallbackBody
          * @description §2.2 의 콜백 본문.
          *
@@ -389,6 +402,18 @@ export interface components {
             connection_type: string;
             /** Secret */
             secret?: string | null;
+        };
+        /**
+         * HealthOut
+         * @description `GET /health` 의 응답.
+         */
+        HealthOut: {
+            /** Component */
+            component: string;
+            /** Component Version */
+            component_version: string;
+            /** Status */
+            status: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -442,8 +467,25 @@ export interface components {
             failed: number;
             /** Running */
             running: number;
-            /** Total */
+            /**
+             * Total
+             * @description 아래 네 상태의 합. 취소된 Job 은 세지 않는다
+             */
             total: number;
+        };
+        /**
+         * JobCreatedOut
+         * @description `POST /jobs` 의 응답.
+         */
+        JobCreatedOut: {
+            /**
+             * File Count
+             * @description 방금 등록한 대상 수. 컬럼을 읽은 값이 아니다
+             */
+            file_count: number;
+            /** Job Id */
+            job_id: number;
+            status: components["schemas"]["JobStatus"];
         };
         /** JobDetailsOut */
         JobDetailsOut: {
@@ -475,6 +517,39 @@ export interface components {
             /** Supersedes Job Id */
             supersedes_job_id?: number | null;
         };
+        /**
+         * JobLineageEdgeOut
+         * @description `GET /jobs/{job_id}/lineage` 의 간선 한 행.
+         */
+        JobLineageEdgeOut: {
+            /** Child Attempt Seq */
+            child_attempt_seq: number;
+            /** Child Run Id */
+            child_run_id: string;
+            /** Input Uri */
+            input_uri: string;
+            /** Job Id */
+            job_id: number;
+            /** Parent Attempt Seq */
+            parent_attempt_seq: number;
+            /** Parent Run Id */
+            parent_run_id: string;
+        };
+        /**
+         * JobLineageOut
+         * @description `GET /jobs/{job_id}/lineage` 의 응답.
+         */
+        JobLineageOut: {
+            /** Edges */
+            edges: components["schemas"]["JobLineageEdgeOut"][];
+            /** Job Id */
+            job_id: number;
+            /**
+             * Truncated
+             * @description `limit` 을 넘어 잘렸으면 `true`. 조용히 자르지 않는다
+             */
+            truncated: boolean;
+        };
         /** JobListRowOut */
         JobListRowOut: {
             /** Created At */
@@ -490,11 +565,84 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * JobOut
+         * @description `GET /jobs/{job_id}` 의 응답.
+         */
+        JobOut: {
+            /**
+             * Delivered Uri
+             * @description 발행 run 이 실제로 쓴 산출물 주소. 발행 전이면 `null`
+             */
+            delivered_uri: string | null;
+            /**
+             * File Count
+             * @description 1단계 run 의 수. 세면 나오는 값이라 저장하지 않는다
+             */
+            file_count: number;
+            /** Job Id */
+            job_id: number;
+            /**
+             * Parameters
+             * @description 사용자가 고른 실행 옵션. 오케스트레이터는 해석하지 않고 컴포넌트에 그대로 넘긴다
+             */
+            parameters: {
+                [key: string]: unknown;
+            };
+            /**
+             * Pipeline
+             * @description `PIPELINE` 표 그대로 6줄. 화면 칸 5개를 내는 `GET /jobs/{job_id}/details` 의 `stages` 와 다른 목록이다
+             */
+            pipeline: components["schemas"]["JobPipelineRowOut"][];
+            status: components["schemas"]["JobStatus"];
+            /**
+             * Status Msg
+             * @description Job 을 닫은 사유. 대상 0건 · 목적지 없음
+             */
+            status_msg: string | null;
+            /**
+             * Supersedes Job Id
+             * @description 이 Job 이 대체하는 이전 Job. 뿌리면 `null`
+             */
+            supersedes_job_id: number | null;
+            /** Title */
+            title: string;
+        };
         /** JobPageOut */
         JobPageOut: {
             counts: components["schemas"]["JobCountsOut"];
             /** Items */
             items: components["schemas"]["JobListRowOut"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * JobPipelineRowOut
+         * @description `GET /jobs/{job_id}` 의 `pipeline` 한 줄 — `PIPELINE` 표의 단계 하나.
+         *
+         *     화면 칸이 아니라 실행 단계라 `bundling` 과 `publishing` 이 각각 한 줄이다.
+         */
+        JobPipelineRowOut: {
+            /** Completed */
+            completed: number;
+            /** Component Nm */
+            component_nm: string;
+            /** Failed */
+            failed: number;
+            /** Module Nm */
+            module_nm: string;
+            /** Run Type */
+            run_type: string;
+            /**
+             * Sequence No
+             * @description 표시·정렬용 번호. 식별자가 아니다
+             */
+            sequence_no: number;
+            /**
+             * Status
+             * @description `ardp.orc_run.status` 값 또는 `PENDING`. run 이 하나도 없으면 `PENDING` 이고, 그것이 「아직 안 왔다」와 「없다」를 가른다
+             */
+            status: string;
             /** Total */
             total: number;
         };
@@ -504,6 +652,67 @@ export interface components {
             at: string | null;
             /** Percent */
             percent: number;
+        };
+        /**
+         * JobPublishedOut
+         * @description `POST /jobs/{job_id}/publish` 의 응답 — 새로 연 발행 시도.
+         */
+        JobPublishedOut: {
+            /** Attempt Seq */
+            attempt_seq: number;
+            /** Job Id */
+            job_id: number;
+            /** Run Id */
+            run_id: string;
+            /** Status */
+            status: string;
+        };
+        /**
+         * JobRunRowOut
+         * @description `GET /jobs/{job_id}/runs` 의 한 줄 — run 의 최신 시도.
+         */
+        JobRunRowOut: {
+            /** Attempt Seq */
+            attempt_seq: number;
+            /** Component Id */
+            component_id: number;
+            /** Component Nm */
+            component_nm: string;
+            /**
+             * Component Version
+             * @description 콜백이 안 실어 왔으면 `null`
+             */
+            component_version: string | null;
+            /**
+             * Input Uri
+             * @description 뜻이 단계마다 다르다. 커넥터 단계는 원천 안의 경로이고, 그 밖은 우리 스토리지의 `s3://` URI 다
+             */
+            input_uri: string;
+            /** Job Id */
+            job_id: number;
+            /** Module Id */
+            module_id: number;
+            /** Module Nm */
+            module_nm: string;
+            /** Output Uri */
+            output_uri: string | null;
+            /** Run Id */
+            run_id: string;
+            /** Run Type */
+            run_type: string;
+            status: components["schemas"]["RunStatus"];
+            /** Status Msg */
+            status_msg: string | null;
+        };
+        /**
+         * JobRunsOut
+         * @description `GET /jobs/{job_id}/runs` 의 응답.
+         */
+        JobRunsOut: {
+            /** Job Id */
+            job_id: number;
+            /** Runs */
+            runs: components["schemas"]["JobRunRowOut"][];
         };
         /** JobStageDetailOut */
         JobStageDetailOut: {
@@ -523,6 +732,15 @@ export interface components {
             status: components["schemas"]["JobStatus"];
         };
         /**
+         * JobStartedOut
+         * @description `POST /jobs/{job_id}/start` 의 응답.
+         */
+        JobStartedOut: {
+            /** Job Id */
+            job_id: number;
+            status: components["schemas"]["JobStatus"];
+        };
+        /**
          * JobStatus
          * @description 지시서 생애
          *
@@ -532,6 +750,195 @@ export interface components {
          * @enum {string}
          */
         JobStatus: "DRAFT" | "RUNNING" | "DONE" | "FAILED" | "CANCELED";
+        /**
+         * JobVersionRowOut
+         * @description 버전 사슬의 한 칸.
+         */
+        JobVersionRowOut: {
+            /** Created At */
+            created_at: string | null;
+            /**
+             * Destination
+             * @description 목적지 사본의 표시 이름. 「같은 목적지」의 기준
+             */
+            destination: string | null;
+            /**
+             * Is Current
+             * @description 같은 목적지로 나간 것 중 `published_at` 이 가장 늦은 Job 인가
+             */
+            is_current: boolean;
+            /** Job Id */
+            job_id: number;
+            /**
+             * Published At
+             * @description 발행된 적 없으면 `null`
+             */
+            published_at: string | null;
+            status: components["schemas"]["JobStatus"];
+            /** Supersedes Job Id */
+            supersedes_job_id: number | null;
+            /** Title */
+            title: string;
+        };
+        /**
+         * JobVersionsOut
+         * @description `GET /jobs/{job_id}/versions` 의 응답.
+         */
+        JobVersionsOut: {
+            /**
+             * Current Job Id
+             * @description 발행된 버전이 하나도 없으면 `null`
+             */
+            current_job_id: number | null;
+            /** Job Id */
+            job_id: number;
+            /** Root Job Id */
+            root_job_id: number;
+            /** Versions */
+            versions: components["schemas"]["JobVersionRowOut"][];
+        };
+        /**
+         * RunAttemptRowOut
+         * @description 시도 한 행 — `ardp.orc_run` 의 같은 `run_id` 를 갖는 줄 하나.
+         */
+        RunAttemptRowOut: {
+            /** Attempt Seq */
+            attempt_seq: number;
+            /** Completed At */
+            completed_at: string | null;
+            /** Component Version */
+            component_version: string | null;
+            /**
+             * Engine Run Id
+             * @description 백필이 연 시도만 값을 갖는다
+             */
+            engine_run_id: string | null;
+            /** Output Uri */
+            output_uri: string | null;
+            /** Requested At */
+            requested_at: string | null;
+            status: components["schemas"]["RunStatus"];
+            /** Status Msg */
+            status_msg: string | null;
+        };
+        /**
+         * RunDetailOut
+         * @description `GET /runs/{run_id}` 의 응답 — run 1건과 시도 이력.
+         */
+        RunDetailOut: {
+            /** Attempt Seq */
+            attempt_seq: number;
+            /**
+             * Attempts
+             * @description 재시도는 새 행이다. 시도 번호 순
+             */
+            attempts: components["schemas"]["RunAttemptRowOut"][];
+            /** Component Id */
+            component_id: number;
+            /** Component Nm */
+            component_nm: string;
+            /** Component Version */
+            component_version: string | null;
+            /** Input Uri */
+            input_uri: string;
+            /** Job Id */
+            job_id: number;
+            /** Module Id */
+            module_id: number;
+            /** Module Nm */
+            module_nm: string;
+            /** Output Uri */
+            output_uri: string | null;
+            /** Run Id */
+            run_id: string;
+            /** Run Type */
+            run_type: string;
+            status: components["schemas"]["RunStatus"];
+            /** Status Msg */
+            status_msg: string | null;
+        };
+        /**
+         * RunLineageEdgeOut
+         * @description `GET /runs/{run_id}/lineage` 의 간선 한 행.
+         */
+        RunLineageEdgeOut: {
+            /** Child Attempt Seq */
+            child_attempt_seq: number;
+            /** Child Run Id */
+            child_run_id: string;
+            /**
+             * Input Uri
+             * @description 자식에게 실제로 준 객체 — 부모 시도의 `output_uri`
+             */
+            input_uri: string;
+            /** Job Id */
+            job_id: number;
+            /** Parent Attempt Seq */
+            parent_attempt_seq: number;
+            /** Parent Run Id */
+            parent_run_id: string;
+        };
+        /**
+         * RunLineageOut
+         * @description `GET /runs/{run_id}/lineage` 의 응답.
+         */
+        RunLineageOut: {
+            /** Attempt Seq */
+            attempt_seq: number;
+            /**
+             * Downstream Run Ids
+             * @description 간선을 run 단위로 접은 것
+             */
+            downstream_run_ids: string[];
+            /**
+             * Edges
+             * @description 시도 단위 그대로
+             */
+            edges: components["schemas"]["RunLineageEdgeOut"][];
+            /**
+             * Lineage Coverage
+             * @description `EXPLICIT`(관계가 전부 기록돼 있다) · `UNRECORDED`(기록되지 않은 관계가 있다)
+             */
+            lineage_coverage: string;
+            /**
+             * Next Runs State
+             * @description `CREATED` · `NOT_CREATED` · `UNRECORDED` · `TERMINAL`
+             */
+            next_runs_state: string;
+            /** @description 마지막 단계면 `null` */
+            next_stage: components["schemas"]["RunNextStageOut"] | null;
+            /** Run Id */
+            run_id: string;
+            status: components["schemas"]["RunStatus"];
+            /**
+             * Upstream Run Ids
+             * @description 간선을 run 단위로 접은 것
+             */
+            upstream_run_ids: string[];
+        };
+        /**
+         * RunNextStageOut
+         * @description 표가 말하는 다음 단계.
+         */
+        RunNextStageOut: {
+            /** Component Nm */
+            component_nm: string;
+            /** Module Nm */
+            module_nm: string;
+        };
+        /**
+         * RunStatus
+         * @description `run.status` — 상태를 갖는 유일한 축
+         *
+         *     | interface.md 용어 | 값 | 전이 주체 |
+         *     |---|---|---|
+         *     | 등록 | `REGISTERED` | Job 생성 — 아직 보낼 때가 아니다 |
+         *     | 작업등록 | `REQUESTED` | Job 시작 · 앞 run 의 콜백(`open_next`) |
+         *     | 작업요청 | `RUNNING` | `run_submit()` — 202 수신 후 |
+         *     | 작업완료 | `COMPLETED` · `FAILED` · `ABORTED` | 콜백 · 타임아웃 스윕 |
+         * @enum {string}
+         */
+        RunStatus: "REGISTERED" | "REQUESTED" | "RUNNING" | "COMPLETED" | "FAILED" | "ABORTED";
         /**
          * StageCounts
          * @description 단계 한 칸의 상태별 run 수. 키는 `ardp.orc_run.status` 를 소문자로 한 것이다.
@@ -679,7 +1086,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CallbackAckOut"];
                 };
             };
             /** @description Validation Error */
@@ -708,9 +1115,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: string;
-                    };
+                    "application/json": components["schemas"]["HealthOut"];
                 };
             };
         };
@@ -772,7 +1177,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["JobCreatedOut"];
                 };
             };
             /** @description Validation Error */
@@ -803,7 +1208,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["JobOut"];
                 };
             };
             /** @description Validation Error */
@@ -900,7 +1305,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["JobLineageOut"];
                 };
             };
             /** @description Validation Error */
@@ -931,7 +1336,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["JobPublishedOut"];
                 };
             };
             /** @description Validation Error */
@@ -965,7 +1370,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["JobRunsOut"];
                 };
             };
             /** @description Validation Error */
@@ -996,7 +1401,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["JobStartedOut"];
                 };
             };
             /** @description Validation Error */
@@ -1102,7 +1507,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["JobVersionsOut"];
                 };
             };
             /** @description Validation Error */
@@ -1133,7 +1538,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RunDetailOut"];
                 };
             };
             /** @description Validation Error */
@@ -1164,7 +1569,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RunLineageOut"];
                 };
             };
             /** @description Validation Error */
