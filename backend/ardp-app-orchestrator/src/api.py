@@ -52,6 +52,17 @@ PENDING = "PENDING"
 #: 저쪽이 값을 바꾸면 고칠 자리가 하나여야 한다.
 SCAN_DONE = "done"
 
+#: `GET /jobs` 의 `counts` 가 세는 상태. 순서가 응답 필드 순서다.
+#:
+#: `JobStatus` 전부가 아니다 — `CANCELED` 는 응답에 넣지 않는다. 넣게 되면 여기
+#: 더한다. 빠뜨리면 `counts.total` 이 전체 Job 수보다 적어진다.
+COUNTED_STATUSES: tuple[JobStatus, ...] = (
+    JobStatus.DRAFT,
+    JobStatus.RUNNING,
+    JobStatus.DONE,
+    JobStatus.FAILED,
+)
+
 
 class CallbackBody(BaseModel):
     """§2.2 의 콜백 본문.
@@ -158,12 +169,11 @@ class JobListRowOut(BaseModel):
 
 
 class JobCountsOut(BaseModel):
-    total: int
+    total: int = Field(description="아래 네 상태의 합. 취소된 Job 은 세지 않는다")
     draft: int
     running: int
     done: int
     failed: int
-    canceled: int
 
 
 class JobPageOut(BaseModel):
@@ -1178,7 +1188,7 @@ def _brief(stages: list[dict]) -> list[dict]:
 
 
 def _counts(by_status: dict[str, int]) -> dict[str, int]:
-    """상태별 Job 수. 없는 상태도 0 으로 채운다.
+    """`COUNTED_STATUSES` 의 상태별 Job 수. 없는 상태도 0 으로 채운다.
 
     키가 빠지면 화면의 칩이 사라지고, 사람은 그 상태의 Job 이 없는 것이 아니라
     기능이 없다고 읽는다.
@@ -1186,8 +1196,10 @@ def _counts(by_status: dict[str, int]) -> dict[str, int]:
     키는 소문자다. 항목의 `counts` 가 `orc_run.status` 를 소문자로 내보내므로
     한 응답 안에서 두 규칙이 섞이지 않게 맞춘다. `status` 필드의 값은 대문자
     그대로다 — `state` 필터가 그 값으로 조회하기 때문.
+
+    `total` 은 `COUNTED_STATUSES` 의 합이라 `CANCELED` Job 을 세지 않는다.
     """
-    out = {status.value.lower(): by_status.get(status.value, 0) for status in JobStatus}
+    out = {status.value.lower(): by_status.get(status.value, 0) for status in COUNTED_STATUSES}
     return {"total": sum(out.values()), **out}
 
 

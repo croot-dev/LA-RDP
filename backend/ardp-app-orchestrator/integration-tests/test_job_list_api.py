@@ -112,13 +112,14 @@ def test_the_counts_ignore_the_filter(db, client, make_job) -> None:
         "running": 1,
         "done": 1,
         "failed": 1,
-        "canceled": 0,
     }
 
 
-def test_every_status_is_a_key_even_at_zero(db, client, make_job) -> None:
+def test_every_counted_status_is_a_key_even_at_zero(db, client, make_job) -> None:
     """키가 빠지면 화면의 칩이 사라지고, 사람은 그 상태의 Job 이 없는 것이
     아니라 기능이 없다고 읽는다.
+
+    `CANCELED` 는 세는 대상이 아니다 (`COUNTED_STATUSES`).
     """
     make_job("하나뿐", status="RUNNING")
     db.commit()
@@ -129,7 +130,6 @@ def test_every_status_is_a_key_even_at_zero(db, client, make_job) -> None:
         "running",
         "done",
         "failed",
-        "canceled",
     }
 
 
