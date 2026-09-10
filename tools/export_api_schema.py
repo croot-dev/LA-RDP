@@ -26,6 +26,7 @@ os.environ.update(
     {
         "ARDP_PG_DSN": "postgresql://schema:schema@127.0.0.1:1/schema",
         "ARDP_WEB_ORIGIN": "http://schema.invalid",
+        "ARDP_PORTAL_PORT": "3000",
         "ARDP_CONNECTOR_URL": "http://schema.invalid",
         "ARDP_CONNECTOR_PREFIX": "/data-connector",
         "ARDP_GOVERNANCE_URL": "http://schema.invalid",

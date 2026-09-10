@@ -17,6 +17,18 @@ import {
  */
 const JOBS = "jobs";
 
+/** 목록 폴링 주기. */
+export const JOBS_POLL_MS = 10_000;
+
+/**
+ * 펼친 행의 상세 폴링 주기.
+ *
+ * @remarks
+ * 목록보다 짧다 — 펼친 행은 지금 보고 있는 대상이고, 한 번에 펼치는 행이 한둘이라
+ * 목록 전체를 그 주기로 부르는 것보다 부담이 작다.
+ */
+export const JOB_DETAILS_POLL_MS = 5_000;
+
 /** 시작 요청 완료 후 Job 목록과 상세 캐시 갱신. */
 export function useStartJob() {
   const client = useQueryClient();
@@ -41,7 +53,7 @@ export function jobsQueryOptions(filter: JobFilter) {
     placeholderData: (previous) => previous,
     // 도는 Job 이 없으면 값이 변할 일이 없어 폴링을 멈춘다.
     refetchInterval: (query) =>
-      query.state.data?.items.some((job) => isJobLive(job.status)) ? 10_000 : false,
+      query.state.data?.items.some((job) => isJobLive(job.status)) ? JOBS_POLL_MS : false,
   });
 }
 
@@ -60,6 +72,6 @@ export function jobDetailsQueryOptions(
     queryKey: [JOBS, "details", jobId],
     queryFn: () => getJobDetails(jobId),
     enabled: options.enabled,
-    refetchInterval: options.live ? 10_000 : false,
+    refetchInterval: options.live ? JOB_DETAILS_POLL_MS : false,
   });
 }

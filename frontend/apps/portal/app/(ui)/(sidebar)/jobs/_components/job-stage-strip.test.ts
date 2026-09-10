@@ -10,7 +10,7 @@ const stages: JobStageSummary[] = [
   { id: "semantic", status: "FAILED", failed: 3 },
   { id: "relation", status: "DRAFT", failed: 0 },
 ];
-const job = { status: "RUNNING", stages } as const;
+const job = { job_id: 42, status: "RUNNING", stages } as const;
 const pipelineDetails: JobPipelineDetails = {
   job_id: 42,
   stages: [
@@ -137,7 +137,11 @@ describe("JobStageStrip", () => {
   it("uses the list stage order and falls back to an unknown stage name", () => {
     const html = renderToStaticMarkup(
       createElement(JobStageStrip, {
-        job: { status: "RUNNING", stages: [{ id: "future-stage", status: "DRAFT", failed: 0 }] },
+        job: {
+          job_id: 42,
+          status: "RUNNING",
+          stages: [{ id: "future-stage", status: "DRAFT", failed: 0 }],
+        },
         pipelineDetails,
       }),
     );
@@ -147,7 +151,11 @@ describe("JobStageStrip", () => {
   it("renders canceled stages without treating them as running", () => {
     const html = renderToStaticMarkup(
       createElement(JobStageStrip, {
-        job: { status: "CANCELED", stages: [{ id: "extract", status: "CANCELED", failed: 0 }] },
+        job: {
+          job_id: 42,
+          status: "CANCELED",
+          stages: [{ id: "extract", status: "CANCELED", failed: 0 }],
+        },
       }),
     );
     expect(html).toContain('aria-label="취소"');

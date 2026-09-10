@@ -55,6 +55,24 @@ export function pageTokens(page: number, count: number): PageToken[] {
 }
 
 /**
+ * 직접 입력한 쪽 번호를 이동 가능한 값으로 정리.
+ *
+ * @param input - 입력값. 공백·숫자 아닌 값·범위 밖을 모두 받는다
+ * @param count - 전체 페이지 수
+ * @returns 이동할 쪽 번호. 숫자로 읽을 수 없으면 `null`
+ */
+export function parsePageInput(input: string, count: number): number | null {
+  const trimmed = input.trim();
+  // `Number("")` 은 0 이라 빈 문자열이 1쪽 이동이 되는 것을 막는다.
+  if (trimmed === "") return null;
+
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed)) return null;
+
+  return Math.min(Math.max(parsed, 1), count);
+}
+
+/**
  * 현재 페이지에 해당하는 조각.
  *
  * @param items - 전체 목록

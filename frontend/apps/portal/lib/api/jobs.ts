@@ -10,13 +10,6 @@ import { apiClient, detailOf } from "@/lib/api/client";
  * 누락 시 상태 필터가 조용히 전체 조회로 동작.
  */
 export type JobState = components["schemas"]["Orchestrator_JobStatus"];
-export const JOB_STATES = [
-  "DRAFT",
-  "RUNNING",
-  "DONE",
-  "FAILED",
-  "CANCELED",
-] as const satisfies readonly JobState[];
 
 /** 등록 본문. Source 선택과 Destination 접속 정보. */
 export type JobCreate = components["schemas"]["Orchestrator_JobIn"];

@@ -5,6 +5,7 @@ import { CheckCircle2, Eye, EyeOff, LoaderCircle, Plus, XCircle } from "lucide-r
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { Field } from "@/components/ardp/field";
 import { useToast } from "@/components/ardp/toast-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -51,9 +51,12 @@ type TestState = { ok: boolean; message: string } | null;
 export function DestinationStep({
   sourceSelection,
   onBack,
+  onRegistered,
 }: {
   sourceSelection: JobSourceSelection;
   onBack: () => void;
+  /** 등록이 끝나 지킬 내용이 없어졌음을 알린다. 이탈 확인 해제용 */
+  onRegistered?: () => void;
 }) {
   const { toast } = useToast();
   const router = useRouter();
@@ -154,6 +157,8 @@ export function DestinationStep({
         title: "Job을 시작했습니다.",
         description: `Job #${jobId}`,
       });
+      // 이동 전에 풀어야 한다. 남겨 두면 우리가 띄운 확인 창이 우리 이동을 막는다.
+      onRegistered?.();
       // 이동 중에도 버튼은 잠근 채로 둔다. 여기서 풀면 등록이 두 번 눌린다.
       router.push("/jobs");
     } catch (cause) {
@@ -173,24 +178,18 @@ export function DestinationStep({
       <fieldset disabled={registering || created}>
         <Card>
           <CardContent className="divide-y p-0">
-            <section className="flex flex-col gap-4 p-6 sm:flex-row sm:items-start sm:justify-between">
-              <div>
-                <CardTitle>Destination 설정</CardTitle>
-                <p className="text-muted-foreground mt-1 text-sm">
-                  저장 위치의 접속 정보를 입력하거나 기존 Connection을 불러오세요.
-                </p>
-              </div>
-              <Button type="button" variant="outline" onClick={() => setPicking(true)}>
-                <Plus /> Connection 불러오기
-              </Button>
-            </section>
-
             <section className="space-y-5 p-6">
-              <div>
-                <h3 className="font-semibold">기본 및 접속 정보</h3>
-                <p className="text-muted-foreground mt-1 text-xs">
-                  산출물을 저장할 Destination과 인증 정보를 설정합니다.
-                </p>
+              {/* 불러오기는 이 절의 입력을 통째로 덮어쓰므로 대상 옆에 둔다. */}
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <h3 className="font-semibold">기본 및 접속 정보</h3>
+                  <p className="text-muted-foreground mt-1 text-xs">
+                    산출물을 저장할 Destination과 인증 정보를 설정합니다.
+                  </p>
+                </div>
+                <Button type="button" variant="outline" onClick={() => setPicking(true)}>
+                  <Plus /> Connection 불러오기
+                </Button>
               </div>
               <div className="grid gap-4 md:grid-cols-[18rem_1fr]">
                 <Field id="destination-type" label="Destination 유형" required>
@@ -429,31 +428,6 @@ function ReadonlyOption({
         <span className="block text-sm font-medium">{label}</span>
         <span className="text-muted-foreground block text-xs">{description}</span>
       </span>
-    </div>
-  );
-}
-
-function Field({
-  id,
-  label,
-  error,
-  required,
-  children,
-}: {
-  id: string;
-  label: string;
-  error?: string;
-  required?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>
-        {label}
-        {required ? <span className="text-destructive ml-1">*</span> : null}
-      </Label>
-      {children}
-      {error ? <p className="text-destructive text-xs">{error}</p> : null}
     </div>
   );
 }

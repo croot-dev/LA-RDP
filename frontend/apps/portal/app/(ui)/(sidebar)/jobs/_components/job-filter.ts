@@ -28,7 +28,7 @@ export type JobStateOption = {
  * 선택이 가능. 화면의 `전체` 칩은 {@link ALL}.
  */
 export const STATE_OPTIONS: readonly JobStateOption[] = [
-  { key: "DRAFT", label: "작성 중", count: (c) => c.draft, tone: "text-muted-foreground" },
+  { key: "DRAFT", label: "대기", count: (c) => c.draft, tone: "text-muted-foreground" },
   { key: "RUNNING", label: "실행 중", count: (c) => c.running, tone: "text-status-running" },
   { key: "DONE", label: "완료", count: (c) => c.done, tone: "text-status-success" },
   { key: "FAILED", label: "실패", count: (c) => c.failed, tone: "text-status-error" },

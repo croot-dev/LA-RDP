@@ -24,6 +24,9 @@ const job: JobRow = {
   job_id: 42, title: "시작 테스트", status: "DRAFT", file_count: 1,
   created_at: null, progress: { percent: 0, at: null }, stages: [],
 };
+/** 주소의 정본은 `lib/api/client.ts` 다. 여기서 문자열로 다시 적으면 그 규칙을 검사하지 못한다. */
+const API_HOST = "gateway.test";
+const API_PORT = "8080";
 let client: QueryClient;
 const fetchMock = vi.fn();
 beforeEach(() => {
@@ -34,8 +37,8 @@ beforeEach(() => {
     status: 200, headers: { "content-type": "application/json" },
   }));
   vi.stubGlobal("fetch", fetchMock);
-  vi.stubEnv("NEXT_PUBLIC_API_HOST", "gateway.test");
-  vi.stubEnv("NEXT_PUBLIC_API_PORT", "8080");
+  vi.stubEnv("NEXT_PUBLIC_API_HOST", API_HOST);
+  vi.stubEnv("NEXT_PUBLIC_API_PORT", API_PORT);
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   onlineManager.setOnline(true);
 });
@@ -60,7 +63,9 @@ describe("Job card start request", () => {
     const button = clickStart();
     button.onClick!({} as Parameters<NonNullable<ComponentProps<"button">["onClick"]>>[0]);
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(fetchMock.mock.calls[0][0]).toBe("http://gateway.test:8080/api/v1/jobs/definitions/jobs/42/start");
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      `http://${API_HOST}:${API_PORT}/api/v1/jobs/definitions/jobs/${job.job_id}/start`,
+    );
     expect(fetchMock.mock.calls[0][1].method).toBe("POST");
     await vi.waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: "success" })));
   });

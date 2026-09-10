@@ -179,11 +179,11 @@ export function ConnectionSheet({
       }
       footer={
         <>
-          <Button type="button" variant="outline" disabled={busy} onClick={() => closeSheet()}>
-            취소
-          </Button>
           <Button type="submit" disabled={busy || testing || !canSave}>
             {busy ? "저장 중…" : editing ? "변경사항 저장" : "등록"}
+          </Button>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => closeSheet()}>
+            취소
           </Button>
         </>
       }
