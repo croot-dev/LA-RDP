@@ -114,6 +114,7 @@ function StageBox({ stage, details, expanded, state, current }: StageBoxProps) {
         // 좁아지면 `min-w-fit` 까지만 줄어든 뒤 띠가 가로 스크롤된다.
         // `overflow-hidden` 이 자동 최소 폭을 0 으로 만들므로 `min-w-fit` 을 명시한다.
         "bg-card relative min-w-fit flex-1 basis-0 overflow-hidden rounded-md border px-3 pt-2.5",
+        status === "RUNNING" && "ardp-stage-running",
         expanded ? "pb-3.5" : "pb-2.5",
         isIdle({ ...stage, status }) && "opacity-60",
         broken ? "border-status-error" : current && "ring-status-running/30",
@@ -141,44 +142,59 @@ function StageBox({ stage, details, expanded, state, current }: StageBoxProps) {
             </div>
           )}
 
-          <span
-            aria-hidden="true"
-            className={cn(
-              "absolute inset-x-0 bottom-0 h-1.5 rounded-e-md",
-              !details && "animate-pulse",
-              !details
-                ? "bg-muted-foreground/20"
-                : broken
-                  ? "bg-status-error"
-                  : status === "DONE"
-                    ? "bg-status-success"
-                    : "bg-status-running",
-            )}
-            style={{
-              width: details ? `${Math.round(stageFill(details) * 100)}%` : "100%",
-            }}
-          />
+          <StageProgress status={status} details={details} />
         </>
       ) : null}
     </li>
   );
 }
 
-const STATUS_ICON: Record<StageStatus, typeof CircleDashed> = {
-  DRAFT: CircleDashed,
-  RUNNING: LoaderCircle,
-  DONE: CircleCheck,
-  FAILED: CircleAlert,
-  CANCELED: CircleDashed,
+const STATUS_STYLE: Record<StageStatus, { icon: typeof CircleDashed; tone: string }> = {
+  DRAFT: { icon: CircleDashed, tone: "text-status-waiting" },
+  RUNNING: { icon: LoaderCircle, tone: "text-status-running" },
+  DONE: { icon: CircleCheck, tone: "text-status-success" },
+  FAILED: { icon: CircleAlert, tone: "text-status-error" },
+  CANCELED: { icon: CircleDashed, tone: "text-status-waiting" },
 };
 
-const STATUS_ICON_TONE: Record<StageStatus, string> = {
-  DRAFT: "text-status-waiting",
-  RUNNING: "text-status-running",
-  DONE: "text-status-success",
-  FAILED: "text-status-error",
-  CANCELED: "text-status-waiting",
-};
+interface StageProgressProps {
+  status: StageStatus;
+  details?: JobPipelineStage;
+}
+
+/** 실제 진행률 막대와 실행 상태를 나타내는 장식 레이어. */
+function StageProgress({ status, details }: StageProgressProps) {
+  const running = Boolean(details) && status === "RUNNING";
+  const tone = !details
+    ? "bg-muted-foreground/20"
+    : status === "FAILED"
+      ? "bg-status-error"
+      : status === "DONE"
+        ? "bg-status-success"
+        : "bg-status-running";
+  const width = details ? Math.round(stageFill(details) * 100) : 100;
+
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className={cn(
+          "absolute inset-x-0 bottom-0 h-1.5 rounded-e-md",
+          tone,
+          !details && "animate-pulse",
+          running && "ardp-progress-fill",
+        )}
+        style={{ width: `${width}%` }}
+      />
+      {running ? (
+        <span
+          aria-hidden="true"
+          className="ardp-progress-waves pointer-events-none absolute inset-x-0 bottom-0 h-1.5 overflow-hidden"
+        />
+      ) : null}
+    </>
+  );
+}
 
 /**
  * 접힌 칸의 상태 아이콘. 마우스오버 시 상태 이름과 설명 노출.
@@ -188,7 +204,7 @@ const STATUS_ICON_TONE: Record<StageStatus, string> = {
  * 전달되지 않으므로 툴팁과 `aria-label` 양쪽으로 문구 보완.
  */
 function StageStatusIcon({ status, label }: { status: StageStatus; label: string }) {
-  const Icon = STATUS_ICON[status];
+  const { icon: Icon, tone } = STATUS_STYLE[status];
 
   return (
     <Tooltip>
@@ -196,11 +212,7 @@ function StageStatusIcon({ status, label }: { status: StageStatus; label: string
         <span tabIndex={0} aria-label={label}>
           <Icon
             aria-hidden="true"
-            className={cn(
-              "size-4",
-              STATUS_ICON_TONE[status],
-              status === "RUNNING" && "animate-spin",
-            )}
+            className={cn("size-4", tone, status === "RUNNING" && "animate-spin")}
           />
         </span>
       </TooltipTrigger>
@@ -227,11 +239,11 @@ interface StageValueProps {
 function StageValue({ details, broken }: StageValueProps) {
   const { percent: progress, counts } = details;
   const percent = `${progress}%`;
-  // 표시하는 값은 `running` 이다. 끝난 수는 `aria-label` 의 완료·실패·중단이 담당.
+  // 화면 수치는 완료 건수이며, 상세 상태별 수치는 `aria-label`로 전달.
   const countLine =
     counts.total === null
       ? null
-      : `${counts.running.toLocaleString()} / ${counts.total.toLocaleString()}`;
+      : `${counts.completed.toLocaleString()} / ${counts.total.toLocaleString()}`;
 
   return (
     <p

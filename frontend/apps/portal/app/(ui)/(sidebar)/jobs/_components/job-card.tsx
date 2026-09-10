@@ -93,7 +93,7 @@ export function JobCard({
 
   const live = isJobLive(job.status);
   const query = useQuery(jobDetailsQueryOptions(job.job_id, { enabled: open, live }));
-  /** 마지막 보고가 얼마나 지난 것인지. 진행 중이면 초마다 흐른다. */
+  /** 마지막 보고 이후 경과 시간. 진행 중에는 초마다 갱신. */
   const since = useSince(job.progress?.at, live);
   /**
    * 지금 그릴 상세.
@@ -104,10 +104,7 @@ export function JobCard({
    * 캐시는 남겨 두어야 하므로, 지우는 대신 접힌 동안만 안 보게 한다.
    */
   const pipelineDetails = open ? query.data : undefined;
-  // 펼친 뒤 상세가 도착하기 전까지만 불러오는 중이다. 접혀 있으면 조회 자체를 안 한다.
-  const details = open
-    ? { pending: query.isPending, error: query.isError, onRetry: () => void query.refetch() }
-    : undefined;
+  const detailsPending = open && query.isPending;
   // 병목·중단 지점은 상세 수치가 근거이므로 펼친 카드에만 노출.
   const focus = focusDetail(presentation?.currentStage, pipelineDetails);
   // 스캔 중 Job 은 진행률도 단계도 아직 없다. 그 자리를 스캔 현황이 대신한다.
@@ -121,18 +118,18 @@ export function JobCard({
    * 조회 실패만 남는다. 불러오는 중은 별도 절을 만들지 않고 채워질 자리에서 직접
    * 알린다 — 오지 않을 블록을 예고하면 도착한 뒤 화면이 어긋난다.
    */
-  const expanded =
-    details && !pipelineDetails && details.error ? (
+  const detailError =
+    open && !pipelineDetails && query.isError ? (
       <ExpandedSection className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-status-error text-sm">상세 정보를 불러오지 못했습니다.</p>
-        <Button type="button" variant="outline" onClick={details.onRetry}>
+        <Button type="button" variant="outline" onClick={() => void query.refetch()}>
           다시 시도
         </Button>
       </ExpandedSection>
     ) : null;
 
   return (
-    <Card className="relative overflow-hidden py-0">
+    <Card className={cn("relative overflow-hidden py-0", live && "ardp-job-running")}>
       <span
         aria-hidden="true"
         className={cn("absolute inset-y-0 left-0 w-1", ACCENT[job.status])}
@@ -194,7 +191,7 @@ export function JobCard({
           </div>
         </div>
 
-        {hasSummary || expanded ? (
+        {hasSummary || detailError ? (
           <div className="bg-muted/40 divide-y rounded-lg border">
             {hasSummary ? (
               <div className="space-y-2 p-3">
@@ -240,20 +237,20 @@ export function JobCard({
                   <JobScanSummary
                     headline={presentation?.scan}
                     scan={open ? presentation?.scanDetails : undefined}
-                    pending={details?.pending ?? false}
+                    pending={detailsPending}
                   />
                 ) : (
                   <JobStageStrip
                     job={job}
                     currentStage={presentation?.currentStage}
                     pipelineDetails={pipelineDetails}
-                    pending={details?.pending ?? false}
+                    pending={detailsPending}
                   />
                 )}
               </div>
             ) : null}
 
-            {expanded}
+            {detailError}
           </div>
         ) : null}
 
