@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { jobDetailsQueryOptions, jobsQueryOptions } from "./jobs";
+import {
+  JOB_DETAILS_POLL_MS,
+  JOBS_POLL_MS,
+  jobDetailsQueryOptions,
+  jobsQueryOptions,
+} from "./jobs";
 
 const filter = { q: "invoice", state: "RUNNING", page: 2, size: 25 };
 
@@ -13,7 +18,7 @@ describe("jobsQueryOptions", () => {
   const interval = jobsQueryOptions(filter).refetchInterval as (query: never) => number | false;
 
   it("polls while a job is still running", () => {
-    expect(interval(withItems([{ status: "DONE" }, { status: "RUNNING" }]))).toBe(10_000);
+    expect(interval(withItems([{ status: "DONE" }, { status: "RUNNING" }]))).toBe(JOBS_POLL_MS);
   });
 
   it("stops once every job has settled", () => {
@@ -37,7 +42,9 @@ describe("jobDetailsQueryOptions", () => {
   });
 
   it("polls only while the job is still running", () => {
-    expect(jobDetailsQueryOptions(1, { enabled: true, live: true }).refetchInterval).toBe(10_000);
+    expect(jobDetailsQueryOptions(1, { enabled: true, live: true }).refetchInterval).toBe(
+      JOB_DETAILS_POLL_MS,
+    );
     expect(jobDetailsQueryOptions(1, { enabled: true, live: false }).refetchInterval).toBe(false);
   });
 });

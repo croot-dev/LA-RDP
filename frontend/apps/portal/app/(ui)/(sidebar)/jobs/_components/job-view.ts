@@ -71,7 +71,7 @@ export function focusDetail(
 export type JobTone = "running" | "error" | "success" | "waiting" | "review";
 
 export const STATE_VIEW: Record<JobState, { label: string; tone: JobTone }> = {
-  DRAFT: { label: "작성 중", tone: "waiting" },
+  DRAFT: { label: "대기", tone: "waiting" },
   RUNNING: { label: "실행 중", tone: "running" },
   DONE: { label: "완료", tone: "success" },
   FAILED: { label: "실패", tone: "error" },
