@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Plus, Search, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { DataTable } from "@/components/ardp/data-table";
 import { Pagination } from "@/components/ardp/pagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,15 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { TableCell, TableHead } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAlert, useConfirm } from "@/hooks/use-confirm";
 import { messageOf } from "@/hooks/use-form-submit";
@@ -146,112 +139,98 @@ export function ConnectionTable() {
             </Button>
           </div>
 
-          <div className="overflow-hidden rounded-lg border">
-            <Table className="[&_td]:py-3">
-              <TableHeader>
-                <TableRow className="bg-muted/70 hover:bg-muted/70">
-                  <TableHead className="w-64">이름</TableHead>
-                  <TableHead className="w-32">유형</TableHead>
-                  <TableHead>접속 정보</TableHead>
-                  <TableHead className="w-40">수정일자</TableHead>
-                  <TableHead className="w-16 text-right">작업</TableHead>
-                </TableRow>
-              </TableHeader>
-
-              <TableBody>
-                {isPending ? (
-                  Array.from({ length: 4 }, (_, index) => (
-                    <TableRow key={index}>
-                      <TableCell colSpan={5}>
-                        <Skeleton className="h-5 w-full" />
-                      </TableCell>
-                    </TableRow>
-                  ))
-                ) : rows.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={5} className="text-muted-foreground py-10 text-center">
-                      {filtered
-                        ? "조건에 맞는 연결이 없다."
-                        : "등록된 연결이 없다. Connection 을 등록한다."}
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  rows.map((row) => (
-                    <TableRow key={row.connection_id}>
-                      <TableCell className="max-w-0 font-medium">
-                        {/* 상세로 가는 곳은 이름 하나. 행 전체를 눌리게 두면 삭제 버튼을
+          <DataTable
+            rows={rows}
+            rowKey={(row) => row.connection_id}
+            columnCount={5}
+            isPending={isPending}
+            empty={
+              filtered
+                ? "조건에 맞는 Connection 이 없습니다."
+                : "등록된 Connection 이 없습니다. 우측 상단에서 등록해 주세요."
+            }
+            head={
+              <>
+                <TableHead className="w-64">이름</TableHead>
+                <TableHead className="w-32">유형</TableHead>
+                <TableHead>접속 정보</TableHead>
+                <TableHead className="w-40">수정일자</TableHead>
+                <TableHead className="w-16 text-right">작업</TableHead>
+              </>
+            }
+            renderRow={(row) => (
+              <>
+                <TableCell className="max-w-0 font-medium">
+                  {/* 상세로 가는 곳은 이름 하나. 행 전체를 눌리게 두면 삭제 버튼을
                             노리다 빗나간 클릭이 상세를 연다 */}
-                        <button
-                          type="button"
-                          title={row.name}
-                          className="hover:text-primary focus-visible:ring-ring/50 block max-w-full truncate rounded-sm text-left underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px]"
-                          onClick={() => setEditing(row)}
-                        >
-                          {row.name}
-                        </button>
-                      </TableCell>
+                  <button
+                    type="button"
+                    title={row.name}
+                    className="hover:text-primary focus-visible:ring-ring/50 block max-w-full truncate rounded-sm text-left underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px]"
+                    onClick={() => setEditing(row)}
+                  >
+                    {row.name}
+                  </button>
+                </TableCell>
 
-                      <TableCell>
-                        <Badge
-                          variant="outline"
-                          className={cn(
-                            "gap-1.5 px-2.5 py-1 text-[0.8125rem]",
-                            badgeOf(row.connection_type),
-                          )}
-                        >
-                          {types.find((info) => info.connection_type === row.connection_type)
-                            ?.label ?? row.connection_type}
-                        </Badge>
-                      </TableCell>
+                <TableCell>
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      "gap-1.5 px-2.5 py-1 text-[0.8125rem]",
+                      badgeOf(row.connection_type),
+                    )}
+                  >
+                    {types.find((info) => info.connection_type === row.connection_type)?.label ??
+                      row.connection_type}
+                  </Badge>
+                </TableCell>
 
-                      <TableCell className="max-w-0">
-                        {/* 툴팁이 아니라 HoverCard 를 쓰는 이유 — 툴팁은 마우스를 안으로
+                <TableCell className="max-w-0">
+                  {/* 툴팁이 아니라 HoverCard 를 쓰는 이유 — 툴팁은 마우스를 안으로
                             옮기면 닫혀서 드래그 선택과 복사가 되지 않는다 */}
-                        <HoverCard openDelay={200} closeDelay={120}>
-                          <HoverCardTrigger asChild>
-                            {/* 잘린 값을 키보드로도 펼칠 수 있어야 한다. span 은 기본으로
+                  <HoverCard openDelay={200} closeDelay={120}>
+                    <HoverCardTrigger asChild>
+                      {/* 잘린 값을 키보드로도 펼칠 수 있어야 한다. span 은 기본으로
                                 포커스를 받지 못해 tabIndex 를 준다 */}
-                            <span
-                              tabIndex={0}
-                              className="focus-visible:ring-ring/50 block cursor-default truncate rounded-sm font-mono text-xs focus-visible:outline-none focus-visible:ring-[3px]"
-                            >
-                              {connectionUriOf(row)}
-                            </span>
-                          </HoverCardTrigger>
-                          <HoverCardContent className="w-auto max-w-[28rem] p-3">
-                            <p className="select-text break-all font-mono text-xs">
-                              {connectionUriOf(row, true)}
-                            </p>
-                          </HoverCardContent>
-                        </HoverCard>
-                      </TableCell>
+                      <span
+                        tabIndex={0}
+                        className="focus-visible:ring-ring/50 block cursor-default truncate rounded-sm font-mono text-xs focus-visible:outline-none focus-visible:ring-[3px]"
+                      >
+                        {connectionUriOf(row)}
+                      </span>
+                    </HoverCardTrigger>
+                    <HoverCardContent className="w-auto max-w-[28rem] p-3">
+                      <p className="select-text break-all font-mono text-xs">
+                        {connectionUriOf(row, true)}
+                      </p>
+                    </HoverCardContent>
+                  </HoverCard>
+                </TableCell>
 
-                      <TableCell>{formatWhen(row.updated_at, { seconds: true })}</TableCell>
+                <TableCell>{formatWhen(row.updated_at, { seconds: true })}</TableCell>
 
-                      <TableCell>
-                        <div className="flex justify-end">
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-sm"
-                                aria-label={`${row.name} 삭제`}
-                                onClick={() => void remove(row)}
-                              >
-                                <Trash2 className="text-status-error" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>삭제</TooltipContent>
-                          </Tooltip>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
+                <TableCell>
+                  <div className="flex justify-end">
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`${row.name} 삭제`}
+                          onClick={() => void remove(row)}
+                        >
+                          <Trash2 className="text-status-error" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>삭제</TooltipContent>
+                    </Tooltip>
+                  </div>
+                </TableCell>
+              </>
+            )}
+          />
 
           {isPending ? null : (
             <Pagination

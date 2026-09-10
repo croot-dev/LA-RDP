@@ -1,18 +1,14 @@
+"use client";
+
 import { Activity, AlertTriangle, CheckCircle2, Clock3, Workflow } from "lucide-react";
 
+import { DataTable } from "@/components/ardp/data-table";
 import { StatusBadge } from "@/components/ardp/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { TableCell, TableHead } from "@/components/ui/table";
 
 import { PipelineThroughputChart } from "./dashboard-charts";
 
@@ -211,38 +207,42 @@ export function DashboardWidgets() {
             <Badge variant="secondary">3건</Badge>
           </CardHeader>
           <CardContent className="p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
+            <DataTable
+              rows={ACTION_ITEMS}
+              rowKey={(item) => item.target}
+              columnCount={6}
+              // 카드가 이미 테두리를 갖는다. 여기서 또 그리면 선이 두 줄이 된다.
+              flush
+              empty="조치할 항목이 없습니다."
+              head={
+                <>
                   <TableHead>구분</TableHead>
                   <TableHead>대상</TableHead>
                   <TableHead>내용</TableHead>
                   <TableHead>상태</TableHead>
                   <TableHead>발생</TableHead>
                   <TableHead className="text-right">작업</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {ACTION_ITEMS.map((item) => (
-                  <TableRow key={item.target}>
-                    <TableCell className="font-medium">{item.type}</TableCell>
-                    <TableCell>{item.target}</TableCell>
-                    <TableCell className="text-muted-foreground">{item.issue}</TableCell>
-                    <TableCell>
-                      <Badge variant={item.status === "실패" ? "destructive" : "secondary"}>
-                        {item.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>{item.time}</TableCell>
-                    <TableCell className="text-right">
-                      <Button variant="outline" size="sm">
-                        확인
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </>
+              }
+              renderRow={(item) => (
+                <>
+                  <TableCell className="font-medium">{item.type}</TableCell>
+                  <TableCell>{item.target}</TableCell>
+                  <TableCell className="text-muted-foreground">{item.issue}</TableCell>
+                  <TableCell>
+                    <Badge variant={item.status === "실패" ? "destructive" : "secondary"}>
+                      {item.status}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>{item.time}</TableCell>
+                  <TableCell className="text-right">
+                    <Button variant="outline" size="sm">
+                      확인
+                    </Button>
+                  </TableCell>
+                </>
+              )}
+            />
           </CardContent>
         </Card>
       </section>

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { SearchIcon } from "lucide-react";
 import { useState } from "react";
 
+import { DataTable } from "@/components/ardp/data-table";
 import { MultiSelect } from "@/components/ardp/multi-select";
 import { Pagination } from "@/components/ardp/pagination";
 import { StatusBadge } from "@/components/ardp/status-badge";
@@ -16,15 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { TableCell, TableHead } from "@/components/ui/table";
 import type { TermStatus } from "@/lib/api/terms";
 import { termsQueryOptions } from "@/lib/queries/terms";
 import { typography } from "@/lib/ui-presets";
@@ -132,67 +125,54 @@ export function TermTable() {
         </CardHeader>
 
         <CardContent className="space-y-4">
-          <div className="overflow-hidden rounded-lg border">
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-muted/70 hover:bg-muted/70">
-                  <TableHead>용어명</TableHead>
-                  <TableHead>설명</TableHead>
-                  <TableHead>Domain</TableHead>
-                  <TableHead>상태</TableHead>
-                  <TableHead className="text-right">표현 수</TableHead>
-                  <TableHead>출처</TableHead>
-                  <TableHead>수정일</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {isPending ? (
-                  <TableRow>
-                    <TableCell colSpan={7} className="py-8">
-                      <Skeleton className="h-6 w-full" />
-                    </TableCell>
-                  </TableRow>
-                ) : rows.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={7} className="text-muted-foreground py-10 text-center">
-                      조회된 표준용어가 없습니다.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  rows.map((term) => (
-                    <TableRow
-                      key={term.term_id}
-                      onClick={() => setOpenId(term.term_id)}
-                      className="cursor-pointer"
-                    >
-                      <TableCell>
-                        <span className="font-medium">{term.term_nm}</span>
-                        {term.matched_expressions.length > 0 && (
-                          <span className={`block ${typography.meta}`}>
-                            매칭 표현 · {term.matched_expressions.join(", ")}
-                          </span>
-                        )}
-                      </TableCell>
-                      <TableCell className="max-w-72 truncate">{term.description}</TableCell>
-                      <TableCell>{getDomainLabel(term.domain_cd)}</TableCell>
-                      <TableCell>
-                        <StatusBadge tone={statusTone(term.status)}>
-                          {getStatusLabel(term.status)}
-                        </StatusBadge>
-                      </TableCell>
-                      <TableCell className="text-right">{term.expression_count}</TableCell>
-                      <TableCell>
-                        <StatusBadge tone={originTone(term.origin)} dot={false}>
-                          {term.origin}
-                        </StatusBadge>
-                      </TableCell>
-                      <TableCell>{term.updated_at.slice(0, 10)}</TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
+          <DataTable
+            rows={rows}
+            rowKey={(term) => term.term_id}
+            columnCount={7}
+            isPending={isPending}
+            empty="조회된 표준용어가 없습니다."
+            rowProps={(term) => ({
+              className: "cursor-pointer",
+              onClick: () => setOpenId(term.term_id),
+            })}
+            head={
+              <>
+                <TableHead>용어명</TableHead>
+                <TableHead>설명</TableHead>
+                <TableHead>Domain</TableHead>
+                <TableHead>상태</TableHead>
+                <TableHead className="text-right">표현 수</TableHead>
+                <TableHead>출처</TableHead>
+                <TableHead>수정일</TableHead>
+              </>
+            }
+            renderRow={(term) => (
+              <>
+                <TableCell>
+                  <span className="font-medium">{term.term_nm}</span>
+                  {term.matched_expressions.length > 0 && (
+                    <span className={`block ${typography.meta}`}>
+                      매칭 표현 · {term.matched_expressions.join(", ")}
+                    </span>
+                  )}
+                </TableCell>
+                <TableCell className="max-w-72 truncate">{term.description}</TableCell>
+                <TableCell>{getDomainLabel(term.domain_cd)}</TableCell>
+                <TableCell>
+                  <StatusBadge tone={statusTone(term.status)}>
+                    {getStatusLabel(term.status)}
+                  </StatusBadge>
+                </TableCell>
+                <TableCell className="text-right">{term.expression_count}</TableCell>
+                <TableCell>
+                  <StatusBadge tone={originTone(term.origin)} dot={false}>
+                    {term.origin}
+                  </StatusBadge>
+                </TableCell>
+                <TableCell>{term.updated_at.slice(0, 10)}</TableCell>
+              </>
+            )}
+          />
 
           <Pagination
             page={page}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { pageCount, pageSlice, pageTokens } from "./pagination";
+import { pageCount, pageSlice, pageTokens, parsePageInput } from "./pagination";
 
 describe("pagination", () => {
   it("keeps one page even when there is nothing to show", () => {
@@ -48,5 +48,24 @@ describe("pagination", () => {
 
     expect(pageSlice(items, 0, 2)).toEqual([1, 2]);
     expect(pageTokens(0, 3)).toEqual([1, 2, 3]);
+  });
+
+  it("clamps a typed page into range", () => {
+    expect(parsePageInput("3", 10)).toBe(3);
+    expect(parsePageInput("0", 10)).toBe(1);
+    expect(parsePageInput("-5", 10)).toBe(1);
+    expect(parsePageInput("999", 10)).toBe(10);
+  });
+
+  // 빈 칸을 두고 포커스를 옮기면 `Number("")` 이 0 이라 1쪽으로 튄다.
+  it("rejects input that is not a whole number", () => {
+    expect(parsePageInput("", 10)).toBeNull();
+    expect(parsePageInput("   ", 10)).toBeNull();
+    expect(parsePageInput("2.5", 10)).toBeNull();
+    expect(parsePageInput("삼", 10)).toBeNull();
+  });
+
+  it("ignores surrounding spaces", () => {
+    expect(parsePageInput(" 4 ", 10)).toBe(4);
   });
 });
