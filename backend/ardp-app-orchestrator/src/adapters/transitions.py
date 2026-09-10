@@ -797,7 +797,8 @@ class Transitions:
           퍼센트가 내려간다. 상태 여섯의 합도 아니다
         - `cells`: 패키저는 봉인·발행 두 단계가 한 항목이라 상태 수도 모수도 더한다.
           봉인만 끝나면 `1 / 2` 로 절반이 찬다
-        - `staged`: 단계 상태는 퍼센트에서 파생시킨 임시값이다. `ardp.orc_job_stage`
+        - `staged`: 단계 상태는 행에서 뽑은 임시값이다. 퍼센트를 쓰면 반올림과
+          「끝난 행이 아직 없음」이 둘 다 `DRAFT` 로 떨어진다. `ardp.orc_job_stage`
           로 옮기기로 했고, 그때 이 절만 바뀐다
 
         Args:
@@ -886,27 +887,42 @@ class Transitions:
             ),
             scored AS (
                 SELECT c.*,
+                       --  버림이라 「적어도 이만큼은 끝났다」이고, 100 은
+                       --  `settled = total` 과 같은 뜻이 된다. 반올림이면
+                       --  60455 건 중 60452 건에서 100 이 나와 세 건이 남았는데
+                       --  다 됐다고 쓴다.
+                       --
+                       --  주석에 백분율 기호를 쓰지 않는다. 이 문자열은 psycopg 가
+                       --  파라미터를 채우는 자리라 홑 기호가 플레이스홀더로 읽힌다.
                        CASE WHEN c.rows = 0 OR c.total = 0 THEN 0
-                            ELSE least(100, round(c.settled::numeric * 100 / c.total))::int
+                            ELSE least(100, floor(c.settled::numeric * 100 / c.total))::int
                        END AS percent
                   FROM cells c
             ),
-            --  단계 상태는 임시로 퍼센트에서 파생시킨다. 상태를 갖는 축이
+            --  단계 상태는 임시로 «행»에서 뽑는다. 상태를 갖는 축이
             --  `orc_run.status` 하나뿐이라 단계에는 적을 자리가 없다.
             --  `ardp.orc_job_stage` 를 만들어 전이를 기록하기로 했고, 그때
             --  이 절이 그 표를 읽는 것으로 바뀐다.
             --
             --      FAILED    실패한 run 이 하나라도 있다
-            --      DONE      percent = 100
-            --      RUNNING   percent 1 ~ 99
-            --      DRAFT     percent = 0
+            --      DONE      끝난 행 = 모수
+            --      RUNNING   보냈거나 끝난 행이 있다
+            --      DRAFT     그 밖 — 행이 없거나 `REGISTERED` 뿐이다
+            --
+            --  `REGISTERED` 를 `RUNNING` 으로 안 세는 이유 — 그것은 대기열이 아니라
+            --  등록만 된 상태이고, 그때 Job 은 아직 `DRAFT` 다 (`ddl/001`).
+            --
+            --  퍼센트에서 뽑지 않는 이유는 둘이다. 대상이 6만 건이면 반올림이
+            --  302 건까지 퍼센트를 0 으로 내려 「작성 중」이 되고, 대기열에만
+            --  올라간 단계는 끝난 행이 없어 퍼센트가 애초에 0 이다. 둘 다
+            --  「아직 안 왔다」가 아니라 「왔는데 아직 안 끝났다」이다.
             --
             --  취소(`ABORTED`)는 실패로 안 센다 — `failed_files` 와 같은 판단이다.
             staged AS (
                 SELECT s.*,
-                       CASE WHEN s.failed > 0    THEN 'FAILED'
-                            WHEN s.percent >= 100 THEN 'DONE'
-                            WHEN s.percent > 0    THEN 'RUNNING'
+                       CASE WHEN s.failed > 0 THEN 'FAILED'
+                            WHEN s.total > 0 AND s.settled >= s.total THEN 'DONE'
+                            WHEN s.requested + s.running > 0 OR s.settled > 0 THEN 'RUNNING'
                             ELSE 'DRAFT' END AS status
                   FROM scored s
             ),
