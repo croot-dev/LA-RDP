@@ -121,18 +121,19 @@ def test_the_denominator_is_the_file_count_while_nothing_died(db, make_job, make
     view = progress_of(db, job_id)
 
     assert view.file_count == 96
+    #: `21 / 96 = 21.875` 를 버린 값이다. 반올림이면 22 가 되어 실제보다 높다 (§5.3).
     assert cell(view, INGEST) == {
         "id": INGEST,
         "status": "RUNNING",
-        "percent": 22,
+        "percent": 21,
         "counts": counts(96, completed=21, running=4, requested=71),
     }
-    #: 추출 행은 21개뿐인데 모수는 96 이다. 그 21 을 모수로 쓰면 「18/21 = 86%」가
-    #: 되고, 나머지가 도착하는 순간 19% 로 내려간다.
+    #: 추출 행은 21개뿐인데 모수는 96 이다. 그 21 을 모수로 쓰면 「18/21 = 85」가
+    #: 되고, 나머지가 도착하는 순간 18 로 내려간다.
     assert cell(view, EXTRACT) == {
         "id": EXTRACT,
         "status": "RUNNING",
-        "percent": 19,
+        "percent": 18,
         "counts": counts(96, completed=18, running=2, requested=1),
     }
 
@@ -207,12 +208,12 @@ def test_relation_counts_pairs(db, make_job, make_runs) -> None:
 
     view = progress_of(db, job_id)
 
-    #: 페어 10440 중 run 한 행이라 퍼센트가 0 으로 떨어지고, 그래서 상태도
-    #: `DRAFT` 다. run 은 끝났는데 대기로 보인다 — 파생 규칙의 한계이고
-    #: `orc_job_stage` 로 옮길 때 없어진다.
+    #: 페어 10440 중 run 한 행이라 퍼센트는 0 으로 떨어진다. 상태는 그것을
+    #: 따라가지 않는다 — 끝난 행이 있으므로 `RUNNING` 이다. 모수를 채울 수 없어
+    #: `DONE` 에는 못 간다 (§5.2).
     assert cell(view, REL) == {
         "id": REL,
-        "status": "DRAFT",
+        "status": "RUNNING",
         "percent": 0,
         "counts": counts(145 * 144 // 2, completed=1),
     }
@@ -399,16 +400,19 @@ def test_an_n_file_cell_stays_low_until_its_row_finishes(db, make_job, make_runs
 # ── ⑦ 단계 상태 넷 ──────────────────────────────────────────────────
 
 
-def test_the_stage_status_comes_from_the_percent(db, make_job, make_runs) -> None:
-    """상태 넷이 퍼센트에서 나온다. 실패만 퍼센트를 제치고 앞선다.
+def test_the_stage_status_comes_from_the_rows(db, make_job, make_runs) -> None:
+    """상태 넷이 행에서 나온다. 실패가 다른 셋을 제치고 앞선다.
 
         FAILED    failed > 0
-        DONE      percent = 100
-        RUNNING   percent 1 ~ 99
-        DRAFT     percent = 0
+        DONE      끝난 행 = 모수
+        RUNNING   열린 행이 있거나 끝난 행이 있다
+        DRAFT     행이 없다
+
+    퍼센트에서 파생시키지 않는 이유는 `test_a_queued_stage_is_running` 과
+    `test_a_stage_is_done_only_when_every_row_settled` 에 있다.
 
     `orc_run.status` 는 run 의 상태이고 이것은 «단계»의 상태다. 단계에 상태를
-    적을 자리가 아직 없어 퍼센트에서 파생시킨다 (`ardp.orc_job_stage` 예정).
+    적을 자리가 아직 없어 조회 때 만든다 (`ardp.orc_job_stage` 예정).
     """
     done = make_job("전부 끝난 단계")
     make_runs(done, *CONNECTOR, status="COMPLETED", count=4)
@@ -417,22 +421,69 @@ def test_the_stage_status_comes_from_the_percent(db, make_job, make_runs) -> Non
     make_runs(running, *CONNECTOR, status="COMPLETED", count=2)
     make_runs(running, *CONNECTOR, status="REQUESTED", count=2)
 
-    draft = make_job("아직 아무것도 안 끝난 단계")
-    make_runs(draft, *CONNECTOR, status="REQUESTED", count=4)
-
     failed = make_job("한 건이 실패한 단계")
     make_runs(failed, *CONNECTOR, status="COMPLETED", count=3)
     make_runs(failed, *CONNECTOR, status="FAILED", count=1)
 
     db.commit()
-    views = Transitions(db).job_progress([done, running, draft, failed])
+    views = Transitions(db).job_progress([done, running, failed])
 
     assert cell(views[done], INGEST)["status"] == "DONE"
     assert cell(views[running], INGEST)["status"] == "RUNNING"
-    assert cell(views[draft], INGEST)["status"] == "DRAFT"
     #: 3 완료 + 1 실패 = 4/4 라 퍼센트는 100 인데, 실패가 있으므로 `FAILED` 다.
     assert cell(views[failed], INGEST)["percent"] == 100
     assert cell(views[failed], INGEST)["status"] == "FAILED"
+
+
+def test_a_queued_stage_is_running(db, make_job, make_runs) -> None:
+    """행이 대기열에 올라 있으면 하나도 안 끝났어도 `RUNNING` 이다.
+
+    개발서버 Job 80 이 이 모양이었다 — 추출에 1550건이 `REQUESTED` 인데 화면은
+    「작성 중」이었다. 끝난 행이 없어 퍼센트가 0 이고, 그 0 이 `DRAFT` 로 떨어졌다.
+    「아직 안 왔다」와 「왔는데 아직 안 끝났다」는 다른 사건이다.
+    """
+    job_id = make_job("대기열만 있는 단계")
+    make_runs(job_id, *CONNECTOR, status="REQUESTED", count=4)
+
+    view = progress_of(db, job_id)
+
+    assert cell(view, INGEST)["percent"] == 0
+    assert cell(view, INGEST)["status"] == "RUNNING"
+
+
+def test_a_huge_stage_is_running_from_the_first_file(db, make_job, make_runs) -> None:
+    """모수가 크면 반올림이 퍼센트를 0 으로 내린다. 상태는 그것을 따라가면 안 된다.
+
+    개발서버 Job 80 은 대상이 60455 건이라 302 건을 수집할 때까지 퍼센트가 0 이었다
+    (`round(302 * 100 / 60455) = 0`). 여기서는 같은 일이 201 건에서 일어난다.
+    """
+    job_id = make_job("대상이 많은 단계")
+    make_runs(job_id, *CONNECTOR, status="COMPLETED", count=1)
+    make_runs(job_id, *CONNECTOR, status="REQUESTED", count=200)
+
+    view = progress_of(db, job_id)
+
+    assert cell(view, INGEST)["counts"]["total"] == 201
+    assert cell(view, INGEST)["percent"] == 0
+    assert cell(view, INGEST)["status"] == "RUNNING"
+
+
+def test_a_stage_is_done_only_when_every_row_settled(db, make_job, make_runs) -> None:
+    """`DONE` 은 퍼센트가 아니라 「끝난 행 = 모수」로 판정한다.
+
+    201 건 중 200 건이 끝나면 반올림이 100 을 만든다
+    (`round(200 * 100 / 201) = 100`). 한 건이 아직 도는데 `DONE` 이면 화면이 끝났다고
+    말하게 된다. 퍼센트도 99 에서 멈춘다 — 100% 는 「끝났다」와 같은 뜻이어야 한다.
+    """
+    job_id = make_job("한 건만 남은 단계")
+    make_runs(job_id, *CONNECTOR, status="COMPLETED", count=200)
+    make_runs(job_id, *CONNECTOR, status="REQUESTED", count=1)
+
+    view = progress_of(db, job_id)
+
+    assert cell(view, INGEST)["counts"]["total"] == 201
+    assert cell(view, INGEST)["percent"] == 99
+    assert cell(view, INGEST)["status"] == "RUNNING"
 
 
 def test_a_stage_without_runs_is_draft(db, make_job, make_runs) -> None:
