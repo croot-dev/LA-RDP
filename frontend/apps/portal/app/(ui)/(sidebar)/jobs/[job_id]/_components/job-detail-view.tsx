@@ -48,7 +48,7 @@ export function JobDetailView({ jobId }: { jobId: string }) {
       </div>
     );
 
-  const { job, steps, connections } = query.data;
+  const { job, steps } = query.data;
   return (
     <div className="space-y-5">
       <PageHeader
@@ -97,11 +97,11 @@ export function JobDetailView({ jobId }: { jobId: string }) {
       </Tabs>
       <JobStepOverview
         steps={steps}
-        connections={connections}
+        jobId={jobId}
         selectedId={selectedStep}
         onSelect={setSelectedStep}
       />
-      <JobResources connections={connections} jobId={jobId} stepId={selectedStep} />
+      <JobResources jobId={jobId} stepId={selectedStep} />
     </div>
   );
 }

@@ -30,7 +30,9 @@ describe("connection uri", () => {
   });
 
   it("prefixes the connection type when asked", () => {
-    expect(connectionUriOf(row(), true)).toBe("postgres://reader@dw.local:5432/sales");
+    expect(connectionUriOf(row(), { withScheme: true })).toBe(
+      "postgres://reader@dw.local:5432/sales",
+    );
   });
 
   // ftp 는 경로 키가 base_path 다. 앞의 슬래시를 두 번 찍지 않는다.
@@ -40,7 +42,7 @@ describe("connection uri", () => {
       config: { host: "files.local", port: 21, username: "docbot", base_path: "/incoming" },
     });
 
-    expect(connectionUriOf(ftp, true)).toBe("ftp://docbot@files.local:21/incoming");
+    expect(connectionUriOf(ftp, { withScheme: true })).toBe("ftp://docbot@files.local:21/incoming");
   });
 
   it("omits the user part when there is no username", () => {
@@ -65,12 +67,27 @@ describe("connection uri", () => {
   it("still builds something for an unknown type", () => {
     const unknown = row({ connection_type: "s3", config: { host: "s3.local" } });
 
-    expect(connectionUriOf(unknown, true)).toBe("s3://s3.local");
+    expect(connectionUriOf(unknown, { withScheme: true })).toBe("s3://s3.local");
   });
 
   it("falls back to the server summary when the config is empty", () => {
     const empty = row({ config: {} });
 
     expect(connectionUriOf(empty)).toBe("dw.local:5432 · sales");
+  });
+
+  // Job 의 원천 응답에는 커넥터가 만드는 info_primary 가 없다. config 만으로 조립한다.
+  it("builds from config alone when there is no server summary", () => {
+    expect(
+      connectionUriOf({
+        config: { host: "dw.local", port: 5432, username: "reader", database: "sales" },
+        connection_type: "postgres",
+      }),
+    ).toBe("reader@dw.local:5432/sales");
+  });
+
+  // 대체할 요약도 없으면 빈 문자열이다. 호출부가 `-` 든 생략이든 정한다.
+  it("returns an empty string when nothing can be assembled", () => {
+    expect(connectionUriOf({ config: {} })).toBe("");
   });
 });

@@ -22,6 +22,18 @@ export type JobPipelineDetails = components["schemas"]["Orchestrator_JobDetailsO
 export type JobPipelineStage = JobPipelineDetails["stages"][number];
 export type StageStatus = JobStageSummary["status"];
 
+/** Job 이 어느 원천에서 얼마나 가져왔는지. 등록 시 고른 Source 의 정본. */
+export type JobConnections = components["schemas"]["Orchestrator_JobConnectionsOut"];
+export type JobConnectionRow = JobConnections["items"][number];
+
+/** 단계 하나의 진행. 상태별 처리 건수. */
+export type StagePipeline = components["schemas"]["Orchestrator_StagePipelineOut"];
+export type StageCounts = StagePipeline["counts"];
+
+/** 단계 하나가 다룬 파일 목록. */
+export type StageOutputs = components["schemas"]["Orchestrator_StageOutputsOut"];
+export type StageOutputRow = StageOutputs["items"][number];
+
 export type JobFilter = NonNullable<
   paths["/api/v1/jobs/definitions/jobs"]["get"]["parameters"]["query"]
 >;
@@ -103,5 +115,83 @@ export async function getJobDetails(jobId: JobRow["job_id"]): Promise<JobPipelin
   }
 
   if (data.job_id !== jobId) throw new Error("요청한 Job과 상세 응답이 다릅니다.");
+  return data;
+}
+
+/** Job 이 어느 Connection 에서 얼마나 가져왔는지 조회. 수집 단계의 원천별 결과. */
+export async function getJobConnections(jobId: JobRow["job_id"]): Promise<JobConnections> {
+  if (!Number.isSafeInteger(jobId) || jobId <= 0) throw new Error("올바르지 않은 Job 번호입니다.");
+  const { data, error } = await apiClient.GET(
+    "/api/v1/jobs/definitions/jobs/{job_id}/connections",
+    { params: { path: { job_id: jobId } } },
+  );
+
+  if (error) {
+    throw new Error(`원천 정보를 불러오지 못했습니다: ${detailOf(error)}`);
+  }
+
+  if (!data) {
+    throw new Error("원천 정보를 불러오지 못했습니다: 응답이 비어 있습니다");
+  }
+
+  if (data.job_id !== jobId) throw new Error("요청한 Job과 원천 응답이 다릅니다.");
+  return data;
+}
+
+/**
+ * 단계 하나의 진행 조회.
+ *
+ * @remarks
+ * `/details` 가 다섯 단계를 한 번에 주지만 이 경로는 한 칸만 준다. 상세 화면은 고른
+ * STEP 하나만 그리므로, 나머지 넷을 받아 버리지 않기 위함.
+ *
+ * @param stageId - 단계 식별자. 수집은 `ingest`
+ */
+export async function getStagePipeline(
+  jobId: JobRow["job_id"],
+  stageId: string,
+): Promise<StagePipeline> {
+  if (!Number.isSafeInteger(jobId) || jobId <= 0) throw new Error("올바르지 않은 Job 번호입니다.");
+  const { data, error } = await apiClient.GET(
+    "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/pipeline",
+    { params: { path: { job_id: jobId, stage_id: stageId } } },
+  );
+
+  if (error) {
+    throw new Error(`단계 진행을 불러오지 못했습니다: ${detailOf(error)}`);
+  }
+
+  if (!data) {
+    throw new Error("단계 진행을 불러오지 못했습니다: 응답이 비어 있습니다");
+  }
+
+  return data;
+}
+
+/**
+ * 단계 하나가 다룬 파일 목록.
+ *
+ * @param stageId - 단계 식별자. 수집은 `ingest`
+ * @param query - `q` 는 이름 부분일치, `page` 는 **1부터**
+ */
+export async function getStageOutputs(
+  jobId: JobRow["job_id"],
+  stageId: string,
+  query: { q?: string; page: number; size: number },
+): Promise<StageOutputs> {
+  if (!Number.isSafeInteger(jobId) || jobId <= 0) throw new Error("올바르지 않은 Job 번호입니다.");
+  const { data, error } = await apiClient.GET(
+    "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/outputs",
+    { params: { path: { job_id: jobId, stage_id: stageId }, query } },
+  );
+
+  if (error) {
+    throw new Error(`산출물 목록을 불러오지 못했습니다: ${detailOf(error)}`);
+  }
+
+  if (!data) {
+    throw new Error("산출물 목록을 불러오지 못했습니다: 응답이 비어 있습니다");
+  }
+
   return data;
 }
