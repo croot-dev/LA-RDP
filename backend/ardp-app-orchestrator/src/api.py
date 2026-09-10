@@ -163,6 +163,7 @@ class JobCountsOut(BaseModel):
     running: int
     done: int
     failed: int
+    canceled: int
 
 
 class JobPageOut(BaseModel):
@@ -262,6 +263,228 @@ class StageOutputsOut(BaseModel):
     size: int
 
 
+class HealthOut(BaseModel):
+    """`GET /health` 의 응답."""
+
+    status: str
+    component: str
+    component_version: str
+
+
+class CallbackAckOut(BaseModel):
+    """`POST /callback/{run_id}` 의 응답."""
+
+    ok: bool
+    outcome: str = Field(
+        description="`completed`(전진) · `failed`(실패 기록) · "
+        "`already`(이미 끝난 run 이라 아무것도 안 옮겼다)"
+    )
+
+
+class JobCreatedOut(BaseModel):
+    """`POST /jobs` 의 응답."""
+
+    job_id: int
+    status: JobStatus
+    file_count: int = Field(description="방금 등록한 대상 수. 컬럼을 읽은 값이 아니다")
+
+
+class JobStartedOut(BaseModel):
+    """`POST /jobs/{job_id}/start` 의 응답."""
+
+    job_id: int
+    status: JobStatus
+
+
+class JobPipelineRowOut(BaseModel):
+    """`GET /jobs/{job_id}` 의 `pipeline` 한 줄 — `PIPELINE` 표의 단계 하나.
+
+    화면 칸이 아니라 실행 단계라 `bundling` 과 `publishing` 이 각각 한 줄이다.
+    """
+
+    sequence_no: int = Field(description="표시·정렬용 번호. 식별자가 아니다")
+    component_nm: str
+    module_nm: str
+    run_type: str
+    status: str = Field(
+        description="`ardp.orc_run.status` 값 또는 `PENDING`. run 이 하나도 없으면 `PENDING` 이고, "
+        "그것이 「아직 안 왔다」와 「없다」를 가른다"
+    )
+    total: int
+    completed: int
+    failed: int
+
+
+class JobOut(BaseModel):
+    """`GET /jobs/{job_id}` 의 응답."""
+
+    job_id: int
+    title: str
+    status: JobStatus
+    file_count: int = Field(description="1단계 run 의 수. 세면 나오는 값이라 저장하지 않는다")
+    parameters: dict = Field(
+        description="사용자가 고른 실행 옵션. 오케스트레이터는 해석하지 않고 "
+        "컴포넌트에 그대로 넘긴다"
+    )
+    delivered_uri: str | None = Field(
+        description="발행 run 이 실제로 쓴 산출물 주소. 발행 전이면 `null`"
+    )
+    status_msg: str | None = Field(description="Job 을 닫은 사유. 대상 0건 · 목적지 없음")
+    supersedes_job_id: int | None = Field(description="이 Job 이 대체하는 이전 Job. 뿌리면 `null`")
+    pipeline: list[JobPipelineRowOut] = Field(
+        description="`PIPELINE` 표 그대로 6줄. 화면 칸 5개를 내는 "
+        "`GET /jobs/{job_id}/details` 의 `stages` 와 다른 목록이다"
+    )
+
+
+class JobVersionRowOut(BaseModel):
+    """버전 사슬의 한 칸."""
+
+    job_id: int
+    title: str
+    status: JobStatus
+    supersedes_job_id: int | None
+    destination: str | None = Field(description="목적지 사본의 표시 이름. 「같은 목적지」의 기준")
+    created_at: str | None
+    published_at: str | None = Field(description="발행된 적 없으면 `null`")
+    is_current: bool = Field(
+        description="같은 목적지로 나간 것 중 `published_at` 이 가장 늦은 Job 인가"
+    )
+
+
+class JobVersionsOut(BaseModel):
+    """`GET /jobs/{job_id}/versions` 의 응답."""
+
+    job_id: int
+    root_job_id: int
+    current_job_id: int | None = Field(description="발행된 버전이 하나도 없으면 `null`")
+    versions: list[JobVersionRowOut]
+
+
+class JobPublishedOut(BaseModel):
+    """`POST /jobs/{job_id}/publish` 의 응답 — 새로 연 발행 시도."""
+
+    job_id: int
+    run_id: str
+    attempt_seq: int
+    status: str
+
+
+class JobRunRowOut(BaseModel):
+    """`GET /jobs/{job_id}/runs` 의 한 줄 — run 의 최신 시도."""
+
+    run_id: str
+    job_id: int
+    component_id: int
+    module_id: int
+    component_nm: str
+    module_nm: str
+    run_type: str
+    status: RunStatus
+    attempt_seq: int
+    input_uri: str = Field(
+        description="뜻이 단계마다 다르다. 커넥터 단계는 원천 안의 경로이고, "
+        "그 밖은 우리 스토리지의 `s3://` URI 다"
+    )
+    output_uri: str | None
+    status_msg: str | None
+    component_version: str | None = Field(description="콜백이 안 실어 왔으면 `null`")
+
+
+class JobRunsOut(BaseModel):
+    """`GET /jobs/{job_id}/runs` 의 응답."""
+
+    job_id: int
+    runs: list[JobRunRowOut]
+
+
+class RunAttemptRowOut(BaseModel):
+    """시도 한 행 — `ardp.orc_run` 의 같은 `run_id` 를 갖는 줄 하나."""
+
+    attempt_seq: int
+    status: RunStatus
+    status_msg: str | None
+    output_uri: str | None
+    component_version: str | None
+    engine_run_id: str | None = Field(description="백필이 연 시도만 값을 갖는다")
+    requested_at: str | None
+    completed_at: str | None
+
+
+class RunDetailOut(BaseModel):
+    """`GET /runs/{run_id}` 의 응답 — run 1건과 시도 이력."""
+
+    run_id: str
+    job_id: int
+    component_id: int
+    module_id: int
+    component_nm: str
+    module_nm: str
+    run_type: str
+    status: RunStatus
+    attempt_seq: int
+    input_uri: str
+    output_uri: str | None
+    status_msg: str | None
+    component_version: str | None
+    attempts: list[RunAttemptRowOut] = Field(description="재시도는 새 행이다. 시도 번호 순")
+
+
+class RunNextStageOut(BaseModel):
+    """표가 말하는 다음 단계."""
+
+    component_nm: str
+    module_nm: str
+
+
+class RunLineageEdgeOut(BaseModel):
+    """`GET /runs/{run_id}/lineage` 의 간선 한 행."""
+
+    job_id: int
+    parent_run_id: str
+    parent_attempt_seq: int
+    child_run_id: str
+    child_attempt_seq: int
+    input_uri: str = Field(description="자식에게 실제로 준 객체 — 부모 시도의 `output_uri`")
+
+
+class RunLineageOut(BaseModel):
+    """`GET /runs/{run_id}/lineage` 의 응답."""
+
+    run_id: str
+    attempt_seq: int
+    status: RunStatus
+    upstream_run_ids: list[str] = Field(description="간선을 run 단위로 접은 것")
+    downstream_run_ids: list[str] = Field(description="간선을 run 단위로 접은 것")
+    edges: list[RunLineageEdgeOut] = Field(description="시도 단위 그대로")
+    next_stage: RunNextStageOut | None = Field(description="마지막 단계면 `null`")
+    next_runs_state: str = Field(
+        description="`CREATED` · `NOT_CREATED` · `UNRECORDED` · `TERMINAL`"
+    )
+    lineage_coverage: str = Field(
+        description="`EXPLICIT`(관계가 전부 기록돼 있다) · `UNRECORDED`(기록되지 않은 관계가 있다)"
+    )
+
+
+class JobLineageEdgeOut(BaseModel):
+    """`GET /jobs/{job_id}/lineage` 의 간선 한 행."""
+
+    job_id: int
+    parent_run_id: str
+    parent_attempt_seq: int
+    child_run_id: str
+    child_attempt_seq: int
+    input_uri: str
+
+
+class JobLineageOut(BaseModel):
+    """`GET /jobs/{job_id}/lineage` 의 응답."""
+
+    job_id: int
+    edges: list[JobLineageEdgeOut]
+    truncated: bool = Field(description="`limit` 을 넘어 잘렸으면 `true`. 조용히 자르지 않는다")
+
+
 def create_app(
     settings: OrchestratorSettings | None = None,
     *,
@@ -271,15 +494,17 @@ def create_app(
     open_repo = repo_factory or _postgres_repo(config.pg_dsn)
     app = FastAPI(title="ardp-app-orchestrator", version="0.1.0")
 
-    @app.get("/health", tags=["system"])
-    def health() -> dict[str, str]:
+    @app.get("/health", tags=["system"], response_model=HealthOut)
+    def health() -> HealthOut:
         """자기 자신만 말함. 뒤쪽을 모아 보여주면 우리 건강이 남의 건강에 묶임."""
-        return {"status": "ok", "component": COMPONENT, "component_version": app.version}
+        return HealthOut(status="ok", component=COMPONENT, component_version=app.version)
 
     # ── 콜백 (`OR-IF-001`) ───────────────────────────────────────────
 
-    @app.post("/callback/{run_id}", tags=["callback"])
-    def callback(run_id: str, body: CallbackBody, t: str = "", a: int | None = None) -> Any:
+    @app.post("/callback/{run_id}", tags=["callback"], response_model=CallbackAckOut)
+    def callback(
+        run_id: str, body: CallbackBody, t: str = "", a: int | None = None
+    ) -> CallbackAckOut | JSONResponse:
         #: **토큰은 저장돼 있지 않다 — 지금 다시 계산해 비교한다** (identity.py).
         #: `run_id` 는 재료만 알면 계산 가능하므로 비밀값이 그 자리를 지킨다.
         #: 「없다」와 「틀렸다」를 구분해 주지 않음 — 구분하면 존재 여부가 샌다.
@@ -339,12 +564,12 @@ def create_app(
             repo.commit()
 
         #: `already` 도 200 — 위 모듈 주석 참고.
-        return {"ok": True, "outcome": outcome}
+        return CallbackAckOut(ok=True, outcome=outcome)
 
     # ── Job (`OR-IF-003` ~ `OR-IF-006`) ──────────────────────────────
 
-    @app.post("/jobs", status_code=201, tags=["job"])
-    def create_job(body: JobIn) -> Any:
+    @app.post("/jobs", status_code=201, tags=["job"], response_model=JobCreatedOut)
+    def create_job(body: JobIn) -> JobCreatedOut | JSONResponse:
         """Job 을 `DRAFT` 로 만들고 1단계 run 을 `REGISTERED` 로 등록.
 
         **그 run 들이 곧 대상 목록이다** — 별도 원장 테이블이 없다 (schema 참고).
@@ -393,11 +618,10 @@ def create_app(
             #: **한 트랜잭션이다.** 나뉘면 사본은 있는데 대상이 없는 Job 이 남고,
             #: 사용자는 시작을 누를 수 있다.
             repo.commit()
-        #: `file_count` 는 우리가 방금 등록한 대상 수다 — 컬럼을 읽은 값이 아니다.
-        return {"job_id": job_id, "status": "DRAFT", "file_count": made}
+        return JobCreatedOut(job_id=job_id, status=JobStatus.DRAFT, file_count=made)
 
-    @app.post("/jobs/{job_id}/start", tags=["job"])
-    def start_job(job_id: int) -> Any:
+    @app.post("/jobs/{job_id}/start", tags=["job"], response_model=JobStartedOut)
+    def start_job(job_id: int) -> JobStartedOut | JSONResponse:
         """`DRAFT` → `RUNNING`. `REGISTERED → REQUESTED` 는 `activate_jobs` 센서가 함.
 
         여기서 옮기지 않는 이유 — 화면 요청 1건이 10만 행 UPDATE 를
@@ -410,7 +634,7 @@ def create_app(
             if not repo.start_job(job_id):
                 return _refuse(409, f"시작할 수 없다 — 지금 상태: {job.status.value}")
             repo.commit()
-        return {"job_id": job_id, "status": "RUNNING"}
+        return JobStartedOut(job_id=job_id, status=JobStatus.RUNNING)
 
     # 접힌 카드도 단계 항목을 그리므로 따로 받게 하면 목록 한 번에 요청이 열 건 늘어난다.
     # 진행률 계산은 docs/design/0002-job-list-and-detail-query.md 참고.
@@ -449,8 +673,8 @@ def create_app(
             ],
         )
 
-    @app.get("/jobs/{job_id}", tags=["job"])
-    def read_job(job_id: int) -> Any:
+    @app.get("/jobs/{job_id}", tags=["job"], response_model=JobOut)
+    def read_job(job_id: int) -> JobOut | JSONResponse:
         """Job 1건 + **5단계 진행**. 진행은 저장하지 않고 여기서 만듦."""
         stage = first_stage()
         last = PIPELINE[-1]
@@ -464,26 +688,25 @@ def create_app(
             delivered = (
                 repo.stage_output(job_id, deliver.module_id) if deliver is not None else None
             )
-        return {
-            "job_id": job.job_id,
-            "title": job.title,
-            "status": job.status.value,
-            #: 파일 수 = 1단계 run 의 수. 세면 나오는 값이라 저장하지 않는다.
-            "file_count": sum(counts.get((stage.component_nm, stage.module_nm), {}).values()),
-            "parameters": job.parameters,
-            "delivered_uri": delivered,
-            "status_msg": job.status_msg,
-            "supersedes_job_id": job.supersedes_job_id,
-            "pipeline": _progress(counts),
-        }
+        return JobOut(
+            job_id=job.job_id,
+            title=job.title,
+            status=job.status,
+            file_count=sum(counts.get((stage.component_nm, stage.module_nm), {}).values()),
+            parameters=job.parameters,
+            delivered_uri=delivered,
+            status_msg=job.status_msg,
+            supersedes_job_id=job.supersedes_job_id,
+            pipeline=[JobPipelineRowOut(**row) for row in _progress(counts)],
+        )
 
     # ── 데이터의 버전 (`OR-IF-008` · `OR-IF-009`) ──────────────────────
     #
     # 버전 단위는 Job 이다 — 완료된 산출물은 덮어써지지 않고 재계산은 새 Job 이다.
     # 여기서 하는 것은 그 Job 들을 «잇고»(사슬) «되돌리는»(재발행) 것뿐이다.
 
-    @app.get("/jobs/{job_id}/versions", tags=["job"])
-    def read_job_versions(job_id: int) -> Any:
+    @app.get("/jobs/{job_id}/versions", tags=["job"], response_model=JobVersionsOut)
+    def read_job_versions(job_id: int) -> JobVersionsOut | JSONResponse:
         """이 Job 의 버전 계열 — 뿌리부터 자손까지, 생성 순.
 
         `is_current` 는 **계산한다** — 같은 목적지로 나간 것 중 `published_at` 이 가장 늦은 것.
@@ -508,27 +731,29 @@ def create_app(
             if v.published_at is not None and latest.get(v.destination) == v.published_at
         ]
         roots = [v.job_id for v in versions if v.supersedes_job_id is None]
-        return {
-            "job_id": job_id,
-            "root_job_id": roots[0] if roots else job_id,
-            "current_job_id": current[-1] if current else None,
-            "versions": [
-                {
-                    "job_id": v.job_id,
-                    "title": v.title,
-                    "status": v.status.value,
-                    "supersedes_job_id": v.supersedes_job_id,
-                    "destination": v.destination,
-                    "created_at": v.created_at.isoformat() if v.created_at else None,
-                    "published_at": v.published_at.isoformat() if v.published_at else None,
-                    "is_current": v.job_id in current,
-                }
+        return JobVersionsOut(
+            job_id=job_id,
+            root_job_id=roots[0] if roots else job_id,
+            current_job_id=current[-1] if current else None,
+            versions=[
+                JobVersionRowOut(
+                    job_id=v.job_id,
+                    title=v.title,
+                    status=v.status,
+                    supersedes_job_id=v.supersedes_job_id,
+                    destination=v.destination,
+                    created_at=v.created_at.isoformat() if v.created_at else None,
+                    published_at=v.published_at.isoformat() if v.published_at else None,
+                    is_current=v.job_id in current,
+                )
                 for v in versions
             ],
-        }
+        )
 
-    @app.post("/jobs/{job_id}/publish", status_code=202, tags=["job"])
-    def publish_job(job_id: int) -> Any:
+    @app.post(
+        "/jobs/{job_id}/publish", status_code=202, tags=["job"], response_model=JobPublishedOut
+    )
+    def publish_job(job_id: int) -> JobPublishedOut | JSONResponse:
         """옛 버전으로 되돌리기 — 이 Job 의 발행 run 에 새 시도를 연다.
 
         팩은 다시 만들지 않는다. 열어 두기만 하고 보내는 것은 dispatch 센서, 정산은 콜백이다
@@ -556,25 +781,34 @@ def create_app(
                 return _refuse(409, "이미 열린 발행 시도가 있다")
             repo.resume_job(job_id)
             repo.commit()
-        return {"job_id": job_id, "run_id": run.run_id, "attempt_seq": seq, "status": "REQUESTED"}
+        return JobPublishedOut(
+            job_id=job_id, run_id=run.run_id, attempt_seq=seq, status=RunStatus.REQUESTED.value
+        )
 
-    @app.get("/jobs/{job_id}/runs", tags=["job"])
+    @app.get("/jobs/{job_id}/runs", tags=["job"], response_model=JobRunsOut)
     def read_job_runs(
         job_id: int, component_nm: str | None = None, status: str | None = None
-    ) -> Any:
+    ) -> JobRunsOut | JSONResponse:
         with open_repo() as repo:
             job = repo.job(job_id)
             if job is None:
                 return _refuse(404, "모르는 job")
             runs = repo.runs_of_job(job_id, component_nm=component_nm, status=status)
-        return {"job_id": job_id, "runs": [_run_row(r) for r in runs]}
+        return JobRunsOut(job_id=job_id, runs=[JobRunRowOut(**_run_row(r)) for r in runs])
 
     # 목록이 percent·counts 까지 실으면 한 쪽이 20건일 때 쓰지 않는 수가 700개 나간다.
     # 목록 전체를 다시 받으면 폴링 한 번이 요청 열 건이 된다.
     # 겹치는 id·status·실패 수는 목록과 언제나 같다.
     # 펼친 카드 하나만 짧은 주기로 갱신할 때 쓴다.
-    @app.get("/jobs/{job_id}/details", tags=["job"], summary="Job 단계 진행", response_model=JobDetailsOut)
-    def read_job_details(job_id: int = Path(description="Job 번호")) -> JobDetailsOut | JSONResponse:
+    @app.get(
+        "/jobs/{job_id}/details",
+        tags=["job"],
+        summary="Job 단계 진행",
+        response_model=JobDetailsOut,
+    )
+    def read_job_details(
+        job_id: int = Path(description="Job 번호"),
+    ) -> JobDetailsOut | JSONResponse:
         """Job 한 건의 단계별 진행을 조회합니다. 다섯 단계가 모두 옵니다.
 
         - 단계마다 진행률과 상태별 처리 건수(`counts`)가 들어 있습니다.
@@ -603,7 +837,7 @@ def create_app(
             description="화면 칸 이름. `ingest` · `extract` · `semantic` · `relation` · "
             "`package` 중 하나"
         ),
-    ) -> Any:
+    ) -> StagePipelineOut | JSONResponse:
         """단계 한 개의 진행을 조회합니다. 상태별 처리 건수를 냅니다.
 
         - `counts` 는 그 단계가 처리한 건을 상태별로 센 수입니다.
@@ -640,7 +874,9 @@ def create_app(
         summary="Job 커넥션별 수집 결과",
         response_model=JobConnectionsOut,
     )
-    def read_job_connections(job_id: int = Path(description="Job 번호")) -> Any:
+    def read_job_connections(
+        job_id: int = Path(description="Job 번호"),
+    ) -> JobConnectionsOut | JSONResponse:
         """Job 이 어느 원천에서 얼마나 가져왔는지 조회합니다.
 
         - 커넥션마다 대상 · 완료 · 실패 · 중단 수가 들어 있습니다.
@@ -672,7 +908,7 @@ def create_app(
         q: str = Query(default="", description="이름 부분일치"),
         page: int = Query(default=1, ge=1, description="1부터 센다"),
         size: int = Query(default=10, ge=1, le=100, description="한 쪽에 담을 건수"),
-    ) -> Any:
+    ) -> StageOutputsOut | JSONResponse:
         """단계 한 개가 만들어 낸 파일 목록을 페이지 단위로 조회합니다.
 
         - `q` 로 파일 이름을 검색합니다. `total` 은 검색으로 거른 뒤의 건수입니다.
@@ -709,35 +945,35 @@ def create_app(
             size=size,
         )
 
-    @app.get("/runs/{run_id}", tags=["job"])
-    def read_run(run_id: str) -> Any:
+    @app.get("/runs/{run_id}", tags=["job"], response_model=RunDetailOut)
+    def read_run(run_id: str) -> RunDetailOut | JSONResponse:
         """run 1건 + 시도 이력. 시도는 행이다. 실행 «사이»의 관계는 `/lineage` 가 답한다."""
         with open_repo() as repo:
             run = repo.run(run_id)
             if run is None:
                 return _refuse(404, "모르는 run")
             attempts = repo.attempts(run_id)
-        return {
+        return RunDetailOut(
             **_run_row(run),
-            "attempts": [
-                {
-                    "attempt_seq": a.attempt_seq,
-                    "status": a.status.value,
-                    "status_msg": a.status_msg,
-                    "output_uri": a.output_uri,
-                    "component_version": a.component_version,
-                    "engine_run_id": a.engine_run_id,
-                    "requested_at": a.requested_at.isoformat() if a.requested_at else None,
-                    "completed_at": a.completed_at.isoformat() if a.completed_at else None,
-                }
+            attempts=[
+                RunAttemptRowOut(
+                    attempt_seq=a.attempt_seq,
+                    status=a.status,
+                    status_msg=a.status_msg,
+                    output_uri=a.output_uri,
+                    component_version=a.component_version,
+                    engine_run_id=a.engine_run_id,
+                    requested_at=a.requested_at.isoformat() if a.requested_at else None,
+                    completed_at=a.completed_at.isoformat() if a.completed_at else None,
+                )
                 for a in attempts
             ],
-        }
+        )
 
     # ── 계보 (`OR-IF-007`) ────────────────────────────────────────────
 
-    @app.get("/runs/{run_id}/lineage", tags=["lineage"])
-    def read_run_lineage(run_id: str) -> Any:
+    @app.get("/runs/{run_id}/lineage", tags=["lineage"], response_model=RunLineageOut)
+    def read_run_lineage(run_id: str) -> RunLineageOut | JSONResponse:
         """이 run 의 앞과 뒤. **간선은 행이다** — 추정이 아니라 다음 run 을 연 트랜잭션의 기록.
 
         - `upstream_run_ids` · `downstream_run_ids` — run 단위로 접은 것
@@ -795,18 +1031,20 @@ def create_app(
             ),
         }
 
-    @app.get("/jobs/{job_id}/lineage", tags=["lineage"])
-    def read_job_lineage(job_id: int, limit: int = Query(default=1000, ge=1, le=10000)) -> Any:
+    @app.get("/jobs/{job_id}/lineage", tags=["lineage"], response_model=JobLineageOut)
+    def read_job_lineage(
+        job_id: int, limit: int = Query(default=1000, ge=1, le=10000)
+    ) -> JobLineageOut | JSONResponse:
         """Job 의 간선 전부. 상한을 넘으면 `truncated=true` — 조용히 자르지 않는다."""
         with open_repo() as repo:
             if repo.job(job_id) is None:
                 return _refuse(404, "모르는 job")
             edges = repo.job_edges(job_id, limit=limit + 1)
-        return {
-            "job_id": job_id,
-            "edges": [_edge_row(e) for e in edges[:limit]],
-            "truncated": len(edges) > limit,
-        }
+        return JobLineageOut(
+            job_id=job_id,
+            edges=[JobLineageEdgeOut(**_edge_row(e)) for e in edges[:limit]],
+            truncated=len(edges) > limit,
+        )
 
     @app.exception_handler(psycopg.Error)
     def _db_down(_request: Any, exc: Exception) -> JSONResponse:
