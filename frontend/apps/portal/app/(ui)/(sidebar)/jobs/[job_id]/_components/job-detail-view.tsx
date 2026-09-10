@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Activity, ChartNoAxesCombined, ClipboardCheck, RotateCcw } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import { PageHeader } from "@/components/ardp/page-header";
@@ -13,8 +14,21 @@ import { getJobOverview } from "@/lib/api/job-detail";
 import { JobResources } from "./job-resources";
 import { JobStepOverview } from "./job-step-overview";
 
+/**
+ * 목록의 단계 식별자를 상세의 STEP 식별자로 옮기는 표.
+ *
+ * @remarks
+ * 수집 단계만 이름이 갈린다. 상세가 mock 을 벗어나 실제 API 를 보게 되면 양쪽 모두
+ * `ingest` 가 되므로 이 표는 사라진다.
+ */
+const STEP_ALIAS: Readonly<Record<string, string>> = { ingest: "collect" };
+
 export function JobDetailView({ jobId }: { jobId: string }) {
-  const [selectedStep, setSelectedStep] = useState("collect");
+  const requestedStep = useSearchParams().get("step");
+  // 링크로 들어온 STEP 은 최초 선택만 정한다. 이후 선택은 화면이 갖는다.
+  const [selectedStep, setSelectedStep] = useState(
+    () => (requestedStep && (STEP_ALIAS[requestedStep] ?? requestedStep)) || "collect",
+  );
   const query = useQuery({
     queryKey: ["job-overview", jobId],
     queryFn: () => getJobOverview(jobId),

@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useFormSubmit, messageOf } from "@/hooks/use-form-submit";
+import { blockImplicitSubmit, useFormSubmit, messageOf } from "@/hooks/use-form-submit";
+import { useLeaveConfirm } from "@/hooks/use-leave-guard";
 import type { ConnectionRow } from "@/lib/api/connections";
 import type { Scan, ScanItem } from "@/lib/api/scans";
 import {
@@ -38,8 +39,18 @@ import { SourceTable } from "./source-table";
 const TYPING_PAUSE_MS = 500;
 
 /** Job 생성 1단계. Source 추가·스캔·항목 선택. */
-export function SourceStep({ onNext }: { onNext?: (selection: JobSourceSelection) => void }) {
+export function SourceStep({
+  onNext,
+  onDirty,
+}: {
+  onNext?: (selection: JobSourceSelection) => void;
+  /** 지킬 내용의 유무 보고. 위저드가 이탈 확인에 사용 */
+  onDirty?: (dirty: boolean) => void;
+}) {
   const router = useRouter();
+  const askLeave = useLeaveConfirm({
+    description: "입력한 Job 정보와 선택한 파일이 저장되지 않습니다.",
+  });
   const { toast } = useToast();
   const [jobName, setJobName] = useState("");
   const [sources, setSources] = useState<JobSource[]>([]);
@@ -112,15 +123,9 @@ export function SourceStep({ onNext }: { onNext?: (selection: JobSourceSelection
     return () => clearTimeout(timer);
   }, [query]);
 
-  // 스캔 중 페이지 이탈 시 결과 유실.
-  useEffect(() => {
-    if (!isScanning(states) && !busy) return;
-    function warn(event: BeforeUnloadEvent) {
-      event.preventDefault();
-    }
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [states, busy]);
+  // 스캔 결과와 선택은 이탈하면 잃는다. 확인 창은 위저드가 띄운다.
+  const dirty = jobName.trim() !== "" || sources.length > 0;
+  useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
 
   /** 표시 중인 Source 와 조회 조건 초기화. */
   function focus(key: string | null) {
@@ -240,7 +245,7 @@ export function SourceStep({ onNext }: { onNext?: (selection: JobSourceSelection
 
   return (
     <>
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form onSubmit={handleSubmit} onKeyDown={blockImplicitSubmit} className="space-y-6">
         <Card>
           <CardContent className="divide-y p-0">
             <div className="flex flex-col gap-2 p-6 sm:flex-row sm:items-center sm:gap-6">
@@ -317,7 +322,7 @@ export function SourceStep({ onNext }: { onNext?: (selection: JobSourceSelection
             type="button"
             variant="outline"
             disabled={busy}
-            onClick={() => router.push("/jobs")}
+            onClick={() => void askLeave(dirty).then((leave) => leave && router.push("/jobs"))}
           >
             취소
           </Button>
