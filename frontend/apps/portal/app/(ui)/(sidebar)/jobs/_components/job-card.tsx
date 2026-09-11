@@ -9,11 +9,17 @@ import { useToast } from "@/components/ardp/toast-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useConfirm } from "@/hooks/use-confirm";
 import { messageOf } from "@/hooks/use-form-submit";
 import { useSince } from "@/hooks/use-since";
 import type { JobRow } from "@/lib/api/jobs";
 import { formatWhen } from "@/lib/format";
-import { isJobLive, jobDetailsQueryOptions, useStartJob } from "@/lib/queries/jobs";
+import {
+  isJobLive,
+  jobDetailsQueryOptions,
+  useDeleteJob,
+  useStartJob,
+} from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
 
 import { JobCardActions } from "./job-card-actions";
@@ -71,8 +77,10 @@ export function JobCard({
   const view = STATE_VIEW[job.status];
   const [open, setOpen] = useState(defaultOpen);
   const start = useStartJob();
+  const remove = useDeleteJob();
   const starting = useRef(false);
   const { toast } = useToast();
+  const confirm = useConfirm();
 
   async function runStart() {
     if (job.status !== "DRAFT" || starting.current) return;
@@ -88,6 +96,24 @@ export function JobCard({
       });
     } finally {
       starting.current = false;
+    }
+  }
+
+  async function runDelete() {
+    if (remove.isPending) return;
+    // 딸린 run 과 계보가 함께 사라진다. 되돌릴 수 없으므로 먼저 되묻는다.
+    const approved = await confirm({
+      title: "Job 삭제",
+      description: `“${job.title}” 을 삭제하시겠습니까? 실행 이력이 함께 사라지며 복구할 수 없습니다.`,
+      confirmLabel: "삭제",
+      tone: "destructive",
+    });
+    if (!approved) return;
+    try {
+      await remove.mutateAsync(job.job_id);
+      toast({ type: "success", title: "Job을 삭제했습니다.", description: job.title });
+    } catch (cause) {
+      toast({ type: "error", title: "Job 삭제에 실패했습니다.", description: messageOf(cause) });
     }
   }
 
@@ -178,12 +204,23 @@ export function JobCard({
                     variant="ghost"
                     className={cn(
                       "w-full justify-start font-normal",
-                      item === "draft" && "text-status-error",
+                      (item === "draft" || item === "delete") && "text-status-error",
                     )}
-                    disabled={item === "start" && start.isPending}
-                    onClick={() => (item === "start" ? void runStart() : onMenu(item))}
+                    disabled={
+                      (item === "start" && start.isPending) ||
+                      (item === "delete" && remove.isPending)
+                    }
+                    onClick={() => {
+                      if (item === "start") return void runStart();
+                      if (item === "delete") return void runDelete();
+                      onMenu(item);
+                    }}
                   >
-                    {item === "start" && start.isPending ? "실행 중…" : MENU_LABEL[item]}
+                    {item === "start" && start.isPending
+                      ? "실행 중…"
+                      : item === "delete" && remove.isPending
+                        ? "삭제 중…"
+                        : MENU_LABEL[item]}
                   </Button>
                 ))}
               </PopoverContent>

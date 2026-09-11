@@ -13,6 +13,7 @@ const { buttons, toast } = vi.hoisted(() => ({
   toast: vi.fn(),
 }));
 vi.mock("@/components/ardp/toast-provider", () => ({ useToast: () => ({ toast }) }));
+vi.mock("@/hooks/use-confirm", () => ({ useConfirm: () => vi.fn().mockResolvedValue(true) }));
 vi.mock("@/components/ui/button", () => ({
   Button: (props: ComponentProps<"button">) => { buttons.push(props); return null; },
 }));

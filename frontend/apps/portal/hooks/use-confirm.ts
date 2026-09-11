@@ -13,19 +13,10 @@ function useDialog() {
   return api;
 }
 
-/**
- * 되묻고 답을 기다린다.
- *
- * ```ts
- * const confirm = useConfirm();
- * if (!(await confirm({ title: "삭제할까요?", tone: "destructive" }))) return;
- * ```
- */
 export function useConfirm() {
   return useDialog().confirm;
 }
 
-/** 알리기만 하는 대화상자. 선택지는 `확인` 하나. */
 export function useAlert() {
   return useDialog().alert;
 }

@@ -21,7 +21,7 @@ from datetime import datetime
 from typing import Any
 
 import psycopg
-from fastapi import FastAPI, Path, Query
+from fastapi import FastAPI, Path, Query, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -645,6 +645,35 @@ def create_app(
                 return _refuse(409, f"시작할 수 없다 — 지금 상태: {job.status.value}")
             repo.commit()
         return JobStartedOut(job_id=job_id, status=JobStatus.RUNNING)
+
+    # 돌고 있는 Job 은 지우지 않는다 — 지우는 «동안»에도 센서가 그 run 을 집어
+    # 컴포넌트로 보내고 있고, 콜백은 사라진 run_id 로 돌아온다.
+    @app.delete(
+        "/jobs/{job_id}",
+        status_code=204,
+        tags=["job"],
+        summary="Job 삭제",
+        response_class=Response,
+    )
+    def delete_job(job_id: int = Path(description="Job 번호")):
+        """Job 한 건을 삭제합니다.
+
+        - `DRAFT` · `DONE` · `FAILED` · `CANCELED` 만 지울 수 있습니다. `RUNNING` 이면
+          409 를 반환합니다.
+        - 딸린 run · 커넥션 · 실행 계보가 함께 사라집니다. **되돌릴 수 없습니다.**
+        - 이 Job 을 잇던 다음 판(`supersedes_job_id`)은 남고 버전 사슬만 끊깁니다.
+        - 모르는 `job_id` 면 404 를 반환합니다.
+        """
+        with open_repo() as repo:
+            job = repo.job(job_id)
+            if job is None:
+                return _refuse(404, "모르는 job")
+            if job.status is JobStatus.RUNNING:
+                return _refuse(409, f"지울 수 없다 — 지금 상태: {job.status.value}")
+            if not repo.delete_job(job_id):
+                return _refuse(404, "모르는 job")
+            repo.commit()
+        return Response(status_code=204)
 
     # 접힌 카드도 단계 항목을 그리므로 따로 받게 하면 목록 한 번에 요청이 열 건 늘어난다.
     # 진행률 계산은 docs/design/0002-job-list-and-detail-query.md 참고.

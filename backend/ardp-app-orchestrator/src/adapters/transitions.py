@@ -1410,6 +1410,22 @@ class Transitions:
         ).fetchone()
         return row is not None
 
+    def delete_job(self, job_id: int) -> bool:
+        """Job 한 건을 지운다. 지웠으면 `True`.
+
+        딸린 행은 FK 가 지운다 — `orc_run` · `orc_job_connection` · `orc_run_edge` 가
+        `ON DELETE CASCADE` 다. 버전 사슬(`supersedes_job_id`)은 `ON DELETE SET NULL`
+        이라 이 Job 을 잇던 다음 판은 남고 사슬만 끊긴다.
+
+        돌고 있는 Job 은 여기서 막지 않는다 — 상태 판단은 서비스의 몫이고, 이
+        메서드는 두 번 불러도 두 번째가 `False` 인 것만 보장한다.
+        """
+        row = self._conn.execute(
+            "DELETE FROM ardp.orc_job WHERE job_id = %s RETURNING job_id",
+            (job_id,),
+        ).fetchone()
+        return row is not None
+
     def job(self, job_id: int) -> Job | None:
         row = self._conn.execute(
             "SELECT job_id, title, status, status_msg, parameters, created_at, supersedes_job_id"

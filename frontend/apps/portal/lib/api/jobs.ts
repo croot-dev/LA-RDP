@@ -94,6 +94,21 @@ export async function startJob(jobId: JobRow["job_id"]): Promise<void> {
 }
 
 /**
+ * Job 한 건을 지운다.
+ *
+ * @remarks
+ * 딸린 run 과 실행 계보가 함께 사라진다. 되돌릴 수 없으므로 부르기 전에 되묻는다.
+ * 돌고 있는 Job 은 서버가 409 로 거절한다.
+ */
+export async function deleteJob(jobId: JobRow["job_id"]): Promise<void> {
+  if (!Number.isSafeInteger(jobId) || jobId <= 0) throw new Error("올바르지 않은 Job 번호입니다.");
+  const { error, response } = await apiClient.DELETE("/api/v1/jobs/definitions/jobs/{job_id}", {
+    params: { path: { job_id: jobId } },
+  });
+  if (error || !response.ok) throw new Error(`Job 삭제 실패: ${detailOf(error)}`);
+}
+
+/**
  * 펼친 행 하나의 파이프라인 상세.
  *
  * @remarks
