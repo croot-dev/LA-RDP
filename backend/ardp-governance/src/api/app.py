@@ -15,7 +15,7 @@ from fastapi import FastAPI
 
 from ..db import create_pool
 from ..settings import GovernanceSettings
-from . import health, problem, terms
+from . import candidates, health, problem, terms
 
 _DESCRIPTION = """
 표준용어와 변형표현을 관리하고, 판정과 근거를 함께 반환한다.
@@ -52,6 +52,7 @@ def create_app() -> FastAPI:
     problem.install(app)
     app.include_router(health.router)
     app.include_router(terms.router)
+    app.include_router(candidates.router)
     return app
 
 

@@ -144,6 +144,68 @@ def insert_term(
     ).fetchone()
 
 
+def insert_candidate_term(
+    conn: psycopg.Connection, *, domain_cd: str, term_nm: str, description: str, run_id: str
+) -> dict[str, Any]:
+    """Domain Agent 가 제안한 후보 용어 한 줄을 등록한다.
+
+    `status` · `origin` 은 `insert_term` 과 같은 이유로 여기서 고정한다. 이 경로는
+    기계가 문서에서 추론해 제안한 것이므로 `CANDIDATE` · `AGENT` 다 (004).
+
+    `source_ref` 에 `run_id` 가 들어간다 — `AGENT` 면 그 추론을 낸 run 이다 (004 §3).
+
+    Returns:
+        `term_id` 를 담은 행.
+    """
+    return conn.execute(
+        "INSERT INTO ardp.gov_term"
+        "       (domain_cd, term_nm, description, status, origin, source_ref)"
+        " VALUES (%s, %s, %s, 'CANDIDATE', 'AGENT', %s) RETURNING term_id",
+        (domain_cd, term_nm, description, run_id),
+    ).fetchone()
+
+
+def insert_candidate_expression(
+    conn: psycopg.Connection, *, term_id: int, expression: str, expression_type: str, run_id: str
+) -> dict[str, Any]:
+    """Domain Agent 가 제안한 후보 표현 한 줄을 등록한다.
+
+    Returns:
+        `expression_id` 를 담은 행.
+    """
+    return conn.execute(
+        "INSERT INTO ardp.gov_term_expression"
+        "       (term_id, expression, expression_type, status, origin, source_ref)"
+        " VALUES (%s, %s, %s, 'CANDIDATE', 'AGENT', %s) RETURNING expression_id",
+        (term_id, expression, expression_type, run_id),
+    ).fetchone()
+
+
+def insert_evidence(
+    conn: psycopg.Connection,
+    *,
+    term_id: int | None = None,
+    expression_id: int | None = None,
+    run_id: str,
+    ref_type: str,
+    ref_id: str,
+    ref_reason: str | None,
+    ref_confidence: float | None,
+) -> None:
+    """제안의 근거 한 줄을 남긴다.
+
+    `term_id` 와 `expression_id` 중 «정확히 하나»만 채운다 — 표의
+    `gov_evidence_points_at_exactly_one` CHECK 가 그것을 요구한다. 이유가 대상이
+    아니라 근거에 붙으므로 제안 하나에 근거가 여럿일 수 있다 (008).
+    """
+    conn.execute(
+        "INSERT INTO ardp.gov_evidence"
+        "       (term_id, expression_id, run_id, ref_type, ref_id, ref_reason, ref_confidence)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s)",
+        (term_id, expression_id, run_id, ref_type, ref_id, ref_reason, ref_confidence),
+    )
+
+
 def update_term(conn: psycopg.Connection, term_id: int, changes: dict[str, Any]) -> None:
     """전달된 컬럼만 수정. `updated_at`·`updated_by` 는 트리거가 기록."""
     sets = ", ".join(f"{col} = %({col})s" for col in changes)
