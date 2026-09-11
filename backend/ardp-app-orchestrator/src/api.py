@@ -40,6 +40,74 @@ from .uri import MalformedUri, under
 
 COMPONENT = "ardp-app-orchestrator"
 
+#: `/docs` 첫 화면에 뜨는 글. **여기 처음 온 사람이 읽는 유일한 문서다** —
+#: 「누가 누구를 부르는가」를 모르면 `/callback` 이 왜 있는지부터 안 보인다.
+API_DESCRIPTION = """
+`ardp-app-orchestrator` 가 **듣는** 문입니다 (:3071).
+
+### 오케스트레이터는 보내고 기다리지 않습니다
+
+실제 처리는 1분~1시간이고 예측할 수 없습니다. 끝날 때까지 HTTP 를 붙잡고 있으면
+런 하나가 실행 슬롯을 그만큼 점유합니다. 그래서 **요청과 결과가 다른 연결입니다.**
+
+```
+오케스트레이터                                   컴포넌트 컨테이너
+     │  ① GET /health                                │
+     │ ─────────────────────────────────────────────▶│
+     │  ② POST /{module_id}/execute                  │
+     │     { input_uri, output_uri, callback_url }   │
+     │ ─────────────────────────────────────────────▶│  202 Accepted
+     │        ▓▓▓ 여기서 연결이 끊긴다 ▓▓▓            │  ▓▓▓ 작업 수행 ▓▓▓
+     │  ③ POST {callback_url}                        │
+     │ ◀─────────────────────────────────────────────│  ← 이 스펙의 `/callback`
+```
+
+①②는 **여기 없습니다** — 오케스트레이터가 «보내는» 쪽이라 각 컴포넌트의 스펙에 있습니다.
+이 문서에 있는 것은 ③ 콜백과, 화면이 쓰는 조회·등록입니다.
+
+### 읽는 순서
+
+| 무엇을 하려는가 | 볼 곳 |
+|---|---|
+| 컴포넌트를 만든다 | `callback` — 응답 코드가 곧 지시입니다 |
+| Job 화면을 만든다 | `job` — 등록 → 시작 → 목록 → 상세 순 |
+| 「이 파일이 어디서 왔나」를 답한다 | `lineage` |
+
+### 두 가지 어휘가 있습니다 — 섞으면 안 됩니다
+
+- **실행 단계**(`component_nm`/`module_nm`) — `PIPELINE` 표 그대로.
+  `GET /jobs/{job_id}` 의 `pipeline`
+- **화면 칸**(`stage_id`) — `ingest` · `extract` · `semantic` · `relation` · `package` 다섯.
+  `GET /jobs/{job_id}/details` 의 `stages`
+
+컴포넌트 하나가 여러 단계를 맡을 수 있어서 둘의 수가 다릅니다.
+
+### 에러 본문
+
+2xx 가 아닌 답은 **전부** `{ "ok": false, "error": "…" }` 입니다 (`ErrorOut`).
+FastAPI 기본값인 `{"detail": …}` 이 아닙니다. 예외는 요청 본문이 스키마에 안 맞을
+때(422)뿐이고 그것은 FastAPI 가 직접 냅니다.
+"""
+
+#: 태그 순서가 `/docs` 의 묶음 순서다. 설명을 달아 두지 않으면 이름만 나온다.
+API_TAGS = [
+    {"name": "system", "description": "이 컨테이너가 떠 있는가."},
+    {
+        "name": "callback",
+        "description": "**컴포넌트가 부르는 자리.** 작업이 끝났다는 사실은 여기로만 들어온다. "
+        "화면은 쓰지 않는다.",
+    },
+    {
+        "name": "job",
+        "description": "**화면이 부르는 자리.** Job 의 등록 · 시작 · 조회 · 재발행.",
+    },
+    {
+        "name": "lineage",
+        "description": "**무엇이 무엇에서 나왔는가.** 간선은 추정이 아니라 다음 run 을 연 "
+        "트랜잭션이 남긴 행이다.",
+    },
+]
+
 #: 요청 1건이 쓰는 저장소를 여는 자리.
 #: **테스트가 «DB 없이» 규약을 확인하는 자리**이기도 함 —
 #: 중복 콜백이 두 번 전이하지 않는지는 Postgres 없이도 검사 가능해야 함.
@@ -74,12 +142,47 @@ class CallbackBody(BaseModel):
     - `status_msg` 의 타입을 강제하지 않음 — 계약이 모양을 안 정했다
     """
 
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(
+        extra="allow",
+        json_schema_extra={
+            "examples": [
+                {
+                    "status": "COMPLETED",
+                    "status_msg": {"size_bytes": 20480, "pages": 12},
+                    "output_uri": "s3://ardp/job/7/2/1f3c…/result_2146252.pdf",
+                    "component_version": "0.4.1",
+                },
+                {
+                    "status": "FAILED",
+                    "status_msg": "timeout while parsing page 3",
+                    "output_uri": None,
+                    "component_version": "0.4.1",
+                },
+            ]
+        },
+    )
 
-    status: str
-    status_msg: Any = None
-    output_uri: str | None = None
-    component_version: str | None = None
+    status: str = Field(
+        description="`COMPLETED` 또는 `FAILED`. **이 둘뿐이다** — 다른 값은 422 로 거절한다"
+    )
+    #: **스펙에 `any` 로 나가는 자리다.** 좁히지 않는 것이 규칙이다 —
+    #: 컴포넌트마다 담는 것이 다르고(크기·페이지 수·실패 사유), 계약(§2.2)이
+    #: 모양을 안 정했다. 여기서 모델을 만들면 컴포넌트가 필드를 하나 더할 때마다
+    #: 오케스트레이터가 422 를 뱉는다. 읽는 쪽이 필요한 키만 꺼내 쓴다.
+    status_msg: Any = Field(
+        default=None,
+        description='자유 형식. 성공이면 산출물 메타(`{"size_bytes": 20480}` 등), '
+        "실패면 사유 문자열. **타입을 강제하지 않는다** — 계약이 모양을 안 정했고 "
+        "오케스트레이터는 해석하지 않고 `orc_run.status_msg` 에 그대로 넣는다",
+    )
+    output_uri: str | None = Field(
+        default=None,
+        description="컴포넌트가 산출물을 실제로 쓴 자리. **우리가 준 `output_uri` «밑»이어야 "
+        "한다** — 벗어나면 422. `COMPLETED` 인데 비면 422",
+    )
+    component_version: str | None = Field(
+        default=None, description="일한 컨테이너의 버전. 시도 행에 그대로 남는다"
+    )
 
 
 class DestinationIn(BaseModel):
@@ -92,11 +195,26 @@ class DestinationIn(BaseModel):
     아는 곳은 커넥터의 드라이버뿐이고, 여기서 흉내 내면 두 곳이 갈린다.
     """
 
-    connection_type: str
-    config: dict = Field(default_factory=dict)
+    connection_type: str = Field(
+        description="목적지 유형. 커넥터의 드라이버 이름이다 — `ftp` · `postgresql` 등",
+        examples=["ftp"],
+    )
+    #: **스펙에 `any` 로 나가는 자리다.** 유형마다 키가 달라서 좁힐 수 없고,
+    #: 좁히면 커넥터에 드라이버가 하나 늘 때마다 여기도 고쳐야 한다.
+    config: dict[str, Any] = Field(
+        default_factory=dict,
+        description="유형이 정하는 접속 정보. **오케스트레이터는 해석도 검증도 하지 않고** "
+        "`ardp.orc_job_connection` 에 사본으로 굳힌다. 키의 목록을 아는 곳은 커넥터의 "
+        "드라이버뿐이다",
+        examples=[{"host": "10.240.1.20", "port": 21, "path": "/upload", "user": "ardp"}],
+    )
     #: 비밀번호. `ardp.orc_job_connection` 에만 들어가고 `job.parameters` 에는 안 담긴다 —
     #: 담으면 `GET /jobs` 응답과 로그로 그대로 나간다.
-    secret: str | None = None
+    secret: str | None = Field(
+        default=None,
+        description="비밀번호. **응답에는 절대 나오지 않는다** — `ardp.orc_job_connection` "
+        "에만 들어간다",
+    )
 
 
 class JobIn(BaseModel):
@@ -109,12 +227,27 @@ class JobIn(BaseModel):
       `domain_code` 같은 «남의» 어휘가 여기 담긴다
     """
 
-    job_name: str
-    scan_ids: list[int] = Field(min_length=1)
+    job_name: str = Field(description="화면에 보이는 Job 이름", examples=["2026-09 VOC 적재"])
+    scan_ids: list[int] = Field(
+        min_length=1,
+        description="커넥터 `ardp.con_scans.scan_id` 목록. 훑기가 «끝난»(`done`) 스캔만 "
+        "받는다 — 진행 중이면 400. 선택 항목이 0건이어도 400",
+        examples=[[12, 13]],
+    )
     destination: DestinationIn
-    parameters: dict = Field(default_factory=dict)
+    #: **스펙에 `any` 로 나가는 자리다.** 여기 담기는 어휘는 «남의» 것이라
+    #: 오케스트레이터가 모델을 가질 수 없다.
+    parameters: dict[str, Any] = Field(
+        default_factory=dict,
+        description="컴포넌트의 `parameters` 로 **그대로** 넘어가는 실행 옵션 (§2.2). "
+        "`domain_code` 처럼 뒤쪽 컴포넌트만 아는 키가 담긴다 — 오케스트레이터는 읽지 않는다",
+        examples=[{"domain_code": "VOC", "ocr": True}],
+    )
     #: 이 Job 이 «대체하는» 이전 Job — 데이터의 버전 사슬 (`OR-IF-008`). 없으면 새 계열.
-    supersedes_job_id: int | None = None
+    supersedes_job_id: int | None = Field(
+        default=None,
+        description="이 Job 이 대체하는 이전 Job. 버전 사슬의 부모다. 새 계열이면 `null`",
+    )
 
 
 # ── 조회 응답의 모양 ──────────────────────────────────────────────
@@ -218,10 +351,14 @@ class JobConnectionRow(BaseModel):
     """
 
     job_connection_id: int
-    connection_nm: str
+    connection_nm: str = Field(description="표시용 이름. `host:port` 이거나 유형 이름이다")
     connection_type: str
-    config: dict
-    total: int
+    #: **스펙에 `any` 로 나가는 자리다** — `DestinationIn.config` 와 같은 이유.
+    config: dict[str, Any] = Field(
+        description="등록 때 굳힌 접속 정보 사본. 유형이 모양을 정한다. "
+        "`secret` 은 여기 없다 — 평문이라 나가면 그대로 샌다"
+    )
+    total: int = Field(description="이 커넥션에서 온 1단계 run 수")
     completed: int
     failed: int
     aborted: int
@@ -271,6 +408,29 @@ class StageOutputsOut(BaseModel):
     total: int
     page: int
     size: int
+
+
+class ErrorOut(BaseModel):
+    """**2xx 가 아닌 답은 전부 이 모양이다** (`_refuse`).
+
+    FastAPI 기본값인 `{"detail": …}` 이 **아니다.** 화면이 `detail` 을 읽으면
+    언제나 `undefined` 다. 예외는 요청 본문이 스키마에 안 맞을 때(422)뿐이고,
+    그것은 FastAPI 가 직접 낸다.
+    """
+
+    ok: bool = Field(default=False, description="거절이라 언제나 `false`")
+    error: str = Field(
+        description="사유. 사람이 읽는 한국어 문장이고 화면에 그대로 띄워도 된다",
+        examples=["모르는 job"],
+    )
+
+
+#: 라우트가 `_refuse` 로 내는 코드를 스펙에 «적는» 자리.
+#:
+#: 적지 않으면 스펙에 200 과 422 만 남고, 화면은 404 · 409 본문의 모양을 모른 채 짠다.
+#: 생성된 타입에 없는 것을 화면이 읽으면 그것이 곧 `any` 다.
+def _errors(*codes: tuple[int, str]) -> dict[int | str, dict[str, Any]]:
+    return {code: {"model": ErrorOut, "description": why} for code, why in codes}
 
 
 class HealthOut(BaseModel):
@@ -332,9 +492,11 @@ class JobOut(BaseModel):
     title: str
     status: JobStatus
     file_count: int = Field(description="1단계 run 의 수. 세면 나오는 값이라 저장하지 않는다")
-    parameters: dict = Field(
-        description="사용자가 고른 실행 옵션. 오케스트레이터는 해석하지 않고 "
-        "컴포넌트에 그대로 넘긴다"
+    #: **스펙에 `any` 로 나가는 자리다** — `JobIn.parameters` 를 그대로 되돌려 준다.
+    parameters: dict[str, Any] = Field(
+        description="등록 때 받은 실행 옵션 그대로. 오케스트레이터는 해석하지 않고 "
+        "컴포넌트에 그대로 넘긴다 — 키의 목록을 아는 곳은 받는 컴포넌트뿐이다",
+        examples=[{"domain_code": "VOC", "ocr": True}],
     )
     delivered_uri: str | None = Field(
         description="발행 run 이 실제로 쓴 산출물 주소. 발행 전이면 `null`"
@@ -502,19 +664,77 @@ def create_app(
 ) -> FastAPI:
     config = settings or OrchestratorSettings()
     open_repo = repo_factory or _postgres_repo(config.pg_dsn)
-    app = FastAPI(title="ardp-app-orchestrator", version="0.1.0")
+    app = FastAPI(
+        title="ardp-app-orchestrator",
+        version="0.1.0",
+        summary="파이프라인 실행을 «관리»하는 문. 일은 각 컴포넌트가 한다",
+        description=API_DESCRIPTION,
+        openapi_tags=API_TAGS,
+    )
 
-    @app.get("/health", tags=["system"], response_model=HealthOut)
+    @app.get(
+        "/health",
+        tags=["system"],
+        summary="헬스 체크",
+        response_model=HealthOut,
+    )
     def health() -> HealthOut:
-        """자기 자신만 말함. 뒤쪽을 모아 보여주면 우리 건강이 남의 건강에 묶임."""
+        """이 컨테이너가 떠 있는지 확인합니다. 언제나 200 입니다.
+
+        - **자기 자신만 말합니다.** 뒤쪽 컴포넌트나 DB 를 대신 확인해 주지 않습니다 —
+          모아서 보여주면 우리 건강이 남의 건강에 묶입니다.
+        - 그래서 200 은 「프로세스가 살아 있다」까지입니다. DB 가 죽었는지는
+          실제 조회가 503 으로 답합니다.
+        """
         return HealthOut(status="ok", component=COMPONENT, component_version=app.version)
 
     # ── 콜백 (`OR-IF-001`) ───────────────────────────────────────────
 
-    @app.post("/callback/{run_id}", tags=["callback"], response_model=CallbackAckOut)
+    @app.post(
+        "/callback/{run_id}",
+        tags=["callback"],
+        summary="작업 완료 콜백 (컴포넌트 → 오케스트레이터)",
+        response_model=CallbackAckOut,
+        responses=_errors(
+            (404, "모르는 run 이거나 토큰이 틀렸다 — **재시도하지 마라**"),
+            (422, "요청이 틀렸다(status 어휘 · output_uri 자리) — 그대로 다시 보내도 같다"),
+        ),
+    )
     def callback(
-        run_id: str, body: CallbackBody, t: str = "", a: int | None = None
+        body: CallbackBody,
+        run_id: str = Path(description="`POST /…/execute` 때 `callback_url` 에 박아 준 run 번호"),
+        t: str = Query(
+            default="",
+            description="`callback_url` 에 함께 온 토큰. 그대로 되돌려 준다. "
+            "틀리면 404 다 — 「없다」와 「틀렸다」를 구분해 주지 않는다",
+        ),
+        a: int | None = Query(
+            default=None,
+            description="시도 번호. `callback_url` 에 있으면 그대로 되돌려 준다. "
+            "이 값이 있으면 **그 시도만** 정산한다 — 늦게 도착한 옛 시도의 콜백이 "
+            "새 시도를 덮지 않는다",
+        ),
     ) -> CallbackAckOut | JSONResponse:
+        """컴포넌트가 «작업을 끝냈을 때» 부르는 자리입니다 (§2.2 · `OR-IF-001`).
+
+        오케스트레이터는 `/execute` 를 보내고 기다리지 않습니다. 끝났다는 사실은
+        이 콜백으로만 들어옵니다.
+
+        **응답 코드가 컨테이너에게 주는 지시입니다.**
+
+        | 코드 | 뜻 | 컨테이너가 할 일 |
+        |---|---|---|
+        | 200 | 받았다 (이미 끝난 run 도 200) | 끝. 다시 안 보낸다 |
+        | 404 | 모르는 run · 토큰 불일치 | **재시도 금지** |
+        | 422 | 본문이 계약과 다르다 | 고쳐서 보낸다. 그대로면 결과가 같다 |
+        | 5xx | 우리 쪽이 문제다 | 잠시 뒤 재시도 |
+
+        **이미 끝난 run 에 4xx 를 주면 컨테이너가 무한히 두드립니다** — 그래서
+        중복 콜백도 200(`outcome="already"`)입니다.
+
+        성공(`COMPLETED`)이면 같은 트랜잭션에서 다음 단계 run 까지 엽니다. 나뉘면
+        앞 run 은 끝났는데 다음 run 이 없는 대상이 조용히 멈춥니다.
+        """
         #: **토큰은 저장돼 있지 않다 — 지금 다시 계산해 비교한다** (identity.py).
         #: `run_id` 는 재료만 알면 계산 가능하므로 비밀값이 그 자리를 지킨다.
         #: 「없다」와 「틀렸다」를 구분해 주지 않음 — 구분하면 존재 여부가 샌다.
@@ -578,9 +798,20 @@ def create_app(
 
     # ── Job (`OR-IF-003` ~ `OR-IF-006`) ──────────────────────────────
 
-    @app.post("/jobs", status_code=201, tags=["job"], response_model=JobCreatedOut)
+    @app.post(
+        "/jobs",
+        status_code=201,
+        tags=["job"],
+        summary="Job 등록",
+        response_model=JobCreatedOut,
+        responses=_errors(
+            (400, "아직 끝나지 않은 스캔이거나 선택 항목이 0건"),
+            (404, "모르는 `scan_ids` 또는 모르는 `supersedes_job_id`"),
+            (503, "모듈 카탈로그가 비었다 — `migrate` 가 안 돌았다"),
+        ),
+    )
     def create_job(body: JobIn) -> JobCreatedOut | JSONResponse:
-        """Job 을 `DRAFT` 로 만들고 1단계 run 을 `REGISTERED` 로 등록.
+        """Job 을 `DRAFT` 로 만들고 1단계 run 을 `REGISTERED` 로 등록합니다.
 
         **그 run 들이 곧 대상 목록이다** — 별도 원장 테이블이 없다 (schema 참고).
         `REGISTERED` 는 대기열이 아니라서 저장만 하고 닫은 Job 이 밤사이 돌지 않는다.
@@ -630,8 +861,17 @@ def create_app(
             repo.commit()
         return JobCreatedOut(job_id=job_id, status=JobStatus.DRAFT, file_count=made)
 
-    @app.post("/jobs/{job_id}/start", tags=["job"], response_model=JobStartedOut)
-    def start_job(job_id: int) -> JobStartedOut | JSONResponse:
+    @app.post(
+        "/jobs/{job_id}/start",
+        tags=["job"],
+        summary="Job 시작",
+        response_model=JobStartedOut,
+        responses=_errors(
+            (404, "모르는 job"),
+            (409, "`DRAFT` 가 아니다 — 이미 돌고 있거나 끝났다"),
+        ),
+    )
+    def start_job(job_id: int = Path(description="Job 번호")) -> JobStartedOut | JSONResponse:
         """`DRAFT` → `RUNNING`. `REGISTERED → REQUESTED` 는 `activate_jobs` 센서가 함.
 
         여기서 옮기지 않는 이유 — 화면 요청 1건이 10만 행 UPDATE 를
@@ -683,9 +923,21 @@ def create_app(
             ],
         )
 
-    @app.get("/jobs/{job_id}", tags=["job"], response_model=JobOut)
-    def read_job(job_id: int) -> JobOut | JSONResponse:
-        """Job 1건 + **5단계 진행**. 진행은 저장하지 않고 여기서 만듦."""
+    @app.get(
+        "/jobs/{job_id}",
+        tags=["job"],
+        summary="Job 1건",
+        response_model=JobOut,
+        responses=_errors((404, "모르는 job")),
+    )
+    def read_job(job_id: int = Path(description="Job 번호")) -> JobOut | JSONResponse:
+        """Job 한 건과 실행 단계별 진행을 조회합니다.
+
+        - `pipeline` 은 `PIPELINE` 표 그대로의 **실행 단계**입니다. 화면 칸 다섯 개를
+          내는 `GET /jobs/{job_id}/details` 의 `stages` 와 **다른 목록입니다.**
+        - 진행은 저장하지 않고 조회 때 셉니다. 그래서 컬럼과 어긋날 수 없습니다.
+        - 모르는 `job_id` 면 404 를 반환합니다.
+        """
         stage = first_stage()
         last = PIPELINE[-1]
         with open_repo() as repo:
@@ -715,9 +967,19 @@ def create_app(
     # 버전 단위는 Job 이다 — 완료된 산출물은 덮어써지지 않고 재계산은 새 Job 이다.
     # 여기서 하는 것은 그 Job 들을 «잇고»(사슬) «되돌리는»(재발행) 것뿐이다.
 
-    @app.get("/jobs/{job_id}/versions", tags=["job"], response_model=JobVersionsOut)
-    def read_job_versions(job_id: int) -> JobVersionsOut | JSONResponse:
-        """이 Job 의 버전 계열 — 뿌리부터 자손까지, 생성 순.
+    @app.get(
+        "/jobs/{job_id}/versions",
+        tags=["job"],
+        summary="Job 버전 사슬",
+        response_model=JobVersionsOut,
+        responses=_errors((404, "모르는 job")),
+    )
+    def read_job_versions(
+        job_id: int = Path(description="Job 번호. 사슬의 «어느» 칸을 줘도 계열 전체가 온다"),
+    ) -> JobVersionsOut | JSONResponse:
+        """이 Job 이 속한 버전 계열을 뿌리부터 자손까지, 생성 순으로 조회합니다.
+
+        버전 단위는 **Job** 입니다 — 완료된 산출물은 덮어써지지 않고 재계산은 새 Job 입니다.
 
         `is_current` 는 **계산한다** — 같은 목적지로 나간 것 중 `published_at` 이 가장 늦은 것.
         포인터 표가 없으므로 실제 발행 기록과 어긋날 수 없다.
@@ -761,10 +1023,27 @@ def create_app(
         )
 
     @app.post(
-        "/jobs/{job_id}/publish", status_code=202, tags=["job"], response_model=JobPublishedOut
+        "/jobs/{job_id}/publish",
+        status_code=202,
+        tags=["job"],
+        summary="Job 재발행 (옛 버전으로 되돌리기)",
+        response_model=JobPublishedOut,
+        responses=_errors(
+            (404, "모르는 job"),
+            (409, "끝나지 않은 Job · 발행된 적 없는 Job · 이미 열린 발행 시도가 있다"),
+            (503, "모듈 카탈로그가 비었다"),
+        ),
     )
-    def publish_job(job_id: int) -> JobPublishedOut | JSONResponse:
-        """옛 버전으로 되돌리기 — 이 Job 의 발행 run 에 새 시도를 연다.
+    def publish_job(
+        job_id: int = Path(description="되돌릴 «옛» Job 번호. 그 Job 의 팩이 다시 나간다"),
+    ) -> JobPublishedOut | JSONResponse:
+        """이 Job 의 팩을 목적지로 다시 보냅니다 — 옛 버전으로 되돌리기입니다.
+
+        **팩을 다시 만들지 않습니다.** 발행 run 에 새 «시도»를 열어 두기만 하고,
+        실제로 보내는 것은 dispatch 센서, 정산은 콜백입니다 (3장 「보내고 기다리지
+        않는다」). 그래서 202 이고, 이 응답이 「보냈다」는 뜻이 아닙니다.
+
+        Job 은 `RUNNING` 으로 돌아갔다가 콜백이 오면 `settle_job` 이 다시 닫습니다.
 
         팩은 다시 만들지 않는다. 열어 두기만 하고 보내는 것은 dispatch 센서, 정산은 콜백이다
         (3장 「보내고 기다리지 않는다」). Job 은 `RUNNING` 으로 돌아갔다가 끝나면 `settle_job`
@@ -795,10 +1074,33 @@ def create_app(
             job_id=job_id, run_id=run.run_id, attempt_seq=seq, status=RunStatus.REQUESTED.value
         )
 
-    @app.get("/jobs/{job_id}/runs", tags=["job"], response_model=JobRunsOut)
+    @app.get(
+        "/jobs/{job_id}/runs",
+        tags=["job"],
+        summary="Job 의 run 목록",
+        response_model=JobRunsOut,
+        responses=_errors((404, "모르는 job")),
+    )
     def read_job_runs(
-        job_id: int, component_nm: str | None = None, status: str | None = None
+        job_id: int = Path(description="Job 번호"),
+        component_nm: str | None = Query(
+            default=None,
+            description="컴포넌트 이름으로 좁힌다. `ardp-connector` 처럼 «컴포넌트» 이름이고 "
+            "화면 칸 이름(`ingest` 등)이 아니다",
+        ),
+        status: str | None = Query(
+            default=None,
+            description="`ardp.orc_run.status` 값으로 좁힌다. 대문자 그대로다 — "
+            "`REGISTERED` · `REQUESTED` · `RUNNING` · `COMPLETED` · `FAILED` · `ABORTED`",
+        ),
     ) -> JobRunsOut | JSONResponse:
+        """Job 이 가진 run 을 모두 조회합니다. **한 줄이 run 의 «최신 시도»입니다.**
+
+        - 시도 이력은 여기 없습니다. `GET /runs/{run_id}` 가 냅니다.
+        - 필터 없이 부르면 전 단계의 run 이 통째로 옵니다. 대상이 10만 건이면
+          10만 줄이니 화면은 `component_nm` · `status` 로 좁혀 씁니다.
+        - 모르는 `job_id` 면 404 를 반환합니다.
+        """
         with open_repo() as repo:
             job = repo.job(job_id)
             if job is None:
@@ -815,6 +1117,7 @@ def create_app(
         tags=["job"],
         summary="Job 단계 진행",
         response_model=JobDetailsOut,
+        responses=_errors((404, "모르는 job")),
     )
     def read_job_details(
         job_id: int = Path(description="Job 번호"),
@@ -840,6 +1143,7 @@ def create_app(
         tags=["job"],
         summary="단계 상태별 run 수",
         response_model=StagePipelineOut,
+        responses=_errors((404, "모르는 job 이거나 모르는 stage_id")),
     )
     def read_stage_pipeline(
         job_id: int = Path(description="Job 번호"),
@@ -883,6 +1187,7 @@ def create_app(
         tags=["job"],
         summary="Job 커넥션별 수집 결과",
         response_model=JobConnectionsOut,
+        responses=_errors((404, "모르는 job")),
     )
     def read_job_connections(
         job_id: int = Path(description="Job 번호"),
@@ -908,6 +1213,7 @@ def create_app(
         tags=["job"],
         summary="단계 산출물 목록",
         response_model=StageOutputsOut,
+        responses=_errors((404, "모르는 job 이거나 모르는 stage_id")),
     )
     def read_stage_outputs(
         job_id: int = Path(description="Job 번호"),
@@ -955,9 +1261,24 @@ def create_app(
             size=size,
         )
 
-    @app.get("/runs/{run_id}", tags=["job"], response_model=RunDetailOut)
-    def read_run(run_id: str) -> RunDetailOut | JSONResponse:
-        """run 1건 + 시도 이력. 시도는 행이다. 실행 «사이»의 관계는 `/lineage` 가 답한다."""
+    @app.get(
+        "/runs/{run_id}",
+        tags=["job"],
+        summary="run 1건과 시도 이력",
+        response_model=RunDetailOut,
+        responses=_errors((404, "모르는 run")),
+    )
+    def read_run(
+        run_id: str = Path(description="run 번호(UUID). 재료가 같으면 언제 계산해도 같은 값이다"),
+    ) -> RunDetailOut | JSONResponse:
+        """run 한 건과 그 run 의 시도 이력을 조회합니다.
+
+        - **재시도는 새 행입니다.** 바깥 필드는 «최신 시도»이고, `attempts` 에
+          시도 1부터 전부 들어 있습니다.
+        - 실행 «사이»의 관계(무엇을 먹고 무엇을 낳았나)는 여기 없습니다.
+          `GET /runs/{run_id}/lineage` 가 답합니다.
+        - 모르는 `run_id` 면 404 를 반환합니다.
+        """
         with open_repo() as repo:
             run = repo.run(run_id)
             if run is None:
@@ -982,9 +1303,20 @@ def create_app(
 
     # ── 계보 (`OR-IF-007`) ────────────────────────────────────────────
 
-    @app.get("/runs/{run_id}/lineage", tags=["lineage"], response_model=RunLineageOut)
-    def read_run_lineage(run_id: str) -> RunLineageOut | JSONResponse:
-        """이 run 의 앞과 뒤. **간선은 행이다** — 추정이 아니라 다음 run 을 연 트랜잭션의 기록.
+    @app.get(
+        "/runs/{run_id}/lineage",
+        tags=["lineage"],
+        summary="run 의 계보 (앞·뒤)",
+        response_model=RunLineageOut,
+        responses=_errors((404, "모르는 run")),
+    )
+    def read_run_lineage(
+        run_id: str = Path(description="run 번호(UUID)"),
+    ) -> RunLineageOut | JSONResponse:
+        """이 run 의 앞(부모)과 뒤(자식)를 조회합니다.
+
+        **간선은 행입니다** — 경로와 시각을 보고 «추정»한 것이 아니라, 다음 run 을
+        연 그 트랜잭션이 남긴 기록입니다.
 
         - `upstream_run_ids` · `downstream_run_ids` — run 단위로 접은 것
         - `edges` — 시도 단위 그대로. 부모의 «어느 성공 시도»를 먹었는지가 여기 있다
@@ -1041,11 +1373,24 @@ def create_app(
             ),
         }
 
-    @app.get("/jobs/{job_id}/lineage", tags=["lineage"], response_model=JobLineageOut)
+    @app.get(
+        "/jobs/{job_id}/lineage",
+        tags=["lineage"],
+        summary="Job 의 계보 (간선 전부)",
+        response_model=JobLineageOut,
+        responses=_errors((404, "모르는 job")),
+    )
     def read_job_lineage(
-        job_id: int, limit: int = Query(default=1000, ge=1, le=10000)
+        job_id: int = Path(description="Job 번호"),
+        limit: int = Query(
+            default=1000, ge=1, le=10000, description="가져올 간선 수의 상한. 1 ~ 10000"
+        ),
     ) -> JobLineageOut | JSONResponse:
-        """Job 의 간선 전부. 상한을 넘으면 `truncated=true` — 조용히 자르지 않는다."""
+        """Job 안의 간선을 모두 조회합니다 — run 들이 어떻게 이어졌는지의 전부입니다.
+
+        - 상한을 넘으면 **`truncated=true` 로 알립니다.** 조용히 자르지 않습니다.
+        - 모르는 `job_id` 면 404 를 반환합니다.
+        """
         with open_repo() as repo:
             if repo.job(job_id) is None:
                 return _refuse(404, "모르는 job")
@@ -1285,4 +1630,4 @@ def _destination_nm(destination: DestinationIn) -> str:
 #: 기동은 `python -m src serve` 담당.
 
 
-__all__ = ["CallbackBody", "DestinationIn", "JobIn", "create_app"]
+__all__ = ["CallbackBody", "DestinationIn", "ErrorOut", "JobIn", "create_app"]
