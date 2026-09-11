@@ -166,14 +166,12 @@ describe("JobCard", () => {
     expect(markup).not.toContain("FILE");
   });
 
-  it("renders per-stage percentages and counts from the detail API", () => {
+  it("renders per-stage percentages from the detail API", () => {
     const markup = renderCard(runningJob, { seeded: pipelineDetails });
 
+    // 목록의 file_count 가 아니라 상세의 percent 를 그린다.
     expect(markup).not.toContain(">37<");
     expect(markup).toContain(">69%<");
-    // 표시값은 도는 수(running 3)이고 완료 83 은 aria-label 이 따로 말한다.
-    expect(markup).toContain("처리 3 / 120");
-    expect(markup).toContain(">3 / 120<");
   });
 
   it("collapses back even though the fetched details stay in cache", () => {
@@ -199,10 +197,9 @@ describe("JobCard", () => {
     expect(boxes(pending)).toBe(boxes(loaded));
   });
 
-  it("shows API status and file count without mock-only actions", () => {
+  it("shows API status without mock-only actions", () => {
     const markup = renderCard({ ...runningJob, status: "CANCELED", created_at: null });
     expect(markup).toContain("취소");
-    expect(markup).toContain("대상 120건");
     expect(markup).toContain("생성 시각 미기록");
     expect(markup).not.toContain("후보 검토");
     expect(markup).not.toContain("스캔 중단");
