@@ -31,10 +31,11 @@ class ExpressionOut(BaseModel):
 
 
 class ExpressionCreate(BaseModel):
-    """표현 등록 요청입니다. `status` 와 `origin` 은 서버가 정합니다."""
+    """표현 등록 요청입니다. 출처는 LEGACY, 기본 상태는 ACTIVE입니다."""
 
     expression: str = Field(min_length=1, max_length=200)
     expression_type: str
+    status: Literal["ACTIVE", "INACTIVE", "REJECTED"] = "ACTIVE"
 
 
 class ExpressionUpdate(BaseModel):

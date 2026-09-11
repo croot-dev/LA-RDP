@@ -104,7 +104,8 @@ def _attach_matches(conn: psycopg.Connection, rows: list[dict[str, Any]], q: str
 def get_term(conn: psycopg.Connection, term_id: int) -> dict[str, Any] | None:
     return conn.execute(
         f"SELECT {_TERM_COLUMNS}, t.review_comment, t.reviewed_by, t.reviewed_at"
-        " FROM ardp.gov_term t WHERE t.term_id = %s", (term_id,)
+        " FROM ardp.gov_term t WHERE t.term_id = %s",
+        (term_id,),
     ).fetchone()
 
 
@@ -185,13 +186,18 @@ def find_expression(conn: psycopg.Connection, term_id: int, expression: str) -> 
 
 
 def insert_expression(
-    conn: psycopg.Connection, *, term_id: int, expression: str, expression_type: str
+    conn: psycopg.Connection,
+    *,
+    term_id: int,
+    expression: str,
+    expression_type: str,
+    status: str = "ACTIVE",
 ) -> dict[str, Any]:
     return conn.execute(
         "INSERT INTO ardp.gov_term_expression"
         "       (term_id, expression, expression_type, status, origin)"
-        " VALUES (%s, %s, %s, 'ACTIVE', 'LEGACY') RETURNING expression_id",
-        (term_id, expression, expression_type),
+        " VALUES (%s, %s, %s, %s, 'LEGACY') RETURNING expression_id",
+        (term_id, expression, expression_type, status),
     ).fetchone()
 
 
@@ -218,16 +224,22 @@ def set_expression_status(
 
 
 def delete_term(conn: psycopg.Connection, term_id: int) -> bool:
-    return conn.execute(
-        "DELETE FROM ardp.gov_term WHERE term_id = %s RETURNING term_id", (term_id,)
-    ).fetchone() is not None
+    return (
+        conn.execute(
+            "DELETE FROM ardp.gov_term WHERE term_id = %s RETURNING term_id", (term_id,)
+        ).fetchone()
+        is not None
+    )
 
 
 def delete_expression(conn: psycopg.Connection, expression_id: int) -> bool:
-    return conn.execute(
-        "DELETE FROM ardp.gov_term_expression WHERE expression_id = %s RETURNING expression_id",
-        (expression_id,),
-    ).fetchone() is not None
+    return (
+        conn.execute(
+            "DELETE FROM ardp.gov_term_expression WHERE expression_id = %s RETURNING expression_id",
+            (expression_id,),
+        ).fetchone()
+        is not None
+    )
 
 
 def origins(conn: psycopg.Connection) -> list[dict[str, Any]]:

@@ -13,13 +13,13 @@ from psycopg_pool import ConnectionPool
 from . import repository as repo
 from .db import reading, writing
 from .errors import (
+    DeletionConflict,
     DuplicateExpression,
     DuplicateTerm,
     InvalidQuery,
     InvalidStatus,
     NotFound,
     UnknownCode,
-    DeletionConflict,
 )
 
 #: 화면에서 지정 가능한 상태. `CANDIDATE` 는 제외한다. 후보는 Domain Agent 가
@@ -39,7 +39,9 @@ class TermService:
                 if not repo.delete_term(conn, term_id):
                     raise NotFound(f"용어 {term_id} 이 없다")
         except ForeignKeyViolation as exc:
-            raise DeletionConflict("다른 용어나 규칙에서 참조하는 용어는 삭제할 수 없습니다.") from exc
+            raise DeletionConflict(
+                "다른 용어나 규칙에서 참조하는 용어는 삭제할 수 없습니다."
+            ) from exc
 
     def delete_expression(self, expression_id: int) -> None:
         try:
@@ -151,8 +153,9 @@ class TermService:
 
     # ── 표현 ────────────────────────────────────────────────────────
     def add_expression(
-        self, term_id: int, *, expression: str, expression_type: str
+        self, term_id: int, *, expression: str, expression_type: str, status: str = "ACTIVE"
     ) -> dict[str, Any]:
+        _check_assignable(status)
         with writing(self._pool) as conn:
             if repo.get_term(conn, term_id) is None:
                 raise NotFound(f"용어 {term_id} 이 없다")
@@ -163,7 +166,11 @@ class TermService:
             if repo.find_expression(conn, term_id, expression) is not None:
                 raise DuplicateExpression(f"이 용어에 이미 있는 표현이다: {expression}")
             created = repo.insert_expression(
-                conn, term_id=term_id, expression=expression, expression_type=expression_type
+                conn,
+                term_id=term_id,
+                expression=expression,
+                expression_type=expression_type,
+                status=status,
             )
             return repo.get_expression(conn, created["expression_id"])
 
