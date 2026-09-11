@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import type { TermDetail } from "@/lib/api/terms";
 import { echarts } from "@/lib/charts/echarts";
 
+import { getExpressionTypeLabel, STATUS_OPTIONS, STATUS_STYLE } from "../term-ui";
 import {
   createTermGraphOption,
   getTermGraphHeight,
@@ -19,7 +20,6 @@ import {
   MAX_ZOOM,
   MIN_ZOOM,
 } from "./term-graph-options";
-import { getExpressionTypeLabel, STATUS_OPTIONS, STATUS_STYLE } from "./term-ui";
 
 echarts.use([GraphChart]);
 
