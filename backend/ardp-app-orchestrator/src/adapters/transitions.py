@@ -1036,27 +1036,33 @@ class Transitions:
         ]
 
     def stage_outputs(
-        self, job_id: int, stage_id: str, *, q: str, page: int, size: int
+        self, job_id: int, stage_id: str, *, q: str, status: str = "", page: int, size: int
     ) -> tuple[list[dict[str, Any]], int]:
         """화면 칸 한 개의 산출물 한 쪽. 목록과 «거른 뒤»의 건수를 함께 냅니다.
 
-        **`COMPLETED` 인 run 만 냅니다** — 이 판은 «만들어진 것»의 목록이고, 실패·중단
-        run 은 `output_uri` 가 없어 실을 것이 없습니다. 그 건수는 같은 화면의
-        `/steps/{stage_id}/pipeline` 의 `counts.failed`, `/connections` 의 `failed` 가 냅니다.
+        **기본은 전체 상태입니다** — `status` 로 좁히지 않으면 `orc_run.status` 를
+        가리지 않습니다. 실패·중단 run 은 `output_uri` 가 없어 실을 것이 없지만, 그
+        행 자체는 냅니다 — 산출물이 없다는 사실도 그 상태의 정보입니다.
 
         1행이 run 한 건의 «최신 시도»입니다. 시도 이력은 `GET /runs/{run_id}` 가
         냅니다. 한 칸이 모듈 둘이면(`package`) 둘 다 섞여 나옵니다.
 
         거르는 자리는 `DISTINCT ON` «뒤»(`hit` CTE)입니다. `latest` CTE 안에서 걸렀다면
-        「그 run 의 COMPLETED 한 시도 중 가장 늦은 것」이 되어, 시도 1 이 성공하고 시도 2 가
+        「그 run 의 주어진 상태인 시도 중 가장 늦은 것」이 되어, 시도 1 이 성공하고 시도 2 가
         지금 도는 run(재발행 직후)도 완료로 잘못 보입니다. «그 run 의 최신 시도가
-        COMPLETED 인가」를 봐야 맞습니다.
+        그 상태인가」를 봐야 맞습니다.
 
         `size_bytes` 는 여기서 안 읽습니다 — `status_msg` 는 `text` 이고 JSON 이라는
         보장이 없어 SQL 에서 캐스팅하면 평문 한 줄이 조회 전체를 깨뜨립니다.
         읽는 곳은 파이썬입니다 (`api.size_of`).
+
+        Args:
+            status: `orc_run.status` 값. 콤마로 여럿을 준다 (`COMPLETED,FAILED`).
+                비어 있으면 전체 상태다. 모르는 값은 아무것도 안 맞춘다 — 조용히
+                거르는 편이 오타로 500 을 내는 것보다 낫다.
         """
         stages = stages_of(stage_id)
+        statuses = [value.strip() for value in status.split(",") if value.strip()]
         rows = self._conn.execute(
             """
             WITH latest AS (
@@ -1077,7 +1083,8 @@ class Transitions:
             ),
             hit AS (
                 SELECT * FROM named
-                 WHERE status = 'COMPLETED'
+                 WHERE (cardinality(%(statuses)s::text[]) = 0
+                        OR status = ANY(%(statuses)s::text[]))
                    AND (%(q)s = '' OR name ILIKE '%%' || %(q)s || '%%')
             )
             SELECT *, count(*) OVER () AS matched
@@ -1090,6 +1097,7 @@ class Transitions:
                 "components": [s.component_nm for s in stages],
                 "modules": [s.module_nm for s in stages],
                 "q": q,
+                "statuses": statuses,
                 "size": size,
                 "offset": (page - 1) * size,
             },

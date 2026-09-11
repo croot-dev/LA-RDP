@@ -93,7 +93,7 @@ Job 상세 화면의 세 판이 지금 mock 을 본다. 그 셋에 실제 API �
 커넥터가 자기 일을 `collect` 로 부르는 것(`ardp.con_collect_runs` · `services/collect.py`)과
 어긋나지만, 그 낱말은 커넥터 **안**의 이름이다. 바꾸는 값(약 25곳)에 비해 사는 것이 적다.
 
-대신 화면 쪽을 `ingest` 로 맞춘다 — `job-resources.tsx:74` 의 `case "collect":` 한 줄.
+대신 화면 쪽을 `ingest` 로 맞춘다 — `resources/resources.tsx` 의 `case "collect":` 한 줄.
 
 ### 2.4 라벨은 서버가 내지 않는다
 
@@ -275,7 +275,7 @@ Job 상세 화면의 세 판이 지금 mock 을 본다. 그 셋에 실제 API �
 - `app/api/mock/orchestrator/**` 다섯 파일 삭제
 - `lib/api/jobs.ts` — **고칠 것 없음.** `STAGE_IDS` · `JobStageSummary.id` · `current_stage` 가 이미 맞다
 - `lib/api/job-detail.ts` · `job-outputs.ts` — 새 경로로. `any` 를 생성된 타입으로
-- `jobs/[job_id]/_components/job-resources.tsx:74` — `case "collect"` → `case "ingest"`
+- `jobs/[job_id]/_components/resources/resources.tsx` — `case "collect"` → `case "ingest"`
 - 새 파일 — 실행 상태 enum 의 한국어 표 (`REGISTERED`→「등록」…). `job-view.ts` 옆에 둔다
 
 ### 설정
