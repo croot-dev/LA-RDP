@@ -904,10 +904,16 @@ class Transitions:
             --  `ardp.orc_job_stage` 를 만들어 전이를 기록하기로 했고, 그때
             --  이 절이 그 표를 읽는 것으로 바뀐다.
             --
-            --      FAILED    실패한 run 이 하나라도 있다
-            --      DONE      끝난 행 = 모수
+            --      FAILED    끝났는데 성공한 행이 하나도 없다
+            --      DONE      끝난 행 = 모수 (한 건이라도 성공했다)
             --      RUNNING   보냈거나 끝난 행이 있다
             --      DRAFT     그 밖 — 행이 없거나 `REGISTERED` 뿐이다
+            --
+            --  **한 건 실패를 단계 실패로 세지 않는다.** 6만 건 중 한 건이 실패해도
+            --  나머지는 계속 가고 다음 단계도 그것을 받는다. 그때 「실패」라고 쓰면
+            --  도는 중인 단계가 멈춘 것으로 읽히고, 실패 «건수»는 `counts.failed` 가
+            --  따로 답한다. 그래서 여기서는 「끝났는가」를 먼저 보고, 끝난 뒤에도
+            --  성공이 0 일 때만 실패다.
             --
             --  `REGISTERED` 를 `RUNNING` 으로 안 세는 이유 — 그것은 대기열이 아니라
             --  등록만 된 상태이고, 그때 Job 은 아직 `DRAFT` 다 (`ddl/001`).
@@ -920,8 +926,8 @@ class Transitions:
             --  취소(`ABORTED`)는 실패로 안 센다 — `failed_files` 와 같은 판단이다.
             staged AS (
                 SELECT s.*,
-                       CASE WHEN s.failed > 0 THEN 'FAILED'
-                            WHEN s.total > 0 AND s.settled >= s.total THEN 'DONE'
+                       CASE WHEN s.total > 0 AND s.settled >= s.total
+                              THEN CASE WHEN s.completed = 0 THEN 'FAILED' ELSE 'DONE' END
                             WHEN s.requested + s.running > 0 OR s.settled > 0 THEN 'RUNNING'
                             ELSE 'DRAFT' END AS status
                   FROM scored s

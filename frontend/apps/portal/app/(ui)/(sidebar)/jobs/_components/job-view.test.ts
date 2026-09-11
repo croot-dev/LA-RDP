@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { JobPipelineStage, JobStageSummary } from "@/lib/api/jobs";
-import { connectorKind, idleLabel, jobMenu, stageBadge, stageFill, STATE_VIEW } from "./job-view";
+import {
+  connectorKind,
+  idleLabel,
+  jobMenu,
+  stageBadge,
+  stageFill,
+  STATE_VIEW,
+  stageFailureSummary,
+} from "./job-view";
 
 const stage: JobStageSummary = { id: "extract", status: "RUNNING", failed: 0 };
 const detail: JobPipelineStage = {
@@ -17,6 +25,37 @@ const detail: JobPipelineStage = {
     aborted: 1,
   },
 };
+
+describe("stage failure guidance", () => {
+  it("shows per-stage failure counts from list data even while the stage is running", () => {
+    expect(
+      stageFailureSummary([
+        { ...stage, failed: 3 },
+        { id: "semantic", status: "DONE", failed: 2 },
+      ]),
+    ).toBe("추출 3건 · 의미분석 2건");
+  });
+  it("uses received detail counts and falls back for missing stages", () => {
+    expect(
+      stageFailureSummary(
+        [
+          { ...stage, failed: 9 },
+          { id: "future", status: "FAILED", failed: 2 },
+        ],
+        { job_id: 1, stages: [detail] },
+      ),
+    ).toBe("추출 3건 · future 2건");
+  });
+  it("hides guidance when failure counts are zero, including after recovery", () => {
+    expect(stageFailureSummary([stage])).toBeNull();
+    expect(
+      stageFailureSummary([{ ...stage, failed: 3 }], {
+        job_id: 1,
+        stages: [{ ...detail, counts: { ...detail.counts, failed: 0 } }],
+      }),
+    ).toBeNull();
+  });
+});
 
 describe("Job display from API fields", () => {
   it("restores queued connector styling while preserving blocked priority", () => {

@@ -14,12 +14,7 @@ import { messageOf } from "@/hooks/use-form-submit";
 import { useSince } from "@/hooks/use-since";
 import type { JobRow } from "@/lib/api/jobs";
 import { formatWhen } from "@/lib/format";
-import {
-  isJobLive,
-  jobDetailsQueryOptions,
-  useDeleteJob,
-  useStartJob,
-} from "@/lib/queries/jobs";
+import { isJobLive, jobDetailsQueryOptions, useDeleteJob, useStartJob } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
 
 import { JobCardActions } from "./job-card-actions";
@@ -31,6 +26,7 @@ import {
   jobMenu,
   MENU_LABEL,
   STATE_VIEW,
+  stageFailureSummary,
   type JobAction,
   type JobPresentation,
   type JobMenuItem,
@@ -291,7 +287,11 @@ export function JobCard({
           </div>
         ) : null}
 
-        <JobCardActions job={presentation ?? {}} onAction={onAction} />
+        <JobCardActions
+          job={presentation ?? {}}
+          failureSummary={stageFailureSummary(job.stages, pipelineDetails)}
+          onAction={onAction}
+        />
       </CardContent>
     </Card>
   );

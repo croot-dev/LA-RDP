@@ -1173,13 +1173,22 @@ def _progress(counts: dict[tuple[str, str], dict[str, int]]) -> list[dict]:
 
 
 def _stage_status(by_status: dict[str, int], total: int) -> str:
-    """단계 1줄의 표시 상태. run 이 없으면 `PENDING`."""
+    """단계 1줄의 표시 상태. run 이 없으면 `PENDING`.
+
+    **한 건 실패는 단계 실패가 아니다.** 나머지 run 은 계속 가고 다음 단계도 그것을
+    받으므로, 도는 중에 「실패」라고 쓰면 멈춘 것으로 읽힌다. 끝난 뒤에도 성공이 0 일
+    때만 `FAILED` 이고, 실패 «건수»는 `counts.failed` 가 따로 답한다.
+    """
     if total == 0:
         return PENDING
-    if by_status.get(RunStatus.FAILED.value, 0):
-        return RunStatus.FAILED.value
-    if by_status.get(RunStatus.COMPLETED.value, 0) == total:
-        return RunStatus.COMPLETED.value
+    completed = by_status.get(RunStatus.COMPLETED.value, 0)
+    settled = (
+        completed
+        + by_status.get(RunStatus.FAILED.value, 0)
+        + by_status.get(RunStatus.ABORTED.value, 0)
+    )
+    if settled >= total:
+        return RunStatus.COMPLETED.value if completed else RunStatus.FAILED.value
     if by_status.get(RunStatus.REGISTERED.value, 0) == total:
         return RunStatus.REGISTERED.value
     return RunStatus.RUNNING.value

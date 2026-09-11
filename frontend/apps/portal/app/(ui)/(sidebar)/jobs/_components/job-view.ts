@@ -47,6 +47,19 @@ export type JobScanHeadline = {
 
 export type JobAction = "error-detail" | "stop-scan" | "scan-detail" | "failed-files" | "review";
 
+/** 이미 받은 단계별 실패 수로 안내한다. 같은 파일이 여러 단계에 걸칠 수 있어 합산하지 않는다. */
+export function stageFailureSummary(
+  stages: JobStageSummary[],
+  details?: JobPipelineDetails,
+): string | null {
+  const failures = stages.flatMap((stage) => {
+    const failed =
+      details?.stages.find((item) => item.id === stage.id)?.counts.failed ?? stage.failed;
+    return failed > 0 ? [`${STAGE_LABEL[stage.id] ?? stage.id} ${failed.toLocaleString()}건`] : [];
+  });
+  return failures.length ? failures.join(" · ") : null;
+}
+
 export function focusLabel(state: JobState): string {
   return state === "FAILED" ? "중단 지점" : "현재 병목";
 }
@@ -185,13 +198,7 @@ export function connectorKind(status: StageStatus, queued: number | null = null)
 }
 
 export type JobMenuItem =
-  | "start"
-  | "rerun"
-  | "duplicate"
-  | "details"
-  | "draft"
-  | "stop-scan"
-  | "delete";
+  "start" | "rerun" | "duplicate" | "details" | "draft" | "stop-scan" | "delete";
 
 //: 지울 수 있는 상태. 돌고 있는 Job 은 지우는 «동안»에도 run 이 오가므로 제외한다 —
 //: 서버도 `RUNNING` 을 409 로 거절한다.
