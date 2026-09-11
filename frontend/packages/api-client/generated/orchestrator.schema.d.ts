@@ -115,7 +115,17 @@ export interface paths {
         get: operations["read_job_jobs__job_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Job 삭제
+         * @description Job 한 건을 삭제합니다.
+         *
+         *     - `DRAFT` · `DONE` · `FAILED` · `CANCELED` 만 지울 수 있습니다. `RUNNING` 이면
+         *       409 를 반환합니다.
+         *     - 딸린 run · 커넥션 · 실행 계보가 함께 사라집니다. **되돌릴 수 없습니다.**
+         *     - 이 Job 을 잇던 다음 판(`supersedes_job_id`)은 남고 버전 사슬만 끊깁니다.
+         *     - 모르는 `job_id` 면 404 를 반환합니다.
+         */
+        delete: operations["delete_job_jobs__job_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1417,6 +1427,36 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_job_jobs__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

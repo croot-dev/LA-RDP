@@ -21,7 +21,7 @@ from datetime import datetime
 from typing import Any
 
 import psycopg
-from fastapi import FastAPI, Path, Query
+from fastapi import FastAPI, Path, Query, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -886,6 +886,35 @@ def create_app(
             repo.commit()
         return JobStartedOut(job_id=job_id, status=JobStatus.RUNNING)
 
+    # 돌고 있는 Job 은 지우지 않는다 — 지우는 «동안»에도 센서가 그 run 을 집어
+    # 컴포넌트로 보내고 있고, 콜백은 사라진 run_id 로 돌아온다.
+    @app.delete(
+        "/jobs/{job_id}",
+        status_code=204,
+        tags=["job"],
+        summary="Job 삭제",
+        response_class=Response,
+    )
+    def delete_job(job_id: int = Path(description="Job 번호")):
+        """Job 한 건을 삭제합니다.
+
+        - `DRAFT` · `DONE` · `FAILED` · `CANCELED` 만 지울 수 있습니다. `RUNNING` 이면
+          409 를 반환합니다.
+        - 딸린 run · 커넥션 · 실행 계보가 함께 사라집니다. **되돌릴 수 없습니다.**
+        - 이 Job 을 잇던 다음 판(`supersedes_job_id`)은 남고 버전 사슬만 끊깁니다.
+        - 모르는 `job_id` 면 404 를 반환합니다.
+        """
+        with open_repo() as repo:
+            job = repo.job(job_id)
+            if job is None:
+                return _refuse(404, "모르는 job")
+            if job.status is JobStatus.RUNNING:
+                return _refuse(409, f"지울 수 없다 — 지금 상태: {job.status.value}")
+            if not repo.delete_job(job_id):
+                return _refuse(404, "모르는 job")
+            repo.commit()
+        return Response(status_code=204)
+
     # 접힌 카드도 단계 항목을 그리므로 따로 받게 하면 목록 한 번에 요청이 열 건 늘어난다.
     # 진행률 계산은 docs/design/0002-job-list-and-detail-query.md 참고.
     # `state` 라는 이름을 쓰는 이유 — 화면이 이미 그 이름으로 부른다. `status` 로 지으면
@@ -1489,13 +1518,22 @@ def _progress(counts: dict[tuple[str, str], dict[str, int]]) -> list[dict]:
 
 
 def _stage_status(by_status: dict[str, int], total: int) -> str:
-    """단계 1줄의 표시 상태. run 이 없으면 `PENDING`."""
+    """단계 1줄의 표시 상태. run 이 없으면 `PENDING`.
+
+    **한 건 실패는 단계 실패가 아니다.** 나머지 run 은 계속 가고 다음 단계도 그것을
+    받으므로, 도는 중에 「실패」라고 쓰면 멈춘 것으로 읽힌다. 끝난 뒤에도 성공이 0 일
+    때만 `FAILED` 이고, 실패 «건수»는 `counts.failed` 가 따로 답한다.
+    """
     if total == 0:
         return PENDING
-    if by_status.get(RunStatus.FAILED.value, 0):
-        return RunStatus.FAILED.value
-    if by_status.get(RunStatus.COMPLETED.value, 0) == total:
-        return RunStatus.COMPLETED.value
+    completed = by_status.get(RunStatus.COMPLETED.value, 0)
+    settled = (
+        completed
+        + by_status.get(RunStatus.FAILED.value, 0)
+        + by_status.get(RunStatus.ABORTED.value, 0)
+    )
+    if settled >= total:
+        return RunStatus.COMPLETED.value if completed else RunStatus.FAILED.value
     if by_status.get(RunStatus.REGISTERED.value, 0) == total:
         return RunStatus.REGISTERED.value
     return RunStatus.RUNNING.value

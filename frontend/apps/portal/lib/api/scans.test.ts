@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { cancelScan, type Scan } from "./scans";
+import { cancelScan, getScanSelectedCount, type Scan } from "./scans";
 
 /** `lib/api/client` 이 첫 요청 시 읽는 값. 미설정 시 예외 발생. */
 beforeEach(() => {
@@ -42,6 +42,17 @@ function stubFetch(routes: Record<string, { status: number; body: unknown }>) {
 
 const CANCEL = "/api/v1/data-connector/scans/7/cancel";
 const DETAIL = "/api/v1/data-connector/scans/7";
+
+describe("registration selection summary", () => {
+  it("uses the scan-wide selected count instead of the returned page length", async () => {
+    stubFetch({ [`${DETAIL}/items`]: { status: 200, body: { items: [{}], selected_count: 123 } } });
+    expect(await getScanSelectedCount(7)).toBe(123);
+  });
+  it("does not disguise a failed summary request as zero selected files", async () => {
+    stubFetch({ [`${DETAIL}/items`]: { status: 500, body: { detail: "unavailable" } } });
+    await expect(getScanSelectedCount(7)).rejects.toThrow("선택한 파일 수");
+  });
+});
 
 describe("cancelling a scan", () => {
   it("reports the cancellation when the server accepts it", async () => {

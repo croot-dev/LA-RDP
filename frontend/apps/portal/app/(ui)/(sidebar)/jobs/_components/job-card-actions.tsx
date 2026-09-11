@@ -9,6 +9,7 @@ import type { JobAction, JobPresentation } from "./job-view";
 export interface JobCardActionsProps {
   /** 조치 판단에 필요한 최소 범위. 상세 수치 불필요 */
   job: Pick<JobPresentation, "issues" | "scan">;
+  failureSummary?: string | null;
   /** 버튼 선택 시 호출. 버튼별 콜백을 두지 않기 위한 단일 진입점 */
   onAction: (action: JobAction) => void;
 }
@@ -23,20 +24,26 @@ export interface JobCardActionsProps {
  * 접힌 카드에서도 동일하게 노출 — 조치 대상 Job 을 찾으려 카드를 하나씩 펼쳐야 하는
  * 상황 방지.
  */
-export function JobCardActions({ job, onAction }: JobCardActionsProps) {
+export function JobCardActions({ job, failureSummary, onAction }: JobCardActionsProps) {
   const {
     error,
     failed_files: failedFiles,
     governance_reviews: governanceReviews,
   } = job.issues ?? { error: null, failed_files: 0, governance_reviews: 0 };
 
-  if (error) {
+  if (error || failureSummary) {
     return (
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="bg-status-error-subtle text-status-error flex min-w-0 items-center gap-2 rounded-md px-3 py-2.5 text-xs">
+        <div
+          role="status"
+          className="bg-status-error-subtle text-status-error flex min-w-0 max-w-full items-center gap-2 rounded-md px-3 py-2.5 text-xs"
+        >
           <TriangleAlert className="size-4 shrink-0" />
-          {error}
-        </p>
+          <p className="min-w-0 overflow-x-auto whitespace-nowrap leading-5">
+            <span className="font-medium">{error || "일부 파일 처리 실패"}</span>
+            {failureSummary ? <span> · {failureSummary}</span> : null}
+          </p>
+        </div>
         <Button
           type="button"
           variant="outline"

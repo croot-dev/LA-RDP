@@ -2,11 +2,11 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Eye, EyeOff, LoaderCircle, Plus, XCircle } from "lucide-react";
-import { useRouter } from "next/navigation";
+
 import { useState } from "react";
 
 import { Field } from "@/components/ardp/field";
-import { useToast } from "@/components/ardp/toast-provider";
+
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardTitle } from "@/components/ui/card";
@@ -25,16 +25,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { messageOf } from "@/hooks/use-form-submit";
+import { blockImplicitSubmit, messageOf } from "@/hooks/use-form-submit";
 import { testConnection, type ConnectionRow, type ConnectionType } from "@/lib/api/connections";
-import { createJob, type JobCreate } from "@/lib/api/jobs";
+
 import { connectionUriOf } from "@/lib/connection-uri";
 import {
   connectionTypesQueryOptions,
   useConnectionTypeLabel,
 } from "@/lib/queries/connection-types";
 import { connectionsQueryOptions } from "@/lib/queries/connections";
-import { useStartJob } from "@/lib/queries/jobs";
+
 import { cn } from "@/lib/utils";
 
 import {
@@ -47,31 +47,22 @@ import {
   type ConnectionDraftErrors,
 } from "../../../connections/_components/connection-form";
 import { badgeOf } from "../../../connections/_components/connection-ui";
-import type { JobSourceSelection } from "./job-source-selection";
 
 type TestState = { ok: boolean; message: string } | null;
 
 export function DestinationStep({
-  sourceSelection,
   onBack,
-  onRegistered,
+  onNext,
 }: {
-  sourceSelection: JobSourceSelection;
   onBack: () => void;
-  /** 등록이 끝나 지킬 내용이 없어졌음을 알린다. 이탈 확인 해제용 */
-  onRegistered?: () => void;
+  onNext: (draft: ConnectionDraft) => void;
 }) {
-  const { toast } = useToast();
-  const router = useRouter();
   const [draft, setDraft] = useState<ConnectionDraft>(emptyConnectionDraft);
   const [errors, setErrors] = useState<ConnectionDraftErrors>({});
   const [showPassword, setShowPassword] = useState(false);
   const [picking, setPicking] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [registering, setRegistering] = useState(false);
-  const [createdJobId, setCreatedJobId] = useState<number | null>(null);
-  const [created, setCreated] = useState(false);
-  const start = useStartJob();
+
   const [testState, setTestState] = useState<TestState>(null);
   const { data: types = [] } = useQuery(connectionTypesQueryOptions);
   const labelOfType = useConnectionTypeLabel();
@@ -123,58 +114,16 @@ export function DestinationStep({
     }
   }
 
-  async function submit(event: React.FormEvent) {
+  function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (registering || (created && createdJobId === null)) return;
     const found = validateDestinationDraft(draft);
     setErrors(found);
-    if (!created && (Object.keys(found).length > 0 || !testState?.ok)) return;
-
-    const payload: JobCreate = {
-      job_name: sourceSelection.jobName,
-      scan_ids: sourceSelection.scanIds,
-      destination: {
-        connection_type: draft.connection_type,
-        config: configFromDraft(draft),
-        secret: draft.password,
-      },
-    };
-    setRegistering(true);
-    let jobId = createdJobId;
-    let creationSucceeded = created;
-    try {
-      if (jobId === null) {
-        jobId = await createJob(payload);
-        creationSucceeded = true;
-        setCreated(true);
-        setCreatedJobId(jobId);
-      }
-      // 시작 실패 시 같은 Job으로 재시도하여 중복 생성 방지.
-      await start.mutateAsync(jobId);
-      toast({
-        type: "success",
-        title: "Job을 시작했습니다.",
-        description: `Job #${jobId}`,
-      });
-      // 이동 전에 풀어야 한다. 남겨 두면 우리가 띄운 확인 창이 우리 이동을 막는다.
-      onRegistered?.();
-      // 이동 중에도 버튼은 잠근 채로 둔다. 여기서 풀면 등록이 두 번 눌린다.
-      router.push("/jobs");
-    } catch (cause) {
-      setRegistering(false);
-      toast({
-        type: "error",
-        title: creationSucceeded
-          ? "Job은 생성됐지만 시작하지 못했습니다."
-          : "Job 등록에 실패했습니다.",
-        description: messageOf(cause),
-      });
-    }
+    if (testing || Object.keys(found).length > 0 || !testState?.ok) return;
+    onNext({ ...draft });
   }
-
   return (
-    <form className="space-y-6" onSubmit={(event) => void submit(event)}>
-      <fieldset disabled={registering || created}>
+    <form className="space-y-6" onSubmit={submit} onKeyDown={blockImplicitSubmit}>
+      <fieldset disabled={testing}>
         <Card>
           <CardContent className="divide-y p-0">
             <section className="space-y-5 p-6">
@@ -334,20 +283,11 @@ export function DestinationStep({
       </fieldset>
 
       <div className="flex justify-end gap-3">
-        <Button type="button" variant="outline" onClick={onBack} disabled={registering || created}>
+        <Button type="button" variant="outline" onClick={onBack} disabled={testing}>
           이전
         </Button>
-        <Button
-          type="submit"
-          disabled={registering || (created ? createdJobId === null : !testState?.ok)}
-        >
-          {registering
-            ? created
-              ? "시작 중"
-              : "등록 중"
-            : createdJobId !== null
-              ? "시작 재시도"
-              : "등록"}
+        <Button type="submit" disabled={testing || !testState?.ok}>
+          다음
         </Button>
       </div>
 

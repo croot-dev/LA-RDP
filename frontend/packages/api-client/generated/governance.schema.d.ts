@@ -1,4 +1,56 @@
 export interface paths {
+    "/api/v1/governance/candidates/terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 후보 표준용어 제안
+         * @description 발견한 표준용어를 후보로 등록합니다.
+         *
+         *     등록된 용어는 `status=CANDIDATE` · `origin=AGENT` 이며 `source_ref` 에 `run_id`
+         *     가 들어갑니다. 세 값 모두 서버가 정하므로 요청으로 바꿀 수 없습니다.
+         *
+         *     근거(`evidence`)를 최소 한 건 받습니다. 근거가 없으면 왜 제안했는지 답할 수
+         *     없기 때문입니다. 후보와 근거는 같은 트랜잭션에 기록됩니다.
+         *
+         *     같은 도메인에 같은 용어명이 있으면 409, 모르는 도메인이나 근거 유형이면 400을
+         *     반환합니다.
+         */
+        post: operations["propose_term_candidates_terms_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/candidates/terms/{term_id}/expressions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 후보 변형표현 제안
+         * @description 발견한 변형표현을 후보로 등록합니다.
+         *
+         *     고정되는 값과 근거 요구는 후보 용어와 같습니다. 모르는 `term_id` 면 404, 같은
+         *     용어에 같은 표현이 있으면 409를 반환합니다.
+         */
+        post: operations["propose_expression_candidates_terms__term_id__expressions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/governance/domains": {
         parameters: {
             query?: never;
@@ -238,6 +290,47 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * CandidateExpressionCreate
+         * @description 후보 변형표현 등록 요청입니다. 고정되는 값은 후보 용어와 같습니다.
+         */
+        CandidateExpressionCreate: {
+            /** Evidence */
+            evidence: components["schemas"]["EvidenceIn"][];
+            /** Expression */
+            expression: string;
+            /** Expression Type */
+            expression_type: string;
+            /**
+             * Run Id
+             * Format: uuid
+             * @description 이 제안을 낸 추론 run
+             */
+            run_id: string;
+        };
+        /**
+         * CandidateTermCreate
+         * @description 후보 용어 등록 요청입니다.
+         *
+         *     `status` 는 `CANDIDATE`, `origin` 은 `AGENT` 로 서버가 고정합니다. `source_ref`
+         *     에는 `run_id` 가 들어갑니다 — 어느 추론에서 나온 제안인지 답해야 하기 때문입니다.
+         */
+        CandidateTermCreate: {
+            /** Description */
+            description: string;
+            /** Domain Cd */
+            domain_cd: string;
+            /** Evidence */
+            evidence: components["schemas"]["EvidenceIn"][];
+            /**
+             * Run Id
+             * Format: uuid
+             * @description 이 제안을 낸 추론 run
+             */
+            run_id: string;
+            /** Term Nm */
+            term_nm: string;
+        };
+        /**
          * CodeOut
          * @description 코드표 한 줄입니다. 화면의 드롭다운이 조회합니다.
          */
@@ -260,14 +353,46 @@ export interface components {
             name: string;
         };
         /**
+         * EvidenceIn
+         * @description 제안의 근거 한 줄입니다.
+         *
+         *     `ref_id` 를 읽는 법은 `ref_type` 이 정합니다. `doc` 이면 완전한 URI 입니다
+         *     (`s3://…`) — 조립해야 아는 위치는 과거 행이 어디였는지 잃기 때문입니다.
+         */
+        EvidenceIn: {
+            /** Ref Confidence */
+            ref_confidence?: number | null;
+            /**
+             * Ref Id
+             * @description 그 종류에서 대상을 가리키는 식별자
+             */
+            ref_id: string;
+            /**
+             * Ref Reason
+             * @description 왜 이것이 근거가 되는가
+             */
+            ref_reason?: string | null;
+            /**
+             * Ref Type
+             * @description doc · block · section · page · chunk
+             */
+            ref_type: string;
+        };
+        /**
          * ExpressionCreate
-         * @description 표현 등록 요청입니다. `status` 와 `origin` 은 서버가 정합니다.
+         * @description 표현 등록 요청입니다. 출처는 LEGACY, 기본 상태는 ACTIVE입니다.
          */
         ExpressionCreate: {
             /** Expression */
             expression: string;
             /** Expression Type */
             expression_type: string;
+            /**
+             * Status
+             * @default ACTIVE
+             * @enum {string}
+             */
+            status: "ACTIVE" | "INACTIVE" | "REJECTED";
         };
         /**
          * ExpressionOut
@@ -484,6 +609,74 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    propose_term_candidates_terms_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CandidateTermCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TermDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    propose_expression_candidates_terms__term_id__expressions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                term_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CandidateExpressionCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpressionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_domains_domains_get: {
         parameters: {
             query?: never;

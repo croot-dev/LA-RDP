@@ -26,6 +26,10 @@ function CollectResources({ jobId }: { jobId: string }) {
   const rows = query.data?.items ?? [];
   // 원천 하나가 여러 건을 담으므로 Source 수는 건수의 합이다.
   const sources = rows.reduce((sum, row) => sum + row.total, 0);
+  const failures = rows
+    .filter((row) => row.failed > 0)
+    .map((row) => `${row.connection_nm} ${row.failed.toLocaleString()}건`)
+    .join(" · ");
 
   return (
     <Card className="h-full min-h-0">
@@ -113,11 +117,18 @@ function CollectResources({ jobId }: { jobId: string }) {
             })
           )}
         </div>
-        {/* TODO : API 연동 필요 */}
-        <div className="bg-status-error-subtle text-status-error flex items-center gap-2 rounded-md px-3 py-2 text-xs">
-          <TriangleAlert className="size-4" />
-          상담 NAS에서 2개 파일을 수집하지 못했습니다.
-        </div>
+        {failures ? (
+          <div
+            role="status"
+            className="bg-status-error-subtle text-status-error flex min-w-0 max-w-full items-center gap-2 rounded-md px-3 py-2.5 text-xs"
+          >
+            <TriangleAlert className="size-4 shrink-0" />
+            <p className="min-w-0 overflow-x-auto whitespace-nowrap leading-5">
+              <span className="font-medium">일부 파일 수집 실패</span>
+              <span> · {failures}</span>
+            </p>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );

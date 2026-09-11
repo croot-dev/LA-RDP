@@ -89,12 +89,6 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
           </AlertDialogHeader>
 
           <AlertDialogFooter>
-            {request?.kind === "confirm" ? (
-              <AlertDialogCancel onClick={() => settle(false)}>
-                {request.cancelLabel ?? "취소"}
-              </AlertDialogCancel>
-            ) : null}
-
             <AlertDialogAction
               onClick={() => settle(true)}
               className={
@@ -105,6 +99,12 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
             >
               {request?.confirmLabel ?? "확인"}
             </AlertDialogAction>
+
+            {request?.kind === "confirm" ? (
+              <AlertDialogCancel onClick={() => settle(false)}>
+                {request.cancelLabel ?? "취소"}
+              </AlertDialogCancel>
+            ) : null}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

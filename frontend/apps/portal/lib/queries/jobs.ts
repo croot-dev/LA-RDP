@@ -1,6 +1,7 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
+  deleteJob,
   getJobConnections,
   getJobDetails,
   getStageOutputs,
@@ -37,6 +38,16 @@ export function useStartJob() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: startJob,
+    retry: false,
+    onSettled: () => client.invalidateQueries({ queryKey: [JOBS] }),
+  });
+}
+
+/** 삭제 완료 후 Job 목록과 상세 캐시 갱신. */
+export function useDeleteJob() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: deleteJob,
     retry: false,
     onSettled: () => client.invalidateQueries({ queryKey: [JOBS] }),
   });

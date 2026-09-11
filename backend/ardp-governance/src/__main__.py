@@ -1,9 +1,9 @@
 """Governance 운영 명령 — 상태 점검·서버 기동·스키마 적용·정책 봉인.
 
-    doctor   내가 설 수 있는가 — 정책 번들 · Postgres · 소유 테이블
-    serve    HTTP 서버 기동 — `ardp-governance` 명령과 동일한 진입점
-    migrate  소유 테이블의 DDL 적용 (CLAUDE.md 8장)
-    release  지금의 판정 기준을 한 판으로 봉인 — job 이 무는 policy_version
+doctor   내가 설 수 있는가 — 정책 번들 · Postgres · 소유 테이블
+serve    HTTP 서버 기동 — `ardp-governance` 명령과 동일한 진입점
+migrate  소유 테이블의 DDL 적용 (CLAUDE.md 8장)
+release  지금의 판정 기준을 한 판으로 봉인 — job 이 무는 policy_version
 """
 
 from __future__ import annotations
@@ -63,6 +63,7 @@ EXPECTED_TABLES = tuple(
 #: **뷰도 확인한다.** 판정은 표가 아니라 `active_*` 뷰만 읽고(003), 화면은
 #: `candidate` 뷰를 읽는다 — 뷰가 없으면 표가 다 있어도 아무것도 못 한다.
 EXPECTED_VIEWS = ("candidate", "active_rule", "active_expression")
+
 
 def doctor() -> int:
     """의존하는 것에 **하나씩** 닿아 본다. 「연결 실패」 한 줄로 끝내지 않는다.
