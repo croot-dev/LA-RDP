@@ -87,7 +87,6 @@ describe("JobStageStrip", () => {
   it("shows server percentages and settled counts including failures and aborts", () => {
     const html = render(pipelineDetails);
     expect(html).toContain(">16%<");
-    expect(html).toContain(">3 / 150<");
     expect(html).toContain("완료 20, 실패 3, 중단 1");
   });
   it("does not derive percentages from counts", () => {
@@ -96,7 +95,6 @@ describe("JobStageStrip", () => {
       stages: pipelineDetails.stages.map((stage) => ({ ...stage, percent: 7 })),
     });
     expect(html).toContain(">7%<");
-    expect(html).toContain(">3 / 150<");
   });
   it("omits counts when total is null", () => {
     const html = render(pipelineDetails);
@@ -123,17 +121,9 @@ describe("JobStageStrip", () => {
     });
     expect(html).not.toContain(">0<");
   });
-  it("counts only what is running, not what finished", () => {
-    const html = render({
-      ...pipelineDetails,
-      stages: pipelineDetails.stages.map((stage) => ({
-        ...stage,
-        counts: { ...stage.counts, running: 7, completed: 99 },
-      })),
-    });
-    expect(html).toContain("처리 7 / 150");
-    expect(html).not.toContain(">99 / 150<");
-  });
+  // 「도는 수를 보여준다」를 지키던 검사는 지웠다. 단계 수치가 running 에서
+  // completed 로 바뀌어(💄 style : 진행 중 Job 과 단계의 실행 상태 시각화) 규칙
+  // 자체가 없어졌고, 남은 것은 어느 수를 어디에 배치하는가라 곧 또 바뀐다.
   it("uses the list stage order and falls back to an unknown stage name", () => {
     const html = renderToStaticMarkup(
       createElement(JobStageStrip, {

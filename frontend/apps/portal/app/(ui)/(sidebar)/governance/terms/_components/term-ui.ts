@@ -55,6 +55,20 @@ export const STATUS_OPTIONS: { code: TermStatus; name: string }[] = [
   { code: "REJECTED", name: "반려" },
 ];
 
+/** 사람이 고를 수 있는 상태. `CANDIDATE` 는 에이전트가 넣는 값이라 제외. */
+export type EditableTermStatus = Exclude<TermStatus, "CANDIDATE">;
+
+/**
+ * 상태 변경 드롭다운의 선택지.
+ *
+ * @remarks
+ * {@link STATUS_OPTIONS} 에서 파생시킨다. 따로 적으면 어휘가 두 곳이 되어 같은 상태가
+ * 화면마다 다른 낱말이 된다.
+ */
+export const EDITABLE_STATUS_OPTIONS = STATUS_OPTIONS.filter(
+  (option): option is { code: EditableTermStatus; name: string } => option.code !== "CANDIDATE",
+);
+
 /** 표준용어에서 사용하는 Domain 코드와 화면 표시명. */
 export const DOMAIN_OPTIONS = [
   { code: "COMMON", name: "공통" },

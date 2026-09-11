@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import { apiClient } from "@/lib/api/client";
+import { apiClient, detailOf } from "@/lib/api/client";
 
 /** 용어·표현의 상태. `ardp-governance` 의 `*_status_known` CHECK 와 같은 값. */
 export type TermStatus = "CANDIDATE" | "ACTIVE" | "INACTIVE" | "REJECTED";
@@ -73,6 +73,56 @@ export interface TermListParams {
  * 계약이 생기면 `apiClient` 의 생성 타입으로 교체하고 이 단언을 제거한다.
  */
 const GOVERNANCE = "/api/v1/governance";
+
+export interface TermCreate {
+  domain_cd: string;
+  term_nm: string;
+  description: string;
+}
+
+export type TermUpdate = Pick<TermCreate, "term_nm" | "description">;
+
+export async function updateTerm(termId: number, input: TermUpdate): Promise<TermDetail> {
+  const { data, error, response } = await apiClient.PATCH(
+    `${GOVERNANCE}/terms/${termId}` as any,
+    { body: { term_nm: input.term_nm, description: input.description } } as any,
+  );
+  if (!response.ok || !data) {
+    throw new Error(error ? detailOf(error) : "기본정보를 수정하지 못했습니다.");
+  }
+  return data as TermDetail;
+}
+
+export interface ExpressionCreate {
+  expression: string;
+  expression_type: string;
+  status?: Exclude<TermStatus, "CANDIDATE">;
+}
+
+export async function createExpression(
+  termId: number,
+  input: ExpressionCreate,
+): Promise<Expression> {
+  const { data, error, response } = await apiClient.POST(
+    `${GOVERNANCE}/terms/${termId}/expressions` as any,
+    { body: input } as any,
+  );
+  if (!response.ok || !data) {
+    throw new Error(error ? detailOf(error) : "표현을 추가하지 못했습니다.");
+  }
+  return data as Expression;
+}
+
+export async function createTerm(input: TermCreate): Promise<TermDetail> {
+  const { data, error, response } = await apiClient.POST(
+    `${GOVERNANCE}/terms` as any,
+    { body: input } as any,
+  );
+  if (!response.ok || !data) {
+    throw new Error(error ? detailOf(error) : "용어를 등록하지 못했습니다.");
+  }
+  return data as TermDetail;
+}
 
 export async function deleteTerm(termId: number): Promise<void> {
   const { error, response } = await apiClient.DELETE(`${GOVERNANCE}/terms/${termId}` as any);

@@ -12,6 +12,8 @@ build/nuitka/*.build/
 
 # 로컬 실행 산출물 (오브젝트 스토리지 · sqlite · 워크플로우 엔진 홈)
 .ardp/
+*.local.*
+*.local
 
 # 프론트
 node_modules/

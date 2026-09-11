@@ -137,7 +137,10 @@ def add_expression(
     """
     return ExpressionOut(
         **service.add_expression(
-            term_id, expression=payload.expression, expression_type=payload.expression_type
+            term_id,
+            expression=payload.expression,
+            expression_type=payload.expression_type,
+            status=payload.status,
         )
     )
 

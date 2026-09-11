@@ -10,17 +10,34 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { TableCell, TableHead } from "@/components/ui/table";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { stageOutputsQueryOptions } from "@/lib/queries/jobs";
 
-import { SETTLED_STATUS, stageIdOf, statusColor, statusLabel } from "./stage-pipeline-view";
+import {
+  RUN_STATUSES,
+  SETTLED_STATUS,
+  stageIdOf,
+  statusColor,
+  statusLabel,
+} from "../overview/pipeline-data";
 
 const SEARCH_DEBOUNCE_MS = 500;
+
+//: 「전체」를 나타내는 값. Select 는 빈 문자열을 항목 값으로 받지 못해 따로 둔다.
+const ALL_STATUSES = "all";
 
 export function JobStepOutputs({ jobId, stepId }: { jobId: string; stepId: string }) {
   const [keyword, setKeyword] = useState("");
   const [settledKeyword, setSettledKeyword] = useState("");
+  const [status, setStatus] = useState<string>(ALL_STATUSES);
   const [page, setPage] = useState(1);
 
   useEffect(() => {
@@ -34,13 +51,15 @@ export function JobStepOutputs({ jobId, stepId }: { jobId: string; stepId: strin
   const outputsQuery = useQuery(
     stageOutputsQueryOptions(Number(jobId), stageIdOf(stepId), {
       q: settledKeyword,
+      status: status === ALL_STATUSES ? "" : status,
       page,
       size: DEFAULT_PAGE_SIZE,
     }),
   );
   const outputs = outputsQuery.data?.items ?? [];
   const total = outputsQuery.data?.total ?? 0;
-  const isSearching = keyword.trim() !== "";
+  //: 걸러서 0건인지 원래 없는지를 가른다. 상태만 좁혀도 「없다」가 아니라 「안 맞는다」다.
+  const isFiltering = keyword.trim() !== "" || status !== ALL_STATUSES;
 
   return (
     <Card className="h-[32rem] gap-0 overflow-hidden">
@@ -50,15 +69,37 @@ export function JobStepOutputs({ jobId, stepId }: { jobId: string; stepId: strin
       </CardHeader>
 
       <CardContent className="flex min-h-0 flex-1 flex-col gap-3 pt-4">
-        <div className="relative w-full shrink-0 sm:max-w-sm">
-          <Search className="text-muted-foreground pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2" />
-          <Input
-            value={keyword}
-            onChange={(event) => setKeyword(event.target.value)}
-            placeholder="산출물 이름 검색"
-            aria-label="STEP 산출물 검색"
-            className="pl-9"
-          />
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="relative min-w-0 flex-1 sm:max-w-sm">
+            <Search className="text-muted-foreground pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2" />
+            <Input
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+              placeholder="산출물 이름 검색"
+              aria-label="STEP 산출물 검색"
+              className="pl-9"
+            />
+          </div>
+
+          <Select
+            value={status}
+            onValueChange={(next) => {
+              setStatus(next);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="w-32" aria-label="상태 필터">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_STATUSES}>상태 전체</SelectItem>
+              {RUN_STATUSES.map((code) => (
+                <SelectItem key={code} value={code}>
+                  {statusLabel(code)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
         {outputsQuery.isError ? (
@@ -79,7 +120,7 @@ export function JobStepOutputs({ jobId, stepId }: { jobId: string; stepId: strin
             rowKey={(output) => output.run_id}
             columnCount={3}
             isPending={outputsQuery.isPending}
-            empty={isSearching ? "검색 결과가 없습니다." : "산출물이 없습니다."}
+            empty={isFiltering ? "조건에 맞는 산출물이 없습니다." : "산출물이 없습니다."}
             className="min-h-0 flex-1 overflow-y-auto [&_[data-slot=table-header]]:sticky [&_[data-slot=table-header]]:top-0 [&_[data-slot=table-header]]:z-10 [&_td]:py-2"
             head={
               <>

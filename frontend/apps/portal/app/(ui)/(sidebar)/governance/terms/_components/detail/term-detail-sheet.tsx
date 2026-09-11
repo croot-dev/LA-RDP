@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { DetailPageContainer } from "@/components/ardp/detail-page-container";
 import { StatusBadge } from "@/components/ardp/status-badge";
+import { useToast } from "@/components/ardp/toast-provider";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -24,18 +25,17 @@ import {
   useChangeTermStatus,
   useDeleteTerm,
   useDeleteExpression,
+  useCreateExpression,
+  useUpdateTerm,
 } from "@/lib/queries/terms";
 import { typography } from "@/lib/ui-presets";
 import { cn } from "@/lib/utils";
 
+import { getExpressionTypeLabel, getStatusLabel, originTone, statusTone } from "../term-ui";
+import { ExpressionCreateRow } from "./expression-create-row";
+import { TermBasicInfo } from "./term-basic-info";
 import { TermGraph } from "./term-graph";
-import {
-  getDomainLabel,
-  getExpressionTypeLabel,
-  getStatusLabel,
-  originTone,
-  statusTone,
-} from "./term-ui";
+import { TermReviewInfo } from "./term-review-info";
 
 /** {@link TermDetailSheet} 의 props. */
 export interface TermDetailSheetProps {
@@ -79,14 +79,40 @@ function ExpressionToggle({ expression }: { expression: Expression }) {
 
 /** 표준용어 상세. 기본정보·표현 관계도·변형표현 목록 표시. */
 export function TermDetailSheet({ termId, onClose }: TermDetailSheetProps) {
+  return <TermDetailContent key={termId ?? "closed"} termId={termId} onClose={onClose} />;
+}
+
+function TermDetailContent({ termId, onClose }: TermDetailSheetProps) {
   const { data, isPending } = useQuery(termQueryOptions(termId));
   const changeStatus = useChangeTermStatus();
   const deleteTerm = useDeleteTerm();
   const deleteExpression = useDeleteExpression();
+  const createExpression = useCreateExpression();
+  const updateTerm = useUpdateTerm();
+  const [addingExpression, setAddingExpression] = useState(false);
   const confirm = useConfirm();
   const alert = useAlert();
+  const { toast } = useToast();
   const [deleting, setDeleting] = useState(false);
   const [selectedExpressionId, setSelectedExpressionId] = useState<number | null>(null);
+  const [editingTerm, setEditingTerm] = useState(false);
+
+  // 저장하지 않은 입력이 남아 있는지. 시트를 닫을 때만 쓴다.
+  const dirty = editingTerm || addingExpression;
+
+  /** 작성 중이면 되묻고, 승인했을 때만 닫는다. */
+  const closeWithGuard = async () => {
+    if (dirty) {
+      const approved = await confirm({
+        title: "작성 중인 내용이 사라집니다.",
+        description: "저장하지 않고 닫으면 입력한 내용이 저장되지 않습니다.",
+        confirmLabel: "닫기",
+        cancelLabel: "계속 작성",
+      });
+      if (!approved) return;
+    }
+    onClose();
+  };
 
   const remove = async (expression?: Expression) => {
     if (!data || deleting) return;
@@ -106,6 +132,7 @@ export function TermDetailSheet({ termId, onClose }: TermDetailSheetProps) {
         setSelectedExpressionId(null);
       } else {
         await deleteTerm.mutateAsync(data.term_id);
+        toast({ type: "success", title: "표준용어를 삭제했습니다.", description: data.term_nm });
         onClose();
       }
     } catch (error) {
@@ -118,7 +145,8 @@ export function TermDetailSheet({ termId, onClose }: TermDetailSheetProps) {
     }
   };
 
-  const active = data?.status === "ACTIVE";
+  const busy =
+    changeStatus.isPending || deleting || createExpression.isPending || updateTerm.isPending;
   const selectExpression = (expressionId: number) => {
     setSelectedExpressionId(expressionId);
     requestAnimationFrame(() => {
@@ -128,12 +156,13 @@ export function TermDetailSheet({ termId, onClose }: TermDetailSheetProps) {
     });
   };
 
+  // 삭제는 되돌릴 수 없어 footerStart 로 닫기와 떼어 놓는다. 상태 변경은 수정 폼 안이다.
   return (
     <DetailPageContainer
       open={termId !== null}
-      onClose={onClose}
+      onClose={() => void closeWithGuard()}
       title="용어 상세"
-      busy={changeStatus.isPending || deleting}
+      busy={busy}
       size="wide"
       footerStart={
         data ? (
@@ -151,22 +180,9 @@ export function TermDetailSheet({ termId, onClose }: TermDetailSheetProps) {
       }
       footer={
         data ? (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={changeStatus.isPending || deleting}
-              onClick={() =>
-                changeStatus.mutate({
-                  termId: data.term_id,
-                  status: active ? "INACTIVE" : "ACTIVE",
-                })
-              }
-            >
-              {active ? "비활성화" : "활성화"}
-            </Button>
-            <Button type="button">수정</Button>
-          </>
+          <Button type="button" variant="outline" onClick={() => void closeWithGuard()}>
+            닫기
+          </Button>
         ) : null
       }
     >
@@ -177,72 +193,17 @@ export function TermDetailSheet({ termId, onClose }: TermDetailSheetProps) {
         </div>
       ) : (
         <div className="space-y-6">
-          <section className="space-y-2" aria-label="용어 및 설명">
-            <h3 className={`${typography.sectionTitle} break-words [overflow-wrap:anywhere]`}>
-              {data.term_nm}
-            </h3>
-            <p
-              className={`${typography.body} whitespace-pre-wrap break-words [overflow-wrap:anywhere]`}
-            >
-              {data.description?.trim() ? data.description : "등록된 설명이 없습니다."}
-            </p>
-          </section>
-          <section className="space-y-2">
-            <h3 className={typography.cardTitle}>기본 정보</h3>
-            <dl className="bg-muted/40 grid gap-x-8 gap-y-3 rounded-lg border p-4 sm:grid-cols-[auto_1fr_auto_1fr]">
-              <dt className={typography.dataLabel}>Domain</dt>
-              <dd className={typography.body}>{getDomainLabel(data.domain_cd)}</dd>
-              <dt className={typography.dataLabel}>상태</dt>
-              <dd>
-                <StatusBadge tone={statusTone(data.status)}>
-                  {getStatusLabel(data.status)}
-                </StatusBadge>
-              </dd>
-              <dt className={typography.dataLabel}>출처</dt>
-              <dd>
-                <StatusBadge tone={originTone(data.origin)} dot={false}>
-                  {data.origin}
-                </StatusBadge>
-              </dd>
-              <dt className={typography.dataLabel}>수정자</dt>
-              <dd className={typography.body}>{data.updated_by}</dd>
-              <dt className={typography.dataLabel}>수정일</dt>
-              <dd className={`${typography.body} sm:col-span-3`}>
-                {data.updated_at.slice(0, 16).replace("T", " ")}
-              </dd>
-            </dl>
-          </section>
-
-          <section className="space-y-2">
-            <h3 className={typography.cardTitle}>검토 정보</h3>
-            {data.review_comment?.trim() || data.reviewed_by || data.reviewed_at ? (
-              <dl className="bg-muted/40 grid gap-x-4 gap-y-3 rounded-lg border p-4 sm:grid-cols-[auto_minmax(0,1fr)]">
-                <dt className={typography.dataLabel}>검토자</dt>
-                <dd className={typography.body}>{data.reviewed_by || "미기록"}</dd>
-                <dt className={typography.dataLabel}>검토일</dt>
-                <dd className={typography.body}>
-                  {data.reviewed_at
-                    ? new Intl.DateTimeFormat("ko-KR", {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                      }).format(new Date(data.reviewed_at))
-                    : "미기록"}
-                </dd>
-                <dt className={typography.dataLabel}>검토 의견</dt>
-                <dd
-                  className={`${typography.body} whitespace-pre-wrap break-words [overflow-wrap:anywhere]`}
-                >
-                  {data.review_comment?.trim()
-                    ? data.review_comment
-                    : "등록된 검토 의견이 없습니다."}
-                </dd>
-              </dl>
-            ) : (
-              <p className="text-muted-foreground rounded-lg border p-4 text-sm">
-                등록된 검토 정보가 없습니다.
-              </p>
-            )}
-          </section>
+          <TermBasicInfo
+            term={data}
+            onEditingChange={setEditingTerm}
+            onSave={async (input) => {
+              await updateTerm.mutateAsync({ termId: data.term_id, input });
+            }}
+            onChangeStatus={async (status) => {
+              await changeStatus.mutateAsync({ termId: data.term_id, status });
+            }}
+          />
+          <TermReviewInfo term={data} />
 
           {data.expressions.length > 0 && (
             <section className="space-y-2">
@@ -261,7 +222,19 @@ export function TermDetailSheet({ termId, onClose }: TermDetailSheetProps) {
                 Expressions{" "}
                 <span className={typography.meta}>{data.expressions.length}개 표현</span>
               </h3>
-              <Button type="button" variant="outline" size="sm">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-expanded={addingExpression}
+                aria-controls={`expression-create-${data.term_id}`}
+                onClick={() => {
+                  setAddingExpression(true);
+                  requestAnimationFrame(() => {
+                    document.getElementById(`expression-input-${data.term_id}`)?.focus();
+                  });
+                }}
+              >
                 + 표현 추가
               </Button>
             </div>
@@ -280,7 +253,30 @@ export function TermDetailSheet({ termId, onClose }: TermDetailSheetProps) {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {data.expressions.length === 0 ? (
+                  {addingExpression ? (
+                    <ExpressionCreateRow
+                      term={data}
+                      onClose={() => {
+                        setAddingExpression(false);
+                        requestAnimationFrame(() => {
+                          document
+                            .querySelector<HTMLButtonElement>(
+                              `[aria-controls="expression-create-${data.term_id}"]`,
+                            )
+                            ?.focus();
+                        });
+                      }}
+                      onSave={async (input) => {
+                        const saved = await createExpression.mutateAsync({
+                          termId: data.term_id,
+                          input,
+                        });
+                        setSelectedExpressionId(saved.expression_id);
+                      }}
+                    />
+                  ) : null}
+
+                  {data.expressions.length === 0 && !addingExpression ? (
                     <TableRow>
                       <TableCell colSpan={6} className="text-muted-foreground py-8 text-center">
                         등록된 표현이 없습니다.

@@ -1341,7 +1341,7 @@ PR 은 만들지 않는다 — 화면 전환까지 묶을지 따로 갈지는 �
 
 | | 무엇 | 왜 미뤘나 |
 |---|---|---|
-| 프론트 전환 | `app/api/mock/orchestrator/**` 삭제 · `job-detail.ts` · `job-outputs.ts` 새 경로 · `job-resources.tsx:74` 의 `case "collect"` → `case "ingest"` · 실행 상태 한국어 표 신규 | 오케스트레이터만 하기로 정함 |
+| 프론트 전환 | `app/api/mock/orchestrator/**` 삭제 · `job-detail.ts` · `job-outputs.ts` 새 경로 · `resources/resources.tsx` 의 `case "collect"` → `case "ingest"` · 실행 상태 한국어 표 신규 | 오케스트레이터만 하기로 정함 |
 | `.env` prefix | `ARDP_ORCHESTRATOR_PREFIX` 가 `/jobs/definitions` 라 게이트웨이 경로가 `/api/v1/jobs/definitions/jobs/12/steps/ingest/pipeline` 이 된다. `/orchestrator` 로 바꿔야 한다 | 프론트를 안 붙이므로 지금은 안 부딪힌다 |
 | `make codegen` | 프론트 타입 생성. 이번에 선언한 응답 모델이 재료다 | 프론트를 안 건드림 |
 | 「대상」 수치 확인 | Connections 의 「대상」이 86(스캔이 찾은 수)에서 72(등록 때 고른 수)로 바뀐다 | 화면에서 볼 때 확인 |

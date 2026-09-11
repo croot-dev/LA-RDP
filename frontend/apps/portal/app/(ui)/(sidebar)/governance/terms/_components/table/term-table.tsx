@@ -22,7 +22,7 @@ import type { TermStatus } from "@/lib/api/terms";
 import { termsQueryOptions } from "@/lib/queries/terms";
 import { typography } from "@/lib/ui-presets";
 
-import { TermDetailSheet } from "./term-detail-sheet";
+import { TermDetailSheet } from "../detail/term-detail-sheet";
 import {
   DOMAIN_OPTIONS,
   STATUS_OPTIONS,
@@ -30,7 +30,7 @@ import {
   getStatusLabel,
   originTone,
   statusTone,
-} from "./term-ui";
+} from "../term-ui";
 
 const ALL_DOMAINS = "__all__";
 

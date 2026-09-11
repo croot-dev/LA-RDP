@@ -2,7 +2,7 @@ import type { EChartsOption, GraphSeriesOption, TooltipComponentOption } from "e
 
 import type { Expression, TermDetail } from "@/lib/api/terms";
 
-import { getDomainLabel, getExpressionTypeLabel, getStatusLabel, STATUS_STYLE } from "./term-ui";
+import { getDomainLabel, getExpressionTypeLabel, getStatusLabel, STATUS_STYLE } from "../term-ui";
 
 /** 표현이 적어도 hub 가 답답하지 않을 최소 높이. */
 const MIN_HEIGHT = 200;

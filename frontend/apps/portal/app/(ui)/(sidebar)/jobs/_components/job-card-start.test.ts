@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobRow } from "@/lib/api/jobs";
 
 import { JobCard } from "./job-card";
+import { MENU_LABEL } from "./job-view";
 
 const { buttons, toast } = vi.hoisted(() => ({
   buttons: [] as ComponentProps<"button">[],
@@ -52,7 +53,8 @@ afterEach(() => {
 function clickStart() {
   renderToStaticMarkup(createElement(QueryClientProvider, { client },
     createElement(JobCard, { job, onMenu: vi.fn(), onAction: vi.fn() })));
-  const button = buttons.find((candidate) => candidate.children === "실행");
+  // 라벨은 MENU_LABEL 에서 가져온다. 문구를 여기 다시 적으면 바뀔 때마다 같이 깨진다.
+  const button = buttons.find((candidate) => candidate.children === MENU_LABEL.start);
   expect(button?.onClick).toBeTypeOf("function");
   button!.onClick!({} as Parameters<NonNullable<ComponentProps<"button">["onClick"]>>[0]);
   return button!;

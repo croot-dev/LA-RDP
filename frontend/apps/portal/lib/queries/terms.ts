@@ -3,6 +3,11 @@ import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query
 import {
   changeExpressionStatus,
   changeTermStatus,
+  createTerm,
+  updateTerm,
+  type TermUpdate,
+  createExpression,
+  type ExpressionCreate,
   deleteTerm,
   deleteExpression,
   getTerm,
@@ -23,6 +28,38 @@ const TERMS = "terms";
 
 /** 코드표 캐시 키. 목록·상세와 무효화 시점이 달라 분리. */
 const CODES = "governance-codes";
+
+export function useUpdateTerm() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ termId, input }: { termId: number; input: TermUpdate }) =>
+      updateTerm(termId, input),
+    onSuccess: async (term) => {
+      client.setQueryData([TERMS, "detail", term.term_id], term);
+      await client.invalidateQueries({ queryKey: [TERMS, "list"] });
+    },
+  });
+}
+
+export function useCreateTerm() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: createTerm,
+    onSuccess: async (term) => {
+      client.setQueryData([TERMS, "detail", term.term_id], term);
+      await client.invalidateQueries({ queryKey: [TERMS, "list"] });
+    },
+  });
+}
+
+export function useCreateExpression() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ termId, input }: { termId: number; input: ExpressionCreate }) =>
+      createExpression(termId, input),
+    onSuccess: () => client.invalidateQueries({ queryKey: [TERMS] }),
+  });
+}
 
 export function useDeleteTerm() {
   const client = useQueryClient();

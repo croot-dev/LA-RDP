@@ -1205,9 +1205,9 @@ def create_app(
         return JobConnectionsOut(job_id=job_id, items=rows)
 
     # 1행은 run 한 건의 «최신 시도»다. 시도 이력은 `GET /runs/{run_id}` 가 낸다.
-    # `COMPLETED` 인 run 만 낸다 — 이 판은 «만들어진 것»의 목록이고, 실패·중단
-    # run 은 `output_uri` 가 없어 실을 것이 없다. 실패 건수는 같은 화면의
-    # `/steps/{stage_id}/pipeline`(counts.failed) 과 `/connections`(failed) 가 낸다.
+    # 기본은 전체 상태다 — `status` 로 좁히지 않으면 실패·중단 run 도 낸다(그
+    # 경우 `output_uri` 는 없다). 상태별 건수는 같은 화면의
+    # `/steps/{stage_id}/pipeline`(counts) 과 `/connections`(failed) 가 낸다.
     @app.get(
         "/jobs/{job_id}/steps/{stage_id}/outputs",
         tags=["job"],
@@ -1222,13 +1222,18 @@ def create_app(
             "`package` 중 하나"
         ),
         q: str = Query(default="", description="이름 부분일치"),
+        status: str = Query(
+            default="",
+            description="`orc_run.status` 값. 콤마로 여럿을 준다. 없으면 전체 상태",
+        ),
         page: int = Query(default=1, ge=1, description="1부터 센다"),
         size: int = Query(default=10, ge=1, le=100, description="한 쪽에 담을 건수"),
     ) -> StageOutputsOut | JSONResponse:
         """단계 한 개가 만들어 낸 파일 목록을 페이지 단위로 조회합니다.
 
         - `q` 로 파일 이름을 검색합니다. `total` 은 검색으로 거른 뒤의 건수입니다.
-        - 한 줄이 파일 하나입니다. 완료된 것만 나옵니다.
+        - `status` 로 상태를 좁힙니다. 콤마로 여럿을 줍니다. 없으면 전체 상태입니다.
+        - 한 줄이 파일 하나입니다.
         - 모르는 `job_id` 나 `stage_id` 면 404 를 반환합니다.
         """
         #: 빈 값이면 오타가 조용히 0 으로 보인다 — 그래서 여기서 막는다.
@@ -1237,11 +1242,15 @@ def create_app(
         with open_repo() as repo:
             if repo.job(job_id) is None:
                 return _refuse(404, "모르는 job")
-            rows, total = repo.stage_outputs(job_id, stage_id, q=q, page=page, size=size)
+            rows, total = repo.stage_outputs(
+                job_id, stage_id, q=q, status=status, page=page, size=size
+            )
             #: 쪽이 범위를 넘으면 행이 없어 건수를 못 읽는다. 1쪽으로 다시 세어
             #: 채운다 — 0 으로 두면 화면의 페이지가 통째로 사라진다.
             if not rows and page > 1:
-                _, total = repo.stage_outputs(job_id, stage_id, q=q, page=1, size=size)
+                _, total = repo.stage_outputs(
+                    job_id, stage_id, q=q, status=status, page=1, size=size
+                )
         return StageOutputsOut(
             items=[
                 StageOutputRow(

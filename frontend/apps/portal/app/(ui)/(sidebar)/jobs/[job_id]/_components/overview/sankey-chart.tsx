@@ -7,7 +7,7 @@ import { EChart } from "@/components/ardp/echarts";
 import { echarts } from "@/lib/charts/echarts";
 import { ECHARTS_THEME, type SankeyColors } from "@/lib/charts/theme";
 
-import type { SankeyData } from "./stage-pipeline-view";
+import type { SankeyData } from "./pipeline-data";
 
 /**
  * 툴팁 콜백이 받는 값 중 이 그림이 쓰는 것.
@@ -79,6 +79,7 @@ function createSankeyOption(
         nodeWidth: 14,
         nodeGap: 18,
         emphasis: { focus: "adjacency" },
+        layoutIterations: 0,
         lineStyle: {
           color: "source",
           opacity: colors.linkOpacity,
@@ -125,7 +126,7 @@ export interface JobSankeyChartProps {
  * 단계 하나의 흐름도.
  *
  * @remarks
- * 조립은 `stage-pipeline-view.ts` 가 한다 — 단계마다 원천이 무엇인지가 달라(수집은
+ * 조립은 `pipeline-data.ts` 가 한다 — 단계마다 원천이 무엇인지가 달라(수집은
  * Connection, 추출은 파일 형식) 이 컴포넌트에 넣으면 유형 분기가 그림 코드에 섞인다.
  */
 export function JobSankeyChart({

@@ -91,7 +91,7 @@ export function jobConnectionsQueryOptions(jobId: JobRow["job_id"]) {
 export function stageOutputsQueryOptions(
   jobId: JobRow["job_id"],
   stageId: string,
-  query: { q?: string; page: number; size: number },
+  query: { q?: string; status?: string; page: number; size: number },
 ) {
   return queryOptions({
     queryKey: [JOBS, "outputs", jobId, stageId, query],
