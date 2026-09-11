@@ -37,6 +37,15 @@ const EMPTY_ITEMS: ScanItemPage = {
   selected_count: 0,
 };
 
+/** 등록 확인에 사용할 스캔 전체 선택 수. 조회 실패를 0건으로 숨기지 않는다. */
+export async function getScanSelectedCount(scanId: number): Promise<number> {
+  const { data, error } = await apiClient.GET("/api/v1/data-connector/scans/{scan_id}/items", {
+    params: { path: { scan_id: scanId }, query: { page: 1, size: 1, include_archives: false } },
+  });
+  if (error || !data) throw new Error("선택한 파일 수를 불러오지 못했습니다. 다시 시도해 주세요.");
+  return data.selected_count;
+}
+
 /** 스캔 접수. 결과는 폴링으로 확인. */
 export async function startScan(input: ScanCreate): Promise<Scan> {
   const { data, error } = await apiClient.POST("/api/v1/data-connector/scans", { body: input });

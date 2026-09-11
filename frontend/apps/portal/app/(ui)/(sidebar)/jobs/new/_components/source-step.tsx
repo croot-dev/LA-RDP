@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { blockImplicitSubmit, useFormSubmit, messageOf } from "@/hooks/use-form-submit";
 import { useLeaveConfirm } from "@/hooks/use-leave-guard";
 import type { ConnectionRow } from "@/lib/api/connections";
-import type { Scan, ScanItem } from "@/lib/api/scans";
+import { getScanSelectedCount, type Scan, type ScanItem } from "@/lib/api/scans";
 import {
   scanItemsQueryOptions,
   scansQueryOptions,
@@ -94,13 +94,27 @@ export function SourceStep({
     async () => {
       if (!canProceed(states, jobName, selectedCount)) return;
       if (onNext) {
+        const summaries = await Promise.all(
+          sources.flatMap((source) => {
+            const scanId = source.scanId;
+            if (scanId === undefined || sourceState(scanOf(source)) !== "done") return [];
+            return [
+              getScanSelectedCount(scanId).then((count) => ({
+                scanId,
+                name: source.connection.name,
+                connectionType: source.connection.connection_type,
+                path: source.path,
+                selectedCount: count,
+              })),
+            ];
+          }),
+        );
+        if (!summaries.some((source) => source.selectedCount > 0))
+          throw new Error("파일을 한 개 이상 선택해 주세요.");
         onNext({
           jobName: jobName.trim(),
-          scanIds: sources.flatMap((source) =>
-            source.scanId !== undefined && sourceState(scanOf(source)) === "done"
-              ? [source.scanId]
-              : [],
-          ),
+          scanIds: summaries.map((source) => source.scanId),
+          sources: summaries,
         });
         return;
       }
@@ -245,91 +259,93 @@ export function SourceStep({
 
   return (
     <>
-      <form onSubmit={handleSubmit} onKeyDown={blockImplicitSubmit} className="space-y-6">
-        <Card>
-          <CardContent className="divide-y p-0">
-            <div className="flex flex-col gap-2 p-6 sm:flex-row sm:items-center sm:gap-6">
-              <Label htmlFor="job-name" className="sm:w-32 sm:shrink-0">
-                <span className="text-status-error">*</span> Job 이름
-              </Label>
-              <Input
-                id="job-name"
-                value={jobName}
-                disabled={busy}
-                onChange={(event) => setJobName(event.target.value)}
-                placeholder="예: 고객 상담 데이터 분석"
-              />
-            </div>
-
-            <section className="space-y-4 p-6">
-              <header className="flex items-center justify-between gap-3">
-                <h2 className="text-sm font-semibold">
-                  <span className="text-status-error">*</span> Source 설정
-                </h2>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
+      <form onSubmit={handleSubmit} onKeyDown={blockImplicitSubmit}>
+        <fieldset disabled={busy || updateSelection.isPending} className="space-y-6">
+          <Card>
+            <CardContent className="divide-y p-0">
+              <div className="flex flex-col gap-2 p-6 sm:flex-row sm:items-center sm:gap-6">
+                <Label htmlFor="job-name" className="sm:w-32 sm:shrink-0">
+                  <span className="text-status-error">*</span> Job 이름
+                </Label>
+                <Input
+                  id="job-name"
+                  value={jobName}
                   disabled={busy}
-                  onClick={() => setAdding(true)}
-                >
-                  <Plus className="size-4" />
-                  추가
-                </Button>
-              </header>
+                  onChange={(event) => setJobName(event.target.value)}
+                  placeholder="예: 고객 상담 데이터 분석"
+                />
+              </div>
 
-              <SourceTable
-                sources={sources}
-                scanOf={scanOf}
-                activeKey={activeKey}
-                onSelect={focus}
-                onRemove={removeSource}
-                onRescan={(key) => void rescan(key)}
-              />
-            </section>
+              <section className="space-y-4 p-6">
+                <header className="flex items-center justify-between gap-3">
+                  <h2 className="text-sm font-semibold">
+                    <span className="text-status-error">*</span> Source 설정
+                  </h2>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => setAdding(true)}
+                  >
+                    <Plus className="size-4" />
+                    추가
+                  </Button>
+                </header>
 
-            {active ? (
-              <section className="p-6">
-                <FileSelectTable
-                  items={items}
-                  total={total}
-                  selectedCount={selectedCount}
-                  sourceName={active.connection.name}
-                  page={page}
-                  query={query}
-                  scanning={scanning}
-                  // 입력 반영 전에도 대기 상태 표시.
-                  busy={itemsQuery.isFetching || query !== settled}
-                  onQuery={setQuery}
-                  onPage={setPage}
-                  onToggle={toggle}
-                  onToggleVisible={toggleVisible}
-                  onCancelScan={() => void stopScan(active.key)}
-                  onRescan={() => void rescan(active.key)}
+                <SourceTable
+                  sources={sources}
+                  scanOf={scanOf}
+                  activeKey={activeKey}
+                  onSelect={focus}
+                  onRemove={removeSource}
+                  onRescan={(key) => void rescan(key)}
                 />
               </section>
-            ) : null}
-          </CardContent>
-        </Card>
 
-        <div className="flex items-center justify-end gap-3">
-          {isScanning(states) ? (
-            <p className="text-muted-foreground mr-auto text-sm">
-              스캔이 끝나야 다음 단계로 넘어갈 수 있습니다.
-            </p>
-          ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy}
-            onClick={() => void askLeave(dirty).then((leave) => leave && router.push("/jobs"))}
-          >
-            취소
-          </Button>
-          <Button type="submit" disabled={!ready || busy}>
-            다음
-          </Button>
-        </div>
+              {active ? (
+                <section className="p-6">
+                  <FileSelectTable
+                    items={items}
+                    total={total}
+                    selectedCount={selectedCount}
+                    sourceName={active.connection.name}
+                    page={page}
+                    query={query}
+                    scanning={scanning}
+                    // 입력 반영 전에도 대기 상태 표시.
+                    busy={itemsQuery.isFetching || query !== settled}
+                    onQuery={setQuery}
+                    onPage={setPage}
+                    onToggle={toggle}
+                    onToggleVisible={toggleVisible}
+                    onCancelScan={() => void stopScan(active.key)}
+                    onRescan={() => void rescan(active.key)}
+                  />
+                </section>
+              ) : null}
+            </CardContent>
+          </Card>
+
+          <div className="flex items-center justify-end gap-3">
+            {isScanning(states) ? (
+              <p className="text-muted-foreground mr-auto text-sm">
+                스캔이 끝나야 다음 단계로 넘어갈 수 있습니다.
+              </p>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void askLeave(dirty).then((leave) => leave && router.push("/jobs"))}
+            >
+              취소
+            </Button>
+            <Button type="submit" disabled={!ready || busy}>
+              다음
+            </Button>
+          </div>
+        </fieldset>
       </form>
 
       {/* form 밖에 둔다. 안에 있으면 대화상자의 submit 이 바깥 form 까지 전파. */}
