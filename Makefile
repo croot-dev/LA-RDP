@@ -43,6 +43,17 @@ env:  ## .env 가 없으면 예시에서 만든다 — 설정의 유일한 소�
 # `ardp-connector` · `ardp-extractor` 는 워크스페이스 «밖»이라 자기 락을 갖는다.
 MODULES := ardp-app-api ardp-app-orchestrator ardp-governance ardp-packager
 
+# 워크스페이스 «밖»이라 `uv sync --package` 가 안 먹는 것들 — 자기 폴더에서
+# 자기 락으로 따로 돈다. 그래서 MODULES 에 넣을 수 없고, 넣을 수 없으니
+# **사람이 기억해야 하는 자리**가 된다. 기억에 맡기면 이런 일이 난다 —
+# `pnpm codegen` 은 커넥터 venv 가 없으면 루트 .venv 로 조용히 폴백하고,
+# 루트 락에는 커넥터 의존성이 없어 `ModuleNotFoundError: asyncpg` 로 죽는다.
+# 선언이 틀린 것이 아니라 «환경이 비어 있는 것»인데, 메시지는 그렇게 안 읽힌다.
+#
+# `ardp-extractor` 는 넣지 않는다 — 외주 컨테이너이고 codegen 대상도 아니다.
+# 모델 의존성이 무거워 「환경 한 번 맞추려다 수 GB」가 된다. 컨테이너로 띄운다.
+STANDALONE_MODULES := ardp-connector
+
 # 배포 이름 -> import 이름 매핑. dev, doctor, demo, ui 타겟에서 사용.
 #
 # 원본은 각 컴포넌트의 pyproject [tool.hatch...] packages.
@@ -64,6 +75,11 @@ install-modules: ## 모듈별 런타임 환경 — 각자 «선언한 것만» �
 	  printf '  → %-24s' "$$m"; \
 	  UV_PROJECT_ENVIRONMENT="backend/$$m/.venv" uv sync --package "$$m" --frozen -q \
 	    && echo "backend/$$m/.venv"; \
+	done
+	@for m in $(STANDALONE_MODULES); do \
+	  printf '  → %-24s' "$$m"; \
+	  (cd "backend/$$m" && UV_PROJECT_ENVIRONMENT=.venv uv sync --frozen -q) \
+	    && echo "backend/$$m/.venv  [자기 락]"; \
 	done
 
 lock:  ## 잠금 파일 생성 — CI 의 --frozen 이 이것을 요구한다
@@ -256,5 +272,5 @@ clean:  ## 로컬 산출물 제거 (.ardp/ 는 생성물이다)
 	rm -rf .ardp
 
 clean-modules:  ## 모듈별 런타임 환경 제거 — 루트 .venv 는 건드리지 않는다
-	@for m in $(MODULES); do rm -rf "backend/$$m/.venv"; done
+	@for m in $(MODULES) $(STANDALONE_MODULES); do rm -rf "backend/$$m/.venv"; done
 	@echo "  모듈 환경 제거됨"
