@@ -11,13 +11,13 @@ import { connectionUriOf } from "@/lib/connection-uri";
 import { useConnectionTypeLabel } from "@/lib/queries/connection-types";
 import { jobConnectionsQueryOptions } from "@/lib/queries/jobs";
 
-import { JobStepOutputs } from "./job-step-outputs";
+import { JobStepOutputs } from "./outputs-table";
 import {
   ExtractResources,
   PackageResources,
   RelationResources,
   SemanticResources,
-} from "./job-step-resource-cards";
+} from "./resource-cards";
 
 /** 수집 단계의 원천별 결과. 등록 시 고른 Connection 마다 대상·수집·실패 건수. */
 function CollectResources({ jobId }: { jobId: string }) {
@@ -112,6 +112,11 @@ function CollectResources({ jobId }: { jobId: string }) {
               );
             })
           )}
+        </div>
+        {/* TODO : API 연동 필요 */}
+        <div className="bg-status-error-subtle text-status-error flex items-center gap-2 rounded-md px-3 py-2 text-xs">
+          <TriangleAlert className="size-4" />
+          상담 NAS에서 2개 파일을 수집하지 못했습니다.
         </div>
       </CardContent>
     </Card>

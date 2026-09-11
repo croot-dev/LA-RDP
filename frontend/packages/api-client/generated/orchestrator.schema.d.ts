@@ -234,7 +234,8 @@ export interface paths {
          * @description 단계 한 개가 만들어 낸 파일 목록을 페이지 단위로 조회합니다.
          *
          *     - `q` 로 파일 이름을 검색합니다. `total` 은 검색으로 거른 뒤의 건수입니다.
-         *     - 한 줄이 파일 하나입니다. 완료된 것만 나옵니다.
+         *     - `status` 로 상태를 좁힙니다. 콤마로 여럿을 줍니다. 없으면 전체 상태입니다.
+         *     - 한 줄이 파일 하나입니다.
          *     - 모르는 `job_id` 나 `stage_id` 면 404 를 반환합니다.
          */
         get: operations["read_stage_outputs_jobs__job_id__steps__stage_id__outputs_get"];
@@ -1424,6 +1425,8 @@ export interface operations {
                 q?: string;
                 /** @description 한 쪽에 담을 건수 */
                 size?: number;
+                /** @description `orc_run.status` 값. 콤마로 여럿을 준다. 없으면 전체 상태 */
+                status?: string;
             };
             header?: never;
             path: {

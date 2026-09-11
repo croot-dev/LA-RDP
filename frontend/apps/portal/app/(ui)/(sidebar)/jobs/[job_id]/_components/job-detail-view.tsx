@@ -2,8 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Activity, ChartNoAxesCombined, ClipboardCheck, RotateCcw } from "lucide-react";
-import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { PageHeader } from "@/components/ardp/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -11,8 +10,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getJobOverview } from "@/lib/api/job-detail";
 
-import { JobResources } from "./job-resources";
-import { JobStepOverview } from "./job-step-overview";
+import { JobStepOverview } from "./overview/overview";
+import { JobResources } from "./resources/resources";
 
 /**
  * 목록의 단계 식별자를 상세의 STEP 식별자로 옮기는 표.
@@ -24,11 +23,22 @@ import { JobStepOverview } from "./job-step-overview";
 const STEP_ALIAS: Readonly<Record<string, string>> = { ingest: "collect" };
 
 export function JobDetailView({ jobId }: { jobId: string }) {
-  const requestedStep = useSearchParams().get("step");
-  // 링크로 들어온 STEP 은 최초 선택만 정한다. 이후 선택은 화면이 갖는다.
-  const [selectedStep, setSelectedStep] = useState(
-    () => (requestedStep && (STEP_ALIAS[requestedStep] ?? requestedStep)) || "collect",
-  );
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  // 선택된 STEP 의 출처는 URL 하나다. 화면에 따로 보관하면 주소와 갈려서 링크와
+  // 새로고침이 다른 STEP 을 가리킨다.
+  const requestedStep = searchParams.get("step");
+  const selectedStep = (requestedStep && (STEP_ALIAS[requestedStep] ?? requestedStep)) || "collect";
+
+  // STEP 은 탭에 가까워 히스토리에 쌓지 않는다. 뒤로가기는 목록으로 나간다.
+  const selectStep = (id: string) => {
+    const next = new URLSearchParams(searchParams);
+    next.set("step", id);
+    router.replace(`${pathname}?${next}`, { scroll: false });
+  };
+
   const query = useQuery({
     queryKey: ["job-overview", jobId],
     queryFn: () => getJobOverview(jobId),
@@ -99,7 +109,7 @@ export function JobDetailView({ jobId }: { jobId: string }) {
         steps={steps}
         jobId={jobId}
         selectedId={selectedStep}
-        onSelect={setSelectedStep}
+        onSelect={selectStep}
       />
       <JobResources jobId={jobId} stepId={selectedStep} />
     </div>

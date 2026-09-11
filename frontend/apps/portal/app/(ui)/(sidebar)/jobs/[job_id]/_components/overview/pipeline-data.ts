@@ -114,6 +114,22 @@ export function statusLabel(status: string): string {
 }
 
 /**
+ * `orc_run.status` 의 전체 목록. 순서는 run 이 지나는 순서다.
+ *
+ * @remarks
+ * 상태 필터의 선택지가 이것을 쓴다. `pipelineStatusRows` 와 순서가 같아야 상태
+ * 목록에서 본 차례대로 고를 수 있다.
+ */
+export const RUN_STATUSES = [
+  "REGISTERED",
+  "REQUESTED",
+  "RUNNING",
+  "COMPLETED",
+  "FAILED",
+  "ABORTED",
+] as const;
+
+/**
  * 더 이상 바뀌지 않는 run 상태.
  *
  * @remarks

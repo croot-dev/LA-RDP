@@ -172,12 +172,13 @@ export async function getStagePipeline(
  * 단계 하나가 다룬 파일 목록.
  *
  * @param stageId - 단계 식별자. 수집은 `ingest`
- * @param query - `q` 는 이름 부분일치, `page` 는 **1부터**
+ * @param query - `q` 는 이름 부분일치, `status` 는 `orc_run.status`(빈 값이면 전체),
+ * `page` 는 **1부터**
  */
 export async function getStageOutputs(
   jobId: JobRow["job_id"],
   stageId: string,
-  query: { q?: string; page: number; size: number },
+  query: { q?: string; status?: string; page: number; size: number },
 ): Promise<StageOutputs> {
   if (!Number.isSafeInteger(jobId) || jobId <= 0) throw new Error("올바르지 않은 Job 번호입니다.");
   const { data, error } = await apiClient.GET(

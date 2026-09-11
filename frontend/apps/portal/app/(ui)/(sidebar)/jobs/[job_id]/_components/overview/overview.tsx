@@ -12,15 +12,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { jobConnectionsQueryOptions, stagePipelineQueryOptions } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
 
-import {
-  collectSankeyData,
-  pipelineStatusRows,
-  stageIdOf,
-  statusColor,
-} from "./stage-pipeline-view";
+import { collectSankeyData, pipelineStatusRows, stageIdOf, statusColor } from "./pipeline-data";
 
 const JobSankeyChart = dynamic(
-  () => import("./job-sankey-chart").then((module) => module.JobSankeyChart),
+  () => import("./sankey-chart").then((module) => module.JobSankeyChart),
   {
     ssr: false,
     loading: () => <div className="h-72" aria-label="차트 로딩 중" />,
