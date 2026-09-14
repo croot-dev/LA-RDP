@@ -38,62 +38,38 @@ docker compose version   # v2 여야 한다 (docker-compose 가 아니라 docker
 
 ## 2. 서버 배치
 
-이 폴더만 서버로 옮기면 된다. 레포 전체를 둘 필요는 없다.
+서버에는 리포가 통째로 있다 — 앱 컨테이너도 같은 compose 로 뜨므로 이 폴더만 따로
+복사하지 않는다. `git pull` 이 갱신이다.
 
-```
-/home/<계정>/ardp/
-├── infra/            이 폴더를 복사한 것 — 갱신하는 쪽
-│   ├── docker-compose.yml
-│   ├── .env
-│   ├── postgres/init/
-│   └── seaweedfs/
-└── data/             컨테이너가 만든다 — 절대 안 지우는 쪽
-    ├── postgres/
-    └── seaweed/
-```
+**데이터는 named volume 이다** (루트 `docker-compose.yml` 의 `volumes:` — `pg-data` ·
+`seaweed-data` · `ftp-data`, 실제 이름은 `ardp-dev_pg-data` 처럼 프로젝트 이름이 붙는다).
+호스트 경로를 `.env` 에 적지 않으므로 서버 · WSL · Docker Desktop 어디서나 같은 파일로
+뜬다. 옛 bind mount(`~/ardp/data`)에서 옮기는 법은 6절.
 
-**소스와 데이터를 한 칸 나누는 이유는 하나다.** 갱신 대상을 `~/ardp/` 로 잡으면
-`rsync --delete` 가 개발 PC 에 없는 `data/` 를 지워야 할 것으로 보고 DB 를 날린다.
-대상을 `~/ardp/infra/` 로 고정해두면 그 사고가 구조적으로 불가능해진다.
-
-개발 PC 에서 (WSL 안):
+named volume 은 Docker 의 저장소(`/var/lib/docker/volumes`, 보통 루트 파티션)에 앉는다.
+홈이 루트 파티션인 것과 같은 조건이니 디스크를 본다 — DB 가 채우면 서버 전체가 멈춘다:
 
 ```bash
-rsync -av --delete --exclude=.env \
-  /mnt/d/workspace_py/ardp/deploy/dev/ <계정>@<서버IP>:~/ardp/infra/
+df -hT /var/lib/docker
 ```
 
-`--exclude=.env` 를 빼면 서버 설정이 개발 PC 것으로 덮인다.
-
-**데이터 위치는 `.env` 의 `ARDP_DATA_DIR` 하나로 정해진다.** 기본값 `../data` 가 위
-배치를 만든다. 다른 디스크로 뺄 거면 절대경로로 바꾼다 — `~` 는 확장되지 않으므로
-`/home/<계정>/...` 처럼 전부 적어야 한다.
-
-옮기기 전에 디스크를 본다. 홈은 보통 루트 파티션이라 DB 가 채우면 서버 전체가 멈춘다:
-
-```bash
-df -hT /home
-```
-
-- **`ext4` · `xfs` 면 된다.** 로컬 디스크면 `/mnt/data` 같은 경로도 상관없다.
-- **`nfs` · `cifs` · `fuse` 는 안 된다.** PostgreSQL 이 fsync 보장을 못 받아 깨진다.
-- **⚠️ 별도 디스크라면 `/etc/fstab` 에 넣어 부팅 시 자동 마운트되게 한다.**
-  마운트 안 된 상태로 컨테이너가 뜨면 루트 디스크에 조용히 데이터를 쓰기 시작하고,
-  나중에 디스크를 마운트하는 순간 그 데이터가 가려진다.
+큰 디스크로 빼려면 볼륨 경로가 아니라 **Docker 의 데이터 루트**를 옮긴다
+(`/etc/docker/daemon.json` 의 `data-root`, 서버 한 번 설정). `nfs` · `cifs` · `fuse` 위는
+안 된다 — PostgreSQL 이 fsync 보장을 못 받아 깨진다.
 
 ---
 
 ## 3. 기동
 
 ```bash
-cd ~/ardp/infra
-cp .env.example .env      # ARDP_DATA_DIR · 계정 · 포트를 여기서 정한다
-docker compose up -d
+cd <리포>
+cp .env.example .env      # 계정 · 포트를 루트 .env 에서 정한다 (「인프라 스택」 절)
+make infra-up             # postgres · seaweedfs · ftp 만
+docker compose up -d      # 앱까지 전부
 ```
 
-`data/` 는 없으면 도커가 만든다. PostgreSQL 데이터 디렉터리의 소유권도 이미지가
-알아서 잡는다 — 컨테이너 안 uid 999 소유가 되므로 호스트에서 들여다볼 때는 `sudo` 가
-필요하다. 정상이다.
+볼륨은 없으면 도커가 만든다. 안을 들여다보려면 컨테이너를 거친다 —
+`docker run --rm -v ardp-dev_pg-data:/d alpine ls -la /d`. 정상이다.
 
 ---
 
@@ -159,24 +135,36 @@ S3 버킷 `ardp` 는 `make infra-up` 뒤 한 번 있어야 한다 — 커넥터�
 docker compose exec -T postgres pg_dumpall -U ardp > backup-$(date +%F).sql
 ```
 
-내리기 — 데이터는 `ARDP_DATA_DIR` 에 그대로 남는다. `docker compose down -v` 도,
-`docker volume prune` 도 이 데이터를 건드리지 않는다:
+내리기 — 데이터는 named volume 에 그대로 남는다. **⚠️ `docker compose down -v` 와
+`docker volume prune` 은 이 데이터를 지운다** — `make infra-reset` 밖에서 `-v` 를 붙이지 않는다:
 
 ```bash
 docker compose down
 ```
 
-초기화 — 지우는 건 손으로 한다:
+초기화 — 볼륨째 지운다:
+
+```bash
+make infra-reset                        # postgres · seaweedfs · ftp 컨테이너와 볼륨 셋
+docker volume rm ardp-dev_pg-data       # DB 만 지우려면 이것만
+docker compose up -d
+```
+
+옛 bind mount(`~/ardp/data`)에서 named volume 으로 «한 번» 옮기기 — 옛 스택을 내린 뒤
+컨테이너로 복사한다. 소유자(uid 999)와 권한이 `cp -a` 로 따라온다:
 
 ```bash
 docker compose down
-sudo rm -rf ~/ardp/data/postgres        # DB 만. S3 까지면 ~/ardp/data 통째로
+docker run --rm -v /home/<계정>/ardp/data/postgres:/from -v ardp-dev_pg-data:/to      alpine cp -a /from/. /to/
+docker run --rm -v /home/<계정>/ardp/data/seaweed:/from  -v ardp-dev_seaweed-data:/to alpine cp -a /from/. /to/
+docker run --rm -v /home/<계정>/ardp/data/ftp:/from      -v ardp-dev_ftp-data:/to     alpine cp -a /from/. /to/
 docker compose up -d
+docker compose exec postgres psql -U ardp -l   # ardp · dagster 가 보이면 옮겨진 것
 ```
 
 **`.env` 의 DB 계정을 바꿔도 그냥 재기동해서는 반영되지 않는다.**
 `postgres/init/10-dagster.sh` 도 `POSTGRES_*` 도 데이터 디렉터리가 비어 있을 때만
-동작한다. 위 초기화를 거쳐야 한다.
+동작한다. 위 초기화(`make infra-reset`)를 거쳐야 한다.
 
 Dagster 런 이력만 밀고 싶으면 데이터를 지울 필요 없다:
 

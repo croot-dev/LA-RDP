@@ -83,9 +83,11 @@ services:
       - "${ARDP_PORT_POSTGRES:-5432}:5432"
     restart: unless-stopped
     volumes:
-      # 데이터는 named volume 이 아니라 호스트 bind mount 다 — `down -v` 로 안 지워진다.
-      # 기본값 = 리포의 .ardp/infra. 개발서버는 .env 의 ARDP_DATA_DIR 로 «기존 데이터 위치»를 준다.
-      - "${ARDP_DATA_DIR:-./.ardp/infra}/postgres:/var/lib/postgresql/data"
+      # 데이터는 named volume 이다 (아래 volumes:). 호스트 경로가 .env 에 없으므로 서버 · WSL ·
+      # Docker Desktop 어디서나 같은 파일로 뜬다. 호스트 bind mount 였을 때는 경로가 기계마다
+      # 달랐고, WSL 의 /mnt/d(9p)에서는 postgres 가 chmod 를 못 해 initdb 가 죽었다.
+      # ⚠️ `docker compose down -v` · `docker volume prune` 이 이 데이터를 지운다 — make infra-reset 외엔 -v 를 붙이지 않는다.
+      - pg-data:/var/lib/postgresql/data
       # ⚠️ 위 디렉터리가 비어 있을 때만 실행된다. 계정을 바꾸려면 지우고 재기동 (make infra-reset).
       - "./infra/postgres/init:/docker-entrypoint-initdb.d:ro"
     # dagster DB 까지 만들어졌을 때 healthy — «실제 접속»으로 확인한다.
@@ -109,7 +111,7 @@ services:
       - "${ARDP_PORT_S3_FILER:-8888}:8888"
       - "${ARDP_PORT_S3_MASTER:-9333}:9333"
     volumes:
-      - "${ARDP_DATA_DIR:-./.ardp/infra}/seaweed:/data"
+      - seaweed-data:/data
       # ⚠️ JSON 은 환경변수 치환이 안 된다. .env 의 ARDP_S3_ACCESS_KEY · SECRET_KEY 와 손으로 맞출 것.
       - "./infra/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro"
 
@@ -129,7 +131,7 @@ services:
       - "${ARDP_PORT_FTP_PASV:-30000-30009}:30000-30009"
     restart: unless-stopped
     volumes:
-      - "${ARDP_DATA_DIR:-./.ardp/infra}/ftp:/home/ardp"
+      - ftp-data:/home/ardp
 
   # 로컬 전용 — 프로파일 otel. 개발서버는 스팬을 받지 않는다.
   #   make infra-up COMPOSE_PROFILES=otel
@@ -309,7 +311,11 @@ services:
       start_period: 90s
 
 volumes:
-  # 기존 볼륨 ardp-dev_dagster-home · ardp-dev_frontend-node-modules 를 그대로 이어 쓴다
-  # (프로젝트 이름 + 키).
+  # 이름은 «프로젝트 이름 + 키» = ardp-dev_pg-data 처럼 된다. 기존 dagster-home ·
+  # frontend-node-modules 는 그대로 이어 쓴다.
+  # 인프라 데이터 — 옛 bind mount(~/ardp/data)에서 옮기는 법은 infra/README.md 6절.
+  pg-data:
+  seaweed-data:
+  ftp-data:
   dagster-home:
   frontend-node-modules:

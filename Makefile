@@ -93,24 +93,12 @@ infra-up:    ## DB · 스토리지 · FTP 기동 (루트 .env 를 읽는다)
 	$(COMPOSE) up -d $(INFRA_SERVICES) $(if $(COMPOSE_PROFILES),otel-collector)
 infra-down:  ## 인프라만 내린다 — 앱 컨테이너와 데이터는 남는다
 	$(COMPOSE) rm -sf $(INFRA_SERVICES) otel-collector
-# `down -v` 만으로는 **아무것도 안 지워진다.** Postgres·SeaweedFS 의 데이터는
-# named volume 이 아니라 호스트 bind mount(`ARDP_DATA_DIR`)라서 -v 가 건너뛴다.
-# 그래서 옛 infra-reset 은 초록을 내고도 옛 데이터 위에 그대로 떴다 —
-# init 스크립트는 데이터 디렉터리가 비어 있을 때만 도는데, 비워지지 않았다.
-# 「콜드스타트했다」고 믿은 채로 옛 스키마를 보는 것이 이 결함의 값이다.
-#
-# 지우는 것을 «컨테이너 안에서» 하는 이유 둘:
-#   ① 경로의 정본은 compose 하나다. Makefile 이 `.ardp/infra` 를 한 번 더 적으면
-#      `ARDP_DATA_DIR` 를 바꾼 사람에게 이 타깃이 조용히 거짓말을 한다 (CLAUDE.md 5장).
-#      컨테이너는 «자기 마운트 지점»만 알면 되므로 그 중복이 없다.
-#   ② 파일 소유자가 uid 999(postgres)다. 호스트에서 지우려면 sudo 가 필요하다.
-#
-# `-mindepth 1` — 마운트 지점 «자체»는 남긴다. 지우면 다음 기동이 깨진다.
+# 데이터는 named volume 이다 (docker-compose.yml volumes:). 컨테이너를 볼륨째 지운다.
+# 옛날엔 호스트 bind mount 라 `down -v` 가 건너뛰어서 컨테이너 안에서 find -delete 를
+# 했다 — 지금은 그 우회가 필요 없다. 볼륨 이름은 «프로젝트 이름_키» 다.
 infra-reset: ## 데이터까지 지운다 — 콜드스타트용. **되돌릴 수 없다**
-	$(COMPOSE) rm -sf $(INFRA_SERVICES) otel-collector
-	$(COMPOSE) run --rm --no-deps --entrypoint sh postgres  -c 'find /var/lib/postgresql/data -mindepth 1 -delete'
-	$(COMPOSE) run --rm --no-deps --entrypoint sh seaweedfs -c 'find /data -mindepth 1 -delete'
-	$(COMPOSE) run --rm --no-deps --entrypoint sh ftp       -c 'find /home/ardp -mindepth 1 -delete'
+	$(COMPOSE) rm -sfv $(INFRA_SERVICES) otel-collector
+	docker volume rm -f ardp-dev_pg-data ardp-dev_seaweed-data ardp-dev_ftp-data
 
 # ── 검사 — 커밋 전에 이것부터 ────────────────────────────────────
 check: lint arch-model test-architecture test-unit test-orchestrator test-contract test-e2e  ## 구조·계약 전체 검사
