@@ -16,6 +16,7 @@ model.c4 · relations.c4  코드에 없는 것(사람 · 해석이 필요한 관
 
 | 알고 싶은 것 | 볼 곳 |
 |---|---|
+| 선 · 상자의 뜻 | view **legend** — 파랑 실선 gateway · 초록 실선 execute · 초록 점선 callback · 회색 점선 reads · 회색 점점선 owns · 주황 점선 decision |
 | 전체가 어떻게 생겼나 | `make arch-dev` → view **index**, **containers** |
 | 화면이 어느 백엔드를 어떻게 부르나 | view **containers** 의 파란 화살표 (`gateway`) · `generated/gateway.c4` |
 | 실행이 어느 순서로 어느 컴포넌트를 지나나 | view **orchestrator** 의 초록 화살표 (`execute` · `callback`) · `generated/pipeline.c4` |
@@ -48,7 +49,8 @@ model.c4 · relations.c4  코드에 없는 것(사람 · 해석이 필요한 관
 | `meaning.toml` | **사람** | 컴포넌트의 설명 · 소유 · 모델 id · 표 접두사 · 프로세스 · compose 예외. **사실은 여기 적지 않는다** |
 | `model.c4` | 사람 | 코드에 없는 요소 — 사용자 |
 | `relations.c4` | 사람 | 코드를 «해석»해야 보이는 관계 — 오케스트레이터 두 프로세스의 DB 결합 · 스토리지 사용 · 거버넌스 방향 |
-| `views.c4` | 사람 | 그림 — 무엇을 «골라» 보일지만. 요소를 다시 적지 않는다 |
+| `views.c4` | 사람 | 그림 — 무엇을 «골라» 보일지만. group 이 자리를 잡는다(화면 경로 → 실행 → 우리 → 외주 → 상태). 요소를 다시 적지 않는다 |
+| `legend.c4` | 사람 | 범례 — 선의 색 · 모양과 상자의 뜻을 view **legend** 한 장으로. 관계에 kind 를 붙이지 않는다(test_20 이 kind 로 센다) |
 | `generated/components.c4` | 생성 | 요소 · 기술 · 포트 · 태그 · 메타데이터(원천 경로 · 설정 키 · 라우트 수 · compose 서비스) |
 | `generated/gateway.c4` | 생성 | 화면 경로 — 라우팅표 × `ARDP_*_PREFIX` |
 | `generated/pipeline.c4` | 생성 | 실행 경로 — `execute` · `callback` · `health` |

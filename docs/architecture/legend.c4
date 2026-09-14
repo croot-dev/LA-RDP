@@ -1,0 +1,69 @@
+// ── 범례 — 선과 상자의 뜻을 «그림 안에서» 보인다 ─────────────────────────
+// 모델의 사실이 아니다. 관계에 kind 를 붙이지 않는다 — test_20 이 kind 로 계약 수를 세므로
+// 범례 화살표가 거기 섞이면 안 된다. 색 · 선 모양만 spec.c4 의 관계 종류와 같게 맞춘다.
+// view legend 한 장에만 그린다 (views.c4).
+model {
+  legend = system '범례' {
+    description '선의 색과 모양이 계약의 종류다. 상자의 흐림 · 점선 테두리는 «아직 없는 것»'
+
+    lineA = legend '화면 경로' '브라우저 → app-api → 컴포넌트'
+    lineB = legend '(app-api 가 중계)' ''
+    execA = legend '실행 경로' '오케스트레이터 ⇄ 컨테이너'
+    execB = legend '(보내고 기다리지 않는다)' ''
+    readA = legend '읽기만' '형제 표를 쓰지 않는다'
+    readB = legend '(HTTP 나 SQL 로 묻는다)' ''
+    decA = legend '판정 요청' '일의 «조건»이지 단계가 아니다'
+    decB = legend '(아직 코드에 없다)' ''
+
+    boxOurs = legend '우리 컴포넌트' '파란 상자 · 실선 테두리' {
+      #ours
+      style { color primary }
+    }
+    boxOut = legend '외주 컨테이너' '청록 상자 — 계약(interface.md)으로만 만난다' {
+      #outsourced
+    }
+    boxNotRunning = legend '코드는 있는데 안 떠 있다' '점선 테두리 (#notRunning)' {
+      #notRunning
+    }
+    boxMissing = legend 'HTTP 표면이 아직 없다' '흐린 점선 상자 (#missing) — 라이브러리 · 계약만' {
+      #missing
+    }
+  }
+
+  legend.lineA -> legend.lineB '파랑 실선 = gateway · .env 의 ARDP_<이름>_URL' {
+    style {
+      color primary
+      line solid
+    }
+  }
+  legend.execA -> legend.execB '초록 실선 = execute · POST /{module}/execute → 202' {
+    style {
+      color green
+      line solid
+    }
+  }
+  legend.execB -> legend.execA '초록 점선 = callback · POST /callback/{run_id}?t=' {
+    style {
+      color green
+      line dashed
+    }
+  }
+  legend.readA -> legend.readB '회색 점선 = reads' {
+    style {
+      color gray
+      line dashed
+    }
+  }
+  legend.readB -> legend.readA '회색 점점선 = owns · 이 접두사의 표는 내 것' {
+    style {
+      color gray
+      line dotted
+    }
+  }
+  legend.decA -> legend.decB '주황 점선 = decision' {
+    style {
+      color amber
+      line dashed
+    }
+  }
+}

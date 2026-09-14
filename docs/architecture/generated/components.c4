@@ -104,7 +104,7 @@ model {
     governance = container 'ardp-governance' {
       #ours
       technology 'FastAPI · :8103'
-      description '판정 + 근거 + policy_version. 라이브러리 — HTTP 표면 없음'
+      description '판정 + 근거 + policy_version. FastAPI :8103 — 용어 · 표현 · 후보 승인 API'
       metadata {
         source 'backend/ardp-governance'
         url_key 'ARDP_GOVERNANCE_URL'

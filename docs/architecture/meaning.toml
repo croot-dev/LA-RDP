@@ -71,7 +71,7 @@ description = "의미 분석(semantic_analysis) · 관계 추출(relation_extrac
 [elements."ardp-governance"]
 id = "governance"
 owner = "ours"
-description = "판정 + 근거 + policy_version. 라이브러리 — HTTP 표면 없음"
+description = "판정 + 근거 + policy_version. FastAPI :8103 — 용어 · 표현 · 후보 승인 API"
 table_prefix = "gov_"
 tables_note = "표만 있다"
 

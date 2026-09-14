@@ -1,67 +1,178 @@
 // ── 그림 — 모델에서 «골라» 보여 준다 ────────────────────────────────────
-// 요소를 다시 적지 않는다. 바뀌면 model.c4 · relations.c4 를 고치고 그림은 따라온다.
+// 요소를 다시 적지 않는다. 바뀌면 generated/*.c4 · relations.c4 를 고치고 그림은 따라온다.
+// 자리는 group 이 잡는다 — 「화면 경로 → 우리 컴포넌트 → 외주 → 상태 있는 것」 순서로
+// 위에서 아래로 읽히게. 선의 뜻은 view legend(legend.c4)가 한 장으로 보인다 — 그림마다
+// 넣으면 폭이 두 배가 되어 정작 지도가 작아진다. 각 view 의 description 에도 한 줄로 적는다.
 views {
 
-  view index {
-    title 'ARDP — 전체'
-    description '사용자 · 시스템 · 상태 있는 것'
-    include user, ardp
-    autoLayout TopBottom
-  }
-
-  view containers of ardp {
-    title '컴포넌트 지도 — 개발서버 2026-09-07'
-    description '화면 경로(파랑)와 실행 경로(초록)가 다르다. 점선은 아직 없는 것'
-    include *, user
-    exclude * -[decision]-> *
-
+  view legend {
+    title '범례 — 선과 상자의 뜻'
+    description '모든 그림에서 같다. 선의 색 · 모양 = 계약의 종류, 상자의 색 · 테두리 = 소유와 현실'
+    include legend.*
+    style element.tag = #outsourced {
+      color secondary
+    }
+    style element.tag = #notRunning {
+      border dashed
+    }
     style element.tag = #missing {
       color muted
       border dashed
       opacity 40%
     }
-    style element.tag = #notRunning {
-      color muted
-      border dashed
-    }
+    autoLayout LeftRight 60 40
+  }
+
+  view index {
+    title 'ARDP — 전체'
+    description '사용자 · 시스템 · 상태 있는 것. 안으로 들어가면 컴포넌트 지도'
+    include user, ardp
     style element.tag = #outsourced {
       color secondary
+    }
+    style element.tag = #notRunning {
+      border dashed
+    }
+    style element.tag = #missing {
+      color muted
+      border dashed
+      opacity 40%
     }
     autoLayout TopBottom
   }
 
-  view orchestrator of ardp.orchestrator {
-    title '오케스트레이터 — 두 프로세스와 컨테이너'
-    description 'api 는 듣고, ui 는 보낸다. 둘은 orc_run 표로만 만난다'
-    include *,
-      ardp.appApi, ardp.connector, ardp.extractor, ardp.domainAgent, ardp.packager, ardp.postgres
-    exclude * -[owns]-> *, * -[decision]-> *, ardp.connector -> ardp.postgres
+  view containers of ardp {
+    title '컴포넌트 지도 — 화면 경로(파랑)와 실행 경로(초록)는 다른 길이다'
+    description '''
+      파랑 실선 = app-api 의 중계(gateway) · 초록 실선 = 일을 보낸다(execute) · 초록 점선 = 끝을 알린다(callback)
+      회색 점선 = 읽기만(reads) · 회색 점점선 = 표 소유(owns). 흐린 점선 상자 = HTTP 표면이 아직 없다.
+    '''
+    include user
 
-    style element.tag = #missing, element.tag = #notRunning {
+    group '① 화면 경로 — 브라우저는 app-api 하나만 안다' {
+      color primary
+      opacity 10%
+      include ardp.portal, ardp.appApi
+    }
+    group '② 실행 — 오케스트레이터가 컨테이너에 일을 보내고 끝을 듣는다' {
+      color green
+      opacity 10%
+      include ardp.orchestrator
+    }
+    group '③ 우리 컴포넌트' {
+      opacity 10%
+      include ardp.connector, ardp.governance, ardp.packager
+    }
+    group '④ 외주 컨테이너 — 계약으로만 만난다' {
+      color secondary
+      opacity 10%
+      include ardp.extractor, ardp.domainAgent
+    }
+    group '⑤ 상태 있는 것 — 앱보다 오래 산다' {
       color muted
+      opacity 10%
+      include ardp.postgres, ardp.s3
+    }
+    // group 의 include 가 관계를 다시 들여오므로 exclude 는 group «뒤»에 온다
+    exclude * -[decision]-> *
+    style element.tag = #outsourced {
+      color secondary
+    }
+    style element.tag = #notRunning {
       border dashed
     }
-    autoLayout LeftRight
+    style element.tag = #missing {
+      color muted
+      border dashed
+      opacity 40%
+    }
+    autoLayout TopBottom 140 100
+  }
+
+  view orchestrator of ardp.orchestrator {
+    title '오케스트레이터 — api 는 듣고, ui 는 보낸다. 둘은 orc_run 표로만 만난다'
+    description '''
+      초록 실선 = execute(ui → 컨테이너, 202 받고 끊는다) · 초록 점선 = callback(컨테이너 → api)
+      회색 점선 = reads(같은 스키마의 커넥터 표를 읽기만). 파랑 실선 = app-api 가 api 로 중계.
+    '''
+    include *
+
+    group '문 — app-api 가 콜백 프로세스로 중계한다' {
+      color primary
+      opacity 10%
+      include ardp.appApi
+    }
+    group '일을 받는 컨테이너 — 넷 다 같은 표면(execute · callback)' {
+      color green
+      opacity 10%
+      include ardp.connector, ardp.extractor, ardp.domainAgent, ardp.packager
+    }
+    group '두 프로세스가 만나는 표' {
+      color muted
+      opacity 10%
+      include ardp.postgres
+    }
+    exclude * -[owns]-> *, * -[decision]-> *, ardp.connector -> ardp.postgres
+    style element.tag = #outsourced {
+      color secondary
+    }
+    style element.tag = #notRunning {
+      border dashed
+    }
+    style element.tag = #missing {
+      color muted
+      border dashed
+      opacity 40%
+    }
+    autoLayout LeftRight 140 100
   }
 
   view governance of ardp.governance {
     title '거버넌스의 방향 — 판정은 조건이지 단계가 아니다'
-    description '넷이 판정을 받고, domain-agent 가 후보를 제안하고, 승인은 화면에서'
-    include *, ardp.connector, ardp.extractor, ardp.domainAgent, ardp.packager, ardp.appApi, ardp.portal
+    description '''
+      주황 점선 = decision(판정 요청 — 아직 아무도 못 보낸다, 표면이 생기면 켜진다)
+      파랑 실선 = app-api 의 중계(gateway). 승인은 화면에서 한다.
+    '''
+    include *
+
+    group '판정을 받는 쪽 — 넷' {
+      color green
+      opacity 10%
+      include ardp.connector, ardp.extractor, ardp.domainAgent, ardp.packager
+    }
+    group '승인은 화면에서' {
+      color primary
+      opacity 10%
+      include ardp.portal, ardp.appApi
+    }
     exclude * -[execute]-> *, * -[callback]-> *, * -[reads]-> *, * -[owns]-> *
     exclude ardp.orchestrator
-    autoLayout LeftRight
+    style element.tag = #outsourced {
+      color secondary
+    }
+    style element.tag = #notRunning {
+      border dashed
+    }
+    style element.tag = #missing {
+      color muted
+      border dashed
+      opacity 40%
+    }
+    autoLayout LeftRight 140 100
   }
 
   deployment view dev {
     title '개발서버 10.240.1.10 — 무엇이 어디서 뜨나'
-    description 'compose 두 파일(앱 · 인프라)이 같은 프로젝트 이름. 호스트 프로세스는 예정만 있다'
+    description '''
+      compose 파일 하나(앱 + 인프라, 프로젝트 ardp-dev). 오른쪽 «호스트 프로세스»는 .env 가 가리키지만
+      compose 에 없는 것 — 점선 테두리 = 예정. 선의 뜻은 컴포넌트 지도와 같다.
+    '''
     include dev.**
     exclude * -[decision]-> *, * -[owns]-> *
     style dev.hostProcesses.* {
       color muted
       border dashed
     }
-    autoLayout TopBottom
+    autoLayout TopBottom 120 90
   }
 }
