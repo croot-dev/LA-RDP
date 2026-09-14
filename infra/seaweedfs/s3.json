@@ -1,12 +1,14 @@
 {
-  "_comment": "SeaweedFS S3 자격증명 — 개발 전용. 운영은 고객 인스턴스를 쓰므로 이 파일이 쓰이지 않는다.",
   "identities": [
     {
       "name": "ardp",
       "credentials": [
-        { "accessKey": "ardp", "secretKey": "ardp-secret" }
+        {
+          "accessKey": "ardp",
+          "secretKey": "ardp-secret"
+        }
       ],
-      "actions": ["Read", "Write", "List", "Tagging", "Admin"]
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
     }
   ]
 }

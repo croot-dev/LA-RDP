@@ -66,7 +66,7 @@ x-governance: &governance
 
 services:
   # ═══ 인프라 — 상태 있는 것. 왜 이 구성인지는 infra/README.md ═══════════
-  # 데이터베이스 둘: ardp(앱) · dagster(런 이력). 나누는 근거는 infra/postgres/init/00-databases.sh.
+  # 데이터베이스 둘: ardp(앱) · dagster(런 이력). DB 둘은 infra/postgres/init/10-dagster.sh 가 만든다 (infra/README.md).
   # 컴포넌트 표(DDL)는 여기서 만들지 않는다 — 정본은 backend/<이름>/schema 이고
   # 적용은 아래 *-migrate 가 한다.
   postgres:

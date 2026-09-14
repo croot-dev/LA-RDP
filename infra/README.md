@@ -1,113 +1,179 @@
-# infra/ — 상태 있는 것
+# 개발서버 인프라 스택
 
-**PostgreSQL 1개 · SeaweedFS 1개 · FTP(수집 소스) 1개.** 서비스 정의는 **루트
-`docker-compose.yml`** 에 앱과 같이 있다 (2026-09-14 흡수). 이 폴더에는 그 서비스들이
-마운트하는 자산만 있다:
+우분투 서버 한 대에 **PostgreSQL 1개 + SeaweedFS 1개**만 띄운다.
+앱(컴포넌트 4개 · Dagster · 화면)은 각자 개발 PC 에서 돌리고 이 서버를 바라본다.
 
-```
-infra/
-├── postgres/init/00-databases.sh   DB 둘(ardp · dagster)을 만든다 — 데이터 디렉터리가 빌 때 한 번
-├── seaweedfs/s3.json               S3 자격증명 — .env 의 ARDP_S3_* 와 손으로 맞춘다
-└── otel/config.yaml                로컬 otel-collector 설정 (프로파일 otel)
-```
+루트의 `docker-compose.yml` 과는 별개다. 그쪽은 앱까지 한 장비에 다 올리는 구성이고,
+이건 인프라만 공유하는 구성이다. 프로젝트 이름이 `ardp-dev` 라 같은 장비에서 둘이
+동시에 떠도 컨테이너·볼륨이 섞이지 않는다(포트는 겹치니 6절 참고).
 
-그전에는 셋이 있었다 — 개발서버의 `~/ardp/infra`(개발 PC 의 `D:\infra`), 리포의
-`infra/compose/`(로컬 흉내), 그리고 앱만 있는 루트 compose. init 스크립트 이름 · 데이터
-경로 기본값 · FTP 유무가 조금씩 갈렸고, 그 차이는 배포한 뒤에 발견됐다. 지금은 파일 하나다.
-
-```bash
-make infra-up        # postgres · seaweedfs · ftp 만 골라 올린다 (루트 .env 를 읽는다)
-make infra-down      # 그 셋만 내린다 — 앱 컨테이너와 데이터는 남는다
-make infra-reset     # 데이터까지 지운다 — 콜드스타트용. 되돌릴 수 없다
-make infra-up COMPOSE_PROFILES=otel   # 로컬에서 otel-collector 까지
-docker compose up -d                  # 앱까지 전부 (개발서버)
-```
-
-| 서비스 | 호스트 포트 (`.env` 의 `ARDP_PORT_*`) | 내용 |
-|---|---|---|
-| `postgres` | 5432 (개발서버 5500) | 데이터베이스 2개 — `ardp`(앱) · `dagster`(런 이력) |
-| `seaweedfs` | **8333** (S3) · 8888 (filer UI) · 9333 (master) | 오브젝트 스토리지 — master · volume · filer · S3 게이트웨이 한 프로세스 |
-| `ftp` | 2121 · PASV 30000-30009 | 커넥터 ftp 드라이버의 수집 소스 |
-| `otel-collector` | 4317 · 4318 · 55679 | 트레이스 수집 — **프로파일 `otel`, 로컬 전용** |
-
-설정은 **루트 `.env` 하나**다 (CLAUDE.md 5장). 키의 목차는 루트 `.env.example` 의
-「인프라 스택」 절이다. 이 폴더에 `.env` 나 compose 파일을 두지 않는다.
-
-## 앱과의 관계
-
-앱은 `postgres:5432` · `seaweedfs:8333` 이라는 서비스 이름으로 붙는다. 앱 코드는 «어느
-인프라»인지 모른다 — 접속 정보는 `.env` 뿐이다. compose 안에서 유일한 결합은 `*-migrate` 가
-`postgres` 의 healthy 를 기다리는 것 하나다: 한 파일에서 같이 뜨면 DB 보다 먼저 돌아
-「연결 실패」로 죽는 것이 «설정 오류»와 구분되지 않기 때문이다. 서비스 컨테이너는 migrate 가
-끝난 뒤 뜬다.
-
-컴포넌트 표(DDL)는 인프라가 만들지 않는다 — 정본은 `backend/<이름>/schema` 이고 적용은
-각 컴포넌트의 migrate 가 한다.
-
-## 왜 이 구성인가
-
-**인스턴스 하나에 데이터베이스 둘.** Dagster 는 자기 테이블을 접속 DB 의 기본 스키마에
-만들고 스키마를 지정하는 설정이 없다. 그래서 앱 DB 와 **데이터베이스로** 나눠 담는다.
-엔진을 바꾸기로 하면 DB 를 통째로 버리면 된다. 나중에 떼어낼 때는 `.env` 의
-`ARDP_DAGSTER_PG_DSN` 만 바꾼다 — `deploy/dagster/*.yaml` 이 그 키를 `env:` 로 읽는다.
-
-**SeaweedFS.** 우리가 쓰는 것은 S3 API 이지 특정 제품이 아니다 — 갈아끼울 수 있는 종류다.
-그럼에도 고른 이유는 산출물의 모양이다. 청크·임베딩·매니페스트처럼 «작은 파일이 아주 많이»
-쌓이고, SeaweedFS 는 작은 파일을 볼륨으로 묶어 파일당 오버헤드가 작다. 산출물을 눈으로
-보려면 filer UI(`:8888`)를 연다. `seaweedfs/s3.json` 은 환경변수 치환이 안 되므로 `.env` 의
-`ARDP_S3_ACCESS_KEY` · `ARDP_S3_SECRET_KEY` 와 손으로 맞춘다.
-
-**운영에서는 고객 인스턴스**를 쓴다. 그때 이 서비스들은 쓰이지 않는다 — 정상이다.
-
-## 데이터 위치 — `ARDP_DATA_DIR`
-
-데이터는 named volume 이 아니라 **호스트 bind mount** 다. `down -v` 도 `volume prune` 도
-건드리지 않는다. 상대경로는 리포 루트 기준이고 기본값은 `./.ardp/infra/` 다.
-
-| 환경 | 값 |
+| 컨테이너 | 내용 |
 |---|---|
-| 리눅스 로컬 | 비워 둔다 (기본값) |
-| Windows + WSL | `/home/<계정>/.ardp/infra` — `/mnt/d/…` 는 9p 마운트라 postgres(uid 999)가 chmod 를 못 해 initdb 가 죽는다 |
-| 개발서버 | **`/home/<계정>/ardp/data`** — 흡수 전 스택이 쓰던 자리. 안 주면 빈 디렉터리에 새 DB 가 뜬다 |
+| `postgres` | 데이터베이스 2개 — `ardp`(앱) · `dagster`(런 이력) |
+| `seaweedfs` | master · volume · filer · S3 게이트웨이 한 프로세스 |
 
-서버라면 옮기기 전에 디스크를 본다 — 홈은 보통 루트 파티션이라 DB 가 채우면 서버가 멈춘다.
-`df -hT` 로 `ext4` · `xfs` 면 되고 `nfs` · `cifs` · `fuse` 는 안 된다 (fsync 보장이 없다).
-별도 디스크면 `/etc/fstab` 에 넣는다 — 마운트 전에 컨테이너가 뜨면 루트 디스크에 조용히
-쓰기 시작하고 마운트하는 순간 그 데이터가 가려진다.
+**왜 인스턴스 하나인가.** Dagster 는 자기 테이블을 접속 DB 의 기본 스키마에 만들고
+스키마를 지정하는 설정이 없다. 그래서 앱 DB 와 **데이터베이스로** 나눠 담는다.
+개발 규모에서 인스턴스를 둘 띄울 이유가 없고, 나중에 떼어낼 때는 앱 쪽 `.env` 의
+`DAGSTER_PG_HOST` 만 바꾸면 된다 — `deploy/dagster/dagster.yaml` 이 접속 정보를
+전부 `env:` 로 읽기 때문에 코드도 설정 파일도 그대로다.
 
-## 개발서버 배치
+---
 
-서버에는 리포가 통째로 있다. 별도 복사가 없다:
-
-```bash
-ssh <계정>@10.240.1.10
-cd <리포> && git pull
-docker compose up -d               # 인프라 + 앱
-docker compose ps                  # postgres healthy · seaweedfs · ftp · 앱들
-```
-
-`postgres` 의 healthcheck 는 `dagster` DB 에 실제로 접속해 본다. healthy 면 DB 둘이 다
-만들어진 것이다. 눈으로 보려면 `docker compose exec postgres psql -U ardp -l`.
-
-흡수 전 스택(`~/ardp/infra`)이 떠 있는 서버에서 처음 전환할 때 — 컨테이너 이름이 같으므로
-**먼저 옛 스택을 내린다.** 데이터는 그대로 두고 `.env` 의 `ARDP_DATA_DIR` 로 그 자리를 가리킨다:
+## 1. 서버 준비
 
 ```bash
-cd ~/ardp/infra && docker compose down     # 데이터(~/ardp/data)는 남는다
-cd <리포> && docker compose up -d          # .env: ARDP_DATA_DIR=/home/<계정>/ardp/data
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker $USER
+sudo systemctl enable --now docker
 ```
 
-## 백업 · 초기화
+그룹 변경을 반영하려면 로그아웃 후 다시 접속한다.
 
-**백업은 파일 복사가 아니라 `pg_dumpall`.** 돌고 있는 PostgreSQL 의 데이터 디렉터리를 tar 로
-뜨면 복구되지 않는 경우가 많다. DB 둘이 한 번에 나온다:
+```bash
+docker compose version   # v2 여야 한다 (docker-compose 가 아니라 docker compose)
+```
+
+---
+
+## 2. 서버 배치
+
+이 폴더만 서버로 옮기면 된다. 레포 전체를 둘 필요는 없다.
+
+```
+/home/<계정>/ardp/
+├── infra/            이 폴더를 복사한 것 — 갱신하는 쪽
+│   ├── docker-compose.yml
+│   ├── .env
+│   ├── postgres/init/
+│   └── seaweedfs/
+└── data/             컨테이너가 만든다 — 절대 안 지우는 쪽
+    ├── postgres/
+    └── seaweed/
+```
+
+**소스와 데이터를 한 칸 나누는 이유는 하나다.** 갱신 대상을 `~/ardp/` 로 잡으면
+`rsync --delete` 가 개발 PC 에 없는 `data/` 를 지워야 할 것으로 보고 DB 를 날린다.
+대상을 `~/ardp/infra/` 로 고정해두면 그 사고가 구조적으로 불가능해진다.
+
+개발 PC 에서 (WSL 안):
+
+```bash
+rsync -av --delete --exclude=.env \
+  /mnt/d/workspace_py/ardp/deploy/dev/ <계정>@<서버IP>:~/ardp/infra/
+```
+
+`--exclude=.env` 를 빼면 서버 설정이 개발 PC 것으로 덮인다.
+
+**데이터 위치는 `.env` 의 `ARDP_DATA_DIR` 하나로 정해진다.** 기본값 `../data` 가 위
+배치를 만든다. 다른 디스크로 뺄 거면 절대경로로 바꾼다 — `~` 는 확장되지 않으므로
+`/home/<계정>/...` 처럼 전부 적어야 한다.
+
+옮기기 전에 디스크를 본다. 홈은 보통 루트 파티션이라 DB 가 채우면 서버 전체가 멈춘다:
+
+```bash
+df -hT /home
+```
+
+- **`ext4` · `xfs` 면 된다.** 로컬 디스크면 `/mnt/data` 같은 경로도 상관없다.
+- **`nfs` · `cifs` · `fuse` 는 안 된다.** PostgreSQL 이 fsync 보장을 못 받아 깨진다.
+- **⚠️ 별도 디스크라면 `/etc/fstab` 에 넣어 부팅 시 자동 마운트되게 한다.**
+  마운트 안 된 상태로 컨테이너가 뜨면 루트 디스크에 조용히 데이터를 쓰기 시작하고,
+  나중에 디스크를 마운트하는 순간 그 데이터가 가려진다.
+
+---
+
+## 3. 기동
+
+```bash
+cd ~/ardp/infra
+cp .env.example .env      # ARDP_DATA_DIR · 계정 · 포트를 여기서 정한다
+docker compose up -d
+```
+
+`data/` 는 없으면 도커가 만든다. PostgreSQL 데이터 디렉터리의 소유권도 이미지가
+알아서 잡는다 — 컨테이너 안 uid 999 소유가 되므로 호스트에서 들여다볼 때는 `sudo` 가
+필요하다. 정상이다.
+
+---
+
+## 4. 확인
+
+```bash
+docker compose ps         # postgres 가 healthy, seaweedfs 가 running
+```
+
+`postgres` 의 healthcheck 는 `dagster` 데이터베이스에 실제로 접속해 본다.
+healthy 가 됐다면 데이터베이스 2개가 다 만들어졌다는 뜻이다. 눈으로 보려면:
+
+```bash
+docker compose exec postgres psql -U ardp -l    # ardp · dagster 두 줄이 보인다
+curl -s localhost:9333/cluster/status           # SeaweedFS master 응답
+```
+
+---
+
+## 5. 개발 PC 에서 붙기
+
+앱 쪽 `.env`(레포 루트) 에서 `localhost` 를 **서버 주소**로 바꾼다.
+포트는 이 스택이 그대로 공개하므로 기본값이면 숫자는 안 바뀐다.
+
+```bash
+ARDP_DATABASE_URL=postgresql+psycopg://ardp:ardp@<서버IP>:5432/ardp
+ARDP_S3_ENDPOINT_URL=http://<서버IP>:8333
+
+DAGSTER_PG_HOST=<서버IP>
+DAGSTER_PG_PORT=5432        # 인스턴스가 하나라 5433 이 아니다
+DAGSTER_PG_USER=dagster
+DAGSTER_PG_PASSWORD=dagster
+DAGSTER_PG_DB=dagster
+```
+
+그다음 스키마를 만든다. 컴포넌트마다 자기 스키마를 소유하므로 3번 돌린다
+(개발 PC 한 대에서 한 번만 하면 된다 — 서버 DB 에 만들어진다):
+
+```bash
+cd backend
+uv run python -c "from ardp_pipeline_orchestrator.db import bootstrap_schema; bootstrap_schema()"
+uv run python -c "from ardp_data_connector.db import bootstrap_schema; bootstrap_schema()"
+uv run python -c "from ardp_governance_manager.db import bootstrap_schema; bootstrap_schema()"
+```
+
+S3 버킷은 만들 필요 없다. 수집·번들 asset 이 실행 시 `ensure_bucket` 으로 만든다.
+
+> **여러 명이 같이 쓴다면** — DB 도 S3 도 공유다. 한 사람이 초기화하면 전부 날아가고,
+> 같은 파일을 동시에 처리하면 서로의 런과 부딪친다. 초기화 전에는 말을 맞춘다.
+
+---
+
+## 6. 백업 · 초기화 · 내리기
+
+**백업은 파일 복사가 아니라 `pg_dumpall` 로 한다.** 돌고 있는 PostgreSQL 의 데이터
+디렉터리를 `tar` 로 뜨면 복구되지 않는 경우가 많다. 데이터베이스 2개가 한 번에 나온다:
 
 ```bash
 docker compose exec -T postgres pg_dumpall -U ardp > backup-$(date +%F).sql
 ```
 
-**`.env` 의 DB 계정을 바꿔도 재기동만으로는 반영되지 않는다.** `00-databases.sh` 도
-`POSTGRES_*` 도 데이터 디렉터리가 비어 있을 때만 동작한다. `make infra-reset` 을 거쳐야 한다.
+내리기 — 데이터는 `ARDP_DATA_DIR` 에 그대로 남는다. `docker compose down -v` 도,
+`docker volume prune` 도 이 데이터를 건드리지 않는다:
+
+```bash
+docker compose down
+```
+
+초기화 — 지우는 건 손으로 한다:
+
+```bash
+docker compose down
+sudo rm -rf ~/ardp/data/postgres        # DB 만. S3 까지면 ~/ardp/data 통째로
+docker compose up -d
+```
+
+**`.env` 의 DB 계정을 바꿔도 그냥 재기동해서는 반영되지 않는다.**
+`postgres/init/10-dagster.sh` 도 `POSTGRES_*` 도 데이터 디렉터리가 비어 있을 때만
+동작한다. 위 초기화를 거쳐야 한다.
+
 Dagster 런 이력만 밀고 싶으면 데이터를 지울 필요 없다:
 
 ```bash
@@ -115,25 +181,27 @@ docker compose exec postgres dropdb -U ardp dagster
 docker compose exec postgres createdb -U ardp -O dagster dagster
 ```
 
-> **여러 명이 같이 쓴다** — DB 도 S3 도 공유다. 초기화 전에는 말을 맞춘다.
+---
 
-## 트레이스가 실제로 들어오는지 (로컬 · otel 프로파일)
-
-`http://localhost:55679/debug/tracez` — Collector 의 zPages. 비어 있으면 앱이 안 보내는 것이고,
-차 있으면 Collector 뒤쪽(exporter) 문제다. 백엔드 교체는 `otel/config.yaml` 의 exporters 만
-바꾼다 — 앱 코드는 그대로다.
-
-## 자주 막히는 곳
+## 7. 자주 막히는 곳
 
 | 증상 | 원인 · 해결 |
 |---|---|
-| `port is already allocated` | 서버에 다른 PostgreSQL 이 떠 있다. `.env` 의 `ARDP_PORT_*` 로 옮긴다 (개발서버는 5500) |
-| `postgres` 가 계속 `starting` | healthcheck 가 `dagster` DB 접속을 못 한다. `logs postgres` 에서 init 오류를 본다 |
-| `*-migrate` 가 안 뜬다 | `postgres` 가 healthy 가 아니다 — 위 줄 |
-| init 로그가 아예 안 보임 | 데이터 디렉터리가 이미 차 있어서 건너뛰었다. `make infra-reset` |
-| 옛 데이터가 안 보인다 | `ARDP_DATA_DIR` 이 옛 자리를 안 가리킨다. 빈 디렉터리에 새 DB 가 떴다 |
-| 데이터가 엉뚱한 곳에 쌓임 | 데이터 디스크가 마운트되기 전에 컨테이너가 떴다. `fstab` |
-| 개발 PC 에서 `connection refused` | 서버 방화벽. `sudo ufw allow 5500,8333/tcp` (사내망 전용일 때만) |
-| S3 `SignatureDoesNotMatch` | `.env` 의 `ARDP_S3_*` 와 `seaweedfs/s3.json` 이 어긋났다 |
-| FTP 목록은 되는데 다운로드가 막힘 | PASV 포트 범위(30000-30009)가 안 열렸거나 `ARDP_FTP_HOST` 가 컨테이너 이름이다 |
-| 인증 · TLS | 없다. 사내망 전용이다 — 계정이 개발 기본값이라 외부에 열면 안 된다 |
+| `port is already allocated` | 서버에 다른 PostgreSQL 이나 루트 compose 스택이 떠 있다. `.env` 의 `ARDP_PORT_*` 로 옮긴다 |
+| `postgres` 가 계속 `starting` | healthcheck 가 `dagster` DB 접속을 못 한다. `docker compose logs postgres` 에서 init 스크립트 오류를 본다 |
+| init 로그가 아예 안 보임 | 데이터 디렉터리가 이미 차 있어서 건너뛰었다. 6절의 초기화 |
+| 데이터가 엉뚱한 곳에 쌓임 | 데이터 디스크가 마운트되기 전에 컨테이너가 떴다. 2절의 `fstab` |
+| 개발 PC 에서 `connection refused` | 서버 방화벽. `sudo ufw allow 5432,8333/tcp` (사내망 전용일 때만) |
+| S3 `SignatureDoesNotMatch` | 앱 `.env` 의 `ARDP_S3_*` 와 `seaweedfs/s3.json` 이 어긋났다. JSON 은 치환이 안 돼 손으로 맞춰야 한다 |
+| Dagster 기동 시 DB 연결 실패 | Dagster 는 **cwd 의 `.env` 만** 읽는다. 레포 루트에서 `uv run --project backend` 로 띄운다 |
+
+---
+
+## 8. 여기 없는 것
+
+- **개발용 FTP 소스.** 수집 경로를 실제로 돌려보려면 루트 `docker-compose.yml` 의
+  `--profile dev` FTP 컨테이너가 필요하다 (`docs/runbook.md` 7절).
+- **앱 컨테이너.** 개발 PC 에서 소스로 돌리는 전제다. 서버에 앱까지 올리려면
+  루트 `docker-compose.yml` 의 `--profile app` 을 쓴다 (`docs/runbook.md` 8절).
+- **인증·TLS.** 사내망 전용이다. PostgreSQL 도 S3 도 계정이 개발 기본값이라
+  외부에 열면 안 된다.
