@@ -1,7 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/components/ardp/toast-provider", () => ({ useToast: () => ({ toast: vi.fn() }) }));
+vi.mock("@/hooks/use-confirm", () => ({ useConfirm: () => vi.fn().mockResolvedValue(true) }));
 
 import type { JobRow } from "@/lib/api/jobs";
 
@@ -10,27 +13,16 @@ import { JobCard } from "./job-card";
 const noop = () => undefined;
 
 const running: JobRow = {
-  job_id: "job-1",
+  job_id: 1,
   title: "계약서 조항 의미분석",
-  state: "running",
+  status: "RUNNING",
   created_at: "2026-08-31T08:10:00Z",
   progress: { percent: 58, at: "2026-08-31T09:38:00Z" },
-  current_stage: "semantic",
+  file_count: 120,
   stages: [
-    { id: "target", status: "completed", percent: 100 },
-    { id: "semantic", status: "running", percent: 55 },
+    { id: "ingest", status: "DONE", failed: 0 },
+    { id: "semantic", status: "RUNNING", failed: 0 },
   ],
-  issues: { error: null, failed_files: 0, governance_reviews: 0 },
-  scan: null,
-};
-
-const scanning: JobRow = {
-  ...running,
-  state: "scanning",
-  progress: null,
-  current_stage: null,
-  stages: [],
-  scan: { discovered: 2140, connections: 3, elapsed_minutes: 12 },
 };
 
 function render(job: JobRow) {
@@ -61,7 +53,7 @@ function blockInsideParagraph(markup: string): string | null {
 describe("JobCard markup nesting", () => {
   it.each([
     ["expanded running job", running],
-    ["expanded scanning job", scanning],
+    ["empty stage list", { ...running, stages: [] }],
   ])("puts no block element inside a paragraph — %s", (_name, job) => {
     expect(blockInsideParagraph(render(job))).toBeNull();
   });

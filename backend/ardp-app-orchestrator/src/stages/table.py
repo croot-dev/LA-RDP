@@ -54,6 +54,13 @@ class Stage:
     #: 이 단계 run 1건의 묶음 단위. 문자열이고 key 아님 (`state.RunType`).
     #: `n-file` 은 배리어 — Job 의 앞단계가 «전부» 끝나야 1건이 생김.
     run_type: str = RunType.ONE_FILE
+    #: **화면 카드의 칸 이름.** 여럿이 같은 값을 가지면 한 칸으로 합쳐 보인다
+    #: (`bundling` · `publishing` 이 둘 다 `package`).
+    #:
+    #: 화면 어휘를 여기 두는 이유 — 조회 질의가 이 짝을 배열로 «받는다».
+    #: 질의에 `VALUES` 로 박으면 단계가 느는 날 SQL 을 고쳐야 하고, 표와 SQL 이
+    #: 갈렸는지는 돌려 봐야 안다.
+    stage_id: str = ""
     #: **목적지로 보내는 단계인가.** 참이면 이 단계의 run 은 Job 의 목적지 사본
     #: (`orc_job_connection.role = 'destination'`)을 `job_connection_id` 로 가리키고,
     #: 입력은 Job 프리픽스가 아니라 앞 단계가 «실제로 쓴» 산출물 하나(팩)다.
@@ -68,15 +75,43 @@ class Stage:
 #: 관계 추출, 패키저는 봉인과 발행. 같은 컴포넌트의 다른 모듈이고 `module_nm` 이 가름.
 #: 마지막 단계(`publishing`)만 목적지를 갖는다 — 그것이 없으면 팩이 고객에게 안 간다.
 PIPELINE: tuple[Stage, ...] = (
-    Stage(1, "ardp-connector", "main", "connector", RunType.ONE_FILE),
-    Stage(2, "ardp-extractor", "main", "extractor", RunType.ONE_FILE),
-    Stage(3, "ardp-domain-agent", "semantic_analysis", "domain_agent", RunType.N_FILE),
-    Stage(4, "ardp-domain-agent", "relation_extraction", "domain_agent", RunType.N_FILE),
-    Stage(5, "ardp-packager", "bundling", "packager", RunType.N_FILE),
-    Stage(6, "ardp-packager", "publishing", "packager", RunType.N_FILE, to_destination=True),
+    Stage(1, "ardp-connector", "main", "connector", RunType.ONE_FILE, stage_id="ingest"),
+    Stage(2, "ardp-extractor", "main", "extractor", RunType.ONE_FILE, stage_id="extract"),
+    Stage(
+        3,
+        "ardp-domain-agent",
+        "semantic_analysis",
+        "domain_agent",
+        RunType.N_FILE,
+        stage_id="semantic",
+    ),
+    Stage(
+        4,
+        "ardp-domain-agent",
+        "relation_extraction",
+        "domain_agent",
+        RunType.N_FILE,
+        stage_id="relation",
+    ),
+    Stage(5, "ardp-packager", "bundling", "packager", RunType.N_FILE, stage_id="package"),
+    Stage(
+        6,
+        "ardp-packager",
+        "publishing",
+        "packager",
+        RunType.N_FILE,
+        stage_id="package",
+        to_destination=True,
+    ),
 )
 
 _BY_KEY: dict[tuple[str, str], Stage] = {(s.component_nm, s.module_nm): s for s in PIPELINE}
+
+#: 화면 카드의 칸 순서. `PIPELINE` 에서 «처음 나온 순서»를 그대로 따른다 —
+#: 따로 적으면 단계를 끼워 넣을 때 두 곳을 고쳐야 한다.
+SCREEN_STAGES: tuple[str, ...] = tuple(
+    dict.fromkeys(stage.stage_id for stage in PIPELINE if stage.stage_id)
+)
 
 
 def first_stage() -> Stage:
@@ -95,6 +130,34 @@ def next_stage(component_nm: str, module_nm: str) -> Stage | None:
         if before.component_nm == component_nm and before.module_nm == module_nm:
             return after
     return None
+
+
+def stages_of(stage_id: str) -> tuple[Stage, ...]:
+    """그 칸을 이루는 단계들. `PIPELINE` 순서를 유지한다.
+
+    **마지막 원소가 그 칸의 «끝»이다** — `package` 는 봉인이 아니라 발행이
+    끝나야 끝난 것이고, 질의의 `ORDER BY seq DESC` 가 그것을 집는다.
+    """
+    return tuple(stage for stage in PIPELINE if stage.stage_id == stage_id)
+
+
+def as_arrays() -> dict[str, list]:
+    """`PIPELINE` 을 조회 질의에 넘길 배열로 푼다.
+
+    질의가 표를 «받는» 이유 — SQL 안에 `VALUES` 로 박으면 단계가 느는 날
+    고칠 자리가 둘이 되고, 갈렸는지는 돌려 봐야 안다. 파라미터로 넘기면
+    표가 곧 질의가 보는 것이다.
+
+    배열의 길이가 하나라도 다르면 `unnest` 가 조용히 행을 잃는다 —
+    한 자리에서 만들어 그 사고를 막는다.
+    """
+    return {
+        "seqs": [stage.sequence_no for stage in PIPELINE],
+        "components": [stage.component_nm for stage in PIPELINE],
+        "modules": [stage.module_nm for stage in PIPELINE],
+        "run_types": [stage.run_type for stage in PIPELINE],
+        "stage_ids": [stage.stage_id for stage in PIPELINE],
+    }
 
 
 # ── 결과 ─────────────────────────────────────────────────────────────
@@ -125,9 +188,12 @@ class StageResult:
 __all__ = [
     "COMPONENT_NAMES",
     "PIPELINE",
+    "SCREEN_STAGES",
     "Stage",
     "StageResult",
+    "as_arrays",
     "first_stage",
     "next_stage",
     "stage_of",
+    "stages_of",
 ]

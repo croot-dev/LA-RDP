@@ -59,6 +59,30 @@ ardp/* × 6      에셋       Job 파티션 × 단계. 백필이 부르면 끊�
   run 만 새 시도와 새 예산(`retry_limit`)을 받는다. 앞 단계는 끝났는데 자식이 없는 자리는
   콜백이 하던 그대로 `open_next` 로 연다. **성공 결과의 재계산은 새 Job 이다.**
 - `stages/assets.py` 는 dagster 를 모른다 — 엔진을 아는 곳은 여전히 `definitions.py` 하나다.
+- **실체화마다 버전을 싣는다 (2026-09-08).** `assets.Versions` 가 값을 만들고 `definitions.py` 가
+  엔진의 시스템 태그로 옮긴다 — `code_version` 은 콜백이 실어 온 **컴포넌트 버전**(우리 에셋
+  함수의 코드가 아니다 — 일은 컨테이너가 했다), `data_version` 은 성공한 시도
+  `(run_id, attempt_seq, component_version)` 집합의 sha256, `input_data_version/<앞 단계>` 는
+  앞 단계의 같은 지문이다. 파일을 읽지 않는다 — 시도가 행이라 그 행들이 「무엇이 다시
+  만들어졌나」를 이미 말한다. 앞 단계가 다시 끝나 지문이 바뀌면 엔진이 뒤 단계에 「입력이
+  바뀌었다」를 표시한다. **이것은 기록의 버전이지 데이터의 버전이 아니다** — 산출물은 같은
+  자리에 덮어쓰고, 옛 파일로 되돌리는 장치는 없다. 콜백이 `component_version` 을 안 실으면
+  `code_version` 태그가 빠지고 엔진은 그 실체화의 계보(provenance)를 만들지 않는다.
+
+## 데이터의 버전 — 단위는 Job, 복원은 새 시도 (ddl/009, 2026-09-08)
+
+완료된 산출물은 덮어써지지 않는다 (재시도는 `FAILED` 에만, 재계산은 새 Job, 경로에 `job_id`).
+그래서 버전 관리에 필요한 것은 저장이 아니라 **잇는 것과 되돌리는 것** 둘이다.
+
+- **잇기** — `orc_job.supersedes_job_id`. 사슬의 뿌리가 데이터셋의 신원이고,
+  `GET /jobs/{job_id}/versions` 가 뿌리부터 자손까지 낸다. `is_current` 는 같은 목적지로 나간
+  것 중 마지막으로 발행된 Job — **계산하지 저장하지 않는다.** 포인터가 있으면 실제 발행과 어긋난다.
+- **되돌리기** — `POST /jobs/{job_id}/publish`. 그 Job 의 publishing run 에 `attempt_seq + 1` 을
+  연다 (`Transitions.republish`). 팩은 다시 만들지 않고, 보내는 것은 dispatch 센서, 정산은 콜백,
+  닫는 것은 `settle_job` — 여느 시도와 같다. 에셋 층은 발행 단계가 다시 끝난 것을 새
+  `data_version` 으로 한 번 더 실체화한다.
+- 조건은 패키저의 publishing 이 같은 목적지에 **덮어쓴다**는 것이다. 그것은 패키저의 계약이고
+  여기서 확인하지 않는다 (interface.md `OR-IF-009`, 미정).
 
 ## 계보 — 「이 run 다음은 어느 run 인가」는 행이다 (ddl/007)
 

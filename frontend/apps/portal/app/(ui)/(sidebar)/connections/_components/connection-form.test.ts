@@ -138,7 +138,7 @@ describe("connection form model", () => {
     expect(guard.isCurrent(guard.begin())).toBe(true);
   });
 
-  // 커넥터에는 「고친 config + 저장된 secret」 경로가 없다. 그래서 무엇을 시험할지
+  // 커넥터에는 `고친 config + 저장된 secret` 경로가 없다. 그래서 무엇을 시험할지
   // 셋 중 하나로 가른다.
   describe("test plan", () => {
     const saved = {

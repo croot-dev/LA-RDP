@@ -1,15 +1,11 @@
+"use client";
+
 import { ClassificationBadge } from "@/components/ardp/classification-badge";
+import { DataTable } from "@/components/ardp/data-table";
 import { ListPageContainer } from "@/components/ardp/list-page-container";
 import { StatusBadge } from "@/components/ardp/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { TableCell, TableHead } from "@/components/ui/table";
 import { typography } from "@/lib/ui-presets";
 
 // 정책 계약(/api/v1/policies)이 아직 없어 화면 형태만 먼저 잡는다.
@@ -53,36 +49,36 @@ export default function GovernancePoliciesPage() {
           <CardTitle>정책 목록</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="overflow-hidden rounded-lg border">
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-muted/70 hover:bg-muted/70">
-                  <TableHead>정책</TableHead>
-                  <TableHead>이름</TableHead>
-                  <TableHead>대상 등급</TableHead>
-                  <TableHead>적용 범위</TableHead>
-                  <TableHead>담당</TableHead>
-                  <TableHead>상태</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {POLICIES.map((policy) => (
-                  <TableRow key={policy.id}>
-                    <TableCell className="font-mono text-xs">{policy.id}</TableCell>
-                    <TableCell>{policy.name}</TableCell>
-                    <TableCell>
-                      <ClassificationBadge value={policy.classification} />
-                    </TableCell>
-                    <TableCell>{policy.scope}</TableCell>
-                    <TableCell>{policy.owner}</TableCell>
-                    <TableCell>
-                      <StatusBadge tone={policy.status.tone}>{policy.status.label}</StatusBadge>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+          <DataTable
+            rows={POLICIES}
+            rowKey={(policy) => policy.id}
+            columnCount={6}
+            empty="등록된 정책이 없습니다."
+            head={
+              <>
+                <TableHead>정책</TableHead>
+                <TableHead>이름</TableHead>
+                <TableHead>대상 등급</TableHead>
+                <TableHead>적용 범위</TableHead>
+                <TableHead>담당</TableHead>
+                <TableHead>상태</TableHead>
+              </>
+            }
+            renderRow={(policy) => (
+              <>
+                <TableCell className="font-mono text-xs">{policy.id}</TableCell>
+                <TableCell>{policy.name}</TableCell>
+                <TableCell>
+                  <ClassificationBadge value={policy.classification} />
+                </TableCell>
+                <TableCell>{policy.scope}</TableCell>
+                <TableCell>{policy.owner}</TableCell>
+                <TableCell>
+                  <StatusBadge tone={policy.status.tone}>{policy.status.label}</StatusBadge>
+                </TableCell>
+              </>
+            )}
+          />
         </CardContent>
       </Card>
     </ListPageContainer>

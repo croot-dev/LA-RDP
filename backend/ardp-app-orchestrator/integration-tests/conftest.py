@@ -55,6 +55,21 @@ _DSN_ENV = "ARDP_TEST_PG_DSN"
 #: 필요해지면 그때 넓힌다. 지금은 좁게 막는다.
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
+#: 커넥터의 마이그레이션 적용 기록 표. `.sql` 이 아니라 커넥터 `migrate.py` 의
+#: `_BOOTSTRAP` 이 만든다. 어느 파일을 적용했는지 읽기 전에 있어야 해서 번호 붙은
+#: 마이그레이션이 될 수 없기 때문. `004_comments.sql` 이 이 표에 `COMMENT` 를 걸므로
+#: DDL 을 얹기 전에 여기서 한 번 만든다.
+#:
+#: 아래 정의는 커넥터 `_BOOTSTRAP` 의 사본이다. 저쪽이 컬럼을 바꿔도 여기는 따라가지
+#: 않는다. 두 정의가 갈리면 `004_comments.sql` 이 다시 실패하면서 드러난다.
+_CONNECTOR_BOOTSTRAP = """
+CREATE SCHEMA IF NOT EXISTS ardp;
+CREATE TABLE IF NOT EXISTS ardp.con_migrations (
+    filename    text        PRIMARY KEY,
+    applied_at  timestamptz NOT NULL DEFAULT now()
+);
+"""
+
 _ORCHESTRATOR_SCHEMA = _ROOT / "schema" / "ddl"
 #: **남의 DDL 이다.** 우리 마이그레이션에 복사하지 않는다 — 복사하면 두 벌이 되고,
 #: 저쪽이 고쳐도 우리 쪽은 안 따라간다.
@@ -131,9 +146,126 @@ def db(postgres_dsn: str) -> Iterator[psycopg.Connection]:
     conn = psycopg.connect(postgres_dsn, row_factory=dict_row, autocommit=False)
     try:
         conn.execute("DROP SCHEMA IF EXISTS ardp CASCADE")
+        conn.execute(_CONNECTOR_BOOTSTRAP)
         for path in _sql_files(_CONNECTOR_SCHEMA) + _sql_files(_ORCHESTRATOR_SCHEMA):
             conn.execute(path.read_text(encoding="utf-8"))
         conn.commit()
         yield conn
     finally:
         conn.close()
+
+
+@pytest.fixture()
+def make_job(db):
+    """Job 한 줄을 놓는다.
+
+    조회 검사는 등록 API 를 거치지 않는다. 대상 스캔까지 놓아야 해서 무엇을 보는
+    검사인지 흐려지기 때문. 여기서는 행만 있으면 된다.
+    """
+
+    def _make(title: str, *, status: str = "RUNNING", msg: str | None = None) -> int:
+        from psycopg.types.json import Json
+
+        row = db.execute(
+            "INSERT INTO ardp.orc_job (title, status, status_msg, parameters)"
+            " VALUES (%s, %s, %s, %s) RETURNING job_id",
+            (title, status, msg, Json({})),
+        ).fetchone()
+        return int(row["job_id"])
+
+    return _make
+
+
+@pytest.fixture()
+def make_runs(db):
+    """run 을 놓는다. `run_id` 는 내용과 무관한 일련번호로 만든다.
+
+    실제 `run_id` 는 `uuid5` 로 계산되지만(`identity.py`) 조회 검사는 그 계산을 보지
+    않는다. 진짜 값을 만들려면 `module_id` 와 `input_uri` 를 맞춰야 하고 그러면 이
+    검사가 신원 계산까지 같이 지게 된다. 그것은 `test_run_identity_agrees_with_python`
+    의 몫이다.
+
+    `run_id` 를 주면 같은 run 의 다른 시도가 된다.
+    """
+    made = {"next": 0}
+
+    def _make(
+        job_id: int,
+        component_nm: str,
+        module_nm: str,
+        *,
+        status: str,
+        count: int = 1,
+        run_type: str = "1-file",
+        attempt_seq: int = 1,
+        run_id: str | None = None,
+        job_connection_id: int | None = None,
+        input_uri: str | None = None,
+        output_uri: str | None = None,
+        status_msg: str | None = None,
+        completed_at: str | None = None,
+    ) -> str:
+        row = db.execute(
+            "SELECT m.module_id FROM ardp.orc_component_module m"
+            "  JOIN ardp.orc_component c ON c.component_id = m.component_id"
+            " WHERE c.component_nm = %s AND m.module_nm = %s",
+            (component_nm, module_nm),
+        ).fetchone()
+        assert row, f"카탈로그에 {component_nm}/{module_nm} 이 없다 — ddl/008 이 안 돌았다"
+
+        last = run_id or ""
+        for _ in range(count):
+            if run_id is None:
+                made["next"] += 1
+                last = f"00000000-0000-0000-0000-{made['next']:012d}"
+            db.execute(
+                "INSERT INTO ardp.orc_run"
+                " (run_id, attempt_seq, job_id, module_id, run_type, input_uri, status,"
+                "  job_connection_id, output_uri, status_msg, completed_at)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (
+                    last,
+                    attempt_seq,
+                    job_id,
+                    int(row["module_id"]),
+                    run_type,
+                    input_uri or f"/upload/{last}.pdf",
+                    status,
+                    job_connection_id,
+                    output_uri,
+                    status_msg,
+                    completed_at,
+                ),
+            )
+        return last
+
+    return _make
+
+
+@pytest.fixture()
+def make_connection(db):
+    """Job 의 접속 정보 사본 한 줄을 놓는다.
+
+    등록 API 를 거치지 않는다. 커넥터의 스캔까지 놓아야 해서 무엇을 보는 검사인지
+    흐려진다. 조회 검사에는 행만 있으면 된다.
+    """
+
+    def _make(
+        job_id: int,
+        *,
+        nm: str,
+        connection_type: str = "ftp",
+        config: dict | None = None,
+        role: str = "source",
+    ) -> int:
+        from psycopg.types.json import Json
+
+        row = db.execute(
+            "INSERT INTO ardp.orc_job_connection"
+            " (job_id, role, connection_nm, connection_type, config, secret)"
+            " VALUES (%s, %s, %s, %s, %s, %s) RETURNING job_connection_id",
+            (job_id, role, nm, connection_type, Json(config or {}), "비밀번호"),
+        ).fetchone()
+        return int(row["job_connection_id"])
+
+    return _make

@@ -10,9 +10,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useFormSubmit } from "@/hooks/use-form-submit";
+import { blockImplicitSubmit, useFormSubmit, messageOf } from "@/hooks/use-form-submit";
+import { useLeaveConfirm } from "@/hooks/use-leave-guard";
 import type { ConnectionRow } from "@/lib/api/connections";
-import type { Scan, ScanItem } from "@/lib/api/scans";
+import { getScanSelectedCount, type Scan, type ScanItem } from "@/lib/api/scans";
 import {
   scanItemsQueryOptions,
   scansQueryOptions,
@@ -23,7 +24,6 @@ import {
 } from "@/lib/queries/scans";
 
 import { FileSelectTable, PAGE_SIZE } from "./file-select-table";
-import type { JobSourceSelection } from "./job-create-payload";
 import {
   canProceed,
   isDuplicateSource,
@@ -31,6 +31,7 @@ import {
   sourceState,
   type JobSource,
 } from "./job-source";
+import type { JobSourceSelection } from "./job-source-selection";
 import { SourceAddDialog } from "./source-add-dialog";
 import { SourceTable } from "./source-table";
 
@@ -38,8 +39,18 @@ import { SourceTable } from "./source-table";
 const TYPING_PAUSE_MS = 500;
 
 /** Job 생성 1단계. Source 추가·스캔·항목 선택. */
-export function SourceStep({ onNext }: { onNext?: (selection: JobSourceSelection) => void }) {
+export function SourceStep({
+  onNext,
+  onDirty,
+}: {
+  onNext?: (selection: JobSourceSelection) => void;
+  /** 지킬 내용의 유무 보고. 위저드가 이탈 확인에 사용 */
+  onDirty?: (dirty: boolean) => void;
+}) {
   const router = useRouter();
+  const askLeave = useLeaveConfirm({
+    description: "입력한 Job 정보와 선택한 파일이 저장되지 않습니다.",
+  });
   const { toast } = useToast();
   const [jobName, setJobName] = useState("");
   const [sources, setSources] = useState<JobSource[]>([]);
@@ -83,13 +94,27 @@ export function SourceStep({ onNext }: { onNext?: (selection: JobSourceSelection
     async () => {
       if (!canProceed(states, jobName, selectedCount)) return;
       if (onNext) {
+        const summaries = await Promise.all(
+          sources.flatMap((source) => {
+            const scanId = source.scanId;
+            if (scanId === undefined || sourceState(scanOf(source)) !== "done") return [];
+            return [
+              getScanSelectedCount(scanId).then((count) => ({
+                scanId,
+                name: source.connection.name,
+                connectionType: source.connection.connection_type,
+                path: source.path,
+                selectedCount: count,
+              })),
+            ];
+          }),
+        );
+        if (!summaries.some((source) => source.selectedCount > 0))
+          throw new Error("파일을 한 개 이상 선택해 주세요.");
         onNext({
           jobName: jobName.trim(),
-          scanIds: sources.flatMap((source) =>
-            source.scanId !== undefined && sourceState(scanOf(source)) === "done"
-              ? [source.scanId]
-              : [],
-          ),
+          scanIds: summaries.map((source) => source.scanId),
+          sources: summaries,
         });
         return;
       }
@@ -112,15 +137,9 @@ export function SourceStep({ onNext }: { onNext?: (selection: JobSourceSelection
     return () => clearTimeout(timer);
   }, [query]);
 
-  // 스캔 중 페이지 이탈 시 결과 유실.
-  useEffect(() => {
-    if (!isScanning(states) && !busy) return;
-    function warn(event: BeforeUnloadEvent) {
-      event.preventDefault();
-    }
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [states, busy]);
+  // 스캔 결과와 선택은 이탈하면 잃는다. 확인 창은 위저드가 띄운다.
+  const dirty = jobName.trim() !== "" || sources.length > 0;
+  useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
 
   /** 표시 중인 Source 와 조회 조건 초기화. */
   function focus(key: string | null) {
@@ -146,7 +165,11 @@ export function SourceStep({ onNext }: { onNext?: (selection: JobSourceSelection
         ),
       );
     } catch (cause) {
-      toast({ type: "error", title: "Scan 을 시작하지 못했습니다.", description: message(cause) });
+      toast({
+        type: "error",
+        title: "Scan 을 시작하지 못했습니다.",
+        description: messageOf(cause),
+      });
       setSources((current) => current.filter((found) => found.key !== key));
       setActiveKey((current) => (current === key ? null : current));
     }
@@ -166,7 +189,7 @@ export function SourceStep({ onNext }: { onNext?: (selection: JobSourceSelection
     try {
       await cancelScan.mutateAsync(scanId);
     } catch (cause) {
-      toast({ type: "error", title: "Scan 을 멈추지 못했습니다.", description: message(cause) });
+      toast({ type: "error", title: "Scan 을 멈추지 못했습니다.", description: messageOf(cause) });
     }
   }
 
@@ -186,7 +209,7 @@ export function SourceStep({ onNext }: { onNext?: (selection: JobSourceSelection
       toast({
         type: "error",
         title: "Scan 을 다시 시작하지 못했습니다.",
-        description: message(cause),
+        description: messageOf(cause),
       });
     }
   }
@@ -206,7 +229,7 @@ export function SourceStep({ onNext }: { onNext?: (selection: JobSourceSelection
     try {
       await updateSelection.mutateAsync(input);
     } catch (cause) {
-      toast({ type: "error", title: "선택을 바꾸지 못했습니다.", description: message(cause) });
+      toast({ type: "error", title: "선택을 바꾸지 못했습니다.", description: messageOf(cause) });
     }
   }
 
@@ -236,91 +259,93 @@ export function SourceStep({ onNext }: { onNext?: (selection: JobSourceSelection
 
   return (
     <>
-      <form onSubmit={handleSubmit} className="space-y-6">
-        <Card>
-          <CardContent className="divide-y p-0">
-            <div className="flex flex-col gap-2 p-6 sm:flex-row sm:items-center sm:gap-6">
-              <Label htmlFor="job-name" className="sm:w-32 sm:shrink-0">
-                <span className="text-status-error">*</span> Job 이름
-              </Label>
-              <Input
-                id="job-name"
-                value={jobName}
-                disabled={busy}
-                onChange={(event) => setJobName(event.target.value)}
-                placeholder="예: 고객 상담 데이터 분석"
-              />
-            </div>
-
-            <section className="space-y-4 p-6">
-              <header className="flex items-center justify-between gap-3">
-                <h2 className="text-sm font-semibold">
-                  <span className="text-status-error">*</span> Source 설정
-                </h2>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
+      <form onSubmit={handleSubmit} onKeyDown={blockImplicitSubmit}>
+        <fieldset disabled={busy || updateSelection.isPending} className="space-y-6">
+          <Card>
+            <CardContent className="divide-y p-0">
+              <div className="flex flex-col gap-2 p-6 sm:flex-row sm:items-center sm:gap-6">
+                <Label htmlFor="job-name" className="sm:w-32 sm:shrink-0">
+                  <span className="text-status-error">*</span> Job 이름
+                </Label>
+                <Input
+                  id="job-name"
+                  value={jobName}
                   disabled={busy}
-                  onClick={() => setAdding(true)}
-                >
-                  <Plus className="size-4" />
-                  추가
-                </Button>
-              </header>
+                  onChange={(event) => setJobName(event.target.value)}
+                  placeholder="예: 고객 상담 데이터 분석"
+                />
+              </div>
 
-              <SourceTable
-                sources={sources}
-                scanOf={scanOf}
-                activeKey={activeKey}
-                onSelect={focus}
-                onRemove={removeSource}
-                onRescan={(key) => void rescan(key)}
-              />
-            </section>
+              <section className="space-y-4 p-6">
+                <header className="flex items-center justify-between gap-3">
+                  <h2 className="text-sm font-semibold">
+                    <span className="text-status-error">*</span> Source 설정
+                  </h2>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => setAdding(true)}
+                  >
+                    <Plus className="size-4" />
+                    추가
+                  </Button>
+                </header>
 
-            {active ? (
-              <section className="p-6">
-                <FileSelectTable
-                  items={items}
-                  total={total}
-                  selectedCount={selectedCount}
-                  sourceName={active.connection.name}
-                  page={page}
-                  query={query}
-                  scanning={scanning}
-                  // 입력 반영 전에도 대기 상태 표시.
-                  busy={itemsQuery.isFetching || query !== settled}
-                  onQuery={setQuery}
-                  onPage={setPage}
-                  onToggle={toggle}
-                  onToggleVisible={toggleVisible}
-                  onCancelScan={() => void stopScan(active.key)}
-                  onRescan={() => void rescan(active.key)}
+                <SourceTable
+                  sources={sources}
+                  scanOf={scanOf}
+                  activeKey={activeKey}
+                  onSelect={focus}
+                  onRemove={removeSource}
+                  onRescan={(key) => void rescan(key)}
                 />
               </section>
-            ) : null}
-          </CardContent>
-        </Card>
 
-        <div className="flex items-center justify-end gap-3">
-          {isScanning(states) ? (
-            <p className="text-muted-foreground mr-auto text-sm">
-              스캔이 끝나야 다음 단계로 넘어갈 수 있습니다.
-            </p>
-          ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy}
-            onClick={() => router.push("/jobs")}
-          >
-            취소
-          </Button>
-          <Button type="submit" disabled={!ready || busy}>
-            다음
-          </Button>
-        </div>
+              {active ? (
+                <section className="p-6">
+                  <FileSelectTable
+                    items={items}
+                    total={total}
+                    selectedCount={selectedCount}
+                    sourceName={active.connection.name}
+                    page={page}
+                    query={query}
+                    scanning={scanning}
+                    // 입력 반영 전에도 대기 상태 표시.
+                    busy={itemsQuery.isFetching || query !== settled}
+                    onQuery={setQuery}
+                    onPage={setPage}
+                    onToggle={toggle}
+                    onToggleVisible={toggleVisible}
+                    onCancelScan={() => void stopScan(active.key)}
+                    onRescan={() => void rescan(active.key)}
+                  />
+                </section>
+              ) : null}
+            </CardContent>
+          </Card>
+
+          <div className="flex items-center justify-end gap-3">
+            {isScanning(states) ? (
+              <p className="text-muted-foreground mr-auto text-sm">
+                스캔이 끝나야 다음 단계로 넘어갈 수 있습니다.
+              </p>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void askLeave(dirty).then((leave) => leave && router.push("/jobs"))}
+            >
+              취소
+            </Button>
+            <Button type="submit" disabled={!ready || busy}>
+              다음
+            </Button>
+          </div>
+        </fieldset>
       </form>
 
       {/* form 밖에 둔다. 안에 있으면 대화상자의 submit 이 바깥 form 까지 전파. */}
@@ -332,9 +357,4 @@ export function SourceStep({ onNext }: { onNext?: (selection: JobSourceSelection
       />
     </>
   );
-}
-
-/** 예외에서 토스트 표시용 문구 추출. */
-function message(cause: unknown) {
-  return cause instanceof Error ? cause.message : String(cause);
 }

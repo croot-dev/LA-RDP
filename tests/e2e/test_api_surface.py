@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 
 import httpx
 import pytest
@@ -32,8 +31,6 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 from src.gateway.config import GatewaySettings, configured_components  # noqa: E402
 from src.main import API_PREFIX, create_app  # noqa: E402
-
-REPO = Path(__file__).resolve().parents[2]
 
 
 def routes():
@@ -91,22 +88,6 @@ def component(app):
     return install
 
 
-# ── (a) 표면 ─────────────────────────────────────────────────────────
-def published_paths() -> set[str]:
-    """**«열려 있는가»는 계약이 답한다.**
-
-    앱의 라우트 목록을 훑지 않는다 — 라우터를 include 하면 프레임워크 버전마다
-    내부 모양이 달라서, 검사가 우리 설계가 아니라 프레임워크 내부에 묶인다.
-
-    PR #20 이후 `ardp-app-api` 는 `openapi_url=None` 으로 뜬다 (런타임 문서는
-    `swagger.py` 가 컴포넌트별로 따로 보여준다). 합쳐진 계약은 빌드 시점에
-    `tools/export_openapi.py` 가 만들고, **프론트가 타입을 뽑는 것이 그 파일**이다.
-    """
-    contract = REPO / "contracts" / "openapi.json"
-    assert contract.exists(), f"계약이 없다: {contract} — make codegen 을 돌린다"
-    return set(json.loads(contract.read_text(encoding="utf-8"))["paths"])
-
-
 def test_every_declared_prefix_bypasses(api, component) -> None:
     """**접두사 아래는 «무엇이든» 지나간다.** 경로를 열거하지 않는다.
 
@@ -160,52 +141,6 @@ def test_root_sends_a_human_to_the_docs(api) -> None:
     assert response.status_code == 307 and response.headers["location"] == "/docs"
 
 
-def test_operator_conveniences_stay_out_of_the_contract() -> None:
-    """`/` 리다이렉트·파비콘은 «사람 편의»지 계약이 아니다."""
-    paths = published_paths()
-    assert "/" not in paths and "/favicon.ico" not in paths
-
-
-def test_every_prefix_shows_something_in_the_contract() -> None:
-    """**중계하는 것이 계약에 보인다.**
-
-    ── 어디를 보는가가 바뀌었다 (PR #20) ───────────────────────────
-    전에는 «떠 있는 앱»의 `openapi.json` 을 봤다. 그때는 중계 라우트가 스키마에
-    와일드카드로 남았고, 컴포넌트가 떠 있으면 런타임에 진짜 경로가 얹혔다.
-
-    지금 `gateway/router.py` 는 중계 라우트를 `include_in_schema=False` 로 단다.
-    런타임에 여러 스펙을 «따로» 보여주는 것이 `swagger.py` 의 일이 됐기 때문이다.
-    그래서 앱의 스키마에는 `/health` 하나뿐이고, **합쳐진 계약은 빌드 시점에**
-    `tools/export_openapi.py` 가 만든다.
-
-    프론트가 타입을 뽑는 것은 그 «파일»이다. 그러니 검사도 그 파일을 봐야 한다 —
-    떠 있는 앱을 보면 「프론트가 실제로 받는 것」과 다른 것을 검사하게 된다.
-
-    **컴포넌트가 지금 떠 있는지로 검사하지 않는다.** 계약은 리포에 받아 둔
-    스펙에서 나오므로 개발 PC 와 CI 의 결과가 갈리지 않는다.
-    """
-    contract = REPO / "contracts" / "openapi.json"
-    assert contract.exists(), f"계약이 없다: {contract} — make codegen 을 돌린다"
-    published = set(json.loads(contract.read_text(encoding="utf-8"))["paths"])
-
-    declared = routes()
-    assert declared, "중계 표가 비었다 — 빈 집합 위에서 통과하는 검사는 통과가 아니다"
-
-    #: 스펙을 아직 못 받아 둔 컴포넌트는 계약에 자리가 없다. 그것은 「없다」이지
-    #: 「깨졌다」가 아니다 — `--pull` 로 받아 두면 그때 들어온다.
-    received = {
-        path.stem.removesuffix(".openapi")
-        for path in (REPO / "contracts" / "components").glob("*.openapi.json")
-    }
-    assert received, "받아 둔 컴포넌트 스펙이 하나도 없다 — 계약이 /health 하나로 줄어든다"
-
-    for prefix, _url, name in declared:
-        if name not in received:
-            continue
-        under = [path for path in published if path.startswith(f"{API_PREFIX}{prefix}/")]
-        assert under, f"받아 둔 스펙이 있는데 계약에 안 얹혔다: {name} ({prefix})"
-
-
 def test_health_speaks_only_for_the_api(api) -> None:
     """뒤쪽 상태를 모아 보여주면 `ardp-app-api` 의 건강이 컴포넌트의 건강에 묶인다."""
     body = api.get(f"{API_PREFIX}/health").json()
@@ -218,8 +153,6 @@ def test_the_body_is_forwarded_untouched(api, component) -> None:
     seen = component()
     sent = {"name": "고객상담 NAS", "root_path": "/data/consulting", "미래필드": 1}
     api.post(f"{API_PREFIX}/data-connector/connections", json=sent)
-
-    import json
 
     assert json.loads(seen["body"]) == sent, "`ardp-app-api` 가 본문을 손댔다"
     # 접두사는 게이트웨이 쪽 이름이라 떼고 넘긴다 — 컴포넌트는 자기 경로를 루트에 연다.

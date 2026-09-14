@@ -15,7 +15,7 @@ import {
 import { buttonVariants } from "@/components/ui/button";
 
 // 화면마다 확인 창의 상태와 마크업을 다시 만들면 문구와 버튼 순서가 갈린다.
-// 여기 하나만 떠 있고, 화면은 «묻고 답을 기다리는» 함수만 부른다.
+// 여기 하나만 떠 있고, 화면은 묻고 답을 기다리는 함수만 부른다.
 
 export type ConfirmOptions = {
   title: string;
@@ -44,7 +44,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
 
   const ask = useCallback((next: Request) => {
     return new Promise<boolean>((resolve) => {
-      // 앞선 물음이 아직 떠 있으면 «취소» 로 닫고 새 물음을 띄운다.
+      // 앞선 물음이 아직 떠 있으면 취소로 닫고 새 물음을 띄운다.
       settleRef.current?.(false);
       settleRef.current = resolve;
       setRequest(next);
@@ -89,12 +89,6 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
           </AlertDialogHeader>
 
           <AlertDialogFooter>
-            {request?.kind === "confirm" ? (
-              <AlertDialogCancel onClick={() => settle(false)}>
-                {request.cancelLabel ?? "취소"}
-              </AlertDialogCancel>
-            ) : null}
-
             <AlertDialogAction
               onClick={() => settle(true)}
               className={
@@ -105,6 +99,12 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
             >
               {request?.confirmLabel ?? "확인"}
             </AlertDialogAction>
+
+            {request?.kind === "confirm" ? (
+              <AlertDialogCancel onClick={() => settle(false)}>
+                {request.cancelLabel ?? "취소"}
+              </AlertDialogCancel>
+            ) : null}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -217,11 +217,16 @@ def test_resume_on_a_finished_stage_returns_the_materialization(db, postgres_dsn
     _complete(repo, settings, collected, f"s3://ardp/job/{job_id}/3/{collected}/a.pdf")
 
     monkeypatch.setattr(assets, "OrchestratorSettings", lambda: settings)
-    (meta,) = assets.resume_stage("ardp-connector", "main", job_id=job_id, engine_run_id="bf-2")
+    (record,) = assets.resume_stage("ardp-connector", "main", job_id=job_id, engine_run_id="bf-2")
 
+    meta = record.metadata
     assert meta["completed_runs"] == 1
     assert meta["output_uri"] == f"s3://ardp/job/{job_id}/3/{collected}/a.pdf"
     assert meta["component_versions"] == ["0.2.0"]
+    #: 버전 — 코드는 콜백의 컴포넌트 버전, 데이터는 성공한 시도의 지문. 1단계라 업스트림은 없다.
+    assert record.versions.code == "0.2.0"
+    assert record.versions.data == assets.data_version([(collected, 1, "0.2.0")])
+    assert record.versions.upstream == ()
 
 
 def test_resume_reopens_a_child_stage_that_was_never_created(db, postgres_dsn, monkeypatch):
@@ -269,6 +274,9 @@ def test_a_stage_counts_as_finished_only_when_every_latest_attempt_succeeded(db,
     (extract,) = [r for r in rows if r["component_nm"] == "ardp-extractor"]
     assert extract["runs"] == 2 and len(extract["output_uris"]) == 2
     assert extract["versions"] == ["0.2.0"]
+    assert extract["attempts"] == sorted([(first, 1, "0.2.0"), (second, 1, "0.2.0")]), (
+        "성공한 시도의 지문 재료가 빠졌다"
+    )
 
     #: 커서 — 마지막 완료 시각 «이후»에는 아무것도 없고, «같은 시각»은 다시 보인다 (`>=`).
     after = extract["done_at"] + timedelta(microseconds=1)

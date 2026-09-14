@@ -274,6 +274,118 @@
   .ardp-route-progress {
     animation: ardp-route-progress 2s cubic-bezier(0.1, 0.6, 0.3, 1) forwards;
   }
+
+  .ardp-stage-running {
+    --ardp-stripe-duration: 2.4s;
+    --ardp-wave-duration: 5.6s;
+    --ardp-stripe-size: 17px;
+  }
+
+  .ardp-progress-fill {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      transparent 0 6px,
+      rgb(255 255 255 / 18%) 6px 12px
+    );
+    background-size: var(--ardp-stripe-size) 100%;
+    animation: ardp-progress-stripes var(--ardp-stripe-duration) linear infinite;
+  }
+
+  .ardp-progress-waves {
+    background: color-mix(in oklab, var(--color-status-running) 7%, transparent);
+    opacity: 0.65;
+    transition: opacity 180ms ease;
+  }
+
+  .ardp-stage-running:hover .ardp-progress-waves,
+  .ardp-stage-running:focus-within .ardp-progress-waves {
+    opacity: 1;
+  }
+
+  .ardp-progress-waves::before,
+  .ardp-progress-waves::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: 38%;
+    border-radius: 999px;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in oklab, var(--color-status-running) 25%, transparent) 35%,
+      var(--color-status-running) 75%,
+      transparent
+    );
+    animation: ardp-progress-wave var(--ardp-wave-duration) cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  .ardp-progress-waves::after {
+    opacity: 0.45;
+    animation-delay: calc(var(--ardp-wave-duration) / -2);
+  }
+
+  .ardp-job-running {
+    --ardp-border-duration: 4s;
+  }
+
+  .ardp-job-running::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    border-radius: inherit;
+    padding: 2px;
+    background: conic-gradient(
+      from var(--ardp-job-border-angle),
+      transparent 65%,
+      var(--color-status-running) 90%,
+      transparent 100%
+    );
+    -webkit-mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    animation: ardp-job-border var(--ardp-border-duration) linear infinite;
+  }
+}
+
+@property --ardp-job-border-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes ardp-job-border {
+  to {
+    --ardp-job-border-angle: 360deg;
+  }
+}
+
+@keyframes ardp-progress-stripes {
+  to {
+    background-position-x: var(--ardp-stripe-size);
+  }
+}
+
+@keyframes ardp-progress-wave {
+  0% {
+    transform: translateX(-110%);
+    opacity: 0;
+  }
+  20%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(365%);
+    opacity: 0;
+  }
 }
 
 @keyframes ardp-scan-sweep {
@@ -315,6 +427,21 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .ardp-progress-fill {
+    animation: none !important;
+    background-image: none;
+  }
+
+  .ardp-progress-waves {
+    display: none;
+  }
+
+  .ardp-job-running::after {
+    animation: none !important;
+    background: var(--color-status-running);
+    opacity: 0.45;
+  }
+
   *,
   *::before,
   *::after {

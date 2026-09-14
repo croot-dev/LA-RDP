@@ -9,11 +9,15 @@
     ".": "./index.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "codegen": "node scripts/generate-api-schema.mjs",
+    "codegen:check": "node scripts/generate-api-schema.mjs --check",
+    "codegen:test": "node --test scripts/generate-api-schema.test.mjs"
   },
   "devDependencies": {
     "@ardp/coding-convention": "workspace:*",
-    "typescript": "^5.6.3"
+    "openapi-typescript": "^7.13.0",
+    "typescript": "^5.9.3"
   },
   "dependencies": {
     "openapi-fetch": "^0.17.0"

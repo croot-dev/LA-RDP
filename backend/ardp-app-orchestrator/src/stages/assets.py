@@ -36,6 +36,21 @@
 **성공한 결과를 다시 계산하지 않는다.** 재계산은 새 Job 이다 — `run_id` 에 코드
 버전이 없어 같은 자리에 덮어쓰게 되고, 어느 결과가 어느 코드인지 알 수 없어진다.
 
+── 버전 — 「어느 코드가, 어느 입력에서, 이 결과를 냈나」 ────────────────
+실체화 한 건마다 `Versions` 를 같이 낸다 (엔진의 code_version · data_version 이 된다).
+
+    code      결과를 «낸 코드» = 콜백이 실어 온 컴포넌트 버전. 우리 에셋 함수의 코드가
+              아니다 — 일은 컨테이너가 했다. 콜백이 안 실었으면 None (지어내지 않는다)
+    data      결과 집합의 지문 = 성공한 시도 (run_id · attempt_seq · 컴포넌트 버전) 의 sha256.
+              파일을 읽지 않는다 — 시도가 행이고(`orc_run` PK) 재시도가 새 행이므로,
+              「무엇이 다시 만들어졌나」는 그 행들이 이미 말한다
+    upstream  앞 단계의 같은 지문 — 이 결과가 어느 «입력 버전»에서 나왔나
+
+산출물 파일은 버전이 없다 (같은 자리에 덮어쓴다). 이것은 «기록»의 버전이지 «데이터»의
+버전이 아니다 — 옛 파일로 되돌리는 장치는 여기 없다. 엔진은 이 값으로 「앞 단계가 다시
+끝났는데 뒤 단계는 옛 입력으로 만든 것이다」를 표시할 수 있다. 단, `code` 가 None 이면
+엔진은 계보(provenance)를 만들지 않는다 — 콜백에 `component_version` 을 싣는 것이 조건이다.
+
 ⚠️ DB 를 건드림 → 스레드풀에 넣지 말 것.
 """
 
@@ -45,6 +60,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from hashlib import sha256
 from typing import Any
 
 from ..adapters.transitions import Transitions, connect
@@ -72,6 +88,33 @@ class StageDone:
     output_uris: tuple[str, ...]
     versions: tuple[str, ...]
     done_at: datetime
+    #: 성공한 시도 — `(run_id, attempt_seq, component_version)`. 결과 집합의 지문 재료.
+    attempts: tuple[tuple[str, int, str | None], ...] = ()
+
+
+#: 성공한 시도 하나 — `(run_id, attempt_seq, component_version)`.
+Attempt = tuple[str, int, str | None]
+
+
+@dataclass(frozen=True, slots=True)
+class Versions:
+    """실체화 한 건의 버전. 엔진 용어(code_version · data_version)로 옮기는 것은 배선의 일."""
+
+    #: 결과를 낸 컴포넌트 버전. 여럿이면 정렬해 `+` 로 잇는다. None = 「콜백이 안 실었다」.
+    code: str | None
+    #: 결과 집합의 지문 — `data_version()`.
+    data: str
+    #: 앞 단계의 지문 — `(component_nm, module_nm, data)`. 1단계는 비어 있다.
+    upstream: tuple[tuple[str, str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Record:
+    """실체화 한 건 — 배선이 그대로 이벤트로 옮긴다. `metadata` 는 포인터, `versions` 는 지문."""
+
+    done: StageDone
+    metadata: dict[str, Any]
+    versions: Versions
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +122,7 @@ class Poll:
     """한 주기가 본 것. `jobs` 는 파티션으로 등록할 Job, `stages` 는 기록할 실체화."""
 
     jobs: tuple[int, ...]
-    stages: tuple[StageDone, ...]
+    stages: tuple[Record, ...]
     cursor: str
 
 
@@ -104,29 +147,39 @@ def poll(cursor: str | None) -> Poll:
     """
     state = _cursor(cursor)
     settings = OrchestratorSettings()
+    seen = {tuple(k) for k in state.get("keys", [])}
     with connect(settings.pg_dsn) as conn:
         repo = Transitions(conn)
         started = repo.jobs_started_since(state.get("jobs"), limit=BATCH)
         rows = repo.stages_completed_since(state.get("stages"), limit=BATCH)
-
-    seen = {tuple(k) for k in state.get("keys", [])}
-    stages = [
-        StageDone(
-            job_id=r["job_id"],
-            component_nm=r["component_nm"],
-            module_nm=r["module_nm"],
-            runs=r["runs"],
-            output_uris=tuple(r["output_uris"]),
-            versions=tuple(r["versions"]),
-            done_at=r["done_at"],
-        )
-        for r in rows
-        if not (
-            state.get("stages")
-            and r["done_at"].isoformat() == state["stages"]
-            and (r["job_id"], r["module_id"]) in seen
-        )
-    ]
+        fresh = [
+            r
+            for r in rows
+            if not (
+                state.get("stages")
+                and r["done_at"].isoformat() == state["stages"]
+                and (r["job_id"], r["module_id"]) in seen
+            )
+        ]
+        stages = [
+            record_of(
+                StageDone(
+                    job_id=r["job_id"],
+                    component_nm=r["component_nm"],
+                    module_nm=r["module_nm"],
+                    runs=r["runs"],
+                    output_uris=tuple(r["output_uris"]),
+                    versions=tuple(r["versions"]),
+                    done_at=r["done_at"],
+                    attempts=tuple(r.get("attempts", ())),
+                ),
+                settings,
+                _upstream_attempts(
+                    repo, r["job_id"], _stage_in_table(r["component_nm"], r["module_nm"])
+                ),
+            )
+            for r in fresh
+        ]
 
     new_state = dict(state)
     if started:
@@ -171,21 +224,74 @@ def metadata_of(done: StageDone, settings: OrchestratorSettings | None = None) -
     }
 
 
+def code_version(versions: Sequence[str]) -> str | None:
+    """콜백이 실어 온 컴포넌트 버전. 한 단계를 여러 버전이 처리했으면 전부 — 정렬해 `+`."""
+    return "+".join(sorted(set(versions))) or None
+
+
+def data_version(attempts: Sequence[Attempt]) -> str:
+    """성공한 시도 집합의 지문. 순서와 무관하고, 시도가 하나라도 바뀌면 값이 바뀐다."""
+    lines = sorted(f"{run_id}:{seq}:{version or ''}" for run_id, seq, version in attempts)
+    return sha256("\n".join(lines).encode("utf-8")).hexdigest()
+
+
+def versions_of(done: StageDone, upstream: Sequence[Attempt] = ()) -> Versions:
+    """실체화 한 건의 버전. `upstream` 은 앞 단계의 성공한 시도 — 1단계면 비워 둔다."""
+    stage = _stage_in_table(done.component_nm, done.module_nm)
+    before = PIPELINE[PIPELINE.index(stage) - 1] if stage != PIPELINE[0] else None
+    return Versions(
+        code=code_version(done.versions),
+        data=data_version(done.attempts),
+        upstream=(
+            ((before.component_nm, before.module_nm, data_version(upstream)),)
+            if before is not None and upstream
+            else ()
+        ),
+    )
+
+
+def record_of(
+    done: StageDone, settings: OrchestratorSettings | None = None, upstream: Sequence[Attempt] = ()
+) -> Record:
+    """실체화 한 건 — 포인터(`metadata_of`)와 지문(`versions_of`)을 한 벌로."""
+    return Record(
+        done=done, metadata=metadata_of(done, settings), versions=versions_of(done, upstream)
+    )
+
+
+def _stage_in_table(component_nm: str, module_nm: str) -> Stage:
+    stage = stage_of(component_nm, module_nm)
+    if stage is None:
+        raise ValueError(f"표에 없는 단계: {component_nm}/{module_nm}")
+    return stage
+
+
+def _attempts_of(runs: Sequence[Run]) -> tuple[Attempt, ...]:
+    return tuple((r.run_id, r.attempt_seq, r.component_version) for r in runs)
+
+
+def _upstream_attempts(repo: Transitions, job_id: int, stage: Stage) -> tuple[Attempt, ...]:
+    """앞 단계의 성공한 시도 — 이 단계가 «먹은» 입력의 지문 재료. 1단계는 없다."""
+    if stage == PIPELINE[0]:
+        return ()
+    previous = PIPELINE[PIPELINE.index(stage) - 1]
+    module = external._module_of(repo, previous)
+    return _attempts_of(repo.completed_runs_in_stage(job_id, module.module_id))
+
+
 # ── ② 끊긴 자리를 다시 연다 — 백필 ─────────────────────────────────
 
 
 def resume_stage(
     component_nm: str, module_nm: str, *, job_id: int, engine_run_id: str
-) -> list[dict[str, Any]]:
+) -> list[Record]:
     """단계 하나를 «다시 본다». 끝나 있으면 실체화 재료 1건, 아니면 열어 두고 빈 목록.
 
     반환이 목록인 이유 — 배선이 `yield from` 으로 그대로 흘려 보내면 분기가 없다.
     빈 목록 = 「이번 런은 아무것도 실체화하지 않는다」이고, 엔진은 그것을 «실패»가
     아니라 «건너뜀»으로 적는다. 끝나면 `poll` 을 부르는 센서가 기록한다.
     """
-    stage = stage_of(component_nm, module_nm)
-    if stage is None:
-        raise ValueError(f"표에 없는 단계: {component_nm}/{module_nm}")
+    stage = _stage_in_table(component_nm, module_nm)
     settings = OrchestratorSettings()
     with connect(settings.pg_dsn) as conn:
         repo = Transitions(conn)
@@ -201,7 +307,8 @@ def resume_stage(
         runs = repo.stage_runs(job_id, module.module_id)
 
         if runs and all(r.status is RunStatus.COMPLETED for r in runs):
-            return [metadata_of(_done(job_id, stage, runs), settings)]
+            upstream = _upstream_attempts(repo, job_id, stage)
+            return [record_of(_done(job_id, stage, runs), settings, upstream)]
 
         touched = _open_missing(repo, settings, job_id, stage, runs)
         for run in repo.stage_runs(job_id, module.module_id):
@@ -251,16 +358,24 @@ def _done(job_id: int, stage: Stage, runs: Sequence[Run]) -> StageDone:
         output_uris=tuple(r.output_uri for r in ordered if r.output_uri),
         versions=tuple(sorted({r.component_version for r in ordered if r.component_version})),
         done_at=max(r.completed_at for r in ordered if r.completed_at),
+        attempts=_attempts_of(ordered),
     )
 
 
 __all__ = [
     "BATCH",
     "SAMPLE",
+    "Attempt",
     "Poll",
+    "Record",
     "StageDone",
+    "Versions",
     "asset_key",
+    "code_version",
+    "data_version",
     "metadata_of",
     "poll",
+    "record_of",
     "resume_stage",
+    "versions_of",
 ]

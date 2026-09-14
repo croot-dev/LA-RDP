@@ -320,6 +320,55 @@ JOB_PARTITIONS = dg.DynamicPartitionsDefinition(name="ardp_jobs")
 
 _GROUP = "ardp_pipeline"
 
+# ── 버전 — 엔진이 실체화 이벤트의 «시스템 태그»로 읽는다 ───────────────
+#
+# 값은 `assets.Versions` 가 만들고(엔진을 모른다), 태그 이름은 여기서만 안다.
+#   code_version   = 콜백이 실어 온 컴포넌트 버전 — 에셋 데코레이터의 정적 `code_version` 이
+#                    아니다. 일은 컨테이너가 했고, 그 버전은 콜백이 올 때까지 모른다.
+#                    백필 런에서는 엔진이 정적 값을 먼저 적지만 사용자 태그가 덮는다.
+#   data_version   = 성공한 시도 집합의 지문 (`assets.data_version`)
+#   input_data_version/<앞 단계 키> = 앞 단계의 같은 지문. 이것과 앞 단계의 «지금» data_version
+#                    이 다르면 엔진이 「입력이 바뀌었다」를 표시한다.
+# 태그 이름은 Dagster 의 `dagster/…` 시스템 태그다 — `dagster._core.definitions.data_version`.
+_CODE_VERSION_TAG = "dagster/code_version"
+_DATA_VERSION_TAG = "dagster/data_version"
+_DATA_VERSION_IS_USER_PROVIDED_TAG = "dagster/data_version_is_user_provided"
+_INPUT_DATA_VERSION_TAG = "dagster/input_data_version"
+
+
+def _version_tags(versions: assets.Versions) -> dict[str, str]:
+    """`data_version` 은 여기 없다 — 백필 런은 `MaterializeResult(data_version=)` 가 적는다."""
+    tags: dict[str, str] = {}
+    if versions.code is not None:
+        tags[_CODE_VERSION_TAG] = versions.code
+    for component_nm, module_nm, data in versions.upstream:
+        key = dg.AssetKey(assets.asset_key(component_nm, module_nm)).to_user_string()
+        tags[f"{_INPUT_DATA_VERSION_TAG}/{key}"] = data
+    return tags
+
+
+def _materialized(record: assets.Record) -> dg.MaterializeResult:
+    """백필 런 안의 실체화 — 런이 있으므로 엔진이 run_id 와 함께 적는다."""
+    return dg.MaterializeResult(
+        metadata=record.metadata,
+        data_version=dg.DataVersion(record.versions.data),
+        tags=_version_tags(record.versions),
+    )
+
+
+def _materialization(record: assets.Record) -> dg.AssetMaterialization:
+    """센서가 런 «없이» 적는 실체화 — 태그를 전부 손으로 싣는다."""
+    return dg.AssetMaterialization(
+        asset_key=dg.AssetKey(assets.asset_key(record.done.component_nm, record.done.module_nm)),
+        partition=str(record.done.job_id),
+        metadata=record.metadata,
+        tags={
+            _DATA_VERSION_TAG: record.versions.data,
+            _DATA_VERSION_IS_USER_PROVIDED_TAG: "true",
+            **_version_tags(record.versions),
+        },
+    )
+
 
 @dg.asset(
     name="1_ardp_connector",
@@ -334,7 +383,7 @@ def connector_main(context):
     done = assets.resume_stage(
         "ardp-connector", "main", job_id=int(context.partition_key), engine_run_id=context.run_id
     )
-    yield from (dg.MaterializeResult(metadata=m) for m in done)
+    yield from map(_materialized, done)
 
 
 @dg.asset(
@@ -351,7 +400,7 @@ def extractor_main(context):
     done = assets.resume_stage(
         "ardp-extractor", "main", job_id=int(context.partition_key), engine_run_id=context.run_id
     )
-    yield from (dg.MaterializeResult(metadata=m) for m in done)
+    yield from map(_materialized, done)
 
 
 @dg.asset(
@@ -371,7 +420,7 @@ def domain_agent_semantic_analysis(context):
         job_id=int(context.partition_key),
         engine_run_id=context.run_id,
     )
-    yield from (dg.MaterializeResult(metadata=m) for m in done)
+    yield from map(_materialized, done)
 
 
 @dg.asset(
@@ -391,7 +440,7 @@ def domain_agent_relation_extraction(context):
         job_id=int(context.partition_key),
         engine_run_id=context.run_id,
     )
-    yield from (dg.MaterializeResult(metadata=m) for m in done)
+    yield from map(_materialized, done)
 
 
 @dg.asset(
@@ -411,7 +460,7 @@ def packager_bundling(context):
         job_id=int(context.partition_key),
         engine_run_id=context.run_id,
     )
-    yield from (dg.MaterializeResult(metadata=m) for m in done)
+    yield from map(_materialized, done)
 
 
 @dg.asset(
@@ -431,7 +480,7 @@ def packager_publishing(context):
         job_id=int(context.partition_key),
         engine_run_id=context.run_id,
     )
-    yield from (dg.MaterializeResult(metadata=m) for m in done)
+    yield from map(_materialized, done)
 
 
 PIPELINE_ASSETS = [
@@ -466,14 +515,7 @@ def asset_events_sensor(context) -> dg.SensorResult | dg.SkipReason:
         dynamic_partitions_requests=(
             [JOB_PARTITIONS.build_add_request([str(j) for j in seen.jobs])] if seen.jobs else []
         ),
-        asset_events=[
-            dg.AssetMaterialization(
-                asset_key=dg.AssetKey(assets.asset_key(s.component_nm, s.module_nm)),
-                partition=str(s.job_id),
-                metadata=assets.metadata_of(s),
-            )
-            for s in seen.stages
-        ],
+        asset_events=[_materialization(s) for s in seen.stages],
         cursor=seen.cursor,
     )
 

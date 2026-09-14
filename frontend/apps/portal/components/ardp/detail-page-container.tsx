@@ -30,9 +30,19 @@ export interface DetailPageContainerProps {
   onSubmit?: (event: FormEvent) => void;
   /** 하단 버튼 영역. 2열 그리드 배치. */
   footer?: ReactNode;
+  /** 왼쪽 보조 작업. 지정하면 footer 버튼은 오른쪽에 묶어 배치. */
+  footerStart?: ReactNode;
+  /** 드로어 폭. 표나 그래프를 담으면 `wide`. 기본값은 `default`. */
+  size?: "default" | "wide";
   /** 스크롤 본문 영역. */
   children: ReactNode;
 }
+
+/** 폭 단계별 클래스. `SheetContent` 기본값이 `sm:max-w-sm` 이라 항상 덮어쓴다. */
+const SIZE_CLASS = {
+  default: "w-full sm:max-w-lg",
+  wide: "w-full sm:max-w-3xl",
+} as const;
 
 /**
  * 상세·등록·수정 화면 공통 레이아웃. 현재 드로어(Sheet)로 렌더링.
@@ -72,6 +82,8 @@ export function DetailPageContainer({
   closeOnBackdropClick = true,
   onSubmit,
   footer,
+  footerStart,
+  size = "default",
   children,
 }: DetailPageContainerProps) {
   const body = (
@@ -86,8 +98,30 @@ export function DetailPageContainer({
         <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">{children}</div>
       </fieldset>
 
-      {footer ? (
-        <SheetFooter className="grid grid-cols-2 border-t px-6 py-4">{footer}</SheetFooter>
+      {footer || footerStart ? (
+        <SheetFooter className="border-t px-6 py-4">
+          <fieldset
+            disabled={busy}
+            className={
+              footerStart
+                ? "flex min-w-0 flex-wrap items-center justify-between gap-3"
+                : "grid grid-cols-2 gap-2"
+            }
+          >
+            {footerStart ? (
+              <>
+                <div className="flex flex-wrap items-center gap-2">{footerStart}</div>
+                {footer ? (
+                  <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                    {footer}
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              footer
+            )}
+          </fieldset>
+        </SheetFooter>
       ) : null}
     </>
   );
@@ -100,10 +134,10 @@ export function DetailPageContainer({
       }}
     >
       <SheetContent
-        className="w-full sm:max-w-lg"
+        className={SIZE_CLASS[size]}
         showCloseButton={!busy}
         onPointerDownOutside={(event) => {
-          if (shouldPreventBackdropClose(closeOnBackdropClick, busy)) event.preventDefault();
+          if (!closeOnBackdropClick || busy) event.preventDefault();
         }}
       >
         {onSubmit ? (
@@ -116,8 +150,4 @@ export function DetailPageContainer({
       </SheetContent>
     </Sheet>
   );
-}
-
-export function shouldPreventBackdropClose(closeOnBackdropClick: boolean, busy: boolean) {
-  return !closeOnBackdropClick || busy;
 }

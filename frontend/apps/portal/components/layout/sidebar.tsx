@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/sidebar";
 import { BrandLogo } from "./logo";
 
-// href 가 없는 항목은 갈 곳이 없는 «묶음»이다 — 링크를 걸지 않고 하위만 펼친다.
+// href 가 없는 항목은 갈 곳이 없는 묶음이다 — 링크를 걸지 않고 하위만 펼친다.
 type NavItem = {
   label: string;
   href?: string;
@@ -33,10 +33,15 @@ const navigation: readonly NavItem[] = [
   { label: "Job", href: "/jobs", icon: Database },
   { label: "Connections", href: "/connections", icon: FilePlus2 },
   {
+    // 첫 하위로 바로 보낸다. `/governance` 로 보내면 서버 redirect 를 한 번 더 타고
+    // 그동안 빈 화면이 보인다.
     label: "Governance",
-    href: "/governance",
+    href: "/governance/terms",
     icon: Package,
-    items: [{ label: "데이터 정책", href: "/governance/policies" }],
+    items: [
+      { label: "용어 관리", href: "/governance/terms" },
+      { label: "데이터 정책", href: "/governance/policies" },
+    ],
   },
 ];
 
@@ -44,9 +49,10 @@ function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
 }
 
-// 묶음은 자기 주소가 없으니 하위 중 하나가 열려 있으면 자기도 열린 것으로 본다.
+// 하위 중 하나가 열려 있으면 자기도 열린 것으로 본다. 자기 주소가 첫 하위를 가리키는
+// 항목도 있어(Governance) `href` 만 보면 다른 하위에 있을 때 닫힌 것으로 읽힌다.
 function isItemActive(pathname: string, item: NavItem) {
-  if (item.href) return isActive(pathname, item.href);
+  if (item.href && isActive(pathname, item.href)) return true;
   return item.items?.some((sub) => isActive(pathname, sub.href)) ?? false;
 }
 

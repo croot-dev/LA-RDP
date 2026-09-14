@@ -148,3 +148,47 @@ async def test_the_design_document_matches_the_real_schema(pool: asyncpg.Pool) -
             }
 
     assert mismatched == {}, f"설계서의 DDL 이 실제 스키마와 다르다: {mismatched}"
+
+
+_UNDOCUMENTED = """
+SELECT c.relname AS tbl, a.attname AS col
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+ WHERE n.nspname = 'ardp' AND c.relkind = 'r'
+   AND c.relname LIKE 'con!_%' ESCAPE '!'
+   AND col_description(c.oid, a.attnum) IS NULL
+ ORDER BY 1, 2
+"""
+
+
+async def test_every_table_and_column_has_a_description(pool: asyncpg.Pool) -> None:
+    """**설명 없는 컬럼은 ERD 에 이름만 나온다.**
+
+    `tools/render_erd.py` 가 `obj_description` 과 `col_description` 을 읽는다.
+    컬럼을 더하면서 004 에 설명을 안 적으면 아무도 모르고, 그 컬럼은 ERD 를 보는
+    사람에게 이름 하나로만 남는다. 손으로 맞추는 목록은 맞춘 순간부터 낡으므로
+    실제 스키마에서 빠진 것을 찾는다.
+    """
+    tables = [
+        r["relname"]
+        for r in await pool.fetch(
+            "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
+            " WHERE n.nspname = 'ardp' AND c.relkind = 'r'"
+            " AND c.relname LIKE 'con!_%' ESCAPE '!'"
+            " AND obj_description(c.oid) IS NULL"
+        )
+    ]
+    assert tables == [], f"설명 없는 표: {tables}. schema/004_comments.sql 에 더한다"
+
+    columns = [f"{r['tbl']}.{r['col']}" for r in await pool.fetch(_UNDOCUMENTED)]
+    assert columns == [], f"설명 없는 컬럼: {columns}. schema/004_comments.sql 에 더한다"
+
+
+async def test_there_are_descriptions_to_check(pool: asyncpg.Pool) -> None:
+    """빈 집합 위에서 통과하지 않게 한다. 표를 하나도 못 찾으면 위 검사는 무의미하다."""
+    n = await pool.fetchval(
+        "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
+        " WHERE n.nspname = 'ardp' AND c.relkind = 'r' AND c.relname LIKE 'con!_%' ESCAPE '!'"
+    )
+    assert n >= 5, f"con_ 표를 {n}개밖에 못 찾았다. 검사가 헛돌고 있다"

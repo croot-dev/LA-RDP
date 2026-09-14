@@ -7,7 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Separator } from "@/components/ui/separator";
 import { formatWhen } from "@/lib/format";
 
-// 알림은 아직 door 에서 오지 않는다. 목록의 «모양»만 잡아두고 내용은 한 줄이다.
+// 알림은 아직 door 에서 오지 않는다. 목록의 모양만 잡아두고 내용은 한 줄이다.
 // 계약이 생기면 이 상수를 lib/api/notifications.ts 의 load 함수로 교체한다.
 type Notification = {
   id: string;
@@ -38,7 +38,7 @@ export function NotificationButton() {
           aria-label={unread > 0 ? `알림 — 읽지 않음 ${unread}건` : "알림"}
         >
           <Bell aria-hidden="true" className="size-5" />
-          {/* 점은 «읽지 않은 것이 있다»만 말한다. 개수는 목록을 열면 보인다. */}
+          {/* 점은 읽지 않은 것의 유무만 알린다. 개수는 목록을 열면 보인다. */}
           {unread > 0 ? (
             <span
               aria-hidden="true"

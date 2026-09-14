@@ -1,15 +1,16 @@
 /**
- * `utc` 플러그인을 등록한 dayjs. 날짜를 다룰 때는 이것을 쓴다.
+ * `relativeTime` 플러그인과 한국어 locale 을 등록한 dayjs. 날짜를 다룰 때는 이것을 쓴다.
  *
- * `dayjs.extend()` 는 전역 부수효과다. `dayjs` 를 직접 import 하면 등록 전일 수 있고
- * 그때 `dayjs.utc` 는 `undefined` 다.
+ * `dayjs` 를 직접 import 하면 등록 전일 수 있고 그때 `fromNow()` 는 영어다.
  *
  * @packageDocumentation
  */
 
 import dayjs from "dayjs";
-import utc from "dayjs/plugin/utc";
+import "dayjs/locale/ko";
+import relativeTime from "dayjs/plugin/relativeTime";
 
-dayjs.extend(utc);
+dayjs.extend(relativeTime);
+dayjs.locale("ko");
 
 export default dayjs;

@@ -1,115 +1,46 @@
-# docs/architecture — 아키텍처를 읽는 법
+# docs/architecture — 아키텍처 «모델»
 
-그림을 손으로 그리지 않는다. 여기 `.c4` 파일이 모델이고 그림은 모델에서 뽑는다.
-그리고 **모델의 사실은 코드에서 나온다.** 컴포넌트 · 포트 · API · 관계 · 배포는
-`tools/arch_from_code.py` 가 코드와 설정을 읽어 `generated/` 에 쓰고, 사람은 «뜻»
-(이 컴포넌트가 무엇을 위해 있나 · 누구 것인가)만 `meaning.toml` 에 적는다.
-코드가 바뀌었는데 생성물을 다시 안 만들면 `make check` 가 그 파일 이름을 대며 깨진다.
+그림을 손으로 그리지 않는다. 여기 `.c4` 파일이 모델이고, 그림은 모델에서 뽑는다.
+바뀌면 모델 한 곳을 고치고 모든 view 가 따라온다. 모델이 코드와 어긋나면
+`tests/architecture/test_20_architecture_model.py` 가 이름을 대며 깨진다.
 
-```
-코드 · 설정  ──(tools/arch_from_code.py)──▶  generated/*.c4 · api.md  ──┐
-meaning.toml  뜻(설명 · 소유)  ──────────────────────────────────────────┼──▶  LikeC4  ──▶  그림 · 사이트
-model.c4 · relations.c4  코드에 없는 것(사람 · 해석이 필요한 관계)  ────┘
-```
-
-## 5분 안에 읽기
-
-| 알고 싶은 것 | 볼 곳 |
+| 파일 | 무엇 |
 |---|---|
-| 전체가 어떻게 생겼나 | `make arch-dev` → view **index**, **containers** |
-| 화면이 어느 백엔드를 어떻게 부르나 | view **containers** 의 파란 화살표 (`gateway`) · `generated/gateway.c4` |
-| 실행이 어느 순서로 어느 컴포넌트를 지나나 | view **orchestrator** 의 초록 화살표 (`execute` · `callback`) · `generated/pipeline.c4` |
-| 어떤 HTTP API 가 «지금» 있나 | [`generated/api.md`](generated/api.md) |
-| 어느 표가 누구 것인가 | `generated/ownership.c4` |
-| 개발서버에 무엇이 떠 있고 무엇이 예정인가 | deployment view **dev** · `generated/deployment.c4` |
-| 판정(거버넌스)은 어디로 흐르나 | view **governance** |
-| 이 컴포넌트는 왜 있나, 누구 것인가 | `meaning.toml` |
+| `spec.c4` | 어휘 — 요소 종류 · 태그(`ours` `outsourced` `missing` `notRunning`) · 관계 종류(`gateway` `execute` `callback` `reads` `owns` `decision`) |
+| `model.c4` | 요소 — 컴포넌트 하나가 한 줄. 이름은 컴포넌트 이름과 같다 |
+| `relations.c4` | 관계 — 화살표 하나가 계약 하나. `gateway` 의 technology 에 `ARDP_<이름>_URL` 을 적는다 |
+| `views.c4` | 그림 — 무엇을 «골라» 보일지만. 요소를 다시 적지 않는다 |
+| `deployment.c4` | 배포 — 개발서버에서 무엇이 어디서 뜨나 (compose 둘 · 호스트 프로세스) |
 
-그림의 약속 — **점선 · 회색은 아직 없는 것**이다. `#missing` 은 HTTP 표면이 없다(라이브러리 ·
-계약만), `#notRunning` 은 코드는 있는데 개발서버에 안 떠 있다. 둘 다 코드에서 판정한다.
-`#outsourced` 는 외주 컨테이너라 계약(`contracts/interface.md`)으로만 만난다.
-
-화살표의 종류가 곧 계약의 종류다.
-
-| 관계 | 뜻 | 원천 |
-|---|---|---|
-| `gateway` | app-api 가 중계한다. `.env` 의 `ARDP_<이름>_URL` 한 줄이 교체 지점 | `gateway/config.py` 라우팅표 |
-| `execute` | 오케스트레이터가 `POST /{module}/execute` 로 일을 보내고 202 에 끊는다 | `stages/table.py` 의 `PIPELINE` |
-| `callback` | 컨테이너가 `POST /callback/{run_id}?a=&t=` 로 끝을 알린다 | 같은 표 |
-| `reads` | HTTP 나 SQL 로 «읽기만» 한다 | health 는 표에서, 등록 조인은 사람이 |
-| `owns` | 이 접두사의 표는 내 것이다 | `backend/*/schema` 의 CREATE TABLE |
-| `decision` | 판정 요청 — 일의 «조건»이지 단계가 아니다 | 사람 (`relations.c4`) |
-
-## 파일 — 무엇이 생성되고 무엇을 손으로 쓰나
-
-| 파일 | 누가 쓰나 | 무엇 |
-|---|---|---|
-| `spec.c4` | 사람 | 어휘 — 요소 종류 · 태그 · 관계 종류. 새 종류의 화살표가 필요할 때만 |
-| `meaning.toml` | **사람** | 컴포넌트의 설명 · 소유 · 모델 id · 표 접두사 · 프로세스 · compose 예외. **사실은 여기 적지 않는다** |
-| `model.c4` | 사람 | 코드에 없는 요소 — 사용자 |
-| `relations.c4` | 사람 | 코드를 «해석»해야 보이는 관계 — 오케스트레이터 두 프로세스의 DB 결합 · 스토리지 사용 · 거버넌스 방향 |
-| `views.c4` | 사람 | 그림 — 무엇을 «골라» 보일지만. 요소를 다시 적지 않는다 |
-| `generated/components.c4` | 생성 | 요소 · 기술 · 포트 · 태그 · 메타데이터(원천 경로 · 설정 키 · 라우트 수 · compose 서비스) |
-| `generated/gateway.c4` | 생성 | 화면 경로 — 라우팅표 × `ARDP_*_PREFIX` |
-| `generated/pipeline.c4` | 생성 | 실행 경로 — `execute` · `callback` · `health` |
-| `generated/ownership.c4` | 생성 | 표 소유 — DDL 의 CREATE TABLE 수 |
-| `generated/deployment.c4` | 생성 | 개발서버 — compose 서비스 = 인스턴스, `.env` 만 가리키는 것 = 예정 |
-| `generated/api.md` | 생성 | HTTP 표면 목차 — 라우트 데코레이터를 센 것 |
-
-`generated/` 는 **커밋한다.** 생성물이지만 코드 리뷰에서 「이 변경이 그림을 어떻게 바꾸나」가
-diff 로 보여야 하고, Node 없는 곳에서도 검사가 돌아야 한다. `.export/`(JSON · 사이트 · PNG)만
-커밋하지 않는다.
-
-## 무엇을 바꿨을 때 무엇을 하나
-
-| 바꾼 것 | 할 일 |
-|---|---|
-| 컴포넌트를 늘렸다 (`COMPONENT_NAMES` · `backend/<이름>/`) | `meaning.toml` 에 `[elements."<이름>"]` 을 적는다 (id · owner · description). 없으면 생성기가 멈춘다 |
-| 라우트를 열거나 닫았다 | 아무것도. `make arch-gen` 이 `api.md` 와 태그를 다시 쓴다 |
-| 파이프라인 표를 바꿨다 | 아무것도. `generated/pipeline.c4` 가 따라온다 |
-| compose 에 서비스를 넣고 뺐다 | 아무것도. 서비스 이름이 「컴포넌트 이름 - `ardp-`」와 다르면 `meaning.toml` 의 `[compose.services]` 에 짝을 적는다 |
-| `.env.example` 의 주소 · 프리픽스를 바꿨다 | 아무것도 |
-| 표(DDL)를 늘렸다 | 아무것도. `owns` 의 수가 바뀐다 |
-| 코드에 없는 관계를 알게 됐다 (예: S3 를 쓰기 시작) | `relations.c4` 에 적는다. 생성기에 «해석»을 넣지 않는다 |
-| 어떤 것이든 | `make arch-gen` 을 돌리고 `generated/` 의 diff 를 «읽고» 커밋한다 |
-
-## 명령
+## 보는 법
 
 ```bash
-make arch-gen     # 코드 → generated/  (표준 라이브러리만. 1초)
-make arch-check   # 생성물이 코드와 같은가 — CI 와 test_20 이 이것을 본다
-make arch-model   # 생성 → LikeC4 검증 → .export/model.json (Node 필요)
-make arch-dev     # http://<서버>:5173 — 저장하면 바로 바뀐다
-make arch-site    # 정적 사이트 → .export/site
-make arch-png     # PNG → .export/png (한 번: pnpm dlx playwright@1.60.0 install chromium)
+make arch-dev     # http://localhost:5173 — 저장하면 바로 바뀐다
+make arch-site    # 정적 사이트 → .export/site (아무 정적 서버로 연다)
+make arch-png     # PNG → .export/png  (한 번: pnpm dlx playwright@1.60.0 install chromium)
 ```
 
-VS Code 라면 확장 `likec4.likec4-vscode` 로 `.c4` 옆에 그림이 뜬다.
+VS Code 라면 확장 `likec4.likec4-vscode` 를 깔면 `.c4` 를 열었을 때 옆에 그림이 뜬다.
 
-## 검사 — `tests/architecture/test_20_architecture_model.py`
+## 검사
 
-| # | 무엇을 | Node |
-|---|---|---|
-| ⓪ | `generated/` 가 지금 코드로 다시 생성한 것과 같은가 | 불필요 |
-| ① | 라우팅표 ↔ `gateway` 관계 | `.export/model.json` 필요 (없으면 skip) |
-| ② | 파이프라인 표 ↔ `execute` 관계, `execute` 를 받는 것은 `callback` 을 낸다 | 〃 |
-| ③ | compose 서비스 ↔ 배포 인스턴스, `#missing` 이 떠 있다고 그려져 있지 않은가 | 〃 |
+```bash
+make arch-model   # validate + .export/model.json
+uv run pytest tests/architecture/test_20_architecture_model.py -q
+```
 
-①~③ 은 생성기가 «틀렸을 때» 잡는 그물이다. 생성기가 표를 잘못 읽으면 ⓪ 은 초록이고
-①~③ 이 빨갛다.
+test_20 이 대조하는 것 — 전부 «코드에서» 읽는다. 손으로 적은 표는 없다.
 
-## 생성기의 가정 — 틀리면 그림이 자신 있게 틀린다
+1. app-api 라우팅표(`gateway/config.py`) ↔ `gateway` 관계
+2. 오케스트레이터 파이프라인 표(`stages/table.py`) ↔ `execute` 관계 (+ 짝이 되는 `callback`)
+3. 루트 `docker-compose.yml` 의 services ↔ `deployment.c4` 의 appCompose
+4. `#missing`(표면 없음)인 것이 compose 에 떠 있다고 그려져 있지 않은가
 
-`tools/arch_from_code.py` 머리에 전부 적혀 있다. 요지는 넷이다.
-
-- HTTP 표면은 `@app.get(…)` · `@router.post(…)` 데코레이터로 센다. 같은 파일의 `APIRouter(prefix=)` 만 앞에 붙인다.
-- 「표면이 없다」= 데코레이터 0개이고 compose 에도 없다. 「안 떠 있다」= 표면은 있는데 compose 에 없다.
-- compose 서비스 이름은 「컴포넌트 이름에서 `ardp-` 를 뗀 것」이다. 예외는 `meaning.toml` 이 말한다.
-- 표 소유는 `CREATE TABLE ardp.<이름>` 을 센다. 접두사(`orc_` 등)는 `meaning.toml` 이 말한다.
+`.export/` 는 생성물이라 커밋하지 않는다. `make check` 가 `arch-model` 을 먼저 돌린다.
+Node 가 없는 곳(CI 의 architecture 잡)에서는 test_20 이 skip 이다 — **미정:** CI 에 Node 를 넣을지.
 
 ## 남은 결정
 
-- `pnpm dlx likec4@1.59.3` 로 고정해 부른다. 락파일이 없다. 자주 쓰게 되면 한 곳에 넣는다.
-- 시퀀스 · 상태 기계는 여기 없다. `docs/architecture.md` 의 mermaid 로 남는다 — LikeC4 는 구조, mermaid 는 흐름.
-- Gitea 는 `.c4` 를 그리지 못한다. PNG 를 커밋할지 사이트를 띄울지 **미정**.
-- CI 에 Node 를 넣을지 **미정** — 넣기 전까지 ①~③ 은 로컬에서만 돈다. ⓪ 은 어디서나 돈다.
+- `pnpm dlx likec4@1.59.3` 로 고정해 부른다. 락파일이 없다. 자주 쓰게 되면 `docs/architecture/package.json` 이든 frontend 워크스페이스든 한 곳에 넣는다.
+- 시퀀스 · 상태 기계는 여기 없다. `architecture.md` 의 mermaid 로 남는다 — LikeC4 는 구조, mermaid 는 흐름.
+- Gitea 는 `.c4` 를 그리지 못한다. `architecture.md` 에서 링크하려면 PNG 를 커밋하거나 사이트를 띄운다. **미정.**

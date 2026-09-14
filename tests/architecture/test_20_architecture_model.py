@@ -1,11 +1,6 @@
 """규칙 — **아키텍처 모델(`docs/architecture/*.c4`)은 코드와 같은 것을 말한다.**
 
 그림을 손으로 다시 그리지 않으려면 모델이 현실과 어긋날 때 «여기서» 깨져야 한다.
-
-두 겹이다. ⓪ `docs/architecture/generated/*.c4` 는 `tools/arch_from_code.py` 가 코드에서
-«생성»한다 — 디스크의 생성물이 지금 코드로 다시 생성한 것과 다르면 실패 (Node 없이 돈다).
-①~③ 은 생성된 모델을 LikeC4 가 읽어 낸 JSON 을 코드와 «다시» 대조한다 — 생성기 자체가
-틀렸을 때 잡는 그물이다.
 모델은 `likec4 export json` 이 내놓은 `docs/architecture/.export/model.json` 으로 읽는다
 (`make arch-model`). 그 파일이 없으면 실패가 아니라 **skip** 이다 — Node 가 없는
 환경(CI 의 architecture 잡)에서 이 검사 때문에 파일을 지우게 만들지 않는다.
@@ -17,7 +12,7 @@
 2. 오케스트레이터의 파이프라인 표(`stages/table.py` 의 `PIPELINE`)
    ↔ 모델의 `execute` 관계 (orchestrator → 그 컴포넌트)
 3. 개발서버 compose(`docker-compose.yml` 의 services)
-   ↔ 모델의 배포 인스턴스 (`generated/deployment.c4` 의 appCompose)
+   ↔ 모델의 배포 인스턴스 (`deployment.c4` 의 appCompose)
 
 세 곳 중 하나가 바뀌고 모델이 안 따라오면 그 자리가 이름으로 나온다.
 """
@@ -32,7 +27,6 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 MODEL_JSON = REPO / "docs" / "architecture" / ".export" / "model.json"
-GENERATOR = REPO / "tools" / "arch_from_code.py"
 GATEWAY_CONFIG = REPO / "backend" / "ardp-app-api" / "src" / "gateway" / "config.py"
 PIPELINE_TABLE = REPO / "backend" / "ardp-app-orchestrator" / "src" / "stages" / "table.py"
 COMPOSE = REPO / "docker-compose.yml"
@@ -61,32 +55,6 @@ def _by_title(model: dict) -> dict[str, str]:
 
 def _relations(model: dict, kind: str) -> list[dict]:
     return [r for r in model["relations"].values() if r.get("kind") == kind]
-
-
-# ── 0. 생성물 ↔ 코드 — Node 없이 돈다 ────────────────────────────────
-
-
-def test_generated_model_files_are_up_to_date() -> None:
-    """`generated/` 는 코드에서 나온다. 코드가 바뀌었는데 다시 안 만들었으면 실패."""
-    import sys
-    from importlib.util import module_from_spec, spec_from_file_location
-
-    spec = spec_from_file_location("arch_from_code", GENERATOR)
-    assert spec and spec.loader
-    generator = module_from_spec(spec)
-    #: dataclass 가 자기 모듈을 sys.modules 에서 찾는다 — 등록 없이 exec 하면 None 을 본다.
-    sys.modules["arch_from_code"] = generator
-    spec.loader.exec_module(generator)
-
-    stale = [
-        path.relative_to(REPO).as_posix()
-        for path, text in generator.render_all().items()
-        if not path.is_file() or path.read_text(encoding="utf-8") != text
-    ]
-    assert not stale, (
-        "아키텍처 생성물이 코드와 다르다 — "
-        "`uv run python tools/arch_from_code.py` 를 돌리고 커밋한다:\n  " + "\n  ".join(stale)
-    )
 
 
 # ── 1. app-api 라우팅표 ↔ gateway 관계 ────────────────────────────────
@@ -183,7 +151,7 @@ def test_dev_compose_services_are_deployed_in_the_model() -> None:
         f"compose 서비스 중 모델에 «요소 자체»가 없는 것이 있다: {sorted(_compose_services())}"
     )
     assert instances == expected, (
-        "docker-compose.yml 과 generated/deployment.c4 의 appCompose 가 다르다.\n"
+        "docker-compose.yml 과 deployment.c4 의 appCompose 가 다르다.\n"
         f"  compose 에만: {sorted(expected - instances)}\n"
         f"  모델에만: {sorted(instances - expected)}"
     )

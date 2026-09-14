@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { Pagination } from "@/components/ardp/pagination";
@@ -12,30 +13,31 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAlert } from "@/hooks/use-confirm";
 import type { JobRow } from "@/lib/api/jobs";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
-import { jobsQueryOptions, useDeactivateJob } from "@/lib/queries/jobs";
+import { jobsQueryOptions } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
 
+import { JobCard } from "./job-card";
 import {
   ALL,
-  CHIPS,
   EMPTY_COUNTS,
   isFiltered,
+  STATE_OPTIONS,
+  toggleState,
   toQuery,
   type JobFilterState,
-} from "../_lib/job-filter";
-import { MENU_LABEL, type JobAction, type JobMenuItem } from "../_lib/job-view";
-import { JobCard } from "./job-card";
+} from "./job-filter";
+import { MENU_LABEL, type JobAction, type JobMenuItem } from "./job-view";
 
 /** 검색어 입력이 멈춘 뒤 질의를 보내기까지의 대기 시간. */
 const TYPING_PAUSE_MS = 500;
 
 export function JobList() {
   const alert = useAlert();
-  const deactivate = useDeactivateJob();
+  const router = useRouter();
 
   const [filter, setFilter] = useState<JobFilterState>({
     keyword: "",
-    state: ALL,
+    states: [],
     page: 1,
     pageSize: DEFAULT_PAGE_SIZE,
   });
@@ -59,18 +61,11 @@ export function JobList() {
   }
 
   async function runMenu(job: JobRow, item: JobMenuItem) {
-    if (item !== "inactive") {
+    if (item !== "details") {
       await notReady(job, MENU_LABEL[item]);
       return;
     }
-    try {
-      await deactivate.mutateAsync(job.job_id);
-    } catch (cause) {
-      await alert({
-        title: "비활성으로 바꾸지 못했습니다.",
-        description: cause instanceof Error ? cause.message : String(cause),
-      });
-    }
+    router.push(`/jobs/${encodeURIComponent(job.job_id)}`);
   }
 
   async function notReady(job: JobRow, what: string) {
@@ -96,23 +91,36 @@ export function JobList() {
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex flex-wrap gap-2" role="group" aria-label="상태 필터">
-            {CHIPS.map((chip) => (
-              <Button
-                key={chip.key}
-                type="button"
-                variant="outline"
-                size="sm"
-                aria-pressed={filter.state === chip.key}
-                className={cn(
-                  "gap-1.5",
-                  filter.state === chip.key && "border-primary bg-secondary",
-                )}
-                onClick={() => narrow({ state: chip.key })}
-              >
-                <span className={chip.tone}>{chip.label}</span>
-                <span className="tabular-nums">{chip.count(counts)}</span>
-              </Button>
-            ))}
+            {/* 전체는 토글이 아니라 선택 해제. 눌린 상태는 선택이 비었을 때 */}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-pressed={filter.states.length === 0}
+              className={cn("gap-1.5", filter.states.length === 0 && "border-primary bg-secondary")}
+              onClick={() => narrow({ states: [] })}
+            >
+              <span className={ALL.tone}>{ALL.label}</span>
+              <span className="tabular-nums">{ALL.count(counts)}</span>
+            </Button>
+
+            {STATE_OPTIONS.map((option) => {
+              const selected = filter.states.includes(option.key);
+              return (
+                <Button
+                  key={option.key}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-pressed={selected}
+                  className={cn("gap-1.5", selected && "border-primary bg-secondary")}
+                  onClick={() => narrow({ states: toggleState(filter.states, option.key) })}
+                >
+                  <span className={option.tone}>{option.label}</span>
+                  <span className="tabular-nums">{option.count(counts)}</span>
+                </Button>
+              );
+            })}
           </div>
         </div>
       </div>

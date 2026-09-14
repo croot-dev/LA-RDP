@@ -107,18 +107,35 @@ async function routedFetch(request: Request): Promise<Response> {
     if (!response.ok) void notifyHttpError(response);
     return response;
   } catch (cause) {
-    notifyApiError(cause instanceof Error ? cause.message : String(cause));
+    notifyApiError(detailOf(cause));
     throw cause;
   }
 }
 
-/** FastAPI 의 `{"detail": …}` 를 사람이 읽을 문구로. */
+/**
+ * 응답 오류를 사람이 읽을 문구로.
+ *
+ * @remarks
+ * FastAPI 의 `{"detail": …}` 뿐 아니라 게이트웨이·네트워크 단의 다른 모양도 온다.
+ */
 export function detailOf(error: unknown): string {
-  if (typeof error === "object" && error !== null && "detail" in error) {
-    const detail = (error as { detail: unknown }).detail;
-    if (typeof detail === "string") return detail;
-    return JSON.stringify(detail);
+  if (error instanceof Error) return error.message;
+  if (typeof error === "string") return error;
+
+  if (error && typeof error === "object") {
+    if ("detail" in error) {
+      const detail = (error as { detail: unknown }).detail;
+      return typeof detail === "string" ? detail : JSON.stringify(detail);
+    }
+    if ("message" in error && typeof error.message === "string") return error.message;
+    // 아는 필드가 없으면 통째로 적는다. `[object Object]` 는 아무것도 알려 주지 않는다.
+    try {
+      return JSON.stringify(error);
+    } catch {
+      return String(error);
+    }
   }
+
   return String(error);
 }
 

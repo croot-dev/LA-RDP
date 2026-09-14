@@ -149,6 +149,23 @@ class Job:
     #: 여기 두면 비밀번호가 `GET /jobs` 응답과 로그로 그대로 나간다.
     parameters: dict = field(default_factory=dict)
     created_at: datetime | None = None
+    #: 이 Job 이 «대체하는» 이전 Job — 데이터의 버전 사슬 (ddl/009). NULL 이면 뿌리.
+    supersedes_job_id: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class JobVersion:
+    """버전 사슬의 한 칸 — `Transitions.job_versions` 한 행. «현재» 판정은 API 가 한다."""
+
+    job_id: int
+    title: str
+    status: JobStatus
+    supersedes_job_id: int | None
+    created_at: datetime | None
+    #: publishing run 이 마지막으로 `COMPLETED` 된 시각. 발행된 적 없으면 None.
+    published_at: datetime | None
+    #: 목적지 사본의 표시 이름(`orc_job_connection.connection_nm`). 「같은 목적지」의 기준.
+    destination: str | None
 
 
 @dataclass(frozen=True, slots=True)

@@ -43,6 +43,17 @@ env:  ## .env 가 없으면 예시에서 만든다 — 설정의 유일한 소�
 # `ardp-connector` · `ardp-extractor` 는 워크스페이스 «밖»이라 자기 락을 갖는다.
 MODULES := ardp-app-api ardp-app-orchestrator ardp-governance ardp-packager
 
+# 워크스페이스 «밖»이라 `uv sync --package` 가 안 먹는 것들 — 자기 폴더에서
+# 자기 락으로 따로 돈다. 그래서 MODULES 에 넣을 수 없고, 넣을 수 없으니
+# **사람이 기억해야 하는 자리**가 된다. 기억에 맡기면 이런 일이 난다 —
+# `pnpm codegen` 은 커넥터 venv 가 없으면 루트 .venv 로 조용히 폴백하고,
+# 루트 락에는 커넥터 의존성이 없어 `ModuleNotFoundError: asyncpg` 로 죽는다.
+# 선언이 틀린 것이 아니라 «환경이 비어 있는 것»인데, 메시지는 그렇게 안 읽힌다.
+#
+# `ardp-extractor` 는 넣지 않는다 — 외주 컨테이너이고 codegen 대상도 아니다.
+# 모델 의존성이 무거워 「환경 한 번 맞추려다 수 GB」가 된다. 컨테이너로 띄운다.
+STANDALONE_MODULES := ardp-connector
+
 # 배포 이름 -> import 이름 매핑. dev, doctor, demo, ui 타겟에서 사용.
 #
 # 원본은 각 컴포넌트의 pyproject [tool.hatch...] packages.
@@ -64,6 +75,11 @@ install-modules: ## 모듈별 런타임 환경 — 각자 «선언한 것만» �
 	  printf '  → %-24s' "$$m"; \
 	  UV_PROJECT_ENVIRONMENT="backend/$$m/.venv" uv sync --package "$$m" --frozen -q \
 	    && echo "backend/$$m/.venv"; \
+	done
+	@for m in $(STANDALONE_MODULES); do \
+	  printf '  → %-24s' "$$m"; \
+	  (cd "backend/$$m" && UV_PROJECT_ENVIRONMENT=.venv uv sync --frozen -q) \
+	    && echo "backend/$$m/.venv  [자기 락]"; \
 	done
 
 lock:  ## 잠금 파일 생성 — CI 의 --frozen 이 이것을 요구한다
@@ -96,24 +112,16 @@ infra-reset: ## 데이터까지 지운다 — 콜드스타트용. **되돌릴 �
 	$(COMPOSE) down
 
 # ── 검사 — 커밋 전에 이것부터 ────────────────────────────────────
-check: lint arch-model test-architecture test-unit test-orchestrator test-contract test-e2e codegen-check  ## 구조·계약 전체 검사
+check: lint arch-model test-architecture test-unit test-orchestrator test-contract test-e2e  ## 구조·계약 전체 검사
 
 # ── 아키텍처 모델 (LikeC4) ──────────────────────────────────────
 # 그림은 손으로 그리지 않는다 — docs/architecture/*.c4 가 모델이고 그림은 거기서 나온다.
-# 모델의 «사실»(요소 · 관계 · 배포)은 tools/arch_from_code.py 가 코드에서 생성하고
-# (generated/), «뜻»(설명 · 소유)만 meaning.toml 에 사람이 적는다.
 # `arch-model` 이 낸 JSON 을 tests/architecture/test_20 이 코드와 대조한다.
 # Node 가 없으면 test_20 은 skip 이다 (CI 의 architecture 잡이 그렇다).
 LIKEC4 := pnpm dlx likec4@1.59.3
 ARCH_DIR := docs/architecture
 
-arch-gen:  ## 코드 → docs/architecture/generated/*.c4 · api.md (표준 라이브러리만. Node 불필요)
-	uv run python tools/arch_from_code.py
-
-arch-check:  ## 생성물이 코드와 같은가 — test_20 의 ⓪ 과 같다
-	uv run python tools/arch_from_code.py --check
-
-arch-model: arch-gen  ## 생성 → 모델 검증 → JSON 내보내기 (test_20 의 입력)
+arch-model:  ## 모델 검증 + JSON 내보내기 (test_20 의 입력)
 	$(LIKEC4) validate $(ARCH_DIR)
 	$(LIKEC4) export json $(ARCH_DIR) -o $(ARCH_DIR)/.export/model.json
 
@@ -149,14 +157,6 @@ test-orchestrator:  ## 실패 분류 · Job 종료 경로 (워크플로우 엔�
 lint:
 	uv run ruff check backend tools && uv run ruff format --check backend tools
 	cd frontend && pnpm lint && pnpm typecheck
-
-# ── 생성 — 손으로 두 번 적지 않는다 ─────────────────────────────
-codegen:  ## app-api 응답 모델 → frontend API 계약 → typed client
-	uv run python tools/export_openapi.py
-	cd frontend && pnpm codegen
-codegen-check:
-	uv run python tools/export_openapi.py --check
-	cd frontend && pnpm codegen:check
 
 # ── 개발 서버 ────────────────────────────────────────────────────
 # 포트가 막혀 있으면 «멈추고 알려준다». Next 가 3001 로 슬쩍 옮겨 뜨면
@@ -272,5 +272,5 @@ clean:  ## 로컬 산출물 제거 (.ardp/ 는 생성물이다)
 	rm -rf .ardp
 
 clean-modules:  ## 모듈별 런타임 환경 제거 — 루트 .venv 는 건드리지 않는다
-	@for m in $(MODULES); do rm -rf "backend/$$m/.venv"; done
+	@for m in $(MODULES) $(STANDALONE_MODULES); do rm -rf "backend/$$m/.venv"; done
 	@echo "  모듈 환경 제거됨"
