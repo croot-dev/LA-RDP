@@ -15,7 +15,7 @@ deployment {
       seaweedfs = instanceOf ardp.s3
     }
     hostProcesses = process '호스트 프로세스 — .env 가 가리키지만 compose 에 없다' {
-      description 'ARDP_EXTRACTOR_URL :9101 · ARDP_DOMAIN_AGENT_URL :9101 · ARDP_PACKAGER_URL :9101'
+      description 'ARDP_EXTRACTOR_URL :8101 · ARDP_DOMAIN_AGENT_URL :None · ARDP_PACKAGER_URL :None'
       extractor = instanceOf ardp.extractor
       domainAgent = instanceOf ardp.domainAgent
       packager = instanceOf ardp.packager

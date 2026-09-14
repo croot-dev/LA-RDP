@@ -57,7 +57,7 @@
 | `PATCH` | `/scans/{scan_id}/items` |
 | `POST` | `/scans/{scan_id}/rerun` |
 
-## ardp-extractor — `ARDP_EXTRACTOR_URL` (:9101)
+## ardp-extractor — `ARDP_EXTRACTOR_URL` (:8101)
 
 | 메서드 | 경로 |
 |---|---|

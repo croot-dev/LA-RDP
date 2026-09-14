@@ -15,17 +15,26 @@ model {
     decA = legend '판정 요청' '일의 «조건»이지 단계가 아니다'
     decB = legend '(아직 코드에 없다)' ''
 
-    boxOurs = legend '우리 컴포넌트' '파란 상자 · 실선 테두리' {
+    // ── 상자 — 소유(색) × 현실(테두리 · 흐림). 생성기가 코드 · compose · .env 에서 판정한다
+    boxOurs = legend '떠 있고 진짜가 받는다' '파란 상자 · 실선 테두리. compose 에 서비스가 있고 .env 의 URL 이 그것을 가리킨다' {
       #ours
       style { color primary }
     }
-    boxOut = legend '외주 컨테이너' '청록 상자 — 계약(interface.md)으로만 만난다' {
+    boxOut = legend '외주 컨테이너' '청록 상자. 코드를 우리가 안 고친다 — 계약(interface.md)으로만 만난다' {
       #outsourced
+      style { color secondary }
     }
-    boxNotRunning = legend '코드는 있는데 안 떠 있다' '점선 테두리 (#notRunning)' {
+    boxNotRunning = legend '코드는 있는데 안 떠 있다' '점선 테두리. 라우트는 있어 부를 수는 있지만 compose 에 프로세스가 없다 (#notRunning)' {
+      #ours
       #notRunning
+      style { color primary }
     }
-    boxMissing = legend 'HTTP 표면이 아직 없다' '흐린 점선 상자 (#missing) — 라이브러리 · 계약만' {
+    boxStubbed = legend '대역이 받는다' '주황 상자. .env 의 ARDP_<이름>_URL 이 fake_processor(:9101)를 가리킨다 — 호출은 가는데 «진짜»가 받지 않는다 (#stubbed). 안 떠 있음과 겹칠 수 있다' {
+      #ours
+      #stubbed
+    }
+    boxMissing = legend 'HTTP 표면이 없다' '회색 · 테두리 없음 · 흐림. 라우트 0 · compose 없음 — 라이브러리거나 계약만 있다. 「연결이 안 됐다」가 아니라 「부를 것이 없다」 (#missing)' {
+      #ours
       #missing
     }
   }

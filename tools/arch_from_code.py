@@ -21,8 +21,11 @@ LikeC4 는 코드를 읽지 않는다. 그래서 «우리가» 코드를 읽어 
 읽는 방법이 «가정»인 것은 여기 적어 둔다 — 가정이 틀리면 그림이 자신 있게 틀린다.
 - 라우트는 `@app.get("…")` · `@router.post("…")` 데코레이터로 센다. 같은 파일의
   `APIRouter(prefix="…")` 를 앞에 붙인다. `include_router(…, prefix=)` 는 안 따라간다
-- HTTP 표면이 «없다»(#missing) = 라우트 데코레이터가 0개다
+- HTTP 표면이 «없다»(#missing) = 라우트 데코레이터가 0개이고 compose 에도 없다
 - «안 떠 있다»(#notRunning) = 표면은 있는데 compose 서비스가 없다
+- «대역이 받는다»(#stubbed) = .env 의 ARDP_<이름>_URL 이 meaning.toml [stub] 의 포트
+  (tools/fake_processor.py)를 가리킨다 — 진짜가 아니라 가짜가 호출을 받는 상태.
+  앞의 둘과 겹칠 수 있다 (예: extractor 는 안 떠 있고 + 대역이 받는다)
 - 표의 접두사는 CREATE TABLE 의 이름에서 첫 `_` 앞을 잡는다. orchestrator 는 001 이
   옛 이름으로 만들고 006 이 `orc_` 로 바꾸므로 접두사를 meaning.toml 이 말한다
 
@@ -188,6 +191,8 @@ class Element:
     owner: str
     description: str
     url_key: str | None
+    url_value: str | None  # .env.example 의 그 값
+    stub_ports: tuple[str, ...]  # meaning.toml [stub].ports — 대역(fake_processor)의 포트
     framework: str
     port: str | None
     routes: list[tuple[str, str]]
@@ -206,22 +211,33 @@ class Element:
         return not self.missing and self.deployed_as is None and not self.processes
 
     @property
+    def stubbed(self) -> bool:
+        """.env 의 URL 이 대역(fake_processor)을 가리킨다 — 호출은 가지만 진짜가 받지 않는다."""
+        if not self.url_value:
+            return False
+        port = str(urlsplit(self.url_value).port or "")
+        return port in self.stub_ports
+
+    @property
     def tags(self) -> list[str]:
         tags = [self.owner]
         if self.missing:
             tags.append("missing")
         elif self.not_running:
             tags.append("notRunning")
+        if self.stubbed:
+            tags.append("stubbed")
         return tags
 
     @property
     def technology(self) -> str:
         port = f":{self.port}" if self.port else ""
+        stub = f" · 지금은 대역 :{urlsplit(self.url_value).port} 가 받는다" if self.stubbed else ""
         if self.missing:
-            return f"({port} 예정)" if port else "(표면 없음)"
+            return (f"({port} 예정)" if port else "(표면 없음)") + stub
         if self.processes:
             return " + ".join(dict.fromkeys(p.framework for p in self.processes))
-        return f"{self.framework} · {port}".rstrip(" ·")
+        return f"{self.framework} · {port}".rstrip(" ·") + stub
 
 
 def build(meaning: dict) -> dict:
@@ -247,6 +263,7 @@ def build(meaning: dict) -> dict:
                 return svc
         return None
 
+    stub_ports = tuple(str(x) for x in meaning.get("stub", {}).get("ports", []))
     elements: list[Element] = []
     for component_nm in table.COMPONENT_NAMES:
         info = meaning["elements"][component_nm]
@@ -258,8 +275,11 @@ def build(meaning: dict) -> dict:
         url_key = f"ARDP_{upper}_URL" if f"ARDP_{upper}_URL" in env else None
         svc = deployed_as(component_nm)
         port = published_port(running_services[svc]) if svc else None
+        if port is None and f"ARDP_{upper}_PORT" in env:
+            port = env[f"ARDP_{upper}_PORT"]  # 자기 포트 — 대역 URL 의 포트가 아니다
         if port is None and url_key:
-            port = str(urlsplit(env[url_key]).port or "") or None
+            url_port = str(urlsplit(env[url_key]).port or "")
+            port = url_port if url_port and url_port not in stub_ports else None
         el = Element(
             name=component_nm,
             id=info["id"],
@@ -267,6 +287,8 @@ def build(meaning: dict) -> dict:
             owner=info["owner"],
             description=info["description"].strip(),
             url_key=url_key,
+            url_value=env.get(url_key) if url_key else None,
+            stub_ports=stub_ports,
             framework=framework,
             port=port,
             routes=routes_of(component_dir / "src"),
@@ -286,6 +308,8 @@ def build(meaning: dict) -> dict:
                     owner=el.owner,
                     description=proc["description"].strip(),
                     url_key=proc.get("url_key"),
+                    url_value=env.get(proc.get("url_key") or ""),
+                    stub_ports=stub_ports,
                     framework=proc.get("framework", framework),
                     port=p_port,
                     routes=routes_of(component_dir / "src") if proc.get("serves_http") else [],
@@ -304,6 +328,8 @@ def build(meaning: dict) -> dict:
         owner=portal_info["owner"],
         description=portal_info["description"].strip(),
         url_key=None,
+        url_value=None,
+        stub_ports=stub_ports,
         framework=portal_info["framework"],
         port=published_port(running_services[portal_svc]) if portal_svc else None,
         routes=[],  # 화면은 라우트 셈의 대상이 아니다. compose 에 있으면 «있는» 것이다

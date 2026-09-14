@@ -15,10 +15,13 @@ views {
     style element.tag = #notRunning {
       border dashed
     }
+    style element.tag = #stubbed {
+      color amber
+    }
     style element.tag = #missing {
       color muted
-      border dashed
-      opacity 40%
+      border none
+      opacity 50%
     }
     autoLayout LeftRight 60 40
   }
@@ -33,10 +36,13 @@ views {
     style element.tag = #notRunning {
       border dashed
     }
+    style element.tag = #stubbed {
+      color amber
+    }
     style element.tag = #missing {
       color muted
-      border dashed
-      opacity 40%
+      border none
+      opacity 50%
     }
     autoLayout TopBottom
   }
@@ -81,10 +87,13 @@ views {
     style element.tag = #notRunning {
       border dashed
     }
+    style element.tag = #stubbed {
+      color amber
+    }
     style element.tag = #missing {
       color muted
-      border dashed
-      opacity 40%
+      border none
+      opacity 50%
     }
     autoLayout TopBottom 140 100
   }
@@ -119,10 +128,13 @@ views {
     style element.tag = #notRunning {
       border dashed
     }
+    style element.tag = #stubbed {
+      color amber
+    }
     style element.tag = #missing {
       color muted
-      border dashed
-      opacity 40%
+      border none
+      opacity 50%
     }
     autoLayout LeftRight 140 100
   }
@@ -153,10 +165,13 @@ views {
     style element.tag = #notRunning {
       border dashed
     }
+    style element.tag = #stubbed {
+      color amber
+    }
     style element.tag = #missing {
       color muted
-      border dashed
-      opacity 40%
+      border none
+      opacity 50%
     }
     autoLayout LeftRight 140 100
   }

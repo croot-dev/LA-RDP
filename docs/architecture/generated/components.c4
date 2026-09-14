@@ -78,25 +78,25 @@ model {
       }
     }
     extractor = container 'ardp-extractor' {
-      #outsourced #notRunning
-      technology 'FastAPI · :9101'
+      #outsourced #notRunning #stubbed
+      technology 'FastAPI · :8101 · 지금은 대역 :9101 가 받는다'
       description '파싱 · 청크. 벤더링 — 우리는 service/ 만 얹었다'
       metadata {
         source 'backend/ardp-extractor'
         url_key 'ARDP_EXTRACTOR_URL'
-        port '9101'
+        port '8101'
         routes '2'
         compose '-'
       }
     }
     domainAgent = container 'ardp-domain-agent' {
-      #outsourced #missing
-      technology '(:9101 예정)'
+      #outsourced #missing #stubbed
+      technology '(표면 없음) · 지금은 대역 :9101 가 받는다'
       description '의미 분석(semantic_analysis) · 관계 추출(relation_extraction). 계약만 있다'
       metadata {
         source '(코드 없음)'
         url_key 'ARDP_DOMAIN_AGENT_URL'
-        port '9101'
+        port '-'
         routes '-'
         compose '-'
       }
@@ -114,13 +114,13 @@ model {
       }
     }
     packager = container 'ardp-packager' {
-      #ours #missing
-      technology '(:9101 예정)'
+      #ours #missing #stubbed
+      technology '(표면 없음) · 지금은 대역 :9101 가 받는다'
       description '팩 봉인(bundling) · 목적지로 발행(publishing). 라이브러리 — HTTP 표면 없음'
       metadata {
         source 'backend/ardp-packager'
         url_key 'ARDP_PACKAGER_URL'
-        port '9101'
+        port '-'
         routes '-'
         compose '-'
       }
