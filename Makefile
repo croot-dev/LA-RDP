@@ -87,8 +87,10 @@ lock:  ## 잠금 파일 생성 — CI 의 --frozen 이 이것을 요구한다
 	cd frontend && pnpm install --lockfile-only
 
 # ── 인프라 (상태 있는 것) ────────────────────────────────────────
-# 운영/개발서버에는 이미 떠 있다. 이것은 «로컬에서 흉내낼 때»만 쓴다.
-infra-up:    ## DB · 스토리지 · 수집기 기동 (로컬 전용)
+# infra/compose/docker-compose.yml 하나가 로컬과 개발서버의 정본이다 (infra/README.md).
+# 개발서버에서도 이 타겟으로 띄운다 — 옛 별도 스택(~/ardp/infra)은 흡수됐다.
+# 로컬에서 otel-collector 까지 띄우려면 `make infra-up COMPOSE_PROFILES=otel`.
+infra-up:    ## DB · 스토리지 · FTP 기동 (루트 .env 를 읽는다)
 	$(COMPOSE) up -d
 infra-down:
 	$(COMPOSE) down

@@ -11,7 +11,7 @@ deployment {
       app_api = instanceOf ardp.appApi
       frontend = instanceOf ardp.portal
     }
-    infraCompose = compose 'docker compose — ~/ardp/infra' {
+    infraCompose = compose 'docker compose — infra/compose/docker-compose.yml' {
       description '같은 프로젝트 이름 ardp-dev. 서로를 orphan 으로 경고한다 — --remove-orphans 금지'
       postgres = instanceOf ardp.postgres
       s3 = instanceOf ardp.s3

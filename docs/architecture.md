@@ -88,7 +88,7 @@ flowchart TB
 | ardp-packager | 없음. `.env` 는 호스트 `:8104` | 없음 | **안 떠 있음** |
 | ardp-extractor | 없음. `.env` 는 호스트 `:8101` | `backend/ardp-extractor/Dockerfile` | **안 떠 있음** |
 | ardp-domain-agent | 없음 | 없음 | 계약만 |
-| PostgreSQL · SeaweedFS · FTP | `~/ardp/infra/docker-compose.yml` (같은 프로젝트 이름 `ardp-dev`) | 공식 이미지 | 떠 있음 |
+| PostgreSQL · SeaweedFS · FTP | `infra/compose/docker-compose.yml` (같은 프로젝트 이름 `ardp-dev`, `make infra-up`) | 공식 이미지 | 떠 있음 |
 
 > 앱 compose 와 인프라 compose 가 프로젝트 이름을 공유하는 것은 「`postgres` 라는 호스트명이
 > 앱에서 보이게」 하려는 임시 결정이다. 그 대가로 `docker compose up` 이 서로를 orphan

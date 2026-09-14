@@ -102,6 +102,6 @@ orchestrator-ui = "orchestrator.ui"
 [deployment]
 host = "개발서버 10.240.1.10"
 app_compose = "docker compose — 루트 docker-compose.yml"
-infra_compose = "docker compose — ~/ardp/infra"
+infra_compose = "docker compose — infra/compose/docker-compose.yml"
 infra_description = "같은 프로젝트 이름 ardp-dev. 서로를 orphan 으로 경고한다 — --remove-orphans 금지"
 host_processes = "호스트 프로세스 — .env 가 가리키지만 compose 에 없다"
