@@ -290,8 +290,9 @@ Drizzle · `server/gateways` 를 제거했고, 되살리지 않는다.
   (코드가 읽는데 `.env.example` 에 없는 키). 반대 방향(`.env.example` 에 있는데 아무도 안 읽는 키)은
   아직 아무도 안 잡는다 — 키를 지울 때는 손으로 확인한다.
 
-상태 있는 것(Postgres · SeaweedFS)은 **개발서버와 로컬에 이미 떠 있다.**
-우리가 프로비저닝하지 않고 추상화 계층도 얹지 않는다. 아는 것은 `.env` 의 접속 정보뿐이다.
+상태 있는 것(Postgres · SeaweedFS · FTP)은 **루트 `docker-compose.yml` 의 인프라 서비스**로 뜬다
+(`make infra-up`, 로컬과 개발서버가 같다 — `infra/README.md`). 앱 코드는 «어느 인프라»인지 모른다 —
+추상화 계층을 얹지 않고, 아는 것은 `.env` 의 접속 정보뿐이다.
 
 ---
 ## 6. 환경과 명령
@@ -306,7 +307,7 @@ Drizzle · `server/gateways` 를 제거했고, 되살리지 않는다.
 ```bash
 make install          # 검사용 루트 .venv
 make install-modules  # 모듈별 런타임 .venv
-make infra-up         # Postgres(둘) + SeaweedFS + otel-collector (로컬 흉내)
+make infra-up         # Postgres(DB 둘) + SeaweedFS + FTP — 루트 docker-compose.yml 의 인프라 서비스만
 make doctor           # 여섯 컴포넌트가 «자기 환경에서» 서는가  ← 배포 전 확인의 실체
 make check            # lint → architecture → unit → contract → e2e
 make dev              # `ardp-app-api`(:8000) + 화면(:3000)

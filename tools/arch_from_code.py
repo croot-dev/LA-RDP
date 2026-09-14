@@ -228,7 +228,13 @@ def build(meaning: dict) -> dict:
     env = env_example()
     table = load_table()
     services = compose_services()
-    running_services = {n: s for n, s in services.items() if not n.endswith("-migrate")}
+    #: 인프라 서비스(postgres · seaweedfs · …)는 같은 파일에 있지만 컴포넌트가 아니다.
+    #: 무엇이 인프라인지는 meaning.toml 의 [compose.infra] 가 말한다.
+    infra: dict[str, str] = meaning.get("compose", {}).get("infra", {})
+    infra_services = {n: s for n, s in services.items() if n in infra}
+    running_services = {
+        n: s for n, s in services.items() if not n.endswith("-migrate") and n not in infra
+    }
 
     #: compose 서비스 → 컴포넌트 이름. 규칙은 「서비스 이름 = 컴포넌트 이름 - `ardp-`」이고
     #: 예외는 meaning.toml 이 말한다 (frontend → portal, orchestrator-* → 프로세스).
@@ -312,6 +318,7 @@ def build(meaning: dict) -> dict:
         "env": env,
         "table": table,
         "services": running_services,
+        "infra_services": infra_services,
         "elements": elements,
         "portal": portal,
         "postgres": {"port": pg.port, "db": pg.path.lstrip("/"), **stores["postgres"]},
@@ -475,8 +482,11 @@ def render_deployment(m: dict) -> str:
     out.append("deployment {")
     out.append(f"  dev = host {q(dep['host'])} {{")
     ports = ", ".join(f"{name}:{published_port(svc) or '-'}" for name, svc in m["services"].items())
+    infra_ports = ", ".join(
+        f"{name}:{published_port(svc) or '-'}" for name, svc in m["infra_services"].items()
+    )
     out.append(f"    appCompose = compose {q(dep['app_compose'])} {{")
-    out.append(f"      description {q('서비스 ' + ports)}")
+    out.append(f"      description {q('앱 ' + ports + ' · 인프라 ' + infra_ports)}")
     instances: list[tuple[str, str]] = []
     if m["portal"].deployed_as:
         instances.append((m["portal"].deployed_as, "ardp.portal"))
@@ -488,11 +498,12 @@ def render_deployment(m: dict) -> str:
                 instances.append((proc.deployed_as, f"ardp.{el.id}.{proc.id}"))
     for svc, ref in sorted(instances, key=lambda x: list(m["services"]).index(x[0])):
         out.append(f"      {svc.replace('-', '_')} = instanceOf {ref}")
-    out.append("    }")
-    out.append(f"    infraCompose = compose {q(dep['infra_compose'])} {{")
-    out.append(f"      description {q(dep['infra_description'])}")
-    out.append("      postgres = instanceOf ardp.postgres")
-    out.append("      s3 = instanceOf ardp.s3")
+    # 인프라 — 같은 파일의 서비스. 요소가 있는 것만 인스턴스가 되고 나머지는 설명에 남는다
+    infra_map: dict[str, str] = m["meaning"].get("compose", {}).get("infra", {})
+    for svc in m["infra_services"]:
+        ref = infra_map.get(svc)
+        if ref:
+            out.append(f"      {svc.replace('-', '_')} = instanceOf ardp.{ref}")
     out.append("    }")
     pending = [el for el in m["elements"] if el.url_key and not el.deployed_as and not el.processes]
     if pending:

@@ -1,12 +1,11 @@
 # ARDP. 여기 있는 타겟은 전부 검증 수단과 짝을 이룬다 — 편의 스크립트가 아니다.
 # 설정은 루트 `.env` 하나다 (ADR 0004). ARDP_PROFILE 은 없다.
 SHELL   := /bin/bash
-# `--env-file .env` 가 없으면 compose 는 «루트 .env 를 안 읽는다.**
-# -f 로 준 compose 파일의 폴더(infra/compose/)를 프로젝트 디렉터리로 잡고
-# 거기의 .env 를 찾는데, 그런 파일은 없다. 그래서 여덟 개 키가 전부 조용히
-# `${…:-기본값}` 으로 떨어졌다 — 「설정은 루트 .env 하나」(CLAUDE.md 5장)가
-# 인프라에서만 거짓이었고, ARDP_DATA_DIR 은 «적어도 안 먹는» 키였다.
-COMPOSE := docker compose --env-file .env -f infra/compose/docker-compose.yml
+# compose 파일은 루트 docker-compose.yml «하나»다 — 앱과 인프라가 같이 있다 (2026-09-14).
+# 인프라만 다루는 타겟은 서비스 이름을 골라 부른다. `--env-file .env` 는 루트에서 돌면
+# 자동으로 읽히지만, 다른 폴더에서 -C 로 부를 때를 위해 명시한다.
+COMPOSE := docker compose --env-file .env
+INFRA_SERVICES := postgres seaweedfs ftp
 
 # ── 임시 디렉터리를 «우리가» 정하는 이유 ─────────────────────────
 # MSYS make 는 레시피 환경에서 TMP·TEMP·USERPROFILE 을 지운다. uv 는 그 셋이
@@ -87,13 +86,13 @@ lock:  ## 잠금 파일 생성 — CI 의 --frozen 이 이것을 요구한다
 	cd frontend && pnpm install --lockfile-only
 
 # ── 인프라 (상태 있는 것) ────────────────────────────────────────
-# infra/compose/docker-compose.yml 하나가 로컬과 개발서버의 정본이다 (infra/README.md).
-# 개발서버에서도 이 타겟으로 띄운다 — 옛 별도 스택(~/ardp/infra)은 흡수됐다.
-# 로컬에서 otel-collector 까지 띄우려면 `make infra-up COMPOSE_PROFILES=otel`.
+# 루트 docker-compose.yml 의 인프라 서비스만 골라 띄운다 (infra/README.md). 로컬도
+# 개발서버도 같다 — 옛 별도 스택(~/ardp/infra · infra/compose)은 흡수됐다.
+# 로컬에서 otel-collector 까지: `make infra-up COMPOSE_PROFILES=otel`.
 infra-up:    ## DB · 스토리지 · FTP 기동 (루트 .env 를 읽는다)
-	$(COMPOSE) up -d
-infra-down:
-	$(COMPOSE) down
+	$(COMPOSE) up -d $(INFRA_SERVICES) $(if $(COMPOSE_PROFILES),otel-collector)
+infra-down:  ## 인프라만 내린다 — 앱 컨테이너와 데이터는 남는다
+	$(COMPOSE) rm -sf $(INFRA_SERVICES) otel-collector
 # `down -v` 만으로는 **아무것도 안 지워진다.** Postgres·SeaweedFS 의 데이터는
 # named volume 이 아니라 호스트 bind mount(`ARDP_DATA_DIR`)라서 -v 가 건너뛴다.
 # 그래서 옛 infra-reset 은 초록을 내고도 옛 데이터 위에 그대로 떴다 —
@@ -108,10 +107,10 @@ infra-down:
 #
 # `-mindepth 1` — 마운트 지점 «자체»는 남긴다. 지우면 다음 기동이 깨진다.
 infra-reset: ## 데이터까지 지운다 — 콜드스타트용. **되돌릴 수 없다**
-	$(COMPOSE) down -v
+	$(COMPOSE) rm -sf $(INFRA_SERVICES) otel-collector
 	$(COMPOSE) run --rm --no-deps --entrypoint sh postgres  -c 'find /var/lib/postgresql/data -mindepth 1 -delete'
 	$(COMPOSE) run --rm --no-deps --entrypoint sh seaweedfs -c 'find /data -mindepth 1 -delete'
-	$(COMPOSE) down
+	$(COMPOSE) run --rm --no-deps --entrypoint sh ftp       -c 'find /home/ardp -mindepth 1 -delete'
 
 # ── 검사 — 커밋 전에 이것부터 ────────────────────────────────────
 check: lint arch-model test-architecture test-unit test-orchestrator test-contract test-e2e  ## 구조·계약 전체 검사

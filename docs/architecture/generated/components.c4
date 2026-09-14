@@ -36,7 +36,7 @@ model {
         source 'backend/ardp-app-orchestrator'
         url_key '-'
         port '-'
-        routes '9'
+        routes '17'
         compose '-'
       }
       api = component 'orchestrator-api' {
@@ -47,7 +47,7 @@ model {
           source 'backend/ardp-app-orchestrator'
           url_key 'ARDP_ORCHESTRATOR_CALLBACK_URL'
           port '3071'
-          routes '9'
+          routes '17'
           compose 'orchestrator-api'
         }
       }
@@ -79,48 +79,48 @@ model {
     }
     extractor = container 'ardp-extractor' {
       #outsourced #notRunning
-      technology 'FastAPI · :8101'
+      technology 'FastAPI · :9101'
       description '파싱 · 청크. 벤더링 — 우리는 service/ 만 얹었다'
       metadata {
         source 'backend/ardp-extractor'
         url_key 'ARDP_EXTRACTOR_URL'
-        port '8101'
+        port '9101'
         routes '2'
         compose '-'
       }
     }
     domainAgent = container 'ardp-domain-agent' {
       #outsourced #missing
-      technology '(:8102 예정)'
+      technology '(:9101 예정)'
       description '의미 분석(semantic_analysis) · 관계 추출(relation_extraction). 계약만 있다'
       metadata {
         source '(코드 없음)'
         url_key 'ARDP_DOMAIN_AGENT_URL'
-        port '8102'
+        port '9101'
         routes '-'
         compose '-'
       }
     }
     governance = container 'ardp-governance' {
-      #ours #missing
-      technology '(:8103 예정)'
+      #ours
+      technology 'FastAPI · :8103'
       description '판정 + 근거 + policy_version. 라이브러리 — HTTP 표면 없음'
       metadata {
         source 'backend/ardp-governance'
         url_key 'ARDP_GOVERNANCE_URL'
         port '8103'
-        routes '-'
-        compose '-'
+        routes '16'
+        compose 'governance'
       }
     }
     packager = container 'ardp-packager' {
       #ours #missing
-      technology '(:8104 예정)'
+      technology '(:9101 예정)'
       description '팩 봉인(bundling) · 목적지로 발행(publishing). 라이브러리 — HTTP 표면 없음'
       metadata {
         source 'backend/ardp-packager'
         url_key 'ARDP_PACKAGER_URL'
-        port '8104'
+        port '9101'
         routes '-'
         compose '-'
       }

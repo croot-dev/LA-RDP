@@ -167,6 +167,14 @@ def _compose_services() -> set[str]:
     return {n for n in names if not n.endswith("-migrate")}
 
 
+def _infra_services() -> dict[str, str]:
+    """같은 compose 파일의 인프라 서비스 → 모델 요소 id ("" = 요소 없음). meaning.toml 이 정본이다."""
+    import tomllib
+
+    meaning = tomllib.loads((REPO / "docs" / "architecture" / "meaning.toml").read_text(encoding="utf-8"))
+    return meaning.get("compose", {}).get("infra", {})
+
+
 def test_dev_compose_services_are_deployed_in_the_model() -> None:
     model = _model()
     titles = _by_title(model)
@@ -175,10 +183,13 @@ def test_dev_compose_services_are_deployed_in_the_model() -> None:
         for inst_id, inst in model["deployments"]["elements"].items()
         if inst_id.startswith("dev.appCompose.") and "element" in inst
     }
+    infra = _infra_services()
+    unknown_infra = set(infra) - _compose_services()
+    assert not unknown_infra, f"meaning.toml 의 [compose.infra] 에 있는데 compose 에 없는 서비스: {sorted(unknown_infra)}"
     expected = {
         COMPOSE_TO_ELEMENT.get(s) or titles.get(s) or titles.get(f"ardp-{s}")
-        for s in _compose_services()
-    }
+        for s in _compose_services() - set(infra)
+    } | {f"ardp.{ref}" for ref in infra.values() if ref}
     assert None not in expected, (
         f"compose 서비스 중 모델에 «요소 자체»가 없는 것이 있다: {sorted(_compose_services())}"
     )
