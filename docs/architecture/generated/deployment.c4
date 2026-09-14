@@ -1,0 +1,27 @@
+// 생성물 — 손으로 고치지 않는다. `uv run python tools/arch_from_code.py` 가 코드에서 다시 쓴다.
+
+// 배포 — docker-compose.yml 의 서비스가 인스턴스다. 없는 것은 .env 가 가리키는 «예정»
+deployment {
+  dev = host '개발서버 10.240.1.10' {
+    appCompose = compose 'docker compose — 루트 docker-compose.yml' {
+      description '서비스 connector:8110, orchestrator-api:3071, orchestrator-ui:3070, app-api:8000, frontend:3000'
+      connector = instanceOf ardp.connector
+      orchestrator_api = instanceOf ardp.orchestrator.api
+      orchestrator_ui = instanceOf ardp.orchestrator.ui
+      app_api = instanceOf ardp.appApi
+      frontend = instanceOf ardp.portal
+    }
+    infraCompose = compose 'docker compose — ~/ardp/infra' {
+      description '같은 프로젝트 이름 ardp-dev. 서로를 orphan 으로 경고한다 — --remove-orphans 금지'
+      postgres = instanceOf ardp.postgres
+      s3 = instanceOf ardp.s3
+    }
+    hostProcesses = process '호스트 프로세스 — .env 가 가리키지만 compose 에 없다' {
+      description 'ARDP_EXTRACTOR_URL :8101 · ARDP_DOMAIN_AGENT_URL :8102 · ARDP_GOVERNANCE_URL :8103 · ARDP_PACKAGER_URL :8104'
+      extractor = instanceOf ardp.extractor
+      domainAgent = instanceOf ardp.domainAgent
+      governance = instanceOf ardp.governance
+      packager = instanceOf ardp.packager
+    }
+  }
+}

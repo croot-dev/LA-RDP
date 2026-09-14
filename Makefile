@@ -116,12 +116,20 @@ check: lint arch-model test-architecture test-unit test-orchestrator test-contra
 
 # ── 아키텍처 모델 (LikeC4) ──────────────────────────────────────
 # 그림은 손으로 그리지 않는다 — docs/architecture/*.c4 가 모델이고 그림은 거기서 나온다.
+# 모델의 «사실»(요소 · 관계 · 배포)은 tools/arch_from_code.py 가 코드에서 생성하고
+# (generated/), «뜻»(설명 · 소유)만 meaning.toml 에 사람이 적는다.
 # `arch-model` 이 낸 JSON 을 tests/architecture/test_20 이 코드와 대조한다.
 # Node 가 없으면 test_20 은 skip 이다 (CI 의 architecture 잡이 그렇다).
 LIKEC4 := pnpm dlx likec4@1.59.3
 ARCH_DIR := docs/architecture
 
-arch-model:  ## 모델 검증 + JSON 내보내기 (test_20 의 입력)
+arch-gen:  ## 코드 → docs/architecture/generated/*.c4 · api.md (표준 라이브러리만. Node 불필요)
+	uv run python tools/arch_from_code.py
+
+arch-check:  ## 생성물이 코드와 같은가 — test_20 의 ⓪ 과 같다
+	uv run python tools/arch_from_code.py --check
+
+arch-model: arch-gen  ## 생성 → 모델 검증 → JSON 내보내기 (test_20 의 입력)
 	$(LIKEC4) validate $(ARCH_DIR)
 	$(LIKEC4) export json $(ARCH_DIR) -o $(ARCH_DIR)/.export/model.json
 
