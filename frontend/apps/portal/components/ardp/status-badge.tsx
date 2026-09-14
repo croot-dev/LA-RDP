@@ -16,9 +16,21 @@ const statusBadgeVariants = cva(
         error: "border-status-error-border bg-status-error-subtle text-status-error",
         waiting: "border-status-waiting-border bg-status-waiting-subtle text-status-waiting",
       },
+      emphasis: {
+        subtle: "",
+        strong: "border-transparent text-white dark:text-background",
+      },
     },
+    compoundVariants: [
+      { tone: "success", emphasis: "strong", className: "bg-status-success" },
+      { tone: "running", emphasis: "strong", className: "bg-status-running" },
+      { tone: "review", emphasis: "strong", className: "bg-status-review" },
+      { tone: "error", emphasis: "strong", className: "bg-status-error" },
+      { tone: "waiting", emphasis: "strong", className: "bg-status-waiting" },
+    ],
     defaultVariants: {
       tone: "waiting",
+      emphasis: "subtle",
     },
   },
 );
@@ -28,9 +40,16 @@ export interface StatusBadgeProps
   dot?: boolean;
 }
 
-export function StatusBadge({ tone, dot = true, className, children, ...props }: StatusBadgeProps) {
+export function StatusBadge({
+  tone,
+  emphasis,
+  dot = true,
+  className,
+  children,
+  ...props
+}: StatusBadgeProps) {
   return (
-    <span className={cn(statusBadgeVariants({ tone }), className)} {...props}>
+    <span className={cn(statusBadgeVariants({ tone, emphasis }), className)} {...props}>
       {dot ? <Circle className="size-1.5 fill-current stroke-none" /> : null}
       {children}
     </span>

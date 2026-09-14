@@ -1,15 +1,17 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Activity, ChartNoAxesCombined, ClipboardCheck, RotateCcw } from "lucide-react";
+import { Activity, ChartNoAxesCombined, ClipboardCheck, ScrollText } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useState } from "react";
 
 import { PageHeader } from "@/components/ardp/page-header";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ardp/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getJobOverview } from "@/lib/api/job-detail";
 
+import { JobLogPanel } from "./job-logs";
 import { JobStepOverview } from "./overview/overview";
 import { JobResources } from "./resources/resources";
 
@@ -23,6 +25,7 @@ import { JobResources } from "./resources/resources";
 const STEP_ALIAS: Readonly<Record<string, string>> = { ingest: "collect" };
 
 export function JobDetailView({ jobId }: { jobId: string }) {
+  const [activeTab, setActiveTab] = useState("status");
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -70,48 +73,65 @@ export function JobDetailView({ jobId }: { jobId: string }) {
         }
         path={[{ label: "Job", href: "/jobs" }, { label: job.name }]}
         actions={
-          <>
-            <Badge className="bg-status-success-subtle text-status-success hover:bg-status-success-subtle">
-              {job.status}
-            </Badge>
-          </>
+          <StatusBadge tone="success" className="h-7 px-3 text-[13px]">
+            {job.status}
+          </StatusBadge>
         }
       />
-      <Tabs defaultValue="status">
-        <TabsList className="bg-muted/50 h-11 w-fit rounded-lg border p-1">
-          <TabsTrigger
-            value="status"
-            className="data-[state=active]:bg-background data-[state=active]:text-primary group h-8 gap-2 rounded-md px-4 data-[state=active]:shadow-sm"
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="min-w-0 gap-5">
+        <div className="overflow-x-auto border-b">
+          <TabsList
+            variant="line"
+            className="w-max min-w-full justify-start gap-2 p-0 group-data-[orientation=horizontal]/tabs:h-12"
+            aria-label="Job 상세 보기"
           >
-            <Activity className="size-4" />
-            실행 현황
-          </TabsTrigger>
-          <TabsTrigger
-            value="analyze"
-            className="data-[state=active]:bg-background data-[state=active]:text-primary group h-8 gap-2 rounded-md px-4 data-[state=active]:shadow-sm"
-          >
-            <ChartNoAxesCombined className="size-4" />
-            Analyze
-          </TabsTrigger>
-          <TabsTrigger
-            value="review"
-            className="data-[state=active]:bg-background data-[state=active]:text-primary group h-8 gap-2 rounded-md px-4 data-[state=active]:shadow-sm"
-          >
-            <ClipboardCheck className="size-4" />
-            Review
-            <span className="bg-background/80 text-muted-foreground group-data-[state=active]:bg-primary/10 group-data-[state=active]:text-primary ml-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold">
-              {job.reviewCount}
-            </span>
-          </TabsTrigger>
-        </TabsList>
+            <TabsTrigger
+              value="status"
+              className="text-muted-foreground after:bg-primary data-[state=active]:text-primary dark:data-[state=active]:text-primary h-12 flex-none gap-2 rounded-none border-0 px-4 group-data-[orientation=horizontal]/tabs:after:bottom-0"
+            >
+              <Activity className="size-4" />
+              Overview
+            </TabsTrigger>
+            <TabsTrigger
+              value="analyze"
+              className="text-muted-foreground after:bg-primary data-[state=active]:text-primary dark:data-[state=active]:text-primary h-12 flex-none gap-2 rounded-none border-0 px-4 group-data-[orientation=horizontal]/tabs:after:bottom-0"
+            >
+              <ChartNoAxesCombined className="size-4" />
+              Analyze
+            </TabsTrigger>
+            <TabsTrigger
+              value="review"
+              className="text-muted-foreground after:bg-primary data-[state=active]:text-primary dark:data-[state=active]:text-primary h-12 flex-none gap-2 rounded-none border-0 px-4 group-data-[orientation=horizontal]/tabs:after:bottom-0"
+            >
+              <ClipboardCheck className="size-4" />
+              Review
+              <span aria-hidden="true" className="bg-destructive -ml-1 -mt-2 size-2 rounded-full" />
+            </TabsTrigger>
+            <TabsTrigger
+              value="logs"
+              className="text-muted-foreground after:bg-primary data-[state=active]:text-primary dark:data-[state=active]:text-primary h-12 flex-none gap-2 rounded-none border-0 px-4 group-data-[orientation=horizontal]/tabs:after:bottom-0"
+            >
+              <ScrollText className="size-4" />
+              Logs
+            </TabsTrigger>
+          </TabsList>
+        </div>
+        <TabsContent value={activeTab} className="min-w-0 space-y-5">
+          {activeTab === "logs" ? (
+            <JobLogPanel jobId={jobId} />
+          ) : (
+            <>
+              <JobStepOverview
+                steps={steps}
+                jobId={jobId}
+                selectedId={selectedStep}
+                onSelect={selectStep}
+              />
+              <JobResources jobId={jobId} stepId={selectedStep} />
+            </>
+          )}
+        </TabsContent>
       </Tabs>
-      <JobStepOverview
-        steps={steps}
-        jobId={jobId}
-        selectedId={selectedStep}
-        onSelect={selectStep}
-      />
-      <JobResources jobId={jobId} stepId={selectedStep} />
     </div>
   );
 }
