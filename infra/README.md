@@ -3,9 +3,9 @@
 우분투 서버 한 대에 **PostgreSQL 1개 + SeaweedFS 1개**만 띄운다.
 앱(컴포넌트 4개 · Dagster · 화면)은 각자 개발 PC 에서 돌리고 이 서버를 바라본다.
 
-루트의 `docker-compose.yml` 과는 별개다. 그쪽은 앱까지 한 장비에 다 올리는 구성이고,
-이건 인프라만 공유하는 구성이다. 프로젝트 이름이 `ardp-dev` 라 같은 장비에서 둘이
-동시에 떠도 컨테이너·볼륨이 섞이지 않는다(포트는 겹치니 6절 참고).
+서비스 정의는 루트 `docker-compose.yml` 에 앱과 같이 있다 — `make infra-up` 이 인프라
+서비스(postgres · seaweedfs · ftp)만 골라 띄운다. 이 폴더에는 그 서비스들이 마운트하는
+자산(init 스크립트 · S3 자격증명)만 있다.
 
 | 컨테이너 | 내용 |
 |---|---|
@@ -115,31 +115,35 @@ curl -s localhost:9333/cluster/status           # SeaweedFS master 응답
 
 ## 5. 개발 PC 에서 붙기
 
-앱 쪽 `.env`(레포 루트) 에서 `localhost` 를 **서버 주소**로 바꾼다.
-포트는 이 스택이 그대로 공개하므로 기본값이면 숫자는 안 바뀐다.
+앱 쪽 `.env`(레포 루트) 의 접속 정보에서 호스트를 **서버 주소**로 바꾼다. 서버에서 compose 로
+같이 뜨는 앱은 서비스 이름(`postgres` · `seaweedfs`)과 컨테이너 안 포트(5432)를 쓰고, 개발 PC 는
+서버 IP 와 **호스트에 노출된 포트**(`.env` 의 `ARDP_PORT_POSTGRES` — 개발서버는 5500)를 쓴다.
+키 이름은 컴포넌트가 아니라 «접속 정보»다 (루트 `.env.example` 「인프라 스택」 절).
 
 ```bash
-ARDP_DATABASE_URL=postgresql+psycopg://ardp:ardp@<서버IP>:5432/ardp
-ARDP_S3_ENDPOINT_URL=http://<서버IP>:8333
-
-DAGSTER_PG_HOST=<서버IP>
-DAGSTER_PG_PORT=5432        # 인스턴스가 하나라 5433 이 아니다
-DAGSTER_PG_USER=dagster
-DAGSTER_PG_PASSWORD=dagster
-DAGSTER_PG_DB=dagster
+ARDP_PG_DSN=postgresql://ardp:<비밀번호>@10.240.1.10:5500/ardp
+ARDP_DAGSTER_PG_DSN=postgresql://ardp:<비밀번호>@10.240.1.10:5500/dagster
+ARDP_S3_ENDPOINT=http://10.240.1.10:8333
+ARDP_S3_ACCESS_KEY=ardp            # seaweedfs/s3.json 과 같은 값
+ARDP_S3_SECRET_KEY=ardp-secret
 ```
 
-그다음 스키마를 만든다. 컴포넌트마다 자기 스키마를 소유하므로 3번 돌린다
-(개발 PC 한 대에서 한 번만 하면 된다 — 서버 DB 에 만들어진다):
+`ARDP_DAGSTER_PG_DSN` 하나가 Dagster 의 접속 정보 전부다 — `deploy/dagster/*.yaml` 이
+`postgres_url` 을 통째로 이 키에서 읽는다. 인스턴스가 하나라 포트는 같다.
+
+그다음 표를 만든다. 컴포넌트마다 자기 표(DDL)를 소유하고 각자의 `migrate` 가 적용한다
+(개발 PC 한 대에서 한 번만 하면 된다 — 서버 DB 에 만들어진다). 서버에서 compose 로 띄웠다면
+`*-migrate` 컨테이너가 이미 했으므로 이 단계는 없다:
 
 ```bash
-cd backend
-uv run python -c "from ardp_pipeline_orchestrator.db import bootstrap_schema; bootstrap_schema()"
-uv run python -c "from ardp_data_connector.db import bootstrap_schema; bootstrap_schema()"
-uv run python -c "from ardp_governance_manager.db import bootstrap_schema; bootstrap_schema()"
+make install-modules                                        # 모듈별 런타임 venv
+(cd backend/ardp-connector        && .venv/bin/python -m src migrate)
+(cd backend/ardp-app-orchestrator && .venv/bin/python -m src migrate)
+(cd backend/ardp-governance       && .venv/bin/python -m src migrate)
 ```
 
-S3 버킷은 만들 필요 없다. 수집·번들 asset 이 실행 시 `ensure_bucket` 으로 만든다.
+S3 버킷 `ardp` 는 `make infra-up` 뒤 한 번 있어야 한다 — 커넥터의 `doctor` 가 버킷이 있는지
+확인하고 없으면 이름을 대며 알려 준다 (`python -m src doctor`).
 
 > **여러 명이 같이 쓴다면** — DB 도 S3 도 공유다. 한 사람이 초기화하면 전부 날아가고,
 > 같은 파일을 동시에 처리하면 서로의 런과 부딪친다. 초기화 전에는 말을 맞춘다.
