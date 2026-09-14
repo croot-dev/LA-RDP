@@ -1,6 +1,6 @@
 "use client";
 
-import { Diamond, TriangleAlert } from "lucide-react";
+import { Diamond, ShieldCheck, TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import type { JobAction, JobPresentation } from "./job-view";
@@ -10,6 +10,7 @@ export interface JobCardActionsProps {
   /** 조치 판단에 필요한 최소 범위. 상세 수치 불필요 */
   job: Pick<JobPresentation, "issues" | "scan">;
   failureSummary?: string | null;
+  compact?: boolean;
   /** 버튼 선택 시 호출. 버튼별 콜백을 두지 않기 위한 단일 진입점 */
   onAction: (action: JobAction) => void;
 }
@@ -24,12 +25,89 @@ export interface JobCardActionsProps {
  * 접힌 카드에서도 동일하게 노출 — 조치 대상 Job 을 찾으려 카드를 하나씩 펼쳐야 하는
  * 상황 방지.
  */
-export function JobCardActions({ job, failureSummary, onAction }: JobCardActionsProps) {
+export function JobCardActions({
+  job,
+  failureSummary,
+  compact = false,
+  onAction,
+}: JobCardActionsProps) {
   const {
     error,
     failed_files: failedFiles,
     governance_reviews: governanceReviews,
   } = job.issues ?? { error: null, failed_files: 0, governance_reviews: 0 };
+
+  if (compact) {
+    const errorMessage = [error, failureSummary].filter(Boolean).join(" · ");
+    return (
+      <div className="flex items-center gap-1">
+        {errorMessage ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            title={errorMessage}
+            aria-label={`오류 상세: ${errorMessage}`}
+            className="text-status-error h-6 gap-1 px-1.5 text-xs"
+            onClick={() => onAction("error-detail")}
+          >
+            <TriangleAlert className="size-3.5" />
+            오류
+          </Button>
+        ) : job.scan ? (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="h-6 px-1.5 text-xs"
+              onClick={() => onAction("stop-scan")}
+            >
+              스캔 중단
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="h-6 px-1.5 text-xs"
+              onClick={() => onAction("scan-detail")}
+            >
+              스캔 상세
+            </Button>
+          </>
+        ) : (
+          <>
+            {failedFiles > 0 ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                title={`실패 파일 ${failedFiles.toLocaleString()}건`}
+                className="text-status-error h-6 gap-1 px-1.5 text-xs"
+                onClick={() => onAction("failed-files")}
+              >
+                <TriangleAlert className="size-3.5" />
+                실패 {failedFiles.toLocaleString()}
+              </Button>
+            ) : null}
+            {governanceReviews > 0 ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                title={`Governance 후보 검토 ${governanceReviews.toLocaleString()}건`}
+                className="text-status-review h-6 gap-1 px-1.5 text-xs"
+                onClick={() => onAction("review")}
+              >
+                <ShieldCheck className="size-3.5" />
+                검토 {governanceReviews.toLocaleString()}
+              </Button>
+            ) : null}
+          </>
+        )}
+      </div>
+    );
+  }
 
   if (error || failureSummary) {
     return (

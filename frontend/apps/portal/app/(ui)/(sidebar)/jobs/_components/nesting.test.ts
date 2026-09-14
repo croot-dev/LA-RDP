@@ -30,7 +30,7 @@ function render(job: JobRow) {
     createElement(
       QueryClientProvider,
       { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) },
-      createElement(JobCard, { job, defaultOpen: true, onMenu: noop, onAction: noop }),
+      createElement(JobCard, { job, mode: "expanded", onMenu: noop, onAction: noop }),
     ),
   );
 }

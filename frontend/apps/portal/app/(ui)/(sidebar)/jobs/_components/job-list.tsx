@@ -1,22 +1,24 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Search } from "lucide-react";
+import { LayoutList, List, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { Pagination } from "@/components/ardp/pagination";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAlert } from "@/hooks/use-confirm";
 import type { JobRow } from "@/lib/api/jobs";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { jobsQueryOptions } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
 
-import { JobCard } from "./job-card";
+import { JobCard, type JobViewMode } from "./job-card";
 import {
   ALL,
   EMPTY_COUNTS,
@@ -34,6 +36,7 @@ const TYPING_PAUSE_MS = 500;
 export function JobList() {
   const alert = useAlert();
   const router = useRouter();
+  const [viewMode, setViewMode] = useState<JobViewMode>("expanded");
 
   const [filter, setFilter] = useState<JobFilterState>({
     keyword: "",
@@ -49,7 +52,7 @@ export function JobList() {
     return () => clearTimeout(timer);
   }, [filter.keyword]);
 
-  // 목록은 항상 summary 다. 상세는 펼친 카드가 자기 것만 따로 조회한다.
+  // 목록 summary와 기존 상세 캐시는 보기 형식과 무관하게 공유한다.
   const queryFilter = toQuery({ ...filter, keyword: settled });
   const { data, isError, isPending, refetch } = useQuery(jobsQueryOptions(queryFilter));
   const rows = data?.items ?? [];
@@ -78,7 +81,7 @@ export function JobList() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="relative w-80">
+        <div className="relative w-full sm:w-72">
           <Search className="text-muted-foreground pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2" />
           <Input
             value={filter.keyword}
@@ -90,7 +93,37 @@ export function JobList() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap gap-2" role="group" aria-label="상태 필터">
+          <ButtonGroup aria-label="Job 보기 방식">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-pressed={viewMode === "list"}
+              className={cn(
+                "gap-1.5 px-2.5 text-xs",
+                viewMode === "list" && "border-primary bg-secondary text-primary",
+              )}
+              onClick={() => setViewMode("list")}
+            >
+              <List className="size-3.5" />
+              목록형
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-pressed={viewMode === "expanded"}
+              className={cn(
+                "gap-1.5 px-2.5 text-xs",
+                viewMode === "expanded" && "border-primary bg-secondary text-primary",
+              )}
+              onClick={() => setViewMode("expanded")}
+            >
+              <LayoutList className="size-3.5" />
+              확장형
+            </Button>
+          </ButtonGroup>
+          <ButtonGroup aria-label="상태 필터">
             {/* 전체는 토글이 아니라 선택 해제. 눌린 상태는 선택이 비었을 때 */}
             <Button
               type="button"
@@ -121,7 +154,7 @@ export function JobList() {
                 </Button>
               );
             })}
-          </div>
+          </ButtonGroup>
         </div>
       </div>
 
@@ -146,12 +179,39 @@ export function JobList() {
             {isFiltered(filter) ? "조건에 맞는 Job 이 없습니다." : "등록된 Job 이 없습니다."}
           </CardContent>
         </Card>
+      ) : viewMode === "list" ? (
+        <div className="bg-card overflow-hidden rounded-xl border">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-muted/40">
+                <TableHead className="pl-4">Job명 / ID</TableHead>
+                <TableHead>상태</TableHead>
+                <TableHead>진행률</TableHead>
+                <TableHead>파이프라인</TableHead>
+                <TableHead>마지막 업데이트</TableHead>
+                <TableHead className="text-right">작업</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((job) => (
+                <JobCard
+                  key={job.job_id}
+                  job={job}
+                  mode="list"
+                  onMenu={(item) => void runMenu(job, item)}
+                  onAction={(action) => void notReady(job, ACTION_LABEL[action])}
+                />
+              ))}
+            </TableBody>
+          </Table>
+        </div>
       ) : (
         <ol className="space-y-4">
           {rows.map((job) => (
             <li key={job.job_id}>
               <JobCard
                 job={job}
+                mode="expanded"
                 onMenu={(item) => void runMenu(job, item)}
                 onAction={(action: JobAction) => void notReady(job, ACTION_LABEL[action])}
               />
