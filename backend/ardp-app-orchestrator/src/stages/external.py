@@ -73,6 +73,8 @@ def run_submit(component_nm: str, module_nm: str, *, run_ref: str) -> StageResul
 
     - 단계 신원은 `(component_nm, module_nm)` 짝. 한 컴포넌트가 두 번 나올 수 있으므로
     - 설정을 읽고 연결을 여는 자리가 여기. 배선(`definitions.py`)은 호출만
+    - `run_ref` 는 이 호출을 돌리는 엔진 실행 ID (`context.run_id`). 집는 행에
+      `dispatch_engine_run_id` 로 남는다 — 우리 run 과 엔진 run 의 유일한 연결 (010)
     """
     stage = stage_of(component_nm, module_nm)
     if stage is None:
@@ -121,6 +123,7 @@ def run_submit(component_nm: str, module_nm: str, *, run_ref: str) -> StageResul
             max_attempt=settings.max_attempt_count,
             #: 제출 중 확정 실패도 콜백 실패와 같은 뒤처리를 지난다.
             on_closed=lambda run: close_run(repo, settings, run, completed=False),
+            engine_run_id=run_ref,
         )
 
 

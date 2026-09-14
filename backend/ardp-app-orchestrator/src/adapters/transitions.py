@@ -83,6 +83,8 @@ RUN_FIELDS = (
     "component_version",
     "retry_limit",
     "engine_run_id",
+    #: 010 — 이 시도를 «보낸» 엔진 실행 (claim 이 찍는다).
+    "dispatch_engine_run_id",
 )
 
 _RUN_COLUMNS = ", ".join(f'r."{name}"' for name in RUN_FIELDS)
@@ -206,6 +208,7 @@ def to_run(row: dict[str, Any]) -> Run:
         component_version=row.get("component_version"),
         retry_limit=row.get("retry_limit"),
         engine_run_id=row.get("engine_run_id"),
+        dispatch_engine_run_id=row.get("dispatch_engine_run_id"),
     )
 
 
@@ -356,10 +359,19 @@ class Transitions:
 
     # ── ② 선점 ──────────────────────────────────────────────────────
 
-    def claim(self, module: ModuleRef, *, limit: int, stale_minutes: int) -> list[Run]:
+    def claim(
+        self,
+        module: ModuleRef,
+        *,
+        limit: int,
+        stale_minutes: int,
+        engine_run_id: str | None = None,
+    ) -> list[Run]:
         """보낼 run 선점. **여기서 커밋.** 그게 이 프로토콜의 전부.
 
         - 선점 표시(`requested_at`)를 찍고 «1초 안에» DB 잠금 해제
+        - `engine_run_id` 는 «이 집기»를 수행하는 엔진 실행 — 같은 UPDATE 에서
+          `dispatch_engine_run_id` 로 찍힌다. 우리 run 과 엔진 run 을 잇는 유일한 기록 (010)
         - `REQUESTED + requested_at` = 「집었다」. 만료되면 다시 집힌다 —
           **선점 조건이 회수를 겸함** → 별도 청소 작업 불필요 (schema 참고)
         - 잠금을 처리 내내 쥐면 500행이 오래 잠겨 VACUUM 이 dead tuple 회수 실패,
@@ -377,7 +389,8 @@ class Transitions:
                    FOR UPDATE SKIP LOCKED
             )
             UPDATE ardp.orc_run r
-               SET requested_at = now()
+               SET requested_at = now(),
+                   dispatch_engine_run_id = COALESCE(%(engine_run_id)s, r.dispatch_engine_run_id)
               FROM picked p
              WHERE r.run_id = p.run_id AND r.attempt_seq = p.attempt_seq
          RETURNING {_RUN_COLUMNS}
@@ -387,6 +400,7 @@ class Transitions:
                 "module_id": module.module_id,
                 "stale": stale_minutes,
                 "limit": limit,
+                "engine_run_id": engine_run_id,
             },
         ).fetchall()
         self._conn.commit()

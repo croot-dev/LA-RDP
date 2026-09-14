@@ -561,6 +561,9 @@ class JobRunRowOut(BaseModel):
     output_uri: str | None
     status_msg: str | None
     component_version: str | None = Field(description="콜백이 안 실어 왔으면 `null`")
+    dispatch_engine_run_id: str | None = Field(
+        default=None, description="최신 시도를 «보낸» 엔진 실행 ID. 아직 안 집혔으면 `null`"
+    )
 
 
 class JobRunsOut(BaseModel):
@@ -579,6 +582,11 @@ class RunAttemptRowOut(BaseModel):
     output_uri: str | None
     component_version: str | None
     engine_run_id: str | None = Field(description="백필이 연 시도만 값을 갖는다")
+    dispatch_engine_run_id: str | None = Field(
+        default=None,
+        description="이 시도를 컨테이너로 «보낸» 엔진 실행 ID — 엔진 UI 의 run 로그로 가는 열쇠. "
+        "아직 안 집혔으면 `null`",
+    )
     requested_at: str | None
     completed_at: str | None
 
@@ -599,6 +607,9 @@ class RunDetailOut(BaseModel):
     output_uri: str | None
     status_msg: str | None
     component_version: str | None
+    dispatch_engine_run_id: str | None = Field(
+        default=None, description="최신 시도를 «보낸» 엔진 실행 ID. 아직 안 집혔으면 `null`"
+    )
     attempts: list[RunAttemptRowOut] = Field(description="재시도는 새 행이다. 시도 번호 순")
 
 
@@ -1332,6 +1343,7 @@ def create_app(
                     output_uri=a.output_uri,
                     component_version=a.component_version,
                     engine_run_id=a.engine_run_id,
+                    dispatch_engine_run_id=a.dispatch_engine_run_id,
                     requested_at=a.requested_at.isoformat() if a.requested_at else None,
                     completed_at=a.completed_at.isoformat() if a.completed_at else None,
                 )
@@ -1610,6 +1622,7 @@ def _run_row(run: Run) -> dict:
         "output_uri": run.output_uri,
         "status_msg": run.status_msg,
         "component_version": run.component_version,
+        "dispatch_engine_run_id": run.dispatch_engine_run_id,
     }
 
 

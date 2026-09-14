@@ -246,6 +246,8 @@ class Run:
     retry_limit: int | None = None
     #: 이 시도를 연 워크플로우 엔진 실행 ID. 백필이 연 시도만 값을 갖는다.
     engine_run_id: str | None = None
+    #: ── 010 — 이 시도를 «보낸» 엔진 실행 ID. `claim` 이 찍는다. 우리 run ↔ 엔진 run 의 연결.
+    dispatch_engine_run_id: str | None = None
 
     @property
     def is_open(self) -> bool:
