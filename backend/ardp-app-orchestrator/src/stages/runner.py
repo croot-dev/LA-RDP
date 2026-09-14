@@ -36,7 +36,7 @@ def run_stage(
     max_attempt: int = 3,
     batch: Sequence[Run] | None = None,
     on_closed: Callable[[Run], None],
-    engine_run_id: str | None = None,
+    dispatch_engine_run_id: str | None = None,
 ) -> StageResult:
     """단계 1개를 1회 실행. **다음 단계를 호출하지 않음.**
 
@@ -45,12 +45,15 @@ def run_stage(
     - 그게 끝나면 **콜백이** 다음 단계 run 을 생성. 누가 언제 집어가든 무관
     - `on_closed` 는 제출 중 실패가 확정된 run 의 뒤처리다. 이 함수는 설정도 표도
       모르므로 호출자가 넘긴다 (`external.close_run`)
-    - `engine_run_id` 는 이 실행을 돌리는 엔진 run — `claim` 이 집는 행에 찍어
+    - `dispatch_engine_run_id` 는 이 실행을 돌리는 엔진 run — `claim` 이 집는 행에 찍어
       우리 run 과 엔진 run 을 잇는다. 이 함수는 엔진을 모르므로 문자열로만 받는다
     """
     if batch is None:
         batch = repo.claim(
-            module, limit=limit, stale_minutes=stale_claim_minutes, engine_run_id=engine_run_id
+            module,
+            limit=limit,
+            stale_minutes=stale_claim_minutes,
+            dispatch_engine_run_id=dispatch_engine_run_id,
         )
 
     result = StageResult(stage=f"{stage.component_nm}/{stage.module_nm}", claimed=len(batch))

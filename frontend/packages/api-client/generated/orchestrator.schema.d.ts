@@ -852,6 +852,11 @@ export interface components {
              */
             component_version: string | null;
             /**
+             * Dispatch Engine Run Id
+             * @description 최신 시도를 «보낸» 엔진 실행 ID. 아직 안 집혔으면 `null`
+             */
+            dispatch_engine_run_id?: string | null;
+            /**
              * Input Uri
              * @description 뜻이 단계마다 다르다. 커넥터 단계는 원천 안의 경로이고, 그 밖은 우리 스토리지의 `s3://` URI 다
              */
@@ -972,15 +977,20 @@ export interface components {
         RunAttemptRowOut: {
             /** Attempt Seq */
             attempt_seq: number;
+            /**
+             * Backfill Engine Run Id
+             * @description 사람이 UI 백필로 이 시도를 «열었을 때» 그 엔진 실행 ID. 콜백·스윕이 연 시도는 `null`
+             */
+            backfill_engine_run_id: string | null;
             /** Completed At */
             completed_at: string | null;
             /** Component Version */
             component_version: string | null;
             /**
-             * Engine Run Id
-             * @description 백필이 연 시도만 값을 갖는다
+             * Dispatch Engine Run Id
+             * @description 이 시도를 컨테이너로 «보낸» 엔진 실행 ID — 엔진 UI 의 run 로그로 가는 열쇠. 아직 안 집혔으면 `null`
              */
-            engine_run_id: string | null;
+            dispatch_engine_run_id?: string | null;
             /** Output Uri */
             output_uri: string | null;
             /** Requested At */
@@ -1007,6 +1017,11 @@ export interface components {
             component_nm: string;
             /** Component Version */
             component_version: string | null;
+            /**
+             * Dispatch Engine Run Id
+             * @description 최신 시도를 «보낸» 엔진 실행 ID. 아직 안 집혔으면 `null`
+             */
+            dispatch_engine_run_id?: string | null;
             /** Input Uri */
             input_uri: string;
             /** Job Id */

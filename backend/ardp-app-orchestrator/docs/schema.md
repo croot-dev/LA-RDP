@@ -99,7 +99,7 @@ uv run --package ardp-app-orchestrator python -m src migrate
 | `orc_run_edge` | 새 표 | 부모 시도 → 자식 시도, 관계 하나가 행 하나(n:m). `input_uri` 는 «실제로 준» 객체 |
 | `orc_run.component_version` | 컬럼 | 성공 콜백이 실어 온 «그 시도를 처리한» 버전 |
 | `orc_run.retry_limit` | 컬럼 | 백필이 준 이 run 의 재시도 한계(몇 번째 시도까지). NULL 이면 설정 |
-| `orc_run.engine_run_id` | 컬럼 | 이 시도를 «연» 워크플로우 엔진 실행 ID. 백필이 연 시도만 값이 있다 |
+| `orc_run.backfill_engine_run_id` | 컬럼 | 이 시도를 «연» 워크플로우 엔진 실행 ID. 백필이 연 시도만 값이 있다 |
 | `orc_run.dispatch_engine_run_id` | 컬럼 | 이 시도를 컨테이너로 «보낸» 엔진 실행 ID — `claim` 이 찍는다 (010). 엔진 실행 하나가 여러 행을 갖는 것이 곧 1:N. 만료 후 다시 집히면 마지막 것 |
 
 **간선은 다음 run 을 INSERT 하는 그 트랜잭션에서 쓴다** (`external.open_next` →

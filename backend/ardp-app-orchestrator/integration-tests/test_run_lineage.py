@@ -191,7 +191,9 @@ def test_backfill_grants_a_new_budget_and_reopens_the_job(db, postgres_dsn, monk
     assert repo.run(bad).status is RunStatus.FAILED
 
     monkeypatch.setattr(assets, "OrchestratorSettings", lambda: settings)
-    outcome = assets.resume_stage("ardp-connector", "main", job_id=job_id, engine_run_id="bf-1")
+    outcome = assets.resume_stage(
+        "ardp-connector", "main", job_id=job_id, backfill_engine_run_id="bf-1"
+    )
 
     assert outcome == [], "격리된 run 이 있는데 실체화 재료를 냈다"
     revived = repo.run(bad)
@@ -199,7 +201,7 @@ def test_backfill_grants_a_new_budget_and_reopens_the_job(db, postgres_dsn, monk
     assert revived.retry_limit == 3 + settings.max_attempt_count, (
         "새 예산이 «몇 번째까지»로 안 적혔다"
     )
-    assert revived.engine_run_id == "bf-1"
+    assert revived.backfill_engine_run_id == "bf-1"
     assert repo.job(job_id).status is JobStatus.RUNNING
 
     #: 새 예산도 유한하다 — 시도 6 에서 다시 격리된다.
@@ -217,7 +219,9 @@ def test_resume_on_a_finished_stage_returns_the_materialization(db, postgres_dsn
     _complete(repo, settings, collected, f"s3://ardp/job/{job_id}/3/{collected}/a.pdf")
 
     monkeypatch.setattr(assets, "OrchestratorSettings", lambda: settings)
-    (record,) = assets.resume_stage("ardp-connector", "main", job_id=job_id, engine_run_id="bf-2")
+    (record,) = assets.resume_stage(
+        "ardp-connector", "main", job_id=job_id, backfill_engine_run_id="bf-2"
+    )
 
     meta = record.metadata
     assert meta["completed_runs"] == 1
@@ -246,7 +250,7 @@ def test_resume_reopens_a_child_stage_that_was_never_created(db, postgres_dsn, m
     monkeypatch.setattr(assets, "OrchestratorSettings", lambda: settings)
     assert (
         assets.resume_stage(
-            "ardp-domain-agent", "semantic_analysis", job_id=job_id, engine_run_id="bf-3"
+            "ardp-domain-agent", "semantic_analysis", job_id=job_id, backfill_engine_run_id="bf-3"
         )
         == []
     )

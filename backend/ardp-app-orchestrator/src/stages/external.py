@@ -123,7 +123,7 @@ def run_submit(component_nm: str, module_nm: str, *, run_ref: str) -> StageResul
             max_attempt=settings.max_attempt_count,
             #: 제출 중 확정 실패도 콜백 실패와 같은 뒤처리를 지난다.
             on_closed=lambda run: close_run(repo, settings, run, completed=False),
-            engine_run_id=run_ref,
+            dispatch_engine_run_id=run_ref,
         )
 
 

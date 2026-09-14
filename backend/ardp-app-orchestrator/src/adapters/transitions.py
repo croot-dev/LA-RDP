@@ -82,7 +82,7 @@ RUN_FIELDS = (
     #: 007 — 이 시도를 처리한 버전 · 백필이 준 한계 · 이 시도를 연 엔진 실행.
     "component_version",
     "retry_limit",
-    "engine_run_id",
+    "backfill_engine_run_id",
     #: 010 — 이 시도를 «보낸» 엔진 실행 (claim 이 찍는다).
     "dispatch_engine_run_id",
 )
@@ -207,7 +207,7 @@ def to_run(row: dict[str, Any]) -> Run:
         completed_at=row.get("completed_at"),
         component_version=row.get("component_version"),
         retry_limit=row.get("retry_limit"),
-        engine_run_id=row.get("engine_run_id"),
+        backfill_engine_run_id=row.get("backfill_engine_run_id"),
         dispatch_engine_run_id=row.get("dispatch_engine_run_id"),
     )
 
@@ -365,12 +365,12 @@ class Transitions:
         *,
         limit: int,
         stale_minutes: int,
-        engine_run_id: str | None = None,
+        dispatch_engine_run_id: str | None = None,
     ) -> list[Run]:
         """보낼 run 선점. **여기서 커밋.** 그게 이 프로토콜의 전부.
 
         - 선점 표시(`requested_at`)를 찍고 «1초 안에» DB 잠금 해제
-        - `engine_run_id` 는 «이 집기»를 수행하는 엔진 실행 — 같은 UPDATE 에서
+        - `dispatch_engine_run_id` 는 «이 집기»를 수행하는 엔진 실행 — 같은 UPDATE 에서
           `dispatch_engine_run_id` 로 찍힌다. 우리 run 과 엔진 run 을 잇는 유일한 기록 (010)
         - `REQUESTED + requested_at` = 「집었다」. 만료되면 다시 집힌다 —
           **선점 조건이 회수를 겸함** → 별도 청소 작업 불필요 (schema 참고)
@@ -390,7 +390,8 @@ class Transitions:
             )
             UPDATE ardp.orc_run r
                SET requested_at = now(),
-                   dispatch_engine_run_id = COALESCE(%(engine_run_id)s, r.dispatch_engine_run_id)
+                   dispatch_engine_run_id = COALESCE(%(dispatch_engine_run_id)s,
+                                                     r.dispatch_engine_run_id)
               FROM picked p
              WHERE r.run_id = p.run_id AND r.attempt_seq = p.attempt_seq
          RETURNING {_RUN_COLUMNS}
@@ -400,7 +401,7 @@ class Transitions:
                 "module_id": module.module_id,
                 "stale": stale_minutes,
                 "limit": limit,
-                "engine_run_id": engine_run_id,
+                "dispatch_engine_run_id": dispatch_engine_run_id,
             },
         ).fetchall()
         self._conn.commit()
@@ -475,7 +476,7 @@ class Transitions:
              WHERE run_id = %(run_id)s AND status = ANY(%(active)s)
                AND (%(seq)s::integer IS NULL OR attempt_seq = %(seq)s)
          RETURNING attempt_seq, job_id, module_id, run_type, input_uri, job_connection_id,
-                   retry_limit, engine_run_id
+                   retry_limit, backfill_engine_run_id
             """,
             {
                 "failed": RunStatus.FAILED.value,
@@ -499,10 +500,10 @@ class Transitions:
             """
             INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
                                   run_type, status, input_uri, job_connection_id,
-                                  retry_limit, engine_run_id)
+                                  retry_limit, backfill_engine_run_id)
                  VALUES (%(run_id)s, %(seq)s, %(job_id)s, %(module_id)s,
                          %(run_type)s, %(requested)s, %(input_uri)s, %(job_connection_id)s,
-                         %(retry_limit)s, %(engine_run_id)s)
+                         %(retry_limit)s, %(backfill_engine_run_id)s)
             ON CONFLICT DO NOTHING
             """,
             {
@@ -518,7 +519,7 @@ class Transitions:
                 "job_connection_id": row["job_connection_id"],
                 #: 백필이 준 예산과 「누가 살렸나」도 그 예산이 다할 때까지 따라간다.
                 "retry_limit": row["retry_limit"],
-                "engine_run_id": row["engine_run_id"],
+                "backfill_engine_run_id": row["backfill_engine_run_id"],
             },
         )
         self.copy_input_edges(run_id, row["attempt_seq"], row["attempt_seq"] + 1)
@@ -1696,7 +1697,7 @@ class Transitions:
 
     # ── ⑧ 재개 — 백필이 부른다 ──────────────────────────────────────
 
-    def retry_failed(self, run: Run, *, retry_budget: int, engine_run_id: str) -> bool:
+    def retry_failed(self, run: Run, *, retry_budget: int, backfill_engine_run_id: str) -> bool:
         """격리된(`FAILED`) run 에 새 시도 행과 새 예산을 준다. 만들었으면 `True`.
 
         - 논리 신원(`run_id`)은 그대로다 — 산출물 자리가 같고 중복 제출도 PK 가 막는다
@@ -1712,10 +1713,10 @@ class Transitions:
             """
             INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
                                   run_type, status, input_uri, job_connection_id,
-                                  retry_limit, engine_run_id)
+                                  retry_limit, backfill_engine_run_id)
                  VALUES (%(run_id)s, %(seq)s, %(job_id)s, %(module_id)s,
                          %(run_type)s, %(requested)s, %(input_uri)s, %(job_connection_id)s,
-                         %(retry_limit)s, %(engine_run_id)s)
+                         %(retry_limit)s, %(backfill_engine_run_id)s)
             ON CONFLICT DO NOTHING
               RETURNING attempt_seq
             """,
@@ -1729,7 +1730,7 @@ class Transitions:
                 "input_uri": run.input_uri,
                 "job_connection_id": run.job_connection_id,
                 "retry_limit": run.attempt_seq + retry_budget,
-                "engine_run_id": engine_run_id,
+                "backfill_engine_run_id": backfill_engine_run_id,
             },
         ).fetchone()
         if row is None:

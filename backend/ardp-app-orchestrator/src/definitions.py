@@ -381,7 +381,10 @@ def _materialization(record: assets.Record) -> dg.AssetMaterialization:
 )
 def connector_main(context):
     done = assets.resume_stage(
-        "ardp-connector", "main", job_id=int(context.partition_key), engine_run_id=context.run_id
+        "ardp-connector",
+        "main",
+        job_id=int(context.partition_key),
+        backfill_engine_run_id=context.run_id,
     )
     yield from map(_materialized, done)
 
@@ -398,7 +401,10 @@ def connector_main(context):
 )
 def extractor_main(context):
     done = assets.resume_stage(
-        "ardp-extractor", "main", job_id=int(context.partition_key), engine_run_id=context.run_id
+        "ardp-extractor",
+        "main",
+        job_id=int(context.partition_key),
+        backfill_engine_run_id=context.run_id,
     )
     yield from map(_materialized, done)
 
@@ -418,7 +424,7 @@ def domain_agent_semantic_analysis(context):
         "ardp-domain-agent",
         "semantic_analysis",
         job_id=int(context.partition_key),
-        engine_run_id=context.run_id,
+        backfill_engine_run_id=context.run_id,
     )
     yield from map(_materialized, done)
 
@@ -438,7 +444,7 @@ def domain_agent_relation_extraction(context):
         "ardp-domain-agent",
         "relation_extraction",
         job_id=int(context.partition_key),
-        engine_run_id=context.run_id,
+        backfill_engine_run_id=context.run_id,
     )
     yield from map(_materialized, done)
 
@@ -458,7 +464,7 @@ def packager_bundling(context):
         "ardp-packager",
         "bundling",
         job_id=int(context.partition_key),
-        engine_run_id=context.run_id,
+        backfill_engine_run_id=context.run_id,
     )
     yield from map(_materialized, done)
 
@@ -478,7 +484,7 @@ def packager_publishing(context):
         "ardp-packager",
         "publishing",
         job_id=int(context.partition_key),
-        engine_run_id=context.run_id,
+        backfill_engine_run_id=context.run_id,
     )
     yield from map(_materialized, done)
 

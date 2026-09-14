@@ -581,7 +581,10 @@ class RunAttemptRowOut(BaseModel):
     status_msg: str | None
     output_uri: str | None
     component_version: str | None
-    engine_run_id: str | None = Field(description="백필이 연 시도만 값을 갖는다")
+    backfill_engine_run_id: str | None = Field(
+        description="사람이 UI 백필로 이 시도를 «열었을 때» 그 엔진 실행 ID. "
+        "콜백·스윕이 연 시도는 `null`"
+    )
     dispatch_engine_run_id: str | None = Field(
         default=None,
         description="이 시도를 컨테이너로 «보낸» 엔진 실행 ID — 엔진 UI 의 run 로그로 가는 열쇠. "
@@ -1342,7 +1345,7 @@ def create_app(
                     status_msg=a.status_msg,
                     output_uri=a.output_uri,
                     component_version=a.component_version,
-                    engine_run_id=a.engine_run_id,
+                    backfill_engine_run_id=a.backfill_engine_run_id,
                     dispatch_engine_run_id=a.dispatch_engine_run_id,
                     requested_at=a.requested_at.isoformat() if a.requested_at else None,
                     completed_at=a.completed_at.isoformat() if a.completed_at else None,

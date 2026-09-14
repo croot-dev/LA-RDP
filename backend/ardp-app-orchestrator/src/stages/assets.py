@@ -283,7 +283,7 @@ def _upstream_attempts(repo: Transitions, job_id: int, stage: Stage) -> tuple[At
 
 
 def resume_stage(
-    component_nm: str, module_nm: str, *, job_id: int, engine_run_id: str
+    component_nm: str, module_nm: str, *, job_id: int, backfill_engine_run_id: str
 ) -> list[Record]:
     """단계 하나를 «다시 본다». 끝나 있으면 실체화 재료 1건, 아니면 열어 두고 빈 목록.
 
@@ -315,7 +315,9 @@ def resume_stage(
             if run.status is RunStatus.ABORTED:
                 raise ValueError(f"{run.run_id} 는 ABORTED 다 — 접은 Job 은 새 Job 으로 돈다")
             touched += repo.retry_failed(
-                run, retry_budget=settings.max_attempt_count, engine_run_id=engine_run_id
+                run,
+                retry_budget=settings.max_attempt_count,
+                backfill_engine_run_id=backfill_engine_run_id,
             )
         if touched:
             #: 열어 둔 것이 있으면 Job 도 열어야 `settle_job` 이 나중에 닫을 수 있다.
