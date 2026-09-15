@@ -1,0 +1,83 @@
+{
+  "record_version": "2.0",
+  "document_id": "[제10021호]국외여행표준약관",
+  "created_at": "2026-09-09T04:18:04Z",
+  "processing": {
+    "pipeline_version": "extract-0.5.4",
+    "started_at": "2026-09-09T04:17:42Z",
+    "ended_at": "2026-09-09T04:18:04Z",
+    "parameters": {
+      "green_min": 0.85,
+      "yellow_min": 0.5,
+      "fat_section_blocks": 30,
+      "sheet_section_chars": 2000,
+      "sheet_key_monotone_slack": 1.5,
+      "sheet_header_max_row": 10,
+      "temperature": 0.0,
+      "overview_lines": 3,
+      "min_body_chars": 80,
+      "max_body_chars": 2000,
+      "intent_ruleset_sha256": "c21cea4e3f56895173a1b11aefe0f2509699ddaa09dd05de50255572d3767004",
+      "intent_prompt_sha256": "da2544895d2e283f2b67d9f31622934fe8c8c771d3b50aee2646d0d997d4de9a",
+      "intent_fold_sha256": "5e9f32e89d7f7edc3055bf1ccd91d1bfc621685ec92509a6e60a4e3ea98069c9",
+      "intent_vocabulary_sha256": "030a0779c0c5aa4c99cd533ba08ebd4afa9c180304b18b010c6b547724a78341",
+      "intent_max_tokens": 24,
+      "intent_skip_rule_decided": true
+    },
+    "models": [
+      "mlx-community/Qwen3-4B-Instruct-2507-4bit"
+    ],
+    "warnings": []
+  },
+  "files": [
+    {
+      "name": "plan.json",
+      "role": "plan",
+      "authoritative": false,
+      "sha256": "4da4946b4f24f89e8e98400e8f127e1dd8a2adb3c8a65ebb25deccf1574de395",
+      "bytes": 715
+    },
+    {
+      "name": "source.md",
+      "role": "source_text",
+      "authoritative": false,
+      "sha256": "a9c903787a1a4a75ff624ba5fbec72207ca9753a571c7372fc42f4ea267502fd",
+      "bytes": 17341
+    },
+    {
+      "name": "blocks.jsonl",
+      "role": "blocks",
+      "authoritative": true,
+      "sha256": "76c42b2a0ab61b7620e9289622b2984201a0033002788ec2e6982c3a6be66c9d",
+      "bytes": 38757
+    },
+    {
+      "name": "validation_report.json",
+      "role": "validation",
+      "authoritative": false,
+      "sha256": "947335e36c8d2715fae3f7c2fdf08127e881ccf6b33cfae86423091baabc90d7",
+      "bytes": 382
+    },
+    {
+      "name": "extracted.md",
+      "role": "markdown",
+      "authoritative": false,
+      "sha256": "d3ffbd56a62a734f469a4f8864e4a766990f0092b1ae44490480c56ec74eb0e6",
+      "bytes": 20960
+    },
+    {
+      "name": "document.json",
+      "role": "document",
+      "authoritative": true,
+      "sha256": "4d0e3c8291eb9257ae2e4fdaafbe6e6e0495a82ce35fade00e653e384911ed08",
+      "bytes": 23090
+    },
+    {
+      "name": "구성명세.json",
+      "role": "manifest",
+      "authoritative": false,
+      "sha256": null,
+      "bytes": null
+    }
+  ]
+}

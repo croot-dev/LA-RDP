@@ -1,0 +1,25 @@
+# stub — extractor · domain-agent «대역» (docs/architecture: #stubbed).
+#
+# 진짜 컴포넌트가 오기 전에 잡 하나를 connector → extractor → domain-agent → packager 로
+# «끝까지» 돌려 리니지를 보기 위한 것이다. tools/fake_processor.py 를 --sample-dir 로 띄워
+# 로렌이 준 실제 extractor 산출물(tools/samples/extractor/*)을 output_uri 밑에 그대로 놓고
+# 콜백한다. 콜백의 component_version 은 `stub+extract-0.5.3` — 대역임을 숨기지 않는다.
+#
+# 알고리즘이 없으므로 보호할 자산도 없다 — 컴파일하지 않는다.
+# boto3 는 S3 에 산출물을 «실제로» 놓기 위해서만 필요하다 (interface.md §2.2: 컴포넌트가 S3 를 직접 쓴다).
+
+FROM python:3.11-slim-bookworm
+
+RUN pip install --no-cache-dir boto3==1.35.* \
+    && useradd --system --uid 10005 stub
+
+WORKDIR /app
+COPY tools/fake_processor.py tools/fake_processor.py
+COPY tools/samples/ tools/samples/
+
+ENV PYTHONUNBUFFERED=1
+USER 10005
+EXPOSE 9101
+ENTRYPOINT ["python", "tools/fake_processor.py", "9101", "--host", "0.0.0.0", "--sample-dir", "/app/tools/samples/extractor"]
+# 어떤 모듈을 «여는가»는 compose 의 command 로 준다 (extractor=main, domain-agent=semantic_analysis·relation_extraction).
+CMD ["--runs", "main,semantic_analysis,relation_extraction"]

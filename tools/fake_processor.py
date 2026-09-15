@@ -13,6 +13,17 @@
     python tools/fake_processor.py 9101 --delay 5    # 5초 뒤 콜백
     python tools/fake_processor.py 9101 --runs main  # parse 를 «안 여는» 컴포넌트
     python tools/fake_processor.py 9101 --quiet-runs # /health 에 runs 를 안 싣는다
+    python tools/fake_processor.py 9101 --host 0.0.0.0 --sample-dir tools/samples/extractor
+                                                      # «대역» — 산출물을 S3 에 실제로 놓는다
+
+── `--sample-dir` — 콜백만 하는 가짜에서 «산출물이 있는» 대역으로 ──────────────
+진짜 extractor 가 오기 전에 리니지를 끝까지 보려면 S3 에 무언가가 «실제로» 있어야 한다.
+`--sample-dir` 를 주면 `main` 은 입력 파일의 확장자에 맞는 샘플(로렌이 준 실제 산출물 —
+plan.json · document.json · blocks.jsonl · 구성명세.json …)을 `output_uri` 밑에 그대로 올리고,
+그 밖의 모듈(semantic_analysis · relation_extraction …)은 `stub.json` 한 장을 올린다.
+콜백의 `component_version` 은 `stub+extract-0.5.3` 처럼 **대역임을 숨기지 않는다** —
+팩의 execution 에 그대로 남아야 한다 (docs/architecture: #stubbed).
+S3 자격증명은 `.env` 의 ARDP_S3_* 를 환경으로 읽는다 (interface.md §2.2). boto3 가 이때만 필요하다.
 
 **표준 라이브러리만 쓴다.** `dagsterctl.py` 와 같은 이유 — 운영·검증 손잡이가
 「어느 venv 에 무엇이 깔렸는가」에 묶이면 필요한 순간에 안 돈다.
@@ -33,6 +44,15 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 VERSION = "fake-0.1.0"
+
+#: 입력 파일 확장자 → 샘플 폴더. 없는 확장자는 첫 번째(문서형)로 간다.
+SAMPLE_BY_EXT = {
+    "xlsm": "aoi-xlsm", "xlsx": "aoi-xlsm", "xls": "aoi-xlsm",
+    "hwp": "travel-hwp", "hwpx": "tour-hwpx",
+    "docx": "xcal5-docx", "doc": "xcal5-docx", "pdf": "xcal5-docx", "pptx": "xcal5-docx",
+}
+SAMPLE_DEFAULT = "xcal5-docx"
+SPEC_FILE = "\uad6c\uc131\uba85\uc138.json"  # 구성명세.json — extractor 의 자기 manifest
 
 #: 이 가짜가 «여는» 모듈. `POST /{run}/execute` 의 경로 세그먼트다.
 #: 진짜 컴포넌트와 같이 «등록 안 된 이름은 404» — 조용히 성공시키지 않는다.
@@ -109,6 +129,13 @@ class Handler(BaseHTTPRequestHandler):
             #: 계약 밖 «추가» 필드 — 받는 쪽이 모르는 필드를 통과시키는지 본다.
             "model_version": "fake-model",
         }
+        if self.options.sample_dir and not self.options.fail:
+            try:
+                body.update(self._materialize(request, run))
+            except Exception as exc:  # noqa: BLE001
+                #: 산출물을 못 놓았으면 «성공»이 아니다 — 조용히 COMPLETED 로 넘기지 않는다.
+                body.update({"status": "FAILED", "status_msg": f"대역이 산출물을 못 놓았다: {exc}", "output_uri": None})
+                print(f"  ✗ 산출물 업로드 실패: {exc}", file=sys.stderr)
         url = request.get("callback_url", "")
         payload = json.dumps(body).encode()
         req = urllib.request.Request(
@@ -123,6 +150,55 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001
             print(f"  → 콜백 실패: {exc}", file=sys.stderr)
 
+    def _materialize(self, request: dict, run: str) -> dict:
+        """산출물을 `output_uri` 밑에 «실제로» 놓고, 콜백에 실을 것을 돌려준다.
+
+        - `main`(extractor 대역): 입력 확장자에 맞는 샘플 폴더의 파일 전부. 이름 그대로.
+          `component_version` 은 구성명세의 pipeline_version 앞에 `stub+` 를 붙인다.
+        - 그 밖(domain-agent 대역): `stub.json` 한 장 — 무엇을 받았고 아무것도 안 했다는 기록.
+        - `status_msg` 는 LINEAGE_INFO 를 JSON 문자열로 — 놓은 파일과 sha256. 받는 쪽은 text 로 둔다.
+        """
+        import hashlib
+        import os
+        from pathlib import Path
+
+        prefix = request.get("output_uri", "")
+        if not prefix.startswith("s3://") or not prefix.endswith("/"):
+            raise ValueError(f"output_uri 가 s3 프리픽스가 아니다: {prefix!r}")
+        bucket, _, key_prefix = prefix[len("s3://"):].partition("/")
+        client = _s3_client()
+        uploaded: list[dict] = []
+
+        def put(name: str, data: bytes) -> None:
+            client.put_object(Bucket=bucket, Key=key_prefix + name, Body=data)
+            uploaded.append({"name": name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+
+        if run == "main":
+            ext = os.path.splitext(request.get("input_uri", ""))[1].lstrip(".").lower()
+            sample = Path(self.options.sample_dir) / SAMPLE_BY_EXT.get(ext, SAMPLE_DEFAULT)
+            if not sample.is_dir():
+                raise FileNotFoundError(f"샘플 폴더 없음: {sample}")
+            for f in sorted(sample.iterdir()):
+                if f.is_file():
+                    put(f.name, f.read_bytes())
+            spec = json.loads((sample / SPEC_FILE).read_text(encoding="utf-8")) if (sample / SPEC_FILE).is_file() else {}
+            version = "stub+" + str(spec.get("processing", {}).get("pipeline_version", "unknown"))
+            info = {
+                "stub": True, "sample": sample.name, "input_uri": request.get("input_uri"),
+                "files": uploaded, "spec": SPEC_FILE,
+                "note": "진짜 extractor 가 아니다 — 로렌 샘플 산출물을 그대로 놓았다. document.source 는 샘플 원본을 가리킨다",
+            }
+            print(f"  ↑ 샘플 {sample.name} → {prefix} ({len(uploaded)} files)", file=sys.stderr)
+            return {"output_uri": prefix + "document.json", "component_version": version,
+                    "status_msg": json.dumps(info, ensure_ascii=False), "model_version": ",".join(spec.get("processing", {}).get("models", []) or ["stub"])}
+
+        record = {"stub": True, "module": run, "input_uri": request.get("input_uri"), "parameters": request.get("parameters", {}),
+                  "note": "대역 — 입력을 읽지 않았고 산출물을 만들지 않았다. 리니지를 잇기 위한 자리표시"}
+        put("stub.json", json.dumps(record, ensure_ascii=False, indent=2).encode())
+        print(f"  ↑ stub.json → {prefix}", file=sys.stderr)
+        return {"output_uri": prefix + "stub.json", "component_version": VERSION,
+                "status_msg": json.dumps({"stub": True, "module": run, "files": uploaded}, ensure_ascii=False)}
+
     def _send(self, code: int, body: dict, headers: dict | None = None) -> None:
         payload = json.dumps(body, ensure_ascii=False).encode()
         self.send_response(code)
@@ -134,9 +210,36 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
 
+_S3 = None
+
+
+def _s3_client():
+    """`.env` 의 ARDP_S3_* 로 S3 게이트웨이에 붙는다. `--sample-dir` 일 때만 boto3 가 필요하다."""
+    global _S3  # noqa: PLW0603
+    if _S3 is None:
+        import os
+
+        import boto3  # 표준 라이브러리 원칙의 예외 — 산출물을 «놓는» 대역일 때만
+
+        _S3 = boto3.client(
+            "s3",
+            endpoint_url=os.environ["ARDP_S3_ENDPOINT"],
+            aws_access_key_id=os.environ.get("ARDP_S3_ACCESS_KEY", ""),
+            aws_secret_access_key=os.environ.get("ARDP_S3_SECRET_KEY", ""),
+            region_name=os.environ.get("ARDP_S3_REGION", "us-east-1"),
+        )
+    return _S3
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="가짜 프로세서 (contracts/interface.md §2.2)")
     parser.add_argument("port", type=int, nargs="?", default=9101)
+    parser.add_argument("--host", default="127.0.0.1", help="바인드 주소. compose 서비스면 0.0.0.0")
+    parser.add_argument(
+        "--sample-dir",
+        default=None,
+        help="주면 «대역»이 된다 — main 은 이 폴더의 샘플 산출물을, 그 밖은 stub.json 을 output_uri 에 놓는다",
+    )
     parser.add_argument("--delay", type=float, default=1.0, help="콜백까지 기다리는 초")
     parser.add_argument("--busy", action="store_true", help="늘 429 — 백프레셔 경로")
     parser.add_argument("--fail", action="store_true", help="늘 실패 콜백")
@@ -156,9 +259,10 @@ def main(argv: list[str] | None = None) -> int:
     options = parser.parse_args(argv)
 
     Handler.options = options
-    server = ThreadingHTTPServer(("127.0.0.1", options.port), Handler)
+    server = ThreadingHTTPServer((options.host, options.port), Handler)
+    mode = f"대역 sample-dir={options.sample_dir}" if options.sample_dir else "가짜(콜백만)"
     print(
-        f"가짜 프로세서 :{options.port}  (delay={options.delay}s · runs={','.join(options.runs)})",
+        f"{mode} {options.host}:{options.port}  (delay={options.delay}s · runs={','.join(options.runs)})",
         file=sys.stderr,
     )
     print(f"  .env 의 ARDP_EXTRACTOR_URL 을 http://localhost:{options.port} 로", file=sys.stderr)

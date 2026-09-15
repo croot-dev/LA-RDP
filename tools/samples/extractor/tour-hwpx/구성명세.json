@@ -1,0 +1,87 @@
+{
+  "record_version": "2.0",
+  "document_id": "[제10072호]관광통역안내 표준약관(`24.7.24. 개정)",
+  "created_at": "2026-09-09T04:18:22Z",
+  "processing": {
+    "pipeline_version": "extract-0.5.4",
+    "started_at": "2026-09-09T04:18:04Z",
+    "ended_at": "2026-09-09T04:18:22Z",
+    "parameters": {
+      "green_min": 0.85,
+      "yellow_min": 0.5,
+      "fat_section_blocks": 30,
+      "sheet_section_chars": 2000,
+      "sheet_key_monotone_slack": 1.5,
+      "sheet_header_max_row": 10,
+      "temperature": 0.0,
+      "overview_lines": 3,
+      "min_body_chars": 80,
+      "max_body_chars": 2000,
+      "intent_ruleset_sha256": "c21cea4e3f56895173a1b11aefe0f2509699ddaa09dd05de50255572d3767004",
+      "intent_prompt_sha256": "da2544895d2e283f2b67d9f31622934fe8c8c771d3b50aee2646d0d997d4de9a",
+      "intent_fold_sha256": "5e9f32e89d7f7edc3055bf1ccd91d1bfc621685ec92509a6e60a4e3ea98069c9",
+      "intent_vocabulary_sha256": "030a0779c0c5aa4c99cd533ba08ebd4afa9c180304b18b010c6b547724a78341",
+      "intent_max_tokens": 24,
+      "intent_skip_rule_decided": true
+    },
+    "models": [
+      "mlx-community/Qwen3-4B-Instruct-2507-4bit"
+    ],
+    "warnings": [
+      {
+        "message": "개요 수준이 있는 문단이 없다 — heading 0건. 절 경계를 다른 근거로 만들어야 한다"
+      }
+    ]
+  },
+  "files": [
+    {
+      "name": "plan.json",
+      "role": "plan",
+      "authoritative": false,
+      "sha256": "0ca3479bc668cfd7d2bcc39487a97fe981fcda6ec49025862a2416d398687433",
+      "bytes": 766
+    },
+    {
+      "name": "source.md",
+      "role": "source_text",
+      "authoritative": false,
+      "sha256": "b55fdde117ddd388b81c51bdc28afd9546e4cbb3093669b9831a03dd46779e0f",
+      "bytes": 13292
+    },
+    {
+      "name": "blocks.jsonl",
+      "role": "blocks",
+      "authoritative": true,
+      "sha256": "2be562d66972c20253601d281ed7977b31d772434050074faa17ee7b1b15d9c6",
+      "bytes": 35672
+    },
+    {
+      "name": "validation_report.json",
+      "role": "validation",
+      "authoritative": false,
+      "sha256": "cbbe6eea3062a3de6b6b01203256c9c6be43e7afacb3aa9cbf9c9dc0fb357ec4",
+      "bytes": 407
+    },
+    {
+      "name": "extracted.md",
+      "role": "markdown",
+      "authoritative": false,
+      "sha256": "0622ea1448c4a873960464dea3860ba15453968dba283dec7e11aec36c9e222a",
+      "bytes": 15672
+    },
+    {
+      "name": "document.json",
+      "role": "document",
+      "authoritative": true,
+      "sha256": "2535f2bb2c544d24aa3df1c0342bdec5242eb610a6b60de6853da23654c77545",
+      "bytes": 17855
+    },
+    {
+      "name": "구성명세.json",
+      "role": "manifest",
+      "authoritative": false,
+      "sha256": null,
+      "bytes": null
+    }
+  ]
+}

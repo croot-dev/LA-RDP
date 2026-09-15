@@ -242,6 +242,29 @@ services:
       retries: 6
       start_period: 15s
 
+  # ═══ stub (:9101) — extractor · domain-agent «대역» (#stubbed) ═══════════
+  # 진짜 컴포넌트가 오기 전, 잡을 «끝까지» 돌려 리니지를 보기 위한 자리. build/Dockerfile.stub.
+  # main 은 입력 확장자에 맞는 실제 extractor 샘플 산출물(tools/samples/extractor)을
+  # output_uri 밑에 놓고, semantic_analysis · relation_extraction 은 stub.json 한 장을 놓는다.
+  # 콜백의 component_version 이 `stub+…` 로 남아 팩의 execution 에서 대역임이 드러난다.
+  # .env 의 ARDP_EXTRACTOR_URL · ARDP_DOMAIN_AGENT_URL 이 이 서비스를 가리킨다.
+  # 진짜가 서면 .env 의 두 URL 만 바꾸고 이 서비스를 지운다 — 다른 곳은 손대지 않는다.
+  stub:
+    build:
+      context: .
+      dockerfile: build/Dockerfile.stub
+    image: ardp-dev-stub
+    env_file: .env
+    ports:
+      - "9101:9101"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:9101/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+
   # ═══ app-api (:8000) — 프론트가 아는 유일한 주소 ═══════════════════
   # 컴포넌트 URL 은 전부 .env 에서 읽는다. compose 안의 것(connector · orchestrator-api)은
   # 서비스 이름으로, 호스트에서 도는 것(governance :8103 · packager :8104)은 IP 로.
