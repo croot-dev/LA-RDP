@@ -190,6 +190,10 @@ class _CallbackRepo:
     def run_edges(self, run_id: str) -> list[RunEdge]:
         return self.edges
 
+    #: 이웃 run 객체 — 이 가짜는 run 하나만 안다. 나머지 이웃은 «모른다»고 답한다.
+    def runs_by_ids(self, job_id: int, run_ids) -> list[Run]:
+        return [self.run(i) for i in run_ids if i == RUN]
+
     #: 다음 단계에 이 Job 의 run 이 «있는가» — 간선 없는 자식(007 이전)을 가르는 재료.
     next_stage_runs: list[Run] = []
 

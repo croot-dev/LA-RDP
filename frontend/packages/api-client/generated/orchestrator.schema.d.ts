@@ -202,6 +202,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/definitions/jobs/{job_id}/lineage/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job 의 계보 — 원천 문서 단위
+         * @description 원천 문서마다 「어느 run 을 거쳐 어디까지 갔나」를 run 객체의 사슬로 답합니다.
+         *
+         *     - 뿌리는 1단계(`ardp-connector/main`) run 입니다. 거기서 간선(`orc_run_edge`)을
+         *       따라 내려간 run 이 `chain` 입니다 — 경로를 보고 «추정»하지 않습니다.
+         *     - 배리어 단계(`n-file`)의 run 은 문서 여럿이 공유합니다. 각 문서의 `chain` 에
+         *       같은 `run_id` 가 나타나는 것이 정상입니다.
+         *     - `source_hash` 는 커넥터 콜백이 실어 온 값입니다. 추출 산출물 `document.json` 의
+         *       `source.sha256` 과 같아야 두 계보(잡 단위 · 컴포넌트 안)가 이어집니다.
+         *     - 페이지는 `run_id` 순 키셋입니다. `next_cursor` 를 그대로 돌려주면 다음 쪽입니다.
+         */
+        get: operations["read_job_lineage_documents_jobs__job_id__lineage_documents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/jobs/{job_id}/lineage/graph": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job 의 계보 — 단계 단위로 접은 그래프
+         * @description 파이프라인 표의 단계를 마디로, 단계 사이의 간선 수를 선으로 답합니다.
+         *
+         *     - 마디의 `counts` 는 최신 시도 기준 상태별 run 수입니다.
+         *     - 배리어 단계(`n-file`)는 run 이 몇 건 안 되므로 run 객체를 `runs` 에 싣습니다 —
+         *       팩이 어디 있는지(`pack_uri`)가 여기서 바로 보입니다.
+         *     - 1-file 단계의 run 은 문서 수만큼이라 싣지 않습니다. `lineage/documents` 로 넘기세요.
+         */
+        get: operations["read_job_lineage_graph_jobs__job_id__lineage_graph_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/definitions/jobs/{job_id}/publish": {
         parameters: {
             query?: never;
@@ -516,6 +569,48 @@ export interface components {
             secret?: string | null;
         };
         /**
+         * DocumentLineageOut
+         * @description 원천 문서 하나의 흐름 — 1단계 run(뿌리)에서 간선을 따라 내려간 run 전부.
+         */
+        DocumentLineageOut: {
+            /** Byte Size */
+            byte_size: number | null;
+            /**
+             * Chain
+             * @description 파이프라인 순서. 배리어 단계(n-file)는 여러 문서가 같은 run 을 공유한다
+             */
+            chain: components["schemas"]["LineageRunOut"][];
+            /** Job Connection Id */
+            job_connection_id: number | null;
+            /**
+             * Last Stage Id
+             * @description 가장 멀리 간 run 의 화면 칸
+             */
+            last_stage_id: string;
+            /**
+             * Lineage Coverage
+             * @description `EXPLICIT` · `UNRECORDED` — `/runs/{run_id}/lineage` 와 같은 뜻
+             */
+            lineage_coverage: string;
+            /**
+             * Source Hash
+             * @description 커넥터 콜백의 `source_hash`. 추출 산출물 `document.source.sha256` 과 맞아야 한다
+             */
+            source_hash: string | null;
+            /**
+             * Source Id
+             * @description 뿌리 run 의 `run_id`. 문서의 신원은 이것이다
+             */
+            source_id: string;
+            /**
+             * Source Path
+             * @description 원천 안의 경로 — 뿌리 run 의 `input_uri`
+             */
+            source_path: string;
+            /** @description 흐름에서 «가장 멀리 간» run 의 상태 */
+            status: components["schemas"]["RunStatus"];
+        };
+        /**
          * ErrorOut
          * @description **2xx 가 아닌 답은 전부 이 모양이다** (`_refuse`).
          *
@@ -638,6 +733,26 @@ export interface components {
             stages: components["schemas"]["JobStageDetailOut"][];
         };
         /**
+         * JobDocumentsLineageOut
+         * @description `GET /jobs/{job_id}/lineage/documents` 의 응답.
+         */
+        JobDocumentsLineageOut: {
+            /** Documents */
+            documents: components["schemas"]["DocumentLineageOut"][];
+            /**
+             * Edges Truncated
+             * @description Job 의 간선이 상한(10000)을 넘어 일부 흐름이 짧게 보일 수 있으면 `true`
+             */
+            edges_truncated: boolean;
+            /** Job Id */
+            job_id: number;
+            /**
+             * Next Cursor
+             * @description 다음 쪽의 `cursor`. 마지막 쪽이면 `null`
+             */
+            next_cursor: string | null;
+        };
+        /**
          * JobIn
          * @description `POST /jobs` 본문 (`OR-IF-003`).
          *
@@ -698,6 +813,29 @@ export interface components {
             parent_attempt_seq: number;
             /** Parent Run Id */
             parent_run_id: string;
+        };
+        /**
+         * JobLineageGraphOut
+         * @description `GET /jobs/{job_id}/lineage/graph` 의 응답 — 단계 단위로 접은 그래프.
+         */
+        JobLineageGraphOut: {
+            /** Edges */
+            edges: components["schemas"]["LineageStageEdgeOut"][];
+            /** Job Id */
+            job_id: number;
+            job_status: components["schemas"]["JobStatus"];
+            /** Nodes */
+            nodes: components["schemas"]["LineageStageNodeOut"][];
+            /**
+             * Pack Uri
+             * @description bundling 이 성공했으면 그 `output_uri`. 팩의 자리
+             */
+            pack_uri: string | null;
+            /**
+             * Published Uri
+             * @description publishing 이 성공했으면 그 `output_uri`
+             */
+            published_uri: string | null;
         };
         /**
          * JobLineageOut
@@ -971,6 +1109,103 @@ export interface components {
             versions: components["schemas"]["JobVersionRowOut"][];
         };
         /**
+         * LineageRunOut
+         * @description 계보 안의 run 하나 — «최신 시도» 한 줄. 화면이 상자 하나를 그리는 데 필요한 전부.
+         */
+        LineageRunOut: {
+            /** Attempt Seq */
+            attempt_seq: number;
+            /** Completed At */
+            completed_at: string | null;
+            /** Component Nm */
+            component_nm: string;
+            /**
+             * Component Version
+             * @description 콜백이 실어 온 값. `stub+…` 면 대역이 처리한 것
+             */
+            component_version: string | null;
+            /**
+             * Dispatch Engine Run Id
+             * @description 이 시도를 보낸 엔진 실행 ID. 엔진 UI 로 가는 열쇠
+             */
+            dispatch_engine_run_id: string | null;
+            /** Input Uri */
+            input_uri: string;
+            /**
+             * Lineage Info
+             * @description `status_msg` 가 JSON 객체면 그것을 푼 것. 커넥터는 `source_hash` · `size_bytes`, 대역은 놓은 파일과 sha256 을 싣는다. JSON 이 아니면 `null`
+             */
+            lineage_info?: {
+                [key: string]: unknown;
+            } | null;
+            /** Module Nm */
+            module_nm: string;
+            /** Output Uri */
+            output_uri: string | null;
+            /** Requested At */
+            requested_at: string | null;
+            /** Run Id */
+            run_id: string;
+            /** Run Type */
+            run_type: string;
+            /**
+             * Sequence No
+             * @description 파이프라인 표의 순번. 표에 없으면 0
+             */
+            sequence_no: number;
+            /**
+             * Stage Id
+             * @description 화면 칸 이름 (`ingest` · `extract` · …). 표에 없는 짝이면 빈 문자열
+             */
+            stage_id: string;
+            status: components["schemas"]["RunStatus"];
+            /**
+             * Status Msg
+             * @description 콜백의 LINEAGE_INFO 또는 실패 사유. 원문 그대로
+             */
+            status_msg: string | null;
+        };
+        /** LineageStageEdgeOut */
+        LineageStageEdgeOut: {
+            /** Child Sequence No */
+            child_sequence_no: number;
+            /**
+             * Count
+             * @description run 짝의 수 — 시도가 아니라 run 으로 센다
+             */
+            count: number;
+            /** Parent Sequence No */
+            parent_sequence_no: number;
+        };
+        /**
+         * LineageStageNodeOut
+         * @description 계보 그래프의 단계 하나 — 파이프라인 표의 한 줄 + 이 Job 의 run 상태 집계.
+         */
+        LineageStageNodeOut: {
+            /** Component Nm */
+            component_nm: string;
+            /**
+             * Counts
+             * @description `orc_run.status` → run 수 (최신 시도 기준)
+             */
+            counts: {
+                [key: string]: number;
+            };
+            /** Module Nm */
+            module_nm: string;
+            /** Run Type */
+            run_type: string;
+            /**
+             * Runs
+             * @description 배리어 단계(n-file)는 run 이 몇 안 되므로 실어 준다. 1-file 단계는 비어 있다 — `lineage/documents` 로
+             */
+            runs: components["schemas"]["LineageRunOut"][];
+            /** Sequence No */
+            sequence_no: number;
+            /** Stage Id */
+            stage_id: string;
+        };
+        /**
          * RunAttemptRowOut
          * @description 시도 한 행 — `ardp.orc_run` 의 같은 `run_id` 를 갖는 줄 하나.
          */
@@ -1074,6 +1309,11 @@ export interface components {
              */
             downstream_run_ids: string[];
             /**
+             * Downstream Runs
+             * @description `downstream_run_ids` 의 run 객체
+             */
+            downstream_runs?: components["schemas"]["LineageRunOut"][];
+            /**
              * Edges
              * @description 시도 단위 그대로
              */
@@ -1090,6 +1330,8 @@ export interface components {
             next_runs_state: string;
             /** @description 마지막 단계면 `null` */
             next_stage: components["schemas"]["RunNextStageOut"] | null;
+            /** @description 이 run 자신 — 최신 시도 */
+            run?: components["schemas"]["LineageRunOut"] | null;
             /** Run Id */
             run_id: string;
             status: components["schemas"]["RunStatus"];
@@ -1098,6 +1340,11 @@ export interface components {
              * @description 간선을 run 단위로 접은 것
              */
             upstream_run_ids: string[];
+            /**
+             * Upstream Runs
+             * @description `upstream_run_ids` 의 run 객체. 화면이 다시 부르지 않게
+             */
+            upstream_runs?: components["schemas"]["LineageRunOut"][];
         };
         /**
          * RunNextStageOut
@@ -1588,6 +1835,95 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobLineageOut"];
+                };
+            };
+            /** @description 모르는 job */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_job_lineage_documents_jobs__job_id__lineage_documents_get: {
+        parameters: {
+            query?: {
+                /** @description 앞 응답의 `next_cursor`. 첫 쪽은 비운다 */
+                cursor?: string;
+                /** @description 한 쪽의 문서 수 */
+                limit?: number;
+                /** @description 문서 흐름의 상태(`status`)로 좁힌다. 콤마로 여럿. 없으면 전체 */
+                status?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDocumentsLineageOut"];
+                };
+            };
+            /** @description 모르는 job */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_job_lineage_graph_jobs__job_id__lineage_graph_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobLineageGraphOut"];
                 };
             };
             /** @description 모르는 job */

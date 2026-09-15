@@ -4,6 +4,7 @@
     GET  /health                     OR-IF-002   POST /jobs/{job_id}/start   OR-IF-004
     GET  /jobs/{job_id}              OR-IF-005   GET  /runs/{run_id}         OR-IF-006
     GET  /runs/{run_id}/lineage      OR-IF-007   GET  /jobs/{job_id}/lineage OR-IF-007
+    GET  /jobs/{job_id}/lineage/documents · …/lineage/graph   OR-IF-014 (화면용 · run 객체)
 
 - `/execute` 는 열지 않음 — 오케스트레이터가 «보내는» 자리이지 받는 자리가 아님
 - Dagster 와 다른 프로세스. 이 파일은 `dagster` 를 import 안 함 (`test_03`)
@@ -34,8 +35,8 @@ from .adapters.protocol import (
 from .adapters.transitions import JobProgress, Transitions, connect
 from .settings import OrchestratorSettings
 from .stages import external
-from .stages.table import PIPELINE, SCREEN_STAGES, first_stage, next_stage
-from .state import Job, JobStatus, Run, RunEdge, RunStatus
+from .stages.table import PIPELINE, SCREEN_STAGES, first_stage, next_stage, stage_of
+from .state import Job, JobStatus, Run, RunEdge, RunStatus, RunType
 from .uri import MalformedUri, under
 
 COMPONENT = "ardp-app-orchestrator"
@@ -650,6 +651,13 @@ class RunLineageOut(BaseModel):
     lineage_coverage: str = Field(
         description="`EXPLICIT`(관계가 전부 기록돼 있다) · `UNRECORDED`(기록되지 않은 관계가 있다)"
     )
+    run: LineageRunOut | None = Field(default=None, description="이 run 자신 — 최신 시도")
+    upstream_runs: list[LineageRunOut] = Field(
+        default_factory=list, description="`upstream_run_ids` 의 run 객체. 화면이 다시 부르지 않게"
+    )
+    downstream_runs: list[LineageRunOut] = Field(
+        default_factory=list, description="`downstream_run_ids` 의 run 객체"
+    )
 
 
 class JobLineageEdgeOut(BaseModel):
@@ -669,6 +677,107 @@ class JobLineageOut(BaseModel):
     job_id: int
     edges: list[JobLineageEdgeOut]
     truncated: bool = Field(description="`limit` 을 넘어 잘렸으면 `true`. 조용히 자르지 않는다")
+
+
+# ── 화면용 계보 — run «객체» 로 답한다 ────────────────────────────────────
+# `/runs/{run_id}/lineage` 와 `/jobs/{job_id}/lineage` 는 id 와 간선만 준다 — 화면이 run 마다
+# `GET /runs/{run_id}` 를 다시 불러야 이름 · 상태 · 산출물이 보인다. 문서 하나의 흐름을
+# 한 번에 그리려면 그 왕복이 단계 수 × 문서 수가 된다. 아래 셋은 그 왕복을 접은 것이다.
+
+
+class LineageRunOut(BaseModel):
+    """계보 안의 run 하나 — «최신 시도» 한 줄. 화면이 상자 하나를 그리는 데 필요한 전부."""
+
+    run_id: str
+    stage_id: str = Field(
+        description="화면 칸 이름 (`ingest` · `extract` · …). 표에 없는 짝이면 빈 문자열"
+    )
+    sequence_no: int = Field(description="파이프라인 표의 순번. 표에 없으면 0")
+    component_nm: str
+    module_nm: str
+    run_type: str
+    status: RunStatus
+    attempt_seq: int
+    input_uri: str
+    output_uri: str | None
+    component_version: str | None = Field(
+        description="콜백이 실어 온 값. `stub+…` 면 대역이 처리한 것"
+    )
+    status_msg: str | None = Field(description="콜백의 LINEAGE_INFO 또는 실패 사유. 원문 그대로")
+    lineage_info: dict[str, Any] | None = Field(
+        default=None,
+        description="`status_msg` 가 JSON 객체면 그것을 푼 것. 커넥터는 `source_hash` · "
+        "`size_bytes`, 대역은 놓은 파일과 sha256 을 싣는다. JSON 이 아니면 `null`",
+    )
+    dispatch_engine_run_id: str | None = Field(
+        description="이 시도를 보낸 엔진 실행 ID. 엔진 UI 로 가는 열쇠"
+    )
+    requested_at: str | None
+    completed_at: str | None
+
+
+class DocumentLineageOut(BaseModel):
+    """원천 문서 하나의 흐름 — 1단계 run(뿌리)에서 간선을 따라 내려간 run 전부."""
+
+    source_id: str = Field(description="뿌리 run 의 `run_id`. 문서의 신원은 이것이다")
+    source_path: str = Field(description="원천 안의 경로 — 뿌리 run 의 `input_uri`")
+    job_connection_id: int | None
+    source_hash: str | None = Field(
+        description="커넥터 콜백의 `source_hash`. 추출 산출물 `document.source.sha256` 과 "
+        "맞아야 한다"
+    )
+    byte_size: int | None
+    status: RunStatus = Field(description="흐름에서 «가장 멀리 간» run 의 상태")
+    last_stage_id: str = Field(description="가장 멀리 간 run 의 화면 칸")
+    chain: list[LineageRunOut] = Field(
+        description="파이프라인 순서. 배리어 단계(n-file)는 여러 문서가 같은 run 을 공유한다"
+    )
+    lineage_coverage: str = Field(
+        description="`EXPLICIT` · `UNRECORDED` — `/runs/{run_id}/lineage` 와 같은 뜻"
+    )
+
+
+class JobDocumentsLineageOut(BaseModel):
+    """`GET /jobs/{job_id}/lineage/documents` 의 응답."""
+
+    job_id: int
+    documents: list[DocumentLineageOut]
+    next_cursor: str | None = Field(description="다음 쪽의 `cursor`. 마지막 쪽이면 `null`")
+    edges_truncated: bool = Field(
+        description="Job 의 간선이 상한(10000)을 넘어 일부 흐름이 짧게 보일 수 있으면 `true`"
+    )
+
+
+class LineageStageNodeOut(BaseModel):
+    """계보 그래프의 단계 하나 — 파이프라인 표의 한 줄 + 이 Job 의 run 상태 집계."""
+
+    sequence_no: int
+    stage_id: str
+    component_nm: str
+    module_nm: str
+    run_type: str
+    counts: dict[str, int] = Field(description="`orc_run.status` → run 수 (최신 시도 기준)")
+    runs: list[LineageRunOut] = Field(
+        description="배리어 단계(n-file)는 run 이 몇 안 되므로 실어 준다. "
+        "1-file 단계는 비어 있다 — `lineage/documents` 로"
+    )
+
+
+class LineageStageEdgeOut(BaseModel):
+    parent_sequence_no: int
+    child_sequence_no: int
+    count: int = Field(description="run 짝의 수 — 시도가 아니라 run 으로 센다")
+
+
+class JobLineageGraphOut(BaseModel):
+    """`GET /jobs/{job_id}/lineage/graph` 의 응답 — 단계 단위로 접은 그래프."""
+
+    job_id: int
+    job_status: JobStatus
+    nodes: list[LineageStageNodeOut]
+    edges: list[LineageStageEdgeOut]
+    pack_uri: str | None = Field(description="bundling 이 성공했으면 그 `output_uri`. 팩의 자리")
+    published_uri: str | None = Field(description="publishing 이 성공했으면 그 `output_uri`")
 
 
 def create_app(
@@ -1392,8 +1501,11 @@ def create_app(
                 repo.module(following.component_nm, following.module_nm) if following else None
             )
             next_exists = bool(next_module and repo.stage_runs(run.job_id, next_module.module_id))
-        downstream = sorted({e.child_run_id for e in edges if e.parent_run_id == run_id})
-        upstream = sorted({e.parent_run_id for e in edges if e.child_run_id == run_id})
+            downstream = sorted({e.child_run_id for e in edges if e.parent_run_id == run_id})
+            upstream = sorted({e.parent_run_id for e in edges if e.child_run_id == run_id})
+            neighbours = {
+                r.run_id: r for r in repo.runs_by_ids(run.job_id, [*upstream, *downstream])
+            }
         first = first_stage()
         is_source = (run.component_nm, run.module_nm) == (first.component_nm, first.module_nm)
         if downstream:
@@ -1424,6 +1536,9 @@ def create_app(
             "lineage_coverage": (
                 "EXPLICIT" if upstream_known and next_state != "UNRECORDED" else "UNRECORDED"
             ),
+            "run": _lineage_run(run),
+            "upstream_runs": [_lineage_run(neighbours[i]) for i in upstream if i in neighbours],
+            "downstream_runs": [_lineage_run(neighbours[i]) for i in downstream if i in neighbours],
         }
 
     @app.get(
@@ -1452,6 +1567,150 @@ def create_app(
             job_id=job_id,
             edges=[JobLineageEdgeOut(**_edge_row(e)) for e in edges[:limit]],
             truncated=len(edges) > limit,
+        )
+
+    @app.get(
+        "/jobs/{job_id}/lineage/documents",
+        tags=["lineage"],
+        summary="Job 의 계보 — 원천 문서 단위",
+        response_model=JobDocumentsLineageOut,
+        responses=_errors((404, "모르는 job")),
+    )
+    def read_job_lineage_documents(
+        job_id: int = Path(description="Job 번호"),
+        status: str = Query(
+            default="",
+            description="문서 흐름의 상태(`status`)로 좁힌다. 콤마로 여럿. 없으면 전체",
+        ),
+        cursor: str = Query(default="", description="앞 응답의 `next_cursor`. 첫 쪽은 비운다"),
+        limit: int = Query(default=20, ge=1, le=200, description="한 쪽의 문서 수"),
+    ) -> JobDocumentsLineageOut | JSONResponse:
+        """원천 문서마다 「어느 run 을 거쳐 어디까지 갔나」를 run 객체의 사슬로 답합니다.
+
+        - 뿌리는 1단계(`ardp-connector/main`) run 입니다. 거기서 간선(`orc_run_edge`)을
+          따라 내려간 run 이 `chain` 입니다 — 경로를 보고 «추정»하지 않습니다.
+        - 배리어 단계(`n-file`)의 run 은 문서 여럿이 공유합니다. 각 문서의 `chain` 에
+          같은 `run_id` 가 나타나는 것이 정상입니다.
+        - `source_hash` 는 커넥터 콜백이 실어 온 값입니다. 추출 산출물 `document.json` 의
+          `source.sha256` 과 같아야 두 계보(잡 단위 · 컴포넌트 안)가 이어집니다.
+        - 페이지는 `run_id` 순 키셋입니다. `next_cursor` 를 그대로 돌려주면 다음 쪽입니다.
+        """
+        wanted = {x.strip() for x in status.split(",") if x.strip()}
+        first = first_stage()
+        with open_repo() as repo:
+            job = repo.job(job_id)
+            if job is None:
+                return _refuse(404, "모르는 job")
+            root_module = repo.module(first.component_nm, first.module_nm)
+            if root_module is None:
+                return _refuse(404, "카탈로그에 1단계 모듈이 없다")
+            edges = repo.job_edges(job_id, limit=_EDGE_CAP + 1)
+            truncated = len(edges) > _EDGE_CAP
+            children: dict[str, set[str]] = {}
+            for e in edges[:_EDGE_CAP]:
+                children.setdefault(e.parent_run_id, set()).add(e.child_run_id)
+            counts = repo.stage_counts(job_id)
+
+            documents: list[DocumentLineageOut] = []
+            after = cursor or None
+            next_cursor: str | None = None
+            #: 상태로 거르면 한 쪽이 비어 보일 수 있어 뿌리를 «몇 묶음» 더 읽는다.
+            #: 상한을 두는 이유 — 거른 결과가 0건인 큰 Job 에서 끝까지 훑지 않게.
+            for _ in range(_ROOT_BATCHES):
+                roots = repo.root_runs(
+                    job_id, root_module.module_id, after_run_id=after, limit=limit + 1
+                )
+                page, more = roots[:limit], len(roots) > limit
+                if not page:
+                    next_cursor = None
+                    break
+                reach = {r.run_id: _descendants(r.run_id, children) for r in page}
+                needed = sorted({i for ids in reach.values() for i in ids})
+                by_id = {r.run_id: r for r in repo.runs_by_ids(job_id, needed)}
+                for root in page:
+                    chain = [by_id[i] for i in reach[root.run_id] if i in by_id]
+                    doc = _document_lineage(root, chain, counts)
+                    if not wanted or doc.status.value in wanted:
+                        documents.append(doc)
+                after = page[-1].run_id
+                next_cursor = after if more else None
+                if len(documents) >= limit or not more:
+                    break
+        return JobDocumentsLineageOut(
+            job_id=job_id,
+            documents=documents[:limit],
+            next_cursor=next_cursor,
+            edges_truncated=truncated,
+        )
+
+    @app.get(
+        "/jobs/{job_id}/lineage/graph",
+        tags=["lineage"],
+        summary="Job 의 계보 — 단계 단위로 접은 그래프",
+        response_model=JobLineageGraphOut,
+        responses=_errors((404, "모르는 job")),
+    )
+    def read_job_lineage_graph(
+        job_id: int = Path(description="Job 번호"),
+    ) -> JobLineageGraphOut | JSONResponse:
+        """파이프라인 표의 단계를 마디로, 단계 사이의 간선 수를 선으로 답합니다.
+
+        - 마디의 `counts` 는 최신 시도 기준 상태별 run 수입니다.
+        - 배리어 단계(`n-file`)는 run 이 몇 건 안 되므로 run 객체를 `runs` 에 싣습니다 —
+          팩이 어디 있는지(`pack_uri`)가 여기서 바로 보입니다.
+        - 1-file 단계의 run 은 문서 수만큼이라 싣지 않습니다. `lineage/documents` 로 넘기세요.
+        """
+        with open_repo() as repo:
+            job = repo.job(job_id)
+            if job is None:
+                return _refuse(404, "모르는 job")
+            counts = repo.stage_counts(job_id)
+            edge_counts = repo.stage_edge_counts(job_id)
+            barrier_runs: dict[tuple[str, str], list[Run]] = {}
+            for stage in PIPELINE:
+                if stage.run_type == RunType.ONE_FILE:
+                    continue
+                module = repo.module(stage.component_nm, stage.module_nm)
+                barrier_runs[(stage.component_nm, stage.module_nm)] = (
+                    repo.stage_runs(job_id, module.module_id) if module else []
+                )
+        seq_of = {(st.component_nm, st.module_nm): st.sequence_no for st in PIPELINE}
+        nodes = [
+            LineageStageNodeOut(
+                sequence_no=st.sequence_no,
+                stage_id=st.stage_id,
+                component_nm=st.component_nm,
+                module_nm=st.module_nm,
+                run_type=st.run_type,
+                counts=counts.get((st.component_nm, st.module_nm), {}),
+                runs=[
+                    _lineage_run(r) for r in barrier_runs.get((st.component_nm, st.module_nm), [])
+                ],
+            )
+            for st in PIPELINE
+        ]
+        graph_edges = [
+            LineageStageEdgeOut(
+                parent_sequence_no=seq_of.get((e["parent_component_nm"], e["parent_module_nm"]), 0),
+                child_sequence_no=seq_of.get((e["child_component_nm"], e["child_module_nm"]), 0),
+                count=int(e["n"]),
+            )
+            for e in edge_counts
+        ]
+
+        def _done_uri(component_nm: str, module_nm: str) -> str | None:
+            for r in barrier_runs.get((component_nm, module_nm), []):
+                if r.status is RunStatus.COMPLETED and r.output_uri:
+                    return r.output_uri
+            return None
+
+        return JobLineageGraphOut(
+            job_id=job_id,
+            job_status=job.status,
+            nodes=nodes,
+            edges=sorted(graph_edges, key=lambda e: (e.parent_sequence_no, e.child_sequence_no)),
+            pack_uri=_done_uri("ardp-packager", "bundling"),
+            published_uri=_done_uri("ardp-packager", "publishing"),
         )
 
     @app.exception_handler(psycopg.Error)
@@ -1627,6 +1886,92 @@ def _run_row(run: Run) -> dict:
         "component_version": run.component_version,
         "dispatch_engine_run_id": run.dispatch_engine_run_id,
     }
+
+
+#: 한 Job 에서 한 번에 읽는 간선의 상한. 넘으면 `edges_truncated=true` 로 알린다.
+_EDGE_CAP = 10000
+#: 상태로 거를 때 뿌리를 더 읽는 묶음 수의 상한.
+_ROOT_BATCHES = 5
+
+
+def _lineage_info(status_msg: str | None) -> dict[str, Any] | None:
+    """`status_msg` 가 JSON «객체»면 푼다. 아니면 `None` — 문자열을 해석하지 않는다."""
+    if not status_msg:
+        return None
+    try:
+        value = json.loads(status_msg)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _lineage_run(run: Run) -> LineageRunOut:
+    stage = stage_of(run.component_nm, run.module_nm)
+    return LineageRunOut(
+        run_id=run.run_id,
+        stage_id=stage.stage_id if stage else "",
+        sequence_no=stage.sequence_no if stage else 0,
+        component_nm=run.component_nm,
+        module_nm=run.module_nm,
+        run_type=run.run_type,
+        status=run.status,
+        attempt_seq=run.attempt_seq,
+        input_uri=run.input_uri,
+        output_uri=run.output_uri,
+        component_version=run.component_version,
+        status_msg=run.status_msg,
+        lineage_info=_lineage_info(run.status_msg),
+        dispatch_engine_run_id=run.dispatch_engine_run_id,
+        requested_at=run.requested_at.isoformat() if run.requested_at else None,
+        completed_at=run.completed_at.isoformat() if run.completed_at else None,
+    )
+
+
+def _descendants(root: str, children: dict[str, set[str]]) -> list[str]:
+    """뿌리에서 간선을 따라 닿는 run 전부 (뿌리 포함). 방문한 것은 다시 세지 않는다."""
+    seen: list[str] = []
+    stack = [root]
+    visited: set[str] = set()
+    while stack:
+        cur = stack.pop()
+        if cur in visited:
+            continue
+        visited.add(cur)
+        seen.append(cur)
+        stack.extend(sorted(children.get(cur, ()), reverse=True))
+    return seen
+
+
+def _document_lineage(
+    root: Run, runs: list[Run], counts: dict[tuple[str, str], dict[str, int]]
+) -> DocumentLineageOut:
+    """뿌리 하나의 흐름. `runs` 는 뿌리를 포함한 후손 전부 (순서 무관)."""
+
+    def order(r: Run) -> tuple[int, str]:
+        st = stage_of(r.component_nm, r.module_nm)
+        return (st.sequence_no if st else 99, r.run_id)
+
+    chain = sorted(runs, key=order) or [root]
+    tail = chain[-1]
+    tail_stage = stage_of(tail.component_nm, tail.module_nm)
+    following = next_stage(tail.component_nm, tail.module_nm) if tail_stage else None
+    #: 꼬리가 끝났고 다음 단계에 이 Job 의 run 이 있는데 여기서 나가는 간선이 없다 —
+    #: 007 이전의 자식이거나 간선이 잘린 것. 「모른다」로 답한다.
+    next_has_runs = bool(following and counts.get((following.component_nm, following.module_nm)))
+    unrecorded = tail.status is RunStatus.COMPLETED and next_has_runs
+    info = _lineage_info(root.status_msg) or {}
+    size, digest = info.get("size_bytes"), info.get("source_hash")
+    return DocumentLineageOut(
+        source_id=root.run_id,
+        source_path=root.input_uri,
+        job_connection_id=root.job_connection_id,
+        source_hash=digest if isinstance(digest, str) else None,
+        byte_size=size if isinstance(size, int) and not isinstance(size, bool) else None,
+        status=tail.status,
+        last_stage_id=tail_stage.stage_id if tail_stage else "",
+        chain=[_lineage_run(r) for r in chain],
+        lineage_coverage="UNRECORDED" if unrecorded else "EXPLICIT",
+    )
 
 
 def _edge_row(edge: RunEdge) -> dict:
