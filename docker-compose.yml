@@ -279,8 +279,9 @@ services:
       dockerfile: build/Dockerfile.stub
     image: ardp-dev-stub
     env_file: .env
-    ports:
-      - "9101:9101"
+    # 호스트 포트를 열지 않는다 — 부르는 쪽은 compose 안(orchestrator-ui)뿐이고, 호스트의
+    # 9101 은 손으로 띄운 옛 fake_processor 가 잡고 있을 수 있다 (2026-09-15 충돌).
+    # 밖에서 보려면 `docker compose exec stub python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:9101/health').read())"`.
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:9101/health', timeout=3)"]
