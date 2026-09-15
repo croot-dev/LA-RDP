@@ -1,0 +1,99 @@
+# 서비스 구동 가이드 — 로컬 · 개발서버
+
+코드는 하나, 구성은 루트 `docker-compose.yml` 하나, 설정은 루트 `.env` 하나다.
+로컬(개발 PC)과 개발서버(10.240.1.10)의 차이는 **`.env` 한두 줄**뿐이다 (§5).
+2026-09-15 로컬에서 Job 하나를 끝까지 돌려 본 순서를 그대로 적었다.
+
+## 1. 무엇이 뜨나
+
+| 서비스 | 포트(호스트) | 역할 | 비고 |
+|---|---|---|---|
+| postgres | 5500 → 5432 | DB `ardp`(앱) · `dagster`(런 이력) | 컨테이너 안에서는 `postgres:5432` |
+| seaweedfs | 8333 (S3) · 8888 (filer) · 9333 | 산출물 `s3://ardp/job/{job}/{component}/{run}/` | |
+| ftp | 2121 → 21 · 30000-30009 | 수집 소스 흉내 | PASV 는 `ARDP_FTP_HOST` 가 «클라이언트가 보는 IP» |
+| connector(-migrate) | 8110 | 커넥션 · 스캔 · 수집 | 자기 Dockerfile |
+| orchestrator-api | 3071 | 콜백 수신 · Job/run/계보 REST | |
+| orchestrator-ui | 3070 | Dagster — 센서가 보낸다 | **센서는 기본 STOPPED** (§3) |
+| governance(-migrate) | 8103 | 판정 | |
+| **stub** | (호스트 포트 없음) | extractor · domain-agent **대역** | 실제 extractor 샘플 산출물을 S3 에 놓고 `stub+…` 로 콜백 |
+| **packager** | 8104 | bundling(팩 봉인) · publishing(포인터) | 계보 API 를 되짚어 봉인 |
+| app-api | 8000 | 유일한 문 — 중계 · CORS · Swagger 취합 | |
+| frontend | 3000 | 포털 | `next dev`, 첫 기동은 pnpm install 로 느리다 |
+
+## 2. 처음 한 번
+
+```bash
+cp .env.example .env            # 또는 make env — 비밀번호 자리를 채운다
+docker compose --env-file .env up -d --build
+docker compose ps               # 전부 Up (healthy) 인지. *-migrate 는 Exited 0 이 정상
+```
+
+`.env` 를 로컬용으로 고칠 두 줄은 §5. 고친 뒤에는 **읽는 서비스만 다시 만든다**:
+
+```bash
+docker compose --env-file .env up -d --force-recreate frontend app-api
+```
+
+`NEXT_PUBLIC_*` 은 기동 시점에 번들에 박히므로 frontend 는 재기동 없이는 안 바뀐다.
+
+## 3. Job 하나 끝까지 돌리기
+
+1. 포털 `http://localhost:3000` 로그인.
+2. **커넥션 관리**에서 소스(개발서버 FTP `10.240.1.10:2121` 또는 PostgreSQL)와 목적지를 등록한다.
+   - 목적지 PostgreSQL 은 Host **`postgres`** · Port **`5432`** (compose 안 주소. `localhost:5500` 은 호스트에서 보는 주소라 커넥터 컨테이너에서는 안 붙는다).
+   - **SSL 을 끈다.** Job 마법사의 Destination 폼에는 SSL 토글이 없어 기본값 `is_ssl=true` 로 붙고, 로컬 postgres 는 SSL 이 없어 "rejected SSL upgrade" 가 난다. 커넥션 관리에서 SSL 끄고 저장 → 마법사에서 「Connection 불러오기」.
+3. Job 등록 → 시작. 1단계 run 이 `REQUESTED` 로 생긴다.
+4. **센서를 켠다** (안 켜면 `REQUESTED` 에서 영영 멈춘다):
+
+   ```bash
+   for s in activate_jobs_sensor connector_main_sensor extractor_main_sensor \
+            domain_agent_semantic_analysis_sensor domain_agent_relation_extraction_sensor \
+            packager_bundling_sensor packager_publishing_sensor asset_events_sensor; do
+     python3 tools/dagsterctl.py sensor on $s
+   done
+   ```
+   (`localhost:3070` → Automation 에서 토글해도 같다.)
+5. 계보를 본다:
+
+   ```bash
+   python3 tools/lineage_check.py <job_id>          # 문서별 사슬 · 단계별 run 수 · pack_uri
+   docker compose logs --tail 40 stub packager     # 대역이 놓은 파일 · 봉인 결과
+   ```
+
+   끝까지 가면 `pack_uri` 밑에 `manifest.json · index.json · provenance.json · lineage.json ·
+   execution.json · governance.json · modules/<component>/<module>/<run_id>.json` 이 있다.
+   대역이 처리한 단계는 `component_version` 이 `stub+extract-0.5.3` / `fake-0.1.0` 로 그대로 남는다.
+
+## 4. 자주 걸리는 것
+
+| 증상 | 원인 | 조치 |
+|---|---|---|
+| Job 목록이 안 나오고 app-api 로그에 `orchestrator-api:3071 … ConnectError` | orchestrator-api 컨테이너가 없다 (up 도중 다른 서비스 실패로 안 뜬 경우) | `docker compose up -d orchestrator-api orchestrator-ui` |
+| `failed to bind host port 0.0.0.0:9101` | 호스트에서 옛 `fake_processor.py` 가 9101 을 잡고 있다 | stub 은 이제 호스트 포트를 안 연다 — 옛 프로세스는 꺼도 된다 |
+| 목적지 테스트 `Connection refused` (localhost:5500) | 컨테이너 안의 localhost 는 자기 자신 | Host `postgres` · Port `5432` |
+| `rejected SSL upgrade` | `is_ssl=true` 기본값 | 커넥션 관리에서 SSL 끄고 불러오기 |
+| 1단계가 `REQUESTED` 에서 안 움직임 | 센서 STOPPED | §3-4 |
+| extractor 단계가 안 잡히고 «health 에 안 닿음» | `ARDP_EXTRACTOR_URL` 이 안 뜬 주소를 가리킴 | `.env` 가 `http://stub:9101` 인지, stub 이 healthy 인지 |
+| 포털이 서버 데이터를 보여 준다 | `ARDP_API_HOST=10.240.1.10` | §5 — `localhost` 로 바꾸고 frontend 재기동 |
+| postgres unhealthy (WSL `/mnt/d`) | bind mount 위 postgres | 이미 named volume — `make infra-reset` 은 데이터를 지운다 |
+
+## 5. 로컬 vs 개발서버 — `.env` 차이
+
+| 키 | 개발서버 | 로컬 | 뜻 |
+|---|---|---|---|
+| `ARDP_API_HOST` | `10.240.1.10` | `localhost` | **브라우저가** app-api 를 부르는 주소 (`NEXT_PUBLIC_API_HOST`) |
+| `ARDP_GOVERNANCE_URL` | `http://10.240.1.10:8103` | `http://governance:8103` | 같은 compose 안이므로 서버도 서비스 이름으로 통일 가능 |
+| `ARDP_PG_DSN` 등 비밀번호 | 서버 값 | 로컬 값 | |
+
+그 밖의 URL(`ARDP_CONNECTOR_URL` · `ARDP_EXTRACTOR_URL=http://stub:9101` · `ARDP_DOMAIN_AGENT_URL` ·
+`ARDP_PACKAGER_URL=http://packager:8104` · `ARDP_ORCHESTRATOR_CALLBACK_URL`)은 전부 compose 서비스
+이름이라 양쪽이 같다. `ARDP_FTP_HOST` 는 «FTP 클라이언트가 보는 IP» 라 로컬 ftp 를 소스로 쓸 때만
+`host.docker.internal` 로 바꾼다. 진짜 extractor · domain-agent 가 서면 두 URL 을 되돌리고 compose 의
+`stub` 서비스를 지운다 — 다른 곳은 손대지 않는다.
+
+## 6. 내리기
+
+```bash
+docker compose down            # 컨테이너만. 데이터(named volume)는 남는다
+make infra-reset               # 데이터까지. 되돌릴 수 없다
+```
