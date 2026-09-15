@@ -70,7 +70,7 @@ export function JobStepOverview({
                   className="group relative flex min-w-0 flex-col items-center gap-2"
                 >
                   {index > 0 ? (
-                    <span className="bg-status-success absolute right-1/2 top-4 h-px w-full" />
+                    <span className="bg-status-success-solid absolute right-1/2 top-4 h-px w-full" />
                   ) : null}
                   <span
                     className={cn(
