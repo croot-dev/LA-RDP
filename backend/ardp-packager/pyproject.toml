@@ -5,8 +5,15 @@ requires-python = ">=3.11"
 
 # 이 모듈이 «직접» 쓰는 것만 적는다. 버전은 부모가 관리한다 (dependencyManagement).
 # 구현 조합 extra 와 entry point 조립은 ADR 0004 로 사라졌다 — 설정은 `.env` 하나다.
-# 직접 쓰는 것이 없다 — 표준 라이브러리만으로 돈다.
-dependencies = []
+# fastapi·uvicorn   — HTTP 수신(:8104). 오케스트레이터가 /bundling/execute 를 여기로 보낸다
+# httpx             — 오케스트레이터 계보 API(OR-IF-014)를 읽고, callback_url 로 결과를 보낸다
+# boto3             — 산출물을 S3 게이트웨이에서 직접 읽고 팩을 놓는다 (interface.md §2.2)
+# pydantic-settings — 루트 `.env` 를 읽는 유일한 길 (규칙 2)
+# 봉인(contract · assemble)은 표준 라이브러리만 쓴다 — 서비스 껍질만 위 넷을 안다.
+dependencies = ["fastapi", "uvicorn", "httpx", "boto3", "pydantic-settings"]
+
+[project.scripts]
+ardp-packager = "src.service:main"
 
 [build-system]
 requires = ["hatchling"]

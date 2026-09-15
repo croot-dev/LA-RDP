@@ -78,7 +78,7 @@ tables_note = "표만 있다"
 [elements."ardp-packager"]
 id = "packager"
 owner = "ours"
-description = "팩 봉인(bundling) · 목적지로 발행(publishing). 라이브러리 — HTTP 표면 없음"
+description = "팩 봉인(bundling) · 발행(publishing). 봉인은 오케스트레이터 계보 API 를 되짚어 모듈 산출물 단위로 — FastAPI :8104 (2026-09-15 서비스로)"
 
 # ── 상태 있는 것 — 접속 정보는 .env 에서, 뜻은 여기 ────────────────────
 

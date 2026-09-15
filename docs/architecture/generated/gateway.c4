@@ -5,6 +5,6 @@ model {
   ardp.portal -> ardp.appApi 'fetch /api/v1' { technology 'HTTP · lib/api/client.ts 한 곳에서 주소를 읽는다' }
   ardp.appApi -[gateway]-> ardp.connector '/data-connector/*' { technology 'ARDP_CONNECTOR_URL' }
   ardp.appApi -[gateway]-> ardp.governance '/governance/*' { technology 'ARDP_GOVERNANCE_URL' }
-  ardp.appApi -[gateway]-> ardp.packager '/packager/* → 502 (표면 없음)' { technology 'ARDP_PACKAGER_URL' }
+  ardp.appApi -[gateway]-> ardp.packager '/packager/*' { technology 'ARDP_PACKAGER_URL' }
   ardp.appApi -[gateway]-> ardp.orchestrator.api '/jobs/definitions/*' { technology 'ARDP_ORCHESTRATOR_CALLBACK_URL' }
 }

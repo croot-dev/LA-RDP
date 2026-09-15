@@ -1,4 +1,4 @@
-"""`python -m src` — 팩이 «구획 digest 로 봉인»되는지 눈으로 본다.
+"""`python -m src` — `doctor` · `demo` 는 눈으로 보는 것, `serve` 는 서비스로 서는 것.
 
 목차만 있는 팩은 신뢰의 대상이 아니라 «믿어 달라는 부탁»이다. 이 명령은 구획마다
 digest 가 실제로 박히는지, 그리고 그 구획들이 매니페스트와 본문에 «둘 다» 있는지
@@ -87,5 +87,13 @@ def demo() -> int:
     return 0
 
 
+def serve() -> int:
+    """`python -m src serve` — HTTP 로 선다 (:8104). 봉인은 오케스트레이터 계보를 읽어 한다."""
+    from .service import main
+
+    main()
+    return 0
+
+
 if __name__ == "__main__":
-    raise SystemExit(run("ardp-packager", {"doctor": doctor, "demo": demo}))
+    raise SystemExit(run("ardp-packager", {"doctor": doctor, "demo": demo, "serve": serve}))

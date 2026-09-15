@@ -64,6 +64,15 @@ x-governance: &governance
   extra_hosts:
     - host.docker.internal:host-gateway
 
+x-packager: &packager
+  build:
+    context: .
+    dockerfile: build/Dockerfile.packager
+  image: ardp-dev-packager
+  env_file: .env
+  extra_hosts:
+    - host.docker.internal:host-gateway
+
 services:
   # ═══ 인프라 — 상태 있는 것. 왜 이 구성인지는 infra/README.md ═══════════
   # 데이터베이스 둘: ardp(앱) · dagster(런 이력). DB 둘은 infra/postgres/init/10-dagster.sh 가 만든다 (infra/README.md).
@@ -242,6 +251,21 @@ services:
       retries: 6
       start_period: 15s
 
+  # ═══ packager (:8104) — 팩 봉인 · 발행 ══════════════════════════════
+  # 봉인은 orchestrator-api 의 계보 API 를 읽고(ARDP_ORCHESTRATOR_CALLBACK_URL),
+  # 산출물은 S3 에서 직접 읽어(ARDP_S3_*) output_uri 밑에 팩을 놓는다. 표는 없다 — migrate 없음.
+  packager:
+    <<: *packager
+    ports:
+      - "${ARDP_PACKAGER_PORT:-8104}:${ARDP_PACKAGER_PORT:-8104}"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, urllib.request as u; u.urlopen(f\"http://127.0.0.1:{os.environ.get('ARDP_PACKAGER_PORT', '8104')}/health\", timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
   # ═══ stub (:9101) — extractor · domain-agent «대역» (#stubbed) ═══════════
   # 진짜 컴포넌트가 오기 전, 잡을 «끝까지» 돌려 리니지를 보기 위한 자리. build/Dockerfile.stub.
   # main 은 입력 확장자에 맞는 실제 extractor 샘플 산출물(tools/samples/extractor)을
@@ -266,8 +290,8 @@ services:
       start_period: 5s
 
   # ═══ app-api (:8000) — 프론트가 아는 유일한 주소 ═══════════════════
-  # 컴포넌트 URL 은 전부 .env 에서 읽는다. compose 안의 것(connector · orchestrator-api)은
-  # 서비스 이름으로, 호스트에서 도는 것(governance :8103 · packager :8104)은 IP 로.
+  # 컴포넌트 URL 은 전부 .env 에서 읽는다. compose 안의 것(connector · orchestrator-api ·
+  # governance · packager · stub)은 서비스 이름으로, 호스트에서 도는 것은 IP 로.
   # depends_on 은 걸지 않는다 — 뒤가 하나도 없어도 뜬다. Swagger 취합은 타임아웃으로 건너뛴다.
   app-api:
     build:

@@ -11,7 +11,7 @@
 | `GET /api/v1/health` | 자기 자신만 말한다 |
 | `* /api/v1/data-connector/{rest}` | 중계 → `ardp-connector` (`ARDP_CONNECTOR_URL`) |
 | `* /api/v1/governance/{rest}` | 중계 → `ardp-governance` (`ARDP_GOVERNANCE_URL`) |
-| `* /api/v1/packager/{rest}` | 중계 502 — 표면 없음 |
+| `* /api/v1/packager/{rest}` | 중계 → `ardp-packager` (`ARDP_PACKAGER_URL`) |
 | `* /api/v1/jobs/definitions/{rest}` | 중계 → `ardp-app-orchestrator` (`ARDP_ORCHESTRATOR_CALLBACK_URL`) |
 | `GET /docs` · `/docs/specs/{component}` | Swagger 취합 |
 
@@ -28,6 +28,8 @@
 | `GET` | `/jobs/{job_id}/connections` |
 | `GET` | `/jobs/{job_id}/details` |
 | `GET` | `/jobs/{job_id}/lineage` |
+| `GET` | `/jobs/{job_id}/lineage/documents` |
+| `GET` | `/jobs/{job_id}/lineage/graph` |
 | `POST` | `/jobs/{job_id}/publish` |
 | `GET` | `/jobs/{job_id}/runs` |
 | `POST` | `/jobs/{job_id}/start` |
@@ -84,4 +86,12 @@
 | `PATCH` | `/terms/{term_id}` |
 | `POST` | `/terms/{term_id}/expressions` |
 | `POST` | `/terms/{term_id}/status` |
+
+## ardp-packager — `ARDP_PACKAGER_URL` (:8104)
+
+| 메서드 | 경로 |
+|---|---|
+| `POST` | `/bundling/execute` |
+| `GET` | `/health` |
+| `POST` | `/publishing/execute` |
 
