@@ -4,6 +4,27 @@
 로컬(개발 PC)과 개발서버(10.240.1.10)의 차이는 **`.env` 한 줄**(`ARDP_API_HOST`)뿐이다 (§5).
 2026-09-15 로컬에서 Job 하나를 끝까지 돌려 본 순서를 그대로 적었다.
 
+## 0. 다른 PC 에서 처음 받을 때
+
+준비물: Docker Desktop(WSL2 백엔드) · git · WSL 안의 `python3`(tools/*.py 는 표준 라이브러리만 쓴다 — pip 불필요).
+리포는 `/mnt/d/…` 같은 Windows 드라이브에 둬도 된다 — 데이터가 named volume 이라 9p 문제가 없다.
+
+```bash
+git clone http://10.240.1.10:3030/sslee/AIRDP.git lardp && cd lardp
+git checkout chore/adr-0004-structure-reduction
+cp .env.example .env                 # 비밀번호는 예시에 이미 채워져 있다
+sed -i 's/^ARDP_API_HOST=.*/ARDP_API_HOST=localhost/' .env     # 로컬은 이 한 줄만 다르다 (§5)
+docker compose --env-file .env up -d --build                    # 첫 빌드 + frontend pnpm install — 몇 분
+docker compose ps                                               # 전부 Up (healthy). *-migrate 는 Exited 0
+```
+
+이 포트들이 비어 있어야 한다: 3000 · 8000 · 5500 · 3070 · 3071 · 8103 · 8104 · 8110 · 8333 · 8888 · 9333 · 2121 · 30000-30009.
+소스로 개발서버 FTP(`10.240.1.10:2121`)를 쓰려면 그 PC 가 사내망/VPN 으로 서버에 닿아야 한다.
+안 닿으면 로컬 `ftp` 컨테이너를 쓴다 — `.env` 의 `ARDP_FTP_HOST=host.docker.internal` 로 바꾸고
+`docker compose up -d --force-recreate ftp`, 파일은 `ftp://ardp:ardp@localhost:2121` 로 올린다.
+
+그다음은 §3 (포털 로그인 → 커넥션 → Job → 센서 → 계보).
+
 ## 1. 무엇이 뜨나
 
 | 서비스 | 포트(호스트) | 역할 | 비고 |
@@ -38,7 +59,7 @@ docker compose --env-file .env up -d --force-recreate frontend app-api
 
 ## 3. Job 하나 끝까지 돌리기
 
-1. 포털 `http://localhost:3000` 로그인.
+1. 포털 `http://localhost:3000` 로그인 — 계정은 로그인 화면에 힌트로 적혀 있다.
 2. **커넥션 관리**에서 소스(개발서버 FTP `10.240.1.10:2121` 또는 PostgreSQL)와 목적지를 등록한다.
    - 목적지 PostgreSQL 은 Host **`postgres`** · Port **`5432`** (compose 안 주소. `localhost:5500` 은 호스트에서 보는 주소라 커넥터 컨테이너에서는 안 붙는다).
    - **SSL 을 끈다.** Job 마법사의 Destination 폼에는 SSL 토글이 없어 기본값 `is_ssl=true` 로 붙고, 로컬 postgres 는 SSL 이 없어 "rejected SSL upgrade" 가 난다. 커넥션 관리에서 SSL 끄고 저장 → 마법사에서 「Connection 불러오기」.
