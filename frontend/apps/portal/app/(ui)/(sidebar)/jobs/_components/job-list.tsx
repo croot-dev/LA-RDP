@@ -206,7 +206,7 @@ export function JobList() {
           </Table>
         </div>
       ) : (
-        <ol className="space-y-4">
+        <ol className="space-y-3">
           {rows.map((job) => (
             <li key={job.job_id}>
               <JobCard

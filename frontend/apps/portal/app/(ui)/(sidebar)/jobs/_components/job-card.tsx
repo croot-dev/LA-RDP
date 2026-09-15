@@ -227,9 +227,9 @@ export function JobCard({ job, presentation, mode = "expanded", onMenu, onAction
         aria-hidden="true"
         className={cn("absolute inset-y-0 left-0 w-1", ACCENT[job.status])}
       />
-      <CardContent className="space-y-3 px-5 py-4">
+      <CardContent className="space-y-2 px-5 py-3">
         <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0 space-y-1.5">
+          <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2 text-base">
               {title}
               <StatusBadge tone={view.tone}>{view.label}</StatusBadge>
@@ -249,7 +249,7 @@ export function JobCard({ job, presentation, mode = "expanded", onMenu, onAction
             {menu}
           </div>
         </div>
-        <div className="bg-muted/30 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-md border-y px-3 py-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-1">
           <span className="text-xs font-medium">전체 진행률</span>
           <div className="min-w-40 flex-1">
             <JobProgress percent={progress} status={job.status} />
@@ -265,7 +265,7 @@ export function JobCard({ job, presentation, mode = "expanded", onMenu, onAction
         ) : null}
         {pipeline}
         {detailError}
-        {hasActions ? <div className="border-t pt-3">{actions}</div> : null}
+        {hasActions ? <div className="border-t pt-2">{actions}</div> : null}
       </CardContent>
     </Card>
   );
@@ -281,12 +281,13 @@ function JobProgress({
   compact?: boolean;
 }) {
   if (percent === undefined) return <span className="text-muted-foreground text-xs">준비 중</span>;
+  const progress = Math.max(0, Math.min(100, percent));
   return (
     <div className={cn("flex items-center", compact ? "gap-3" : "gap-5")}>
       <span
         className={cn(
           "shrink-0 font-semibold tabular-nums",
-          compact ? "w-10 text-sm" : "w-16 text-2xl tracking-tight",
+          compact ? "w-10 text-sm" : "w-12 text-xl tracking-tight",
         )}
       >
         {percent}%
@@ -296,13 +297,32 @@ function JobProgress({
         aria-label="전체 진행률"
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={Math.max(0, Math.min(100, percent))}
-        className="bg-muted h-2 min-w-16 flex-1 overflow-hidden rounded-full"
+        aria-valuenow={progress}
+        className="bg-muted relative h-2 min-w-16 flex-1 overflow-hidden rounded-full"
       >
+        {status === "RUNNING" && progress < 100 ? (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 overflow-hidden motion-reduce:hidden"
+            style={{ left: `${progress}%` }}
+          >
+            <span className="bg-linear-to-r via-status-running/25 absolute inset-y-0 left-0 w-1/3 animate-[ardp-scan-sweep_3s_ease-in-out_infinite] from-transparent to-transparent" />
+          </span>
+        ) : null}
         <div
-          className={cn("h-full rounded-full transition-[width] duration-300", ACCENT[status])}
-          style={{ width: `${Math.max(0, Math.min(100, percent))}%` }}
-        />
+          className={cn(
+            "relative h-full overflow-hidden rounded-full transition-[width] duration-500 motion-reduce:transition-none",
+            ACCENT[status],
+          )}
+          style={{ width: `${progress}%` }}
+        >
+          {status === "RUNNING" && progress > 0 && progress < 100 ? (
+            <span
+              aria-hidden="true"
+              className="bg-linear-to-r pointer-events-none absolute inset-y-0 left-0 w-1/3 animate-[ardp-scan-sweep_2.4s_ease-in-out_infinite] from-transparent via-white/40 to-transparent motion-reduce:hidden"
+            />
+          ) : null}
+        </div>
       </div>
     </div>
   );

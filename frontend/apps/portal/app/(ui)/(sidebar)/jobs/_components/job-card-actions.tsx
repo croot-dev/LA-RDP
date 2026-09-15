@@ -1,6 +1,6 @@
 "use client";
 
-import { Diamond, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ShieldCheck, TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import type { JobAction, JobPresentation } from "./job-view";
@@ -111,21 +111,22 @@ export function JobCardActions({
 
   if (error || failureSummary) {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          role="status"
-          className="bg-status-error-subtle text-status-error flex min-w-0 max-w-full items-center gap-2 rounded-md px-3 py-2.5 text-xs"
-        >
-          <TriangleAlert className="size-4 shrink-0" />
-          <p className="min-w-0 overflow-x-auto whitespace-nowrap leading-5">
+      <div className="flex items-center justify-between gap-3">
+        <div role="status" className="text-status-error flex min-w-0 items-center gap-1.5 text-xs">
+          <TriangleAlert className="size-3.5 shrink-0" />
+          <p
+            className="truncate leading-5"
+            title={[error || "일부 파일 처리 실패", failureSummary].filter(Boolean).join(" · ")}
+          >
             <span className="font-medium">{error || "일부 파일 처리 실패"}</span>
             {failureSummary ? <span> · {failureSummary}</span> : null}
           </p>
         </div>
         <Button
           type="button"
-          variant="outline"
-          className="text-status-error border-status-error"
+          variant="link"
+          size="xs"
+          className="text-status-error shrink-0 px-0"
           onClick={() => onAction("error-detail")}
         >
           오류 상세
@@ -138,10 +139,10 @@ export function JobCardActions({
   if (job.scan) {
     return (
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" onClick={() => onAction("stop-scan")}>
+        <Button type="button" variant="outline" size="xs" onClick={() => onAction("stop-scan")}>
           스캔 중단
         </Button>
-        <Button type="button" onClick={() => onAction("scan-detail")}>
+        <Button type="button" size="xs" onClick={() => onAction("scan-detail")}>
           스캔 상세 보기
         </Button>
       </div>
@@ -154,14 +155,14 @@ export function JobCardActions({
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap gap-2">
         {failedFiles > 0 ? (
-          <span className="bg-status-error-subtle text-status-error flex items-center gap-2 rounded-md px-3 py-2 text-xs font-semibold">
-            <TriangleAlert className="size-4" />
+          <span className="text-status-error flex items-center gap-1.5 text-xs font-medium">
+            <TriangleAlert className="size-3.5" />
             실패 파일 {failedFiles}건
           </span>
         ) : null}
         {governanceReviews > 0 ? (
-          <span className="bg-status-review-subtle text-status-review flex items-center gap-2 rounded-md px-3 py-2 text-xs font-semibold">
-            <Diamond className="size-3.5 fill-current" />
+          <span className="text-status-review flex items-center gap-1.5 text-xs font-medium">
+            <ShieldCheck className="size-3.5" />
             Governance 검토 {governanceReviews}건
           </span>
         ) : null}
@@ -170,8 +171,9 @@ export function JobCardActions({
         {failedFiles > 0 ? (
           <Button
             type="button"
-            variant="outline"
-            className="text-status-error border-status-error"
+            variant="link"
+            size="xs"
+            className="text-status-error px-0"
             onClick={() => onAction("failed-files")}
           >
             실패 내역
@@ -180,7 +182,9 @@ export function JobCardActions({
         {governanceReviews > 0 ? (
           <Button
             type="button"
-            className="bg-status-review hover:bg-status-review/90"
+            variant="link"
+            size="xs"
+            className="text-status-review px-0"
             onClick={() => onAction("review")}
           >
             후보 검토
