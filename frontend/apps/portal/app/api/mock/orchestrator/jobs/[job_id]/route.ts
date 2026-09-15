@@ -14,7 +14,6 @@ export async function GET(_request: Request, { params }: { params: Promise<{ job
       run: 12,
       startedAt: "2026.07.28 20:48",
       endedAt: "21:42",
-      reviewCount: 3,
     },
     steps: [
       {

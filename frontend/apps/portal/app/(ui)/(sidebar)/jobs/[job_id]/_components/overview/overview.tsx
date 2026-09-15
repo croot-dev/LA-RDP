@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { jobConnectionsQueryOptions, stagePipelineQueryOptions } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
 
+import { JobLogDialog } from "../job-logs";
 import { collectSankeyData, pipelineStatusRows, stageIdOf, statusColor } from "./pipeline-data";
 
 const JobSankeyChart = dynamic(
@@ -91,11 +92,14 @@ export function JobStepOverview({
         </section>
 
         <div className="border-t pt-6">
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg font-semibold">{step.label}</h2>
-            <Badge className="bg-status-success-subtle text-status-success hover:bg-status-success-subtle">
-              {step.status}
-            </Badge>
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex min-w-0 items-center gap-2">
+              <h2 className="text-lg font-semibold">{step.label}</h2>
+              <Badge className="bg-status-success-subtle text-status-success hover:bg-status-success-subtle">
+                {step.status}
+              </Badge>
+            </div>
+            <JobLogDialog key={step.id} jobId={jobId} stepLabel={step.label} />
           </div>
 
           <div className="mt-3 lg:grid lg:grid-cols-[minmax(0,1fr)_240px] lg:divide-x">
