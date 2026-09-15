@@ -30,12 +30,12 @@ export function StepProgress({ steps }: { steps: ArdpStep[] }) {
           {index > 0 ? (
             <span
               className={cn(
-                "absolute top-4 right-1/2 z-0 h-0.5 w-full",
+                "absolute right-1/2 top-4 z-0 h-0.5 w-full",
                 step.state === "waiting"
                   ? "bg-border"
                   : step.state === "failed"
-                    ? "bg-status-error"
-                    : "bg-status-success",
+                    ? "bg-status-error-solid"
+                    : "bg-status-success-solid",
               )}
               aria-hidden="true"
             />
@@ -44,7 +44,7 @@ export function StepProgress({ steps }: { steps: ArdpStep[] }) {
           <div className="relative z-10 flex flex-col items-center gap-2 px-2 text-center">
             <span
               className={cn(
-                "grid size-8 place-items-center rounded-full border bg-card",
+                "bg-card grid size-8 place-items-center rounded-full border",
                 stateStyles[step.state],
               )}
             >
@@ -54,9 +54,9 @@ export function StepProgress({ steps }: { steps: ArdpStep[] }) {
                 <span className="text-xs font-bold">{index + 1}</span>
               )}
             </span>
-            <span className="text-xs font-semibold text-foreground">{step.label}</span>
+            <span className="text-foreground text-xs font-semibold">{step.label}</span>
             {step.description ? (
-              <span className="line-clamp-1 text-[0.6875rem] text-muted-foreground">
+              <span className="text-muted-foreground line-clamp-1 text-[0.6875rem]">
                 {step.description}
               </span>
             ) : null}

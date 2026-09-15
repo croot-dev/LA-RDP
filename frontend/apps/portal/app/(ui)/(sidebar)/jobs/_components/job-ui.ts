@@ -1,3 +1,11 @@
+/**
+ * Job 화면의 공용 어휘. 상태·단계 코드를 표시 문구와 색으로 옮기는 표와 함수.
+ *
+ * @remarks
+ * 이 폴더의 모든 컴포넌트가 여기서 문구를 가져온다. 화면마다 따로 적으면 같은 상태가
+ * 목록형과 확장형에서 다른 낱말이 된다. 컴포넌트를 import 하지 않으므로 순환 참조 불가.
+ */
+
 import type {
   JobPipelineDetails,
   JobPipelineStage,

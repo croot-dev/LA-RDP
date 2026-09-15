@@ -9,7 +9,8 @@ vi.mock("@/hooks/use-confirm", () => ({ useConfirm: () => vi.fn().mockResolvedVa
 import type { JobPipelineDetails, JobRow } from "@/lib/api/jobs";
 
 import { JobCard } from "./job-card";
-import { STAGE_LABEL, type JobPresentation } from "./job-view";
+import { JobListRow } from "./job-list-row";
+import { STAGE_LABEL, type JobPresentation } from "./job-ui";
 
 const pipelineDetails: JobPipelineDetails = {
   job_id: 1,
@@ -61,9 +62,10 @@ const runningJob: JobRow = {
 const noop = () => undefined;
 
 /**
- * 카드 한 장을 그린다.
+ * 두 보기 중 하나를 그린다.
  *
- * @param seeded - 상세 조회 결과. 지정 시 캐시에 미리 넣어 이미 받은 펼친 카드가 된다
+ * @param seeded - 상세 조회 결과. 지정 시 캐시에 미리 넣어 이미 받은 보기가 된다
+ * @param open - `false` 면 목록형. 목록형은 `<tr>` 이라 `<tbody>` 로 감싼다
  */
 function renderCard(
   job: JobRow,
@@ -77,19 +79,13 @@ function renderCard(
     client.setQueryData(["jobs", "details", job.job_id], options.seeded);
   }
 
-  return renderToStaticMarkup(
-    createElement(
-      QueryClientProvider,
-      { client },
-      createElement(JobCard, {
-        job,
-        presentation: options.presentation,
-        mode: options.open === false ? "list" : "expanded",
-        onMenu: noop,
-        onAction: noop,
-      }),
-    ),
-  );
+  const props = { job, presentation: options.presentation, onMenu: noop, onAction: noop };
+  const view =
+    options.open === false
+      ? createElement("table", null, createElement("tbody", null, createElement(JobListRow, props)))
+      : createElement(JobCard, props);
+
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, view));
 }
 
 describe("JobCard views", () => {
@@ -118,8 +114,11 @@ describe("JobCard views", () => {
 
   it("renders flat stages with server percentages and completed counts", () => {
     const html = renderCard(runningJob, { seeded: pipelineDetails });
+    expect(html).toContain('aria-label="전체 파일 120개"');
+    expect(html).toContain('aria-label="수집 대기 Queue 0건"');
     expect(html).toContain(">69%<");
     expect(html).toContain("83 / 120");
+    expect(html).toContain(">42%<");
     expect(html).toContain('role="progressbar"');
     expect(html).toContain('aria-valuenow="42"');
     expect(html).toContain('href="/jobs/1?step=extract"');
@@ -129,7 +128,10 @@ describe("JobCard views", () => {
   it("uses a table row in list mode with accessible stage summaries", () => {
     const html = renderCard(runningJob, { open: false, seeded: pipelineDetails });
     expect(html).toContain('data-slot="table-row"');
+    expect(html).not.toContain('aria-label="전체 파일 120개"');
     expect(html).toContain("JOB-1");
+    expect(html).toContain('role="progressbar"');
+    expect(html).toContain('aria-valuenow="42"');
     expect(html).toContain("진행률 69%");
     expect(html).not.toContain(">69%<");
   });

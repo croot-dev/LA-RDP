@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, CircleAlert, CircleDashed, LoaderCircle } from "lucide-react";
+import { Check, CircleAlert, CircleDashed, Files, LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import { Fragment } from "react";
 
@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { JobPipelineDetails, JobRow, StageStatus } from "@/lib/api/jobs";
 import { cn } from "@/lib/utils";
 
-import { connectorKind, stageBadge, STAGE_LABEL, type JobTone } from "./job-view";
+import { connectorKind, stageBadge, STAGE_LABEL, type JobTone } from "./job-ui";
 
 const TONE: Record<JobTone, string> = {
   running: "bg-status-running/10 text-status-running",
@@ -26,7 +26,16 @@ const ICON = {
   CANCELED: CircleDashed,
 };
 
-/** 같은 단계 데이터를 확장형 요약과 목록형 아이콘으로 표시한다. */
+/**
+ * 파이프라인 단계 띠. 단계 원과 그 사이의 대기 Queue 로 구성.
+ *
+ * @remarks
+ * 같은 단계 데이터를 `compact` 로 두 밀도로 그린다 — 확장형은 단계별 진행률과 완료
+ * 수치까지, 목록형은 아이콘만. 두 컴포넌트로 나누면 단계 표시 규칙이 두 벌이 된다.
+ *
+ * @param details - 상세 조회 결과. 미지정 시 목록 summary 의 상태만으로 표시
+ * @param pending - 상세 조회 중 여부. 진행률 자리에 skeleton 배치
+ */
 export function JobPipeline({
   job,
   details,
@@ -60,7 +69,21 @@ export function JobPipeline({
           : undefined;
         return (
           <Fragment key={stage.id}>
-            {previousStatus || (!compact && index === 0 && (count?.requested ?? 0) > 0) ? (
+            {!compact && stage.id === "ingest" ? (
+              <li
+                aria-label={`전체 파일 ${job.file_count.toLocaleString()}개`}
+                className="bg-muted/30 flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2"
+              >
+                <Files aria-hidden="true" className="text-muted-foreground size-4" />
+                <div className="whitespace-nowrap">
+                  {/* <p className="text-muted-foreground text-[11px]">전체 파일</p> */}
+                  <p className="text-sm font-semibold tabular-nums">
+                    {job.file_count.toLocaleString()}
+                  </p>
+                </div>
+              </li>
+            ) : null}
+            {previousStatus || (!compact && stage.id === "ingest") ? (
               <PipelineConnector
                 previousStatus={previousStatus}
                 count={count?.requested ?? null}
@@ -98,7 +121,7 @@ export function JobPipeline({
                   {compact && failed > 0 && status !== "FAILED" ? (
                     <span
                       aria-hidden="true"
-                      className="bg-status-error ring-card absolute right-0 top-0 size-1.5 rounded-full ring-2"
+                      className="bg-status-error-solid ring-card absolute right-0 top-0 size-1.5 rounded-full ring-2"
                     />
                   ) : null}
                 </span>
@@ -163,14 +186,20 @@ function PipelineConnector({
   running: boolean;
 }) {
   // 수집 앞의 진입 Queue에는 이전 STEP이 없다.
-  const kind = previousStatus ? connectorKind(previousStatus, count) : "queued";
+  const entry = !previousStatus;
+  const kind = connectorKind(previousStatus ?? "DRAFT", count);
+  const showCount = (count !== null && count > 0) || entry;
+  const queueDescription =
+    count === null
+      ? `${label} 대기 Queue 집계 전`
+      : `${label} 대기 Queue ${count.toLocaleString()}건`;
   return (
     <li
       className={cn(
         "relative flex shrink-0 items-center justify-center",
         compact ? "h-7 min-w-6" : "h-8 min-w-8",
-        !compact && (previousStatus ? "max-w-16 flex-1" : "w-8"),
-        count !== null && count > 0 && "min-w-max",
+        !compact && "max-w-16 flex-1",
+        showCount && "min-w-max",
       )}
     >
       <span
@@ -191,13 +220,13 @@ function PipelineConnector({
           <span className="ardp-pipe-flow text-status-running block size-full motion-reduce:hidden" />
         ) : null}
       </span>
-      {count !== null && count > 0 ? (
+      {showCount ? (
         <span
-          title={`${label} 대기 Queue ${count.toLocaleString()}건`}
-          aria-label={`${label} 대기 Queue ${count.toLocaleString()}건`}
-          className="bg-card text-muted-foreground relative mx-1 rounded-full border px-1.5 py-0.5 text-[10px] tabular-nums leading-3"
+          title={queueDescription}
+          aria-label={queueDescription}
+          className="bg-card text-muted-foreground relative mx-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[10px] tabular-nums leading-3"
         >
-          {count.toLocaleString()}
+          {count?.toLocaleString() ?? "—"}
         </span>
       ) : null}
     </li>

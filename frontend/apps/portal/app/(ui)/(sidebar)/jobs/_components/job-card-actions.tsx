@@ -3,7 +3,7 @@
 import { ShieldCheck, TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import type { JobAction, JobPresentation } from "./job-view";
+import type { JobAction, JobPresentation } from "./job-ui";
 
 /** {@link JobCardActions} 의 props. */
 export interface JobCardActionsProps {

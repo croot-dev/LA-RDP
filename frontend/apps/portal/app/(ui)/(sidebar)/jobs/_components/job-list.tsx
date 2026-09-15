@@ -18,7 +18,7 @@ import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { jobsQueryOptions } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
 
-import { JobCard, type JobViewMode } from "./job-card";
+import { JobCard } from "./job-card";
 import {
   ALL,
   EMPTY_COUNTS,
@@ -28,11 +28,24 @@ import {
   toQuery,
   type JobFilterState,
 } from "./job-filter";
-import { MENU_LABEL, type JobAction, type JobMenuItem } from "./job-view";
+import { JobListRow } from "./job-list-row";
+import { MENU_LABEL, type JobAction, type JobMenuItem } from "./job-ui";
 
 /** 검색어 입력이 멈춘 뒤 질의를 보내기까지의 대기 시간. */
 const TYPING_PAUSE_MS = 500;
 
+/** 목록의 표시 방식. 같은 질의 결과를 어느 컴포넌트로 그릴지 결정. */
+type JobViewMode = "list" | "expanded";
+
+/**
+ * Job 목록 화면. 검색·상태 필터·페이지와 두 보기의 전환을 담당.
+ *
+ * @remarks
+ * 질의는 여기 한 곳에서만 보낸다. 보기 전환은 같은 결과를 {@link JobListRow} 와
+ * {@link JobCard} 중 어느 쪽으로 그릴지의 문제라 재조회가 불필요.
+ *
+ * 목록형 테이블의 열 구성은 {@link JobListRow} 의 셀과 짝이다.
+ */
 export function JobList() {
   const alert = useAlert();
   const router = useRouter();
@@ -194,10 +207,9 @@ export function JobList() {
             </TableHeader>
             <TableBody>
               {rows.map((job) => (
-                <JobCard
+                <JobListRow
                   key={job.job_id}
                   job={job}
-                  mode="list"
                   onMenu={(item) => void runMenu(job, item)}
                   onAction={(action) => void notReady(job, ACTION_LABEL[action])}
                 />
@@ -211,7 +223,6 @@ export function JobList() {
             <li key={job.job_id}>
               <JobCard
                 job={job}
-                mode="expanded"
                 onMenu={(item) => void runMenu(job, item)}
                 onAction={(action: JobAction) => void notReady(job, ACTION_LABEL[action])}
               />

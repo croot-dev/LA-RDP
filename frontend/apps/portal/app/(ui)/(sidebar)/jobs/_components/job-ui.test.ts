@@ -8,7 +8,7 @@ import {
   stageFill,
   STATE_VIEW,
   stageFailureSummary,
-} from "./job-view";
+} from "./job-ui";
 
 const stage: JobStageSummary = { id: "extract", status: "RUNNING", failed: 0 };
 const detail: JobPipelineStage = {

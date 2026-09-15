@@ -1,6 +1,6 @@
 import { StatusBadge } from "@/components/ardp/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { JobScan, JobScanHeadline } from "./job-view";
+import type { JobScan, JobScanHeadline } from "./job-ui";
 
 /** {@link JobScanSummary} 의 props. */
 export interface JobScanSummaryProps {
@@ -96,7 +96,7 @@ export function JobScanSummary({ headline, scan, pending = false }: JobScanSumma
           aria-label="대상을 탐색하는 중"
           className="bg-border h-1.5 overflow-hidden rounded-full"
         >
-          <span className="ardp-scan-sweep bg-status-running block h-full w-1/3 rounded-full" />
+          <span className="ardp-scan-sweep bg-status-running-solid block h-full w-1/3 rounded-full" />
         </div>
         {scan ? (
           <p className="text-muted-foreground text-xs">

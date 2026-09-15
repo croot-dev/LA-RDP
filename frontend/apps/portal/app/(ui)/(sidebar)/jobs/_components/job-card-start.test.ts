@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobRow } from "@/lib/api/jobs";
 
 import { JobCard } from "./job-card";
-import { MENU_LABEL } from "./job-view";
+import { MENU_LABEL } from "./job-ui";
 
 const { buttons, toast } = vi.hoisted(() => ({
   buttons: [] as ComponentProps<"button">[],
