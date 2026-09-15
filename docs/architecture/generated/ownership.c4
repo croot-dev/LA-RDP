@@ -1,0 +1,8 @@
+// 생성물 — 손으로 고치지 않는다. `uv run python tools/arch_from_code.py` 가 코드에서 다시 쓴다.
+
+// 표 소유 — backend/*/schema 의 CREATE TABLE 을 센다. 접두사는 meaning.toml
+model {
+  ardp.orchestrator -[owns]-> ardp.postgres 'orc_* 7표'
+  ardp.connector -[owns]-> ardp.postgres 'con_* 4표'
+  ardp.governance -[owns]-> ardp.postgres 'gov_* 15표 (표만 있다)'
+}

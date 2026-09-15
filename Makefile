@@ -1,12 +1,11 @@
 # ARDP. 여기 있는 타겟은 전부 검증 수단과 짝을 이룬다 — 편의 스크립트가 아니다.
 # 설정은 루트 `.env` 하나다 (ADR 0004). ARDP_PROFILE 은 없다.
 SHELL   := /bin/bash
-# `--env-file .env` 가 없으면 compose 는 «루트 .env 를 안 읽는다.**
-# -f 로 준 compose 파일의 폴더(infra/compose/)를 프로젝트 디렉터리로 잡고
-# 거기의 .env 를 찾는데, 그런 파일은 없다. 그래서 여덟 개 키가 전부 조용히
-# `${…:-기본값}` 으로 떨어졌다 — 「설정은 루트 .env 하나」(CLAUDE.md 5장)가
-# 인프라에서만 거짓이었고, ARDP_DATA_DIR 은 «적어도 안 먹는» 키였다.
-COMPOSE := docker compose --env-file .env -f infra/compose/docker-compose.yml
+# compose 파일은 루트 docker-compose.yml «하나»다 — 앱과 인프라가 같이 있다 (2026-09-14).
+# 인프라만 다루는 타겟은 서비스 이름을 골라 부른다. `--env-file .env` 는 루트에서 돌면
+# 자동으로 읽히지만, 다른 폴더에서 -C 로 부를 때를 위해 명시한다.
+COMPOSE := docker compose --env-file .env
+INFRA_SERVICES := postgres seaweedfs ftp
 
 # ── 임시 디렉터리를 «우리가» 정하는 이유 ─────────────────────────
 # MSYS make 는 레시피 환경에서 TMP·TEMP·USERPROFILE 을 지운다. uv 는 그 셋이
@@ -87,41 +86,39 @@ lock:  ## 잠금 파일 생성 — CI 의 --frozen 이 이것을 요구한다
 	cd frontend && pnpm install --lockfile-only
 
 # ── 인프라 (상태 있는 것) ────────────────────────────────────────
-# 운영/개발서버에는 이미 떠 있다. 이것은 «로컬에서 흉내낼 때»만 쓴다.
-infra-up:    ## DB · 스토리지 · 수집기 기동 (로컬 전용)
-	$(COMPOSE) up -d
-infra-down:
-	$(COMPOSE) down
-# `down -v` 만으로는 **아무것도 안 지워진다.** Postgres·SeaweedFS 의 데이터는
-# named volume 이 아니라 호스트 bind mount(`ARDP_DATA_DIR`)라서 -v 가 건너뛴다.
-# 그래서 옛 infra-reset 은 초록을 내고도 옛 데이터 위에 그대로 떴다 —
-# init 스크립트는 데이터 디렉터리가 비어 있을 때만 도는데, 비워지지 않았다.
-# 「콜드스타트했다」고 믿은 채로 옛 스키마를 보는 것이 이 결함의 값이다.
-#
-# 지우는 것을 «컨테이너 안에서» 하는 이유 둘:
-#   ① 경로의 정본은 compose 하나다. Makefile 이 `.ardp/infra` 를 한 번 더 적으면
-#      `ARDP_DATA_DIR` 를 바꾼 사람에게 이 타깃이 조용히 거짓말을 한다 (CLAUDE.md 5장).
-#      컨테이너는 «자기 마운트 지점»만 알면 되므로 그 중복이 없다.
-#   ② 파일 소유자가 uid 999(postgres)다. 호스트에서 지우려면 sudo 가 필요하다.
-#
-# `-mindepth 1` — 마운트 지점 «자체»는 남긴다. 지우면 다음 기동이 깨진다.
+# 루트 docker-compose.yml 의 인프라 서비스만 골라 띄운다 (infra/README.md). 로컬도
+# 개발서버도 같다 — 옛 별도 스택(~/ardp/infra · infra/compose)은 흡수됐다.
+# 로컬에서 otel-collector 까지: `make infra-up COMPOSE_PROFILES=otel`.
+infra-up:    ## DB · 스토리지 · FTP 기동 (루트 .env 를 읽는다)
+	$(COMPOSE) up -d $(INFRA_SERVICES) $(if $(COMPOSE_PROFILES),otel-collector)
+infra-down:  ## 인프라만 내린다 — 앱 컨테이너와 데이터는 남는다
+	$(COMPOSE) rm -sf $(INFRA_SERVICES) otel-collector
+# 데이터는 named volume 이다 (docker-compose.yml volumes:). 컨테이너를 볼륨째 지운다.
+# 옛날엔 호스트 bind mount 라 `down -v` 가 건너뛰어서 컨테이너 안에서 find -delete 를
+# 했다 — 지금은 그 우회가 필요 없다. 볼륨 이름은 «프로젝트 이름_키» 다.
 infra-reset: ## 데이터까지 지운다 — 콜드스타트용. **되돌릴 수 없다**
-	$(COMPOSE) down -v
-	$(COMPOSE) run --rm --no-deps --entrypoint sh postgres  -c 'find /var/lib/postgresql/data -mindepth 1 -delete'
-	$(COMPOSE) run --rm --no-deps --entrypoint sh seaweedfs -c 'find /data -mindepth 1 -delete'
-	$(COMPOSE) down
+	$(COMPOSE) rm -sfv $(INFRA_SERVICES) otel-collector
+	docker volume rm -f ardp-dev_pg-data ardp-dev_seaweed-data ardp-dev_ftp-data
 
 # ── 검사 — 커밋 전에 이것부터 ────────────────────────────────────
 check: lint arch-model test-architecture test-unit test-orchestrator test-contract test-e2e  ## 구조·계약 전체 검사
 
 # ── 아키텍처 모델 (LikeC4) ──────────────────────────────────────
 # 그림은 손으로 그리지 않는다 — docs/architecture/*.c4 가 모델이고 그림은 거기서 나온다.
+# 모델의 «사실»(요소 · 관계 · 배포)은 tools/arch_from_code.py 가 코드에서 생성하고
+# (generated/), «뜻»(설명 · 소유)만 meaning.toml 에 사람이 적는다.
 # `arch-model` 이 낸 JSON 을 tests/architecture/test_20 이 코드와 대조한다.
 # Node 가 없으면 test_20 은 skip 이다 (CI 의 architecture 잡이 그렇다).
 LIKEC4 := pnpm dlx likec4@1.59.3
 ARCH_DIR := docs/architecture
 
-arch-model:  ## 모델 검증 + JSON 내보내기 (test_20 의 입력)
+arch-gen:  ## 코드 → docs/architecture/generated/*.c4 · api.md (표준 라이브러리만. Node 불필요)
+	uv run python tools/arch_from_code.py
+
+arch-check:  ## 생성물이 코드와 같은가 — test_20 의 ⓪ 과 같다
+	uv run python tools/arch_from_code.py --check
+
+arch-model: arch-gen  ## 생성 → 모델 검증 → JSON 내보내기 (test_20 의 입력)
 	$(LIKEC4) validate $(ARCH_DIR)
 	$(LIKEC4) export json $(ARCH_DIR) -o $(ARCH_DIR)/.export/model.json
 

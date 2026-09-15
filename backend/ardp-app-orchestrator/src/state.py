@@ -244,8 +244,11 @@ class Run:
     component_version: str | None = None
     #: 백필이 부여한 «이 run 의» 재시도 한계. `None` 이면 설정값.
     retry_limit: int | None = None
-    #: 이 시도를 연 워크플로우 엔진 실행 ID. 백필이 연 시도만 값을 갖는다.
-    engine_run_id: str | None = None
+    #: 사람이 UI 백필로 이 시도를 «열었을 때» 그 엔진 실행 ID. 콜백·스윕이 연 시도는 None.
+    #: 007 의 `engine_run_id` 를 011 에서 개명 — 이름이 «언제 찍히는가»를 말하게.
+    backfill_engine_run_id: str | None = None
+    #: ── 010 — 이 시도를 «보낸» 엔진 실행 ID. `claim` 이 찍는다. 우리 run ↔ 엔진 run 의 연결.
+    dispatch_engine_run_id: str | None = None
 
     @property
     def is_open(self) -> bool:

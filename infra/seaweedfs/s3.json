@@ -1,0 +1,14 @@
+{
+  "identities": [
+    {
+      "name": "ardp",
+      "credentials": [
+        {
+          "accessKey": "ardp",
+          "secretKey": "ardp-secret"
+        }
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

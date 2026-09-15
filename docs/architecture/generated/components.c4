@@ -1,0 +1,139 @@
+// 생성물 — 손으로 고치지 않는다. `uv run python tools/arch_from_code.py` 가 코드에서 다시 쓴다.
+
+// 요소 — 컴포넌트 지도. 이름 = 컴포넌트 이름 (CLAUDE.md 1장). 설명 · 소유는 meaning.toml
+model {
+  ardp = system 'ARDP' 'AI Ready Data Platform' {
+    portal = browser 'portal' {
+      #ours
+      technology 'Next.js 15 · :3000'
+      description '화면만. BFF 없음. 아는 백엔드 주소는 ardp-app-api 하나'
+      metadata {
+        source 'frontend/apps/portal'
+        url_key '-'
+        port '3000'
+        routes '-'
+        compose 'frontend'
+      }
+    }
+    appApi = container 'ardp-app-api' {
+      #ours
+      technology 'FastAPI · :8000'
+      description '유일한 문. 라우팅표 · CORS · Swagger 취합.
+도메인 로직 없음 — 뒤가 죽으면 502 만 낸다'
+      metadata {
+        source 'backend/ardp-app-api'
+        url_key '-'
+        port '8000'
+        routes '6'
+        compose 'app-api'
+      }
+    }
+    orchestrator = container 'ardp-app-orchestrator' {
+      #ours
+      technology 'FastAPI + Dagster'
+      description '순서 · 상태 기계 · 계보. 상태를 갖는 것은 run 하나 (orc_run), 실행 «사이»는 orc_run_edge'
+      metadata {
+        source 'backend/ardp-app-orchestrator'
+        url_key '-'
+        port '-'
+        routes '17'
+        compose '-'
+      }
+      api = component 'orchestrator-api' {
+        #ours
+        technology 'FastAPI · :3071'
+        description '콜백 수신 + Job · run · 계보 REST. 엔진을 모른다'
+        metadata {
+          source 'backend/ardp-app-orchestrator'
+          url_key 'ARDP_ORCHESTRATOR_CALLBACK_URL'
+          port '3071'
+          routes '17'
+          compose 'orchestrator-api'
+        }
+      }
+      ui = component 'orchestrator-ui' {
+        #ours
+        technology 'Dagster · :3070'
+        description '센서가 보내고, 에셋이 기록·재개한다. 전부 기본 STOPPED'
+        metadata {
+          source 'backend/ardp-app-orchestrator'
+          url_key 'ARDP_ORCHESTRATOR_URL'
+          port '3070'
+          routes '-'
+          compose 'orchestrator-ui'
+        }
+      }
+    }
+    connector = container 'ardp-connector' {
+      #ours
+      technology 'FastAPI · :8110'
+      description '커넥션 · 스캔 · 수집(main). 워크스페이스 밖.
+목적지 전송은 packager/publishing 의 일이다 (2026-09-07)'
+      metadata {
+        source 'backend/ardp-connector'
+        url_key 'ARDP_CONNECTOR_URL'
+        port '8110'
+        routes '15'
+        compose 'connector'
+      }
+    }
+    extractor = container 'ardp-extractor' {
+      #outsourced #notRunning #stubbed
+      technology 'FastAPI · :8101 · 지금은 대역 :9101 가 받는다'
+      description '파싱 · 청크. 벤더링 — 우리는 service/ 만 얹었다'
+      metadata {
+        source 'backend/ardp-extractor'
+        url_key 'ARDP_EXTRACTOR_URL'
+        port '8101'
+        routes '2'
+        compose '-'
+      }
+    }
+    domainAgent = container 'ardp-domain-agent' {
+      #outsourced #missing #stubbed
+      technology '(표면 없음) · 지금은 대역 :9101 가 받는다'
+      description '의미 분석(semantic_analysis) · 관계 추출(relation_extraction). 계약만 있다'
+      metadata {
+        source '(코드 없음)'
+        url_key 'ARDP_DOMAIN_AGENT_URL'
+        port '-'
+        routes '-'
+        compose '-'
+      }
+    }
+    governance = container 'ardp-governance' {
+      #ours
+      technology 'FastAPI · :8103'
+      description '판정 + 근거 + policy_version. FastAPI :8103 — 용어 · 표현 · 후보 승인 API'
+      metadata {
+        source 'backend/ardp-governance'
+        url_key 'ARDP_GOVERNANCE_URL'
+        port '8103'
+        routes '16'
+        compose 'governance'
+      }
+    }
+    packager = container 'ardp-packager' {
+      #ours #missing #stubbed
+      technology '(표면 없음) · 지금은 대역 :9101 가 받는다'
+      description '팩 봉인(bundling) · 목적지로 발행(publishing). 라이브러리 — HTTP 표면 없음'
+      metadata {
+        source 'backend/ardp-packager'
+        url_key 'ARDP_PACKAGER_URL'
+        port '-'
+        routes '-'
+        compose '-'
+      }
+    }
+    postgres = datastore 'PostgreSQL' {
+      technology 'postgres:16 · :5432'
+      description '스키마 ardp 에 orc_ · con_ · gov_ / DB dagster — 런 이력'
+      metadata { url_key 'ARDP_PG_DSN' db 'ardp' }
+    }
+    s3 = datastore 'SeaweedFS' {
+      technology 'S3 API · :8333'
+      description '버킷 ardp. s3://ardp/job/{job_id}/{component_id}/{run_id}/'
+      metadata { url_key 'ARDP_S3_ENDPOINT' }
+    }
+  }
+}

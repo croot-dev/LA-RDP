@@ -202,7 +202,7 @@ def _materialize(monkeypatch, outcome: list[dict], partition: str = "7"):
     instance.add_dynamic_partitions(definitions.JOB_PARTITIONS.name, [partition])
     calls: list[tuple] = []
 
-    def fake_resume(component_nm, module_nm, *, job_id, engine_run_id):
+    def fake_resume(component_nm, module_nm, *, job_id, backfill_engine_run_id):
         calls.append((component_nm, module_nm, job_id))
         return outcome
 

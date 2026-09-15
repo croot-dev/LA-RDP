@@ -20,7 +20,7 @@
 
 Dagster 는 **별도 `dagster` DB** 를 쓴다. 접속 정보는 루트 `.env` 의
 `ARDP_DAGSTER_PG_DSN` 하나이고, yaml 은 `postgres_url: {env: …}` 로 그것을 읽는다.
-DB·롤 생성은 `infra/compose/postgres/init/00-databases.sh` 가 한다.
+DB·롤 생성은 `infra/postgres/init/10-dagster.sh` 가 한다.
 
 업무 데이터(`ardp` DB)와 나누는 이유는 둘이다.
 

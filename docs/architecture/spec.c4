@@ -15,32 +15,59 @@ specification {
     style { shape storage }
   }
 
-  // 소유와 현실
-  tag ours          // 우리 컴포넌트
-  tag outsourced    // 외주 컨테이너 — 계약(interface.md)으로만 만난다
-  tag missing       // HTTP 표면이 아직 없다 (라이브러리 · 계약만)
-  tag notRunning    // 코드는 있으나 개발서버에 떠 있지 않다
+  // 소유 — 누구 것인가 (둘 중 하나)
+  tag ours          // 우리 컴포넌트 — 파란 상자
+  tag outsourced    // 외주 컨테이너 — 청록 상자. 계약(interface.md)으로만 만난다
 
-  // 관계의 종류 — 화살표 하나가 어떤 계약인지 이름으로 말한다
-  relationship gateway {          // app-api 의 중계. .env 의 ARDP_<이름>_URL 한 줄
+  // 현실 — 지금 어떤 상태인가. 생성기가 코드 · compose · .env 에서 판정한다 (tools/arch_from_code.py)
+  //   (없음)      떠 있고 진짜가 받는다             — 실선 테두리, 제 색
+  //   notRunning  코드(라우트)는 있는데 compose 에 없다 — 점선 테두리. 부를 수는 있지만 프로세스가 없다
+  //   stubbed     .env 의 URL 이 대역(fake_processor :9101)을 가리킨다 — 주황 상자.
+  //               호출은 가는데 «진짜»가 받지 않는다. notRunning 과 겹칠 수 있다
+  //   missing     HTTP 표면 자체가 없다 (라우트 0 · compose 없음) — 회색 · 테두리 없음 · 흐림.
+  //               라이브러리이거나 계약만 있는 것. 「연결이 안 됐다」가 아니라 「부를 것이 없다」
+  tag missing
+  tag notRunning
+  tag stubbed
+
+  // 범례 — 그림 안에 «선의 뜻»을 보이기 위한 요소. 모델의 사실이 아니다 (legend.c4).
+  element legend {
+    style {
+      shape rectangle
+      size small
+      color muted
+      border none
+    }
+  }
+
+  // 관계의 종류 — 화살표 하나가 어떤 계약인지 «색 + 선 모양»으로 말한다.
+  //   파랑 실선   gateway   화면 경로 — app-api 가 중계한다. .env 의 ARDP_<이름>_URL 한 줄
+  //   초록 실선   execute   실행 경로 — 오케스트레이터가 일을 보낸다. POST /{module}/execute → 202
+  //   초록 점선   callback  실행 경로 — 컨테이너가 끝을 알린다. POST /callback/{run_id}?t=
+  //   회색 점선   reads     읽기만 — HTTP 나 SQL 로 «묻는다». 형제 표를 쓰지 않는다
+  //   회색 점점선 owns      표 소유 — 이 접두사의 표는 내 것이다
+  //   주황 점선   decision  판정 요청 — 일의 «조건»이지 단계가 아니다 (아직 코드에 없다)
+  relationship gateway {
     color primary
     line solid
   }
-  relationship execute {          // 오케스트레이터 → 컨테이너. POST /{module}/execute → 202
+  relationship execute {
     color green
+    line solid
   }
-  relationship callback {         // 컨테이너 → 오케스트레이터. POST /callback/{run_id}?t=
+  relationship callback {
     color green
     line dashed
   }
-  relationship reads {            // HTTP 로 «묻는다» (형제 DB 를 안 읽는다)
+  relationship reads {
     color gray
+    line dashed
   }
-  relationship owns {             // 이 접두사의 표는 내 것이다
+  relationship owns {
     color gray
     line dotted
   }
-  relationship decision {         // 판정 요청 — 일의 «조건»
+  relationship decision {
     color amber
     line dashed
   }
