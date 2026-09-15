@@ -1,7 +1,7 @@
 # 서비스 구동 가이드 — 로컬 · 개발서버
 
 코드는 하나, 구성은 루트 `docker-compose.yml` 하나, 설정은 루트 `.env` 하나다.
-로컬(개발 PC)과 개발서버(10.240.1.10)의 차이는 **`.env` 한두 줄**뿐이다 (§5).
+로컬(개발 PC)과 개발서버(10.240.1.10)의 차이는 **`.env` 한 줄**(`ARDP_API_HOST`)뿐이다 (§5).
 2026-09-15 로컬에서 Job 하나를 끝까지 돌려 본 순서를 그대로 적었다.
 
 ## 1. 무엇이 뜨나
@@ -28,7 +28,7 @@ docker compose --env-file .env up -d --build
 docker compose ps               # 전부 Up (healthy) 인지. *-migrate 는 Exited 0 이 정상
 ```
 
-`.env` 를 로컬용으로 고칠 두 줄은 §5. 고친 뒤에는 **읽는 서비스만 다시 만든다**:
+`.env` 를 로컬용으로 고칠 한 줄은 §5. 고친 뒤에는 **읽는 서비스만 다시 만든다**:
 
 ```bash
 docker compose --env-file .env up -d --force-recreate frontend app-api
@@ -82,11 +82,11 @@ docker compose --env-file .env up -d --force-recreate frontend app-api
 | 키 | 개발서버 | 로컬 | 뜻 |
 |---|---|---|---|
 | `ARDP_API_HOST` | `10.240.1.10` | `localhost` | **브라우저가** app-api 를 부르는 주소 (`NEXT_PUBLIC_API_HOST`) |
-| `ARDP_GOVERNANCE_URL` | `http://10.240.1.10:8103` | `http://governance:8103` | 같은 compose 안이므로 서버도 서비스 이름으로 통일 가능 |
 | `ARDP_PG_DSN` 등 비밀번호 | 서버 값 | 로컬 값 | |
 
 그 밖의 URL(`ARDP_CONNECTOR_URL` · `ARDP_EXTRACTOR_URL=http://stub:9101` · `ARDP_DOMAIN_AGENT_URL` ·
-`ARDP_PACKAGER_URL=http://packager:8104` · `ARDP_ORCHESTRATOR_CALLBACK_URL`)은 전부 compose 서비스
+`ARDP_GOVERNANCE_URL=http://governance:8103` · `ARDP_PACKAGER_URL=http://packager:8104` ·
+`ARDP_ORCHESTRATOR_CALLBACK_URL`)은 전부 compose 서비스
 이름이라 양쪽이 같다. `ARDP_FTP_HOST` 는 «FTP 클라이언트가 보는 IP» 라 로컬 ftp 를 소스로 쓸 때만
 `host.docker.internal` 로 바꾼다. 진짜 extractor · domain-agent 가 서면 두 URL 을 되돌리고 compose 의
 `stub` 서비스를 지운다 — 다른 곳은 손대지 않는다.
