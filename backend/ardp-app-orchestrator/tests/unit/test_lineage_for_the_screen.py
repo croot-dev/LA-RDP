@@ -165,6 +165,18 @@ class _Repo:
             roots = [r for r in roots if r.run_id > after_run_id]
         return roots[:limit]
 
+    def component_runs(self, job_id, component_nm, *, module_nm, status, after_run_id, limit):
+        runs = sorted(
+            (r for r in RUNS.values() if r.component_nm == component_nm), key=lambda r: r.run_id
+        )
+        if module_nm:
+            runs = [r for r in runs if r.module_nm == module_nm]
+        if status:
+            runs = [r for r in runs if r.status.value == status]
+        if after_run_id:
+            runs = [r for r in runs if r.run_id > after_run_id]
+        return runs[:limit]
+
     def runs_by_ids(self, job_id, run_ids):
         return [RUNS[i] for i in run_ids if i in RUNS]
 
@@ -283,3 +295,56 @@ def test_run_lineage_carries_neighbour_objects() -> None:
     assert [r["run_id"] for r in body["upstream_runs"]] == [A_IN]
     assert [r["run_id"] for r in body["downstream_runs"]] == [SEM]
     assert body["next_runs_state"] == "CREATED"
+
+
+# ── ④ 문서 하나 · 컴포넌트 하나 ─────────────────────────────────────
+
+
+def test_one_document_is_the_same_shape_as_the_list_row() -> None:
+    client = _client()
+    one = client.get(f"/jobs/{JOB}/lineage/documents/{A_IN}").json()
+    row = next(
+        d
+        for d in client.get(f"/jobs/{JOB}/lineage/documents").json()["documents"]
+        if d["source_id"] == A_IN
+    )
+    assert one == row
+    assert client.get(f"/jobs/{JOB}/lineage/documents/{A_EX}").status_code == 404, (
+        "뿌리가 아닌 run 을 문서로 받았다"
+    )
+    assert client.get(f"/jobs/{JOB}/lineage/documents/nope").status_code == 404
+
+
+def test_component_view_lists_what_each_run_ate_and_produced() -> None:
+    client = _client()
+    body = client.get(f"/jobs/{JOB}/lineage/components/ardp-extractor").json()
+    assert body["modules"] == ["main"]
+    by_run = {x["run"]["run_id"]: x for x in body["runs"]}
+    assert set(by_run) == {A_EX, B_EX}
+    a = by_run[A_EX]
+    assert [r["run_id"] for r in a["upstream_runs"]] == [A_IN]
+    assert [r["run_id"] for r in a["downstream_runs"]] == [SEM]
+    assert a["lineage_coverage"] == "EXPLICIT"
+    b = by_run[B_EX]
+    assert b["downstream_runs"] == [] and b["lineage_coverage"] == "EXPLICIT", (
+        "실패한 run 은 다음이 없는 것이 맞다"
+    )
+
+    #: 관계 추출 run 은 간선 없이 존재한다 — 위(부모)가 없으니 UNRECORDED
+    rel = client.get(
+        f"/jobs/{JOB}/lineage/components/ardp-domain-agent",
+        params={"module": "relation_extraction"},
+    ).json()
+    assert [x["run"]["run_id"] for x in rel["runs"]] == [REL]
+    assert (
+        rel["runs"][0]["upstream_runs"] == [] and rel["runs"][0]["lineage_coverage"] == "UNRECORDED"
+    )
+    assert rel["modules"] == ["semantic_analysis", "relation_extraction"]
+
+    paged = client.get(f"/jobs/{JOB}/lineage/components/ardp-extractor", params={"limit": 1}).json()
+    assert len(paged["runs"]) == 1 and paged["next_cursor"] == paged["runs"][0]["run"]["run_id"]
+    failed = client.get(
+        f"/jobs/{JOB}/lineage/components/ardp-extractor", params={"status": "FAILED"}
+    ).json()
+    assert [x["run"]["run_id"] for x in failed["runs"]] == [B_EX]
+    assert client.get(f"/jobs/{JOB}/lineage/components/ardp-nope").status_code == 404

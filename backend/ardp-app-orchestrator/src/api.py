@@ -4,7 +4,8 @@
     GET  /health                     OR-IF-002   POST /jobs/{job_id}/start   OR-IF-004
     GET  /jobs/{job_id}              OR-IF-005   GET  /runs/{run_id}         OR-IF-006
     GET  /runs/{run_id}/lineage      OR-IF-007   GET  /jobs/{job_id}/lineage OR-IF-007
-    GET  /jobs/{job_id}/lineage/documents · …/lineage/graph   OR-IF-014 (화면용 · run 객체)
+    GET  /jobs/{job_id}/lineage/documents[/{source_id}] · …/lineage/components/{component_nm} ·
+         …/lineage/graph                                    OR-IF-014 (화면용 · run 객체)
 
 - `/execute` 는 열지 않음 — 오케스트레이터가 «보내는» 자리이지 받는 자리가 아님
 - Dagster 와 다른 프로세스. 이 파일은 `dagster` 를 import 안 함 (`test_03`)
@@ -746,6 +747,30 @@ class JobDocumentsLineageOut(BaseModel):
     edges_truncated: bool = Field(
         description="Job 의 간선이 상한(10000)을 넘어 일부 흐름이 짧게 보일 수 있으면 `true`"
     )
+
+
+class ComponentLineageRunOut(BaseModel):
+    """컴포넌트가 맡은 run 하나와 그 앞뒤 — 「무엇을 먹고 무엇을 낳았나」."""
+
+    run: LineageRunOut
+    upstream_runs: list[LineageRunOut] = Field(
+        description="이 run 에 산출물을 준 run 들 (간선 기준)"
+    )
+    downstream_runs: list[LineageRunOut] = Field(description="이 run 의 산출물을 먹은 run 들")
+    lineage_coverage: str = Field(
+        description="`EXPLICIT` · `UNRECORDED` — `/runs/{run_id}/lineage` 와 같은 뜻"
+    )
+
+
+class ComponentLineageOut(BaseModel):
+    """`GET /jobs/{job_id}/lineage/components/{component_nm}` 의 응답."""
+
+    job_id: int
+    component_nm: str
+    modules: list[str] = Field(description="표에서 이 컴포넌트가 맡은 모듈들")
+    runs: list[ComponentLineageRunOut]
+    next_cursor: str | None = Field(description="다음 쪽의 `cursor`. 마지막 쪽이면 `null`")
+    edges_truncated: bool
 
 
 class LineageStageNodeOut(BaseModel):
@@ -1640,6 +1665,123 @@ def create_app(
             job_id=job_id,
             documents=documents[:limit],
             next_cursor=next_cursor,
+            edges_truncated=truncated,
+        )
+
+    @app.get(
+        "/jobs/{job_id}/lineage/documents/{source_id}",
+        tags=["lineage"],
+        summary="Job 의 계보 — 원천 문서 하나",
+        response_model=DocumentLineageOut,
+        responses=_errors((404, "모르는 job 이거나, 그 Job 의 1단계 run 이 아니다")),
+    )
+    def read_job_lineage_document(
+        job_id: int = Path(description="Job 번호"),
+        source_id: str = Path(description="문서의 신원 — 1단계(connector/main) run 의 `run_id`"),
+    ) -> DocumentLineageOut | JSONResponse:
+        """문서 하나의 흐름만 답합니다 — `lineage/documents` 한 줄과 같은 모양입니다.
+
+        - `source_id` 는 목록(`lineage/documents`)이나 `GET /jobs/{job_id}/runs` 에서 얻은
+          1단계 run 의 `run_id` 입니다. 다른 단계의 run 을 주면 404 입니다 — 뿌리가 아닙니다.
+        """
+        first = first_stage()
+        with open_repo() as repo:
+            if repo.job(job_id) is None:
+                return _refuse(404, "모르는 job")
+            root = repo.run(source_id)
+            if (
+                root is None
+                or root.job_id != job_id
+                or (root.component_nm, root.module_nm) != (first.component_nm, first.module_nm)
+            ):
+                return _refuse(404, "그 Job 의 1단계 run 이 아니다")
+            edges = repo.job_edges(job_id, limit=_EDGE_CAP + 1)
+            children: dict[str, set[str]] = {}
+            for e in edges[:_EDGE_CAP]:
+                children.setdefault(e.parent_run_id, set()).add(e.child_run_id)
+            counts = repo.stage_counts(job_id)
+            ids = _descendants(root.run_id, children)
+            by_id = {r.run_id: r for r in repo.runs_by_ids(job_id, ids)}
+        return _document_lineage(root, [by_id[i] for i in ids if i in by_id], counts)
+
+    @app.get(
+        "/jobs/{job_id}/lineage/components/{component_nm}",
+        tags=["lineage"],
+        summary="Job 의 계보 — 컴포넌트 하나가 한 일",
+        response_model=ComponentLineageOut,
+        responses=_errors((404, "모르는 job 이거나 표에 없는 컴포넌트")),
+    )
+    def read_job_lineage_component(
+        job_id: int = Path(description="Job 번호"),
+        component_nm: str = Path(description="`ardp-connector` · `ardp-extractor` · … (표의 이름)"),
+        module: str = Query(
+            default="", description="모듈로 좁힌다 (`semantic_analysis` 등). 없으면 전부"
+        ),
+        status: str = Query(default="", description="`orc_run.status` 로 좁힌다. 없으면 전부"),
+        cursor: str = Query(default="", description="앞 응답의 `next_cursor`"),
+        limit: int = Query(default=20, ge=1, le=200),
+    ) -> ComponentLineageOut | JSONResponse:
+        """그 컴포넌트가 이 Job 에서 맡은 run 마다 「무엇을 먹고 무엇을 낳았나」를 답합니다.
+
+        - 1-file 컴포넌트(connector · extractor)는 run 이 문서 수만큼이라 페이지로 넘깁니다.
+          배리어 컴포넌트(domain-agent · packager)는 모듈당 run 하나라 한 쪽에 다 들어옵니다.
+        - `upstream_runs` · `downstream_runs` 는 간선(`orc_run_edge`) 기준입니다 —
+          추정하지 않습니다.
+        """
+        modules = [st.module_nm for st in PIPELINE if st.component_nm == component_nm]
+        if not modules:
+            return _refuse(404, f"표에 없는 컴포넌트: {component_nm!r}")
+        with open_repo() as repo:
+            if repo.job(job_id) is None:
+                return _refuse(404, "모르는 job")
+            runs = repo.component_runs(
+                job_id,
+                component_nm,
+                module_nm=module or None,
+                status=status or None,
+                after_run_id=cursor or None,
+                limit=limit + 1,
+            )
+            page, more = runs[:limit], len(runs) > limit
+            edges = repo.job_edges(job_id, limit=_EDGE_CAP + 1)
+            truncated = len(edges) > _EDGE_CAP
+            ups: dict[str, set[str]] = {}
+            downs: dict[str, set[str]] = {}
+            for e in edges[:_EDGE_CAP]:
+                ups.setdefault(e.child_run_id, set()).add(e.parent_run_id)
+                downs.setdefault(e.parent_run_id, set()).add(e.child_run_id)
+            needed = sorted(
+                {i for r in page for i in (*ups.get(r.run_id, ()), *downs.get(r.run_id, ()))}
+            )
+            by_id = {r.run_id: r for r in repo.runs_by_ids(job_id, needed)}
+            counts = repo.stage_counts(job_id)
+        first = first_stage()
+        items = []
+        for r in page:
+            up = sorted(ups.get(r.run_id, ()))
+            down = sorted(downs.get(r.run_id, ()))
+            is_source = (r.component_nm, r.module_nm) == (first.component_nm, first.module_nm)
+            following = next_stage(r.component_nm, r.module_nm)
+            next_has_runs = bool(
+                following and counts.get((following.component_nm, following.module_nm))
+            )
+            unrecorded = (not is_source and not up) or (
+                not down and r.status is RunStatus.COMPLETED and next_has_runs
+            )
+            items.append(
+                ComponentLineageRunOut(
+                    run=_lineage_run(r),
+                    upstream_runs=[_lineage_run(by_id[i]) for i in up if i in by_id],
+                    downstream_runs=[_lineage_run(by_id[i]) for i in down if i in by_id],
+                    lineage_coverage="UNRECORDED" if unrecorded else "EXPLICIT",
+                )
+            )
+        return ComponentLineageOut(
+            job_id=job_id,
+            component_nm=component_nm,
+            modules=modules,
+            runs=items,
+            next_cursor=page[-1].run_id if more and page else None,
             edges_truncated=truncated,
         )
 

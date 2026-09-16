@@ -1696,6 +1696,46 @@ class Transitions:
         ).fetchall()
         return [to_run(r) for r in rows]
 
+    def component_runs(
+        self,
+        job_id: int,
+        component_nm: str,
+        *,
+        module_nm: str | None,
+        status: str | None,
+        after_run_id: str | None,
+        limit: int,
+    ) -> list[Run]:
+        """그 Job 에서 그 컴포넌트가 맡은 run 들 — 최신 시도 한 줄씩, `run_id` 키셋 한 쪽.
+
+        `root_runs` 와 같은 페이징이다. 모듈 · 상태로 좁힐 수 있다 (상태는 최신 시도 기준).
+        """
+        narrow = ""
+        if module_nm is not None:
+            narrow += " AND t.module_nm = %(module_nm)s"
+        if status is not None:
+            narrow += " AND t.status = %(status)s"
+        after = " AND t.run_id > %(after)s::uuid" if after_run_id else ""
+        rows = self._conn.execute(
+            f"""
+            SELECT * FROM ({_LATEST}
+             WHERE r.job_id = %(job_id)s
+             ORDER BY r.run_id, r.attempt_seq DESC) t
+             WHERE t.component_nm = %(component_nm)s{narrow}{after}
+             ORDER BY t.run_id
+             LIMIT %(limit)s
+            """,
+            {
+                "job_id": job_id,
+                "component_nm": component_nm,
+                "module_nm": module_nm,
+                "status": status,
+                "after": after_run_id,
+                "limit": limit,
+            },
+        ).fetchall()
+        return [to_run(r) for r in rows]
+
     def runs_by_ids(self, job_id: int, run_ids: Sequence[str]) -> list[Run]:
         """그 Job 의 run 들 — 최신 시도 한 줄씩. 간선을 따라간 뒤 «누구인가»를 채우는 재료."""
         if not run_ids:
