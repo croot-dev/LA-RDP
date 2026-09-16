@@ -121,7 +121,9 @@ describe("JobCard views", () => {
     expect(html).toContain(">42%<");
     expect(html).toContain('role="progressbar"');
     expect(html).toContain('aria-valuenow="42"');
-    expect(html).toContain('href="/jobs/1?step=extract"');
+    expect(html).toContain('aria-haspopup="dialog"');
+    expect(html).toContain('data-slot="popover-trigger"');
+    expect(html).not.toContain('title="추출:');
     expect(html).toContain(STAGE_LABEL.ingest);
   });
 

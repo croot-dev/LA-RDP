@@ -1,10 +1,12 @@
 "use client";
 
-import { Check, CircleAlert, CircleDashed, Files, LoaderCircle } from "lucide-react";
+import { ArrowRight, Check, CircleAlert, CircleDashed, Files, LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import { Fragment } from "react";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { JobPipelineDetails, JobRow, StageStatus } from "@/lib/api/jobs";
 import { cn } from "@/lib/utils";
@@ -93,77 +95,144 @@ export function JobPipeline({
               />
             ) : null}
             <li className={compact ? "shrink-0" : "min-w-max flex-1"}>
-              <Link
-                href={`/jobs/${job.job_id}?step=${encodeURIComponent(stage.id)}`}
-                title={description}
-                aria-label={description}
-                className={cn(
-                  "focus-visible:ring-ring flex rounded-lg outline-none focus-visible:ring-2",
-                  compact
-                    ? "items-center justify-center"
-                    : "hover:bg-muted/50 items-center justify-center gap-2 px-1 py-1",
-                )}
-              >
-                <span
-                  className={cn(
-                    "relative flex shrink-0 items-center justify-center rounded-full",
-                    TONE[badge.tone],
-                    compact ? "size-6" : "size-8",
-                  )}
-                >
-                  <Icon
-                    aria-hidden="true"
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={description}
                     className={cn(
-                      compact ? "size-3.5" : "size-4",
-                      status === "RUNNING" && "animate-spin",
+                      "focus-visible:ring-ring flex w-full cursor-pointer rounded-lg text-left outline-none focus-visible:ring-2",
+                      compact
+                        ? "items-center justify-center"
+                        : "hover:bg-muted/50 items-center justify-center gap-2 px-1 py-1",
                     )}
-                  />
-                  {compact && failed > 0 && status !== "FAILED" ? (
+                  >
                     <span
-                      aria-hidden="true"
-                      className="bg-status-error-solid ring-card absolute right-0 top-0 size-1.5 rounded-full ring-2"
-                    />
-                  ) : null}
-                </span>
-                {!compact ? (
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-baseline gap-2 whitespace-nowrap">
-                      <span className="text-xs font-medium">{label}</span>
-                      {detail ? (
-                        <p
-                          className={cn(
-                            "text-base font-semibold tabular-nums leading-6",
-                            status === "FAILED" && "text-status-error",
-                          )}
-                        >
-                          {detail.percent}%
-                        </p>
-                      ) : pending ? (
-                        <Skeleton className="h-6 w-10" />
-                      ) : null}
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {count?.total != null ? (
-                        <p className="text-muted-foreground whitespace-nowrap text-[11px] tabular-nums">
-                          {count.completed.toLocaleString()} / {count.total.toLocaleString()}
-                        </p>
-                      ) : (
-                        <p className="text-muted-foreground text-[11px]">{badge.label}</p>
+                      className={cn(
+                        "relative flex shrink-0 items-center justify-center rounded-full",
+                        TONE[badge.tone],
+                        compact ? "size-6" : "size-8",
                       )}
+                    >
+                      <Icon
+                        aria-hidden="true"
+                        className={cn(
+                          compact ? "size-3.5" : "size-4",
+                          status === "RUNNING" && "animate-spin",
+                        )}
+                      />
+                      {compact && failed > 0 && status !== "FAILED" ? (
+                        <span
+                          aria-hidden="true"
+                          className="bg-status-error-solid ring-card absolute right-0 top-0 size-1.5 rounded-full ring-2"
+                        />
+                      ) : null}
+                    </span>
+                    {!compact ? (
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-baseline gap-2 whitespace-nowrap">
+                          <span className="text-xs font-medium">{label}</span>
+                          {detail ? (
+                            <p
+                              className={cn(
+                                "text-base font-semibold tabular-nums leading-6",
+                                status === "FAILED" && "text-status-error",
+                              )}
+                            >
+                              {detail.percent}%
+                            </p>
+                          ) : pending ? (
+                            <Skeleton className="h-6 w-10" />
+                          ) : null}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {count?.total != null ? (
+                            <p className="text-muted-foreground whitespace-nowrap text-[11px] tabular-nums">
+                              {count.completed.toLocaleString()} / {count.total.toLocaleString()}
+                            </p>
+                          ) : (
+                            <p className="text-muted-foreground text-[11px]">{badge.label}</p>
+                          )}
+                          {failed > 0 ? (
+                            <Badge
+                              variant="outline"
+                              aria-label={`${label} 실패 ${failed.toLocaleString()}건`}
+                              className="border-status-error-border bg-status-error-subtle text-status-error gap-1 px-1 py-0 text-[10px] leading-4"
+                            >
+                              <CircleAlert className="size-3" />
+                              실패 {failed.toLocaleString()}
+                            </Badge>
+                          ) : null}
+                        </div>
+                      </div>
+                    ) : null}
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent
+                  aria-label={`${label} 진행 상세`}
+                  className="space-y-3"
+                  side="top"
+                  sideOffset={8}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="text-sm font-semibold">{label}</h3>
+                    <Badge variant="secondary" className={TONE[badge.tone]}>
+                      {badge.label}
+                    </Badge>
+                  </div>
+                  {detail ? (
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-muted-foreground">진행률</span>
+                      <span className="font-semibold tabular-nums">{detail.percent}%</span>
+                    </div>
+                  ) : null}
+                  {count ? (
+                    <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                      {(
+                        [
+                          ["전체", count.total],
+                          ["등록", count.registered],
+                          ["대기", count.requested],
+                          ["처리 중", count.running],
+                          ["완료", count.completed],
+                          ["실패", count.failed],
+                          ["중단", count.aborted],
+                        ] as const
+                      ).map(([name, value]) => (
+                        <div key={name} className="flex items-center justify-between gap-2">
+                          <dt className="text-muted-foreground">{name}</dt>
+                          <dd
+                            className={cn(
+                              "tabular-nums",
+                              name === "실패" && failed > 0 && "text-status-error",
+                            )}
+                          >
+                            {value == null ? "집계 전" : `${value.toLocaleString()}건`}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  ) : (
+                    <div className="text-muted-foreground space-y-2 text-xs" role="status">
+                      <p>
+                        {pending
+                          ? "진행 상세 정보를 불러오는 중입니다."
+                          : "진행 상세 정보를 불러오지 못했습니다."}
+                      </p>
                       {failed > 0 ? (
-                        <Badge
-                          variant="outline"
-                          aria-label={`${label} 실패 ${failed.toLocaleString()}건`}
-                          className="border-status-error-border bg-status-error-subtle text-status-error gap-1 px-1 py-0 text-[10px] leading-4"
-                        >
-                          <CircleAlert className="size-3" />
-                          실패 {failed.toLocaleString()}
-                        </Badge>
+                        <p className="text-status-error">실패 {failed.toLocaleString()}건</p>
                       ) : null}
                     </div>
+                  )}
+                  <div className="flex justify-end">
+                    <Button asChild variant="ghost" size="xs">
+                      <Link href={`/jobs/${job.job_id}?step=${encodeURIComponent(stage.id)}`}>
+                        상세 보기 <ArrowRight />
+                      </Link>
+                    </Button>
                   </div>
-                ) : null}
-              </Link>
+                </PopoverContent>
+              </Popover>
             </li>
           </Fragment>
         );
