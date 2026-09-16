@@ -306,19 +306,17 @@ def test_run_lineage_carries_neighbour_objects() -> None:
 
 
 def test_one_document_is_found_by_its_name() -> None:
-    """사용자가 스캔에서 고른 이름으로 찾는다 — 전체 경로든 파일 이름만이든."""
+    """스캔에서 고른 이름으로 찾는다 — 전체 경로든 파일 이름만이든. 앞 `/` 가 접혀도 된다."""
     client = _client()
     row = next(
         d
         for d in client.get(f"/jobs/{JOB}/lineage/documents").json()["documents"]
         if d["source_id"] == A_IN
     )
-    assert client.get(f"/jobs/{JOB}/lineage/document", params={"path": "/in/a.docx"}).json() == row
-    assert client.get(f"/jobs/{JOB}/lineage/document", params={"path": "a.docx"}).json() == row
-    assert (
-        client.get(f"/jobs/{JOB}/lineage/document", params={"path": "nope.pdf"}).status_code == 404
-    )
-    assert client.get("/jobs/999/lineage/document", params={"path": "a.docx"}).status_code == 404
+    assert client.get(f"/jobs/{JOB}/lineage/documents//in/a.docx").json() == row
+    assert client.get(f"/jobs/{JOB}/lineage/documents/a.docx").json() == row
+    assert client.get(f"/jobs/{JOB}/lineage/documents/nope.pdf").status_code == 404
+    assert client.get("/jobs/999/lineage/documents/a.docx").status_code == 404
 
 
 def test_an_ambiguous_name_is_refused_with_candidates() -> None:
@@ -333,16 +331,11 @@ def test_an_ambiguous_name_is_refused_with_candidates() -> None:
     )
     RUNS[twin.run_id] = twin
     try:
-        r = _client().get(f"/jobs/{JOB}/lineage/document", params={"path": "a.docx"})
+        r = _client().get(f"/jobs/{JOB}/lineage/documents/a.docx")
         assert r.status_code == 409
         assert {c["source_path"] for c in r.json()["candidates"]} == {"/in/a.docx", "/other/a.docx"}
         #: 전체 경로면 정확한 것 하나로 푼다
-        assert (
-            _client()
-            .get(f"/jobs/{JOB}/lineage/document", params={"path": "/in/a.docx"})
-            .json()["source_id"]
-            == A_IN
-        )
+        assert _client().get(f"/jobs/{JOB}/lineage/documents/in/a.docx").json()["source_id"] == A_IN
     finally:
         del RUNS[twin.run_id]
 

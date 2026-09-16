@@ -4,7 +4,7 @@
     GET  /health                     OR-IF-002   POST /jobs/{job_id}/start   OR-IF-004
     GET  /jobs/{job_id}              OR-IF-005   GET  /runs/{run_id}         OR-IF-006
     GET  /runs/{run_id}/lineage      OR-IF-007   GET  /jobs/{job_id}/lineage OR-IF-007
-    GET  /jobs/{job_id}/lineage/documents · …/lineage/document?path= ·
+    GET  /jobs/{job_id}/lineage/documents · …/lineage/documents/{document_nm} ·
          …/lineage/components/{component_nm} ·
          …/lineage/graph                                    OR-IF-014 (화면용 · run 객체)
 
@@ -1670,7 +1670,7 @@ def create_app(
         )
 
     @app.get(
-        "/jobs/{job_id}/lineage/document",
+        "/jobs/{job_id}/lineage/documents/{document_nm:path}",
         tags=["lineage"],
         summary="Job 의 계보 — 원천 문서 하나 (이름으로)",
         response_model=DocumentLineageOut,
@@ -1681,11 +1681,11 @@ def create_app(
     )
     def read_job_lineage_document(
         job_id: int = Path(description="Job 번호"),
-        path: str = Query(
+        document_nm: str = Path(
             min_length=1,
             description="스캔에서 사용자가 고른 문서 이름 — 원천 안의 경로 그대로"
             "(`/upload/a.docx` · `public.tbl_card`) 또는 파일 이름만(`a.docx`). "
-            "이름만 주면 `…/이름` 으로 끝나는 것을 찾는다",
+            "`/` 가 들어가도 된다. 이름만 주면 `…/이름` 으로 끝나는 것을 찾는다",
         ),
     ) -> DocumentLineageOut | JSONResponse:
         """문서 하나의 흐름만 답합니다 — `lineage/documents` 한 줄과 같은 모양입니다.
@@ -1693,7 +1693,10 @@ def create_app(
         - 문서의 이름은 1단계(connector/main) run 의 `input_uri` = 스캔 항목의 `source_path` 입니다.
         - 정확히 같은 것이 있으면 그것, 없으면 `…/이름` 으로 끝나는 것을 찾습니다.
           끝부분이 같은 문서가 여럿이면 409 로 후보를 돌려줍니다 — 여기서 하나를 «고르지» 않습니다.
+        - 앞의 `/` 는 경로에서 접힐 수 있습니다(`documents//upload/a.docx`).
+          그래서 끝부분 일치가 있습니다.
         """
+        path = document_nm
         first = first_stage()
         with open_repo() as repo:
             if repo.job(job_id) is None:

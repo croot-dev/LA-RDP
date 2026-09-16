@@ -227,6 +227,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/definitions/jobs/{job_id}/lineage/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job 의 계보 — 원천 문서 하나 (이름으로)
+         * @description 문서 하나의 흐름만 답합니다 — `lineage/documents` 한 줄과 같은 모양입니다.
+         *
+         *     - 문서의 이름은 1단계(connector/main) run 의 `input_uri` = 스캔 항목의 `source_path` 입니다.
+         *     - 정확히 같은 것이 있으면 그것, 없으면 `…/이름` 으로 끝나는 것을 찾습니다.
+         *       끝부분이 같은 문서가 여럿이면 409 로 후보를 돌려줍니다 — 여기서 하나를 «고르지» 않습니다.
+         */
+        get: operations["read_job_lineage_document_jobs__job_id__lineage_document_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/definitions/jobs/{job_id}/lineage/documents": {
         parameters: {
             query?: never;
@@ -247,29 +271,6 @@ export interface paths {
          *     - 페이지는 `run_id` 순 키셋입니다. `next_cursor` 를 그대로 돌려주면 다음 쪽입니다.
          */
         get: operations["read_job_lineage_documents_jobs__job_id__lineage_documents_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/jobs/definitions/jobs/{job_id}/lineage/documents/{source_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Job 의 계보 — 원천 문서 하나
-         * @description 문서 하나의 흐름만 답합니다 — `lineage/documents` 한 줄과 같은 모양입니다.
-         *
-         *     - `source_id` 는 목록(`lineage/documents`)이나 `GET /jobs/{job_id}/runs` 에서 얻은
-         *       1단계 run 의 `run_id` 입니다. 다른 단계의 run 을 주면 404 입니다 — 뿌리가 아닙니다.
-         */
-        get: operations["read_job_lineage_document_jobs__job_id__lineage_documents__source_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2002,6 +2003,59 @@ export interface operations {
             };
         };
     };
+    read_job_lineage_document_jobs__job_id__lineage_document_get: {
+        parameters: {
+            query: {
+                /** @description 스캔에서 사용자가 고른 문서 이름 — 원천 안의 경로 그대로(`/upload/a.docx` · `public.tbl_card`) 또는 파일 이름만(`a.docx`). 이름만 주면 `…/이름` 으로 끝나는 것을 찾는다 */
+                path: string;
+            };
+            header?: never;
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentLineageOut"];
+                };
+            };
+            /** @description 모르는 job 이거나 그 이름의 문서가 없다 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description 그 이름으로 끝나는 문서가 여럿이다 — 전체 경로로 다시 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_job_lineage_documents_jobs__job_id__lineage_documents_get: {
         parameters: {
             query?: {
@@ -2031,49 +2085,6 @@ export interface operations {
                 };
             };
             /** @description 모르는 job */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    read_job_lineage_document_jobs__job_id__lineage_documents__source_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Job 번호 */
-                job_id: number;
-                /** @description 문서의 신원 — 1단계(connector/main) run 의 `run_id` */
-                source_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocumentLineageOut"];
-                };
-            };
-            /** @description 모르는 job 이거나, 그 Job 의 1단계 run 이 아니다 */
             404: {
                 headers: {
                     [name: string]: unknown;
