@@ -6,5 +6,6 @@ model {
   ardp.appApi -[gateway]-> ardp.connector '/data-connector/*' { technology 'ARDP_CONNECTOR_URL' }
   ardp.appApi -[gateway]-> ardp.governance '/governance/*' { technology 'ARDP_GOVERNANCE_URL' }
   ardp.appApi -[gateway]-> ardp.packager '/packager/*' { technology 'ARDP_PACKAGER_URL' }
+  ardp.appApi -[gateway]-> ardp.extractor '/extractor/*' { technology 'ARDP_EXTRACTOR_URL' }
   ardp.appApi -[gateway]-> ardp.orchestrator.api '/jobs/definitions/*' { technology 'ARDP_ORCHESTRATOR_CALLBACK_URL' }
 }

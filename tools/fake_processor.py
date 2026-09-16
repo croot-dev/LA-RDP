@@ -47,9 +47,15 @@ VERSION = "fake-0.1.0"
 
 #: 입력 파일 확장자 → 샘플 폴더. 없는 확장자는 첫 번째(문서형)로 간다.
 SAMPLE_BY_EXT = {
-    "xlsm": "aoi-xlsm", "xlsx": "aoi-xlsm", "xls": "aoi-xlsm",
-    "hwp": "travel-hwp", "hwpx": "tour-hwpx",
-    "docx": "xcal5-docx", "doc": "xcal5-docx", "pdf": "xcal5-docx", "pptx": "xcal5-docx",
+    "xlsm": "aoi-xlsm",
+    "xlsx": "aoi-xlsm",
+    "xls": "aoi-xlsm",
+    "hwp": "travel-hwp",
+    "hwpx": "tour-hwpx",
+    "docx": "xcal5-docx",
+    "doc": "xcal5-docx",
+    "pdf": "xcal5-docx",
+    "pptx": "xcal5-docx",
 }
 SAMPLE_DEFAULT = "xcal5-docx"
 SPEC_FILE = "\uad6c\uc131\uba85\uc138.json"  # 구성명세.json — extractor 의 자기 manifest
@@ -66,6 +72,8 @@ class Handler(BaseHTTPRequestHandler):
         print(f"  {self.address_string()} {fmt % args}", file=sys.stderr)
 
     def do_GET(self) -> None:  # noqa: N802
+        if self.path.split("?", 1)[0] == "/openapi.json":
+            return self._send(200, _openapi(self.options))
         if self.path != "/health":
             return self._send(404, {"error": "없는 경로"})
         if self.options.busy:
@@ -134,7 +142,13 @@ class Handler(BaseHTTPRequestHandler):
                 body.update(self._materialize(request, run))
             except Exception as exc:  # noqa: BLE001
                 #: 산출물을 못 놓았으면 «성공»이 아니다 — 조용히 COMPLETED 로 넘기지 않는다.
-                body.update({"status": "FAILED", "status_msg": f"대역이 산출물을 못 놓았다: {exc}", "output_uri": None})
+                body.update(
+                    {
+                        "status": "FAILED",
+                        "status_msg": f"대역이 산출물을 못 놓았다: {exc}",
+                        "output_uri": None,
+                    }
+                )
                 print(f"  ✗ 산출물 업로드 실패: {exc}", file=sys.stderr)
         url = request.get("callback_url", "")
         payload = json.dumps(body).encode()
@@ -156,7 +170,8 @@ class Handler(BaseHTTPRequestHandler):
         - `main`(extractor 대역): 입력 확장자에 맞는 샘플 폴더의 파일 전부. 이름 그대로.
           `component_version` 은 구성명세의 pipeline_version 앞에 `stub+` 를 붙인다.
         - 그 밖(domain-agent 대역): `stub.json` 한 장 — 무엇을 받았고 아무것도 안 했다는 기록.
-        - `status_msg` 는 LINEAGE_INFO 를 JSON 문자열로 — 놓은 파일과 sha256. 받는 쪽은 text 로 둔다.
+        - `status_msg` 는 LINEAGE_INFO 를 JSON 문자열로 — 놓은 파일과 sha256.
+          받는 쪽은 text 로 둔다.
         """
         import hashlib
         import os
@@ -165,13 +180,15 @@ class Handler(BaseHTTPRequestHandler):
         prefix = request.get("output_uri", "")
         if not prefix.startswith("s3://") or not prefix.endswith("/"):
             raise ValueError(f"output_uri 가 s3 프리픽스가 아니다: {prefix!r}")
-        bucket, _, key_prefix = prefix[len("s3://"):].partition("/")
+        bucket, _, key_prefix = prefix[len("s3://") :].partition("/")
         client = _s3_client()
         uploaded: list[dict] = []
 
         def put(name: str, data: bytes) -> None:
             client.put_object(Bucket=bucket, Key=key_prefix + name, Body=data)
-            uploaded.append({"name": name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+            uploaded.append(
+                {"name": name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+            )
 
         if run == "main":
             ext = os.path.splitext(request.get("input_uri", ""))[1].lstrip(".").lower()
@@ -181,23 +198,45 @@ class Handler(BaseHTTPRequestHandler):
             for f in sorted(sample.iterdir()):
                 if f.is_file():
                     put(f.name, f.read_bytes())
-            spec = json.loads((sample / SPEC_FILE).read_text(encoding="utf-8")) if (sample / SPEC_FILE).is_file() else {}
+            spec = (
+                json.loads((sample / SPEC_FILE).read_text(encoding="utf-8"))
+                if (sample / SPEC_FILE).is_file()
+                else {}
+            )
             version = "stub+" + str(spec.get("processing", {}).get("pipeline_version", "unknown"))
             info = {
-                "stub": True, "sample": sample.name, "input_uri": request.get("input_uri"),
-                "files": uploaded, "spec": SPEC_FILE,
-                "note": "진짜 extractor 가 아니다 — 로렌 샘플 산출물을 그대로 놓았다. document.source 는 샘플 원본을 가리킨다",
+                "stub": True,
+                "sample": sample.name,
+                "input_uri": request.get("input_uri"),
+                "files": uploaded,
+                "spec": SPEC_FILE,
+                "note": "진짜 extractor 가 아니다 — 로렌 샘플 산출물을 그대로 놓았다. "
+                "document.source 는 샘플 원본을 가리킨다",
             }
             print(f"  ↑ 샘플 {sample.name} → {prefix} ({len(uploaded)} files)", file=sys.stderr)
-            return {"output_uri": prefix + "document.json", "component_version": version,
-                    "status_msg": json.dumps(info, ensure_ascii=False), "model_version": ",".join(spec.get("processing", {}).get("models", []) or ["stub"])}
+            return {
+                "output_uri": prefix + "document.json",
+                "component_version": version,
+                "status_msg": json.dumps(info, ensure_ascii=False),
+                "model_version": ",".join(spec.get("processing", {}).get("models", []) or ["stub"]),
+            }
 
-        record = {"stub": True, "module": run, "input_uri": request.get("input_uri"), "parameters": request.get("parameters", {}),
-                  "note": "대역 — 입력을 읽지 않았고 산출물을 만들지 않았다. 리니지를 잇기 위한 자리표시"}
+        record = {
+            "stub": True,
+            "module": run,
+            "input_uri": request.get("input_uri"),
+            "parameters": request.get("parameters", {}),
+            "note": "대역 — 입력을 읽지 않았고 산출물을 만들지 않았다. 리니지를 잇기 위한 자리표시",
+        }
         put("stub.json", json.dumps(record, ensure_ascii=False, indent=2).encode())
         print(f"  ↑ stub.json → {prefix}", file=sys.stderr)
-        return {"output_uri": prefix + "stub.json", "component_version": VERSION,
-                "status_msg": json.dumps({"stub": True, "module": run, "files": uploaded}, ensure_ascii=False)}
+        return {
+            "output_uri": prefix + "stub.json",
+            "component_version": VERSION,
+            "status_msg": json.dumps(
+                {"stub": True, "module": run, "files": uploaded}, ensure_ascii=False
+            ),
+        }
 
     def _send(self, code: int, body: dict, headers: dict | None = None) -> None:
         payload = json.dumps(body, ensure_ascii=False).encode()
@@ -208,6 +247,90 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(key, value)
         self.end_headers()
         self.wfile.write(payload)
+
+
+def _openapi(options: argparse.Namespace) -> dict:
+    """§2.2 의 컨테이너 쪽 표면을 OpenAPI 로 — app-api 의 Swagger 취합(/docs)이 이것을 읽는다.
+
+    진짜 컴포넌트는 FastAPI 가 만들어 주는 것을 그대로 낸다. 대역은 손으로 적는다 —
+    문서에 «대역»임을 적어 사람이 진짜와 헷갈리지 않게.
+    """
+    mode = (
+        "대역(stub) — 실제 extractor 샘플 산출물을 S3 에 놓는다"
+        if options.sample_dir
+        else "가짜(fake) — 콜백만 한다"
+    )
+    execute_body = {
+        "type": "object",
+        "required": ["input_uri", "output_uri", "callback_url"],
+        "properties": {
+            "input_uri": {
+                "type": "string",
+                "description": "읽을 것. 1-file 은 s3://…/파일, n-file 은 s3://ardp/job/{job_id}/",
+            },
+            "output_uri": {
+                "type": "string",
+                "description": "run 프리픽스 s3://ardp/job/{job}/{component}/{run}/ — "
+                "슬래시로 끝난다",
+            },
+            "callback_url": {
+                "type": "string",
+                "description": "끝나면 여기로 {status, status_msg, output_uri, "
+                "component_version} 를 POST",
+            },
+            "parameters": {"type": "object", "additionalProperties": True},
+        },
+    }
+    return {
+        "openapi": "3.1.0",
+        "info": {
+            "title": f"ardp-extractor · domain-agent {mode}",
+            "version": VERSION,
+            "description": (
+                "contracts/interface.md §2.2 의 컨테이너 쪽 표면. "
+                "tools/fake_processor.py 가 받는다.\n\n"
+                f"여는 모듈: {', '.join(options.runs)}. 콜백의 component_version 은 "
+                "대역이면 `stub+<pipeline_version>`, 가짜면 `fake-…` — 진짜와 구분된다."
+            ),
+        },
+        "paths": {
+            "/health": {
+                "get": {
+                    "tags": ["system"],
+                    "summary": "받을 수 있는가",
+                    "responses": {
+                        "200": {"description": "{status, component, component_version, runs}"},
+                        "429": {"description": "--busy: 지금은 받을 수 없다 (백프레셔)"},
+                    },
+                }
+            },
+            "/{run}/execute": {
+                "post": {
+                    "tags": ["execute"],
+                    "summary": "일을 받는다 — 202 는 «받았다», 결과는 callback_url 로",
+                    "parameters": [
+                        {
+                            "name": "run",
+                            "in": "path",
+                            "required": True,
+                            "schema": {"type": "string", "enum": list(options.runs)},
+                            "description": "모듈 이름 "
+                            "(main · semantic_analysis · relation_extraction)",
+                        }
+                    ],
+                    "requestBody": {
+                        "required": True,
+                        "content": {"application/json": {"schema": execute_body}},
+                    },
+                    "responses": {
+                        "202": {"description": "{accepted: true, component_version}"},
+                        "404": {"description": "모르는 run — 이 컴포넌트가 여는 모듈이 아니다"},
+                        "429": {"description": "--busy: 백프레셔"},
+                    },
+                }
+            },
+        },
+    }
 
 
 _S3 = None
@@ -238,7 +361,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--sample-dir",
         default=None,
-        help="주면 «대역»이 된다 — main 은 이 폴더의 샘플 산출물을, 그 밖은 stub.json 을 output_uri 에 놓는다",
+        help="주면 «대역»이 된다 — main 은 이 폴더의 샘플 산출물을, "
+        "그 밖은 stub.json 을 output_uri 에 놓는다",
     )
     parser.add_argument("--delay", type=float, default=1.0, help="콜백까지 기다리는 초")
     parser.add_argument("--busy", action="store_true", help="늘 429 — 백프레셔 경로")
@@ -262,7 +386,8 @@ def main(argv: list[str] | None = None) -> int:
     server = ThreadingHTTPServer((options.host, options.port), Handler)
     mode = f"대역 sample-dir={options.sample_dir}" if options.sample_dir else "가짜(콜백만)"
     print(
-        f"{mode} {options.host}:{options.port}  (delay={options.delay}s · runs={','.join(options.runs)})",
+        f"{mode} {options.host}:{options.port}  "
+        f"(delay={options.delay}s · runs={','.join(options.runs)})",
         file=sys.stderr,
     )
     print(f"  .env 의 ARDP_EXTRACTOR_URL 을 http://localhost:{options.port} 로", file=sys.stderr)

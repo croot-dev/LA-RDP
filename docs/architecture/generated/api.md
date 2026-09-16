@@ -12,6 +12,7 @@
 | `* /api/v1/data-connector/{rest}` | 중계 → `ardp-connector` (`ARDP_CONNECTOR_URL`) |
 | `* /api/v1/governance/{rest}` | 중계 → `ardp-governance` (`ARDP_GOVERNANCE_URL`) |
 | `* /api/v1/packager/{rest}` | 중계 → `ardp-packager` (`ARDP_PACKAGER_URL`) |
+| `* /api/v1/extractor/{rest}` | 중계 → `ardp-extractor` (`ARDP_EXTRACTOR_URL`) |
 | `* /api/v1/jobs/definitions/{rest}` | 중계 → `ardp-app-orchestrator` (`ARDP_ORCHESTRATOR_CALLBACK_URL`) |
 | `GET /docs` · `/docs/specs/{component}` | Swagger 취합 |
 
@@ -28,7 +29,9 @@
 | `GET` | `/jobs/{job_id}/connections` |
 | `GET` | `/jobs/{job_id}/details` |
 | `GET` | `/jobs/{job_id}/lineage` |
+| `GET` | `/jobs/{job_id}/lineage/components/{component_nm}` |
 | `GET` | `/jobs/{job_id}/lineage/documents` |
+| `GET` | `/jobs/{job_id}/lineage/documents/{document_nm:path}` |
 | `GET` | `/jobs/{job_id}/lineage/graph` |
 | `POST` | `/jobs/{job_id}/publish` |
 | `GET` | `/jobs/{job_id}/runs` |
