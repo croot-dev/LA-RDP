@@ -202,6 +202,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/definitions/jobs/{job_id}/lineage/components/{component_nm}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job 의 계보 — 컴포넌트 하나가 한 일
+         * @description 그 컴포넌트가 이 Job 에서 맡은 run 마다 「무엇을 먹고 무엇을 낳았나」를 답합니다.
+         *
+         *     - 1-file 컴포넌트(connector · extractor)는 run 이 문서 수만큼이라 페이지로 넘깁니다.
+         *       배리어 컴포넌트(domain-agent · packager)는 모듈당 run 하나라 한 쪽에 다 들어옵니다.
+         *     - `upstream_runs` · `downstream_runs` 는 간선(`orc_run_edge`) 기준입니다 —
+         *       추정하지 않습니다.
+         */
+        get: operations["read_job_lineage_component_jobs__job_id__lineage_components__component_nm__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/definitions/jobs/{job_id}/lineage/documents": {
         parameters: {
             query?: never;
@@ -222,6 +247,29 @@ export interface paths {
          *     - 페이지는 `run_id` 순 키셋입니다. `next_cursor` 를 그대로 돌려주면 다음 쪽입니다.
          */
         get: operations["read_job_lineage_documents_jobs__job_id__lineage_documents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/jobs/{job_id}/lineage/documents/{source_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job 의 계보 — 원천 문서 하나
+         * @description 문서 하나의 흐름만 답합니다 — `lineage/documents` 한 줄과 같은 모양입니다.
+         *
+         *     - `source_id` 는 목록(`lineage/documents`)이나 `GET /jobs/{job_id}/runs` 에서 얻은
+         *       1단계 run 의 `run_id` 입니다. 다른 단계의 run 을 주면 404 입니다 — 뿌리가 아닙니다.
+         */
+        get: operations["read_job_lineage_document_jobs__job_id__lineage_documents__source_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -531,6 +579,52 @@ export interface components {
             status_msg?: unknown;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * ComponentLineageOut
+         * @description `GET /jobs/{job_id}/lineage/components/{component_nm}` 의 응답.
+         */
+        ComponentLineageOut: {
+            /** Component Nm */
+            component_nm: string;
+            /** Edges Truncated */
+            edges_truncated: boolean;
+            /** Job Id */
+            job_id: number;
+            /**
+             * Modules
+             * @description 표에서 이 컴포넌트가 맡은 모듈들
+             */
+            modules: string[];
+            /**
+             * Next Cursor
+             * @description 다음 쪽의 `cursor`. 마지막 쪽이면 `null`
+             */
+            next_cursor: string | null;
+            /** Runs */
+            runs: components["schemas"]["ComponentLineageRunOut"][];
+        };
+        /**
+         * ComponentLineageRunOut
+         * @description 컴포넌트가 맡은 run 하나와 그 앞뒤 — 「무엇을 먹고 무엇을 낳았나」.
+         */
+        ComponentLineageRunOut: {
+            /**
+             * Downstream Runs
+             * @description 이 run 의 산출물을 먹은 run 들
+             */
+            downstream_runs: components["schemas"]["LineageRunOut"][];
+            /**
+             * Lineage Coverage
+             * @description `EXPLICIT` · `UNRECORDED` — `/runs/{run_id}/lineage` 와 같은 뜻
+             */
+            lineage_coverage: string;
+            run: components["schemas"]["LineageRunOut"];
+            /**
+             * Upstream Runs
+             * @description 이 run 에 산출물을 준 run 들 (간선 기준)
+             */
+            upstream_runs: components["schemas"]["LineageRunOut"][];
         };
         /**
          * DestinationIn
@@ -1857,6 +1951,57 @@ export interface operations {
             };
         };
     };
+    read_job_lineage_component_jobs__job_id__lineage_components__component_nm__get: {
+        parameters: {
+            query?: {
+                /** @description 앞 응답의 `next_cursor` */
+                cursor?: string;
+                limit?: number;
+                /** @description 모듈로 좁힌다 (`semantic_analysis` 등). 없으면 전부 */
+                module?: string;
+                /** @description `orc_run.status` 로 좁힌다. 없으면 전부 */
+                status?: string;
+            };
+            header?: never;
+            path: {
+                /** @description `ardp-connector` · `ardp-extractor` · … (표의 이름) */
+                component_nm: string;
+                /** @description Job 번호 */
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComponentLineageOut"];
+                };
+            };
+            /** @description 모르는 job 이거나 표에 없는 컴포넌트 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_job_lineage_documents_jobs__job_id__lineage_documents_get: {
         parameters: {
             query?: {
@@ -1886,6 +2031,49 @@ export interface operations {
                 };
             };
             /** @description 모르는 job */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_job_lineage_document_jobs__job_id__lineage_documents__source_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+                /** @description 문서의 신원 — 1단계(connector/main) run 의 `run_id` */
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentLineageOut"];
+                };
+            };
+            /** @description 모르는 job 이거나, 그 Job 의 1단계 run 이 아니다 */
             404: {
                 headers: {
                     [name: string]: unknown;

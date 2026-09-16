@@ -4,7 +4,8 @@
     GET  /health                     OR-IF-002   POST /jobs/{job_id}/start   OR-IF-004
     GET  /jobs/{job_id}              OR-IF-005   GET  /runs/{run_id}         OR-IF-006
     GET  /runs/{run_id}/lineage      OR-IF-007   GET  /jobs/{job_id}/lineage OR-IF-007
-    GET  /jobs/{job_id}/lineage/documents[/{source_id}] · …/lineage/components/{component_nm} ·
+    GET  /jobs/{job_id}/lineage/documents · …/lineage/document?path= ·
+         …/lineage/components/{component_nm} ·
          …/lineage/graph                                    OR-IF-014 (화면용 · run 객체)
 
 - `/execute` 는 열지 않음 — 오케스트레이터가 «보내는» 자리이지 받는 자리가 아님
@@ -1669,32 +1670,53 @@ def create_app(
         )
 
     @app.get(
-        "/jobs/{job_id}/lineage/documents/{source_id}",
+        "/jobs/{job_id}/lineage/document",
         tags=["lineage"],
-        summary="Job 의 계보 — 원천 문서 하나",
+        summary="Job 의 계보 — 원천 문서 하나 (이름으로)",
         response_model=DocumentLineageOut,
-        responses=_errors((404, "모르는 job 이거나, 그 Job 의 1단계 run 이 아니다")),
+        responses=_errors(
+            (404, "모르는 job 이거나 그 이름의 문서가 없다"),
+            (409, "그 이름으로 끝나는 문서가 여럿이다 — 전체 경로로 다시"),
+        ),
     )
     def read_job_lineage_document(
         job_id: int = Path(description="Job 번호"),
-        source_id: str = Path(description="문서의 신원 — 1단계(connector/main) run 의 `run_id`"),
+        path: str = Query(
+            min_length=1,
+            description="스캔에서 사용자가 고른 문서 이름 — 원천 안의 경로 그대로"
+            "(`/upload/a.docx` · `public.tbl_card`) 또는 파일 이름만(`a.docx`). "
+            "이름만 주면 `…/이름` 으로 끝나는 것을 찾는다",
+        ),
     ) -> DocumentLineageOut | JSONResponse:
         """문서 하나의 흐름만 답합니다 — `lineage/documents` 한 줄과 같은 모양입니다.
 
-        - `source_id` 는 목록(`lineage/documents`)이나 `GET /jobs/{job_id}/runs` 에서 얻은
-          1단계 run 의 `run_id` 입니다. 다른 단계의 run 을 주면 404 입니다 — 뿌리가 아닙니다.
+        - 문서의 이름은 1단계(connector/main) run 의 `input_uri` = 스캔 항목의 `source_path` 입니다.
+        - 정확히 같은 것이 있으면 그것, 없으면 `…/이름` 으로 끝나는 것을 찾습니다.
+          끝부분이 같은 문서가 여럿이면 409 로 후보를 돌려줍니다 — 여기서 하나를 «고르지» 않습니다.
         """
         first = first_stage()
         with open_repo() as repo:
             if repo.job(job_id) is None:
                 return _refuse(404, "모르는 job")
-            root = repo.run(source_id)
-            if (
-                root is None
-                or root.job_id != job_id
-                or (root.component_nm, root.module_nm) != (first.component_nm, first.module_nm)
-            ):
-                return _refuse(404, "그 Job 의 1단계 run 이 아니다")
+            root_module = repo.module(first.component_nm, first.module_nm)
+            if root_module is None:
+                return _refuse(404, "카탈로그에 1단계 모듈이 없다")
+            found = repo.root_runs_by_path(job_id, root_module.module_id, path)
+            exact = [r for r in found if r.input_uri == path]
+            if not found:
+                return _refuse(404, f"그 이름의 문서가 없다: {path!r}")
+            if not exact and len(found) > 1:
+                return JSONResponse(
+                    status_code=409,
+                    content={
+                        "ok": False,
+                        "error": f"{path!r} 로 끝나는 문서가 {len(found)}개다 — 전체 경로로 다시",
+                        "candidates": [
+                            {"source_id": r.run_id, "source_path": r.input_uri} for r in found
+                        ],
+                    },
+                )
+            root = exact[0] if exact else found[0]
             edges = repo.job_edges(job_id, limit=_EDGE_CAP + 1)
             children: dict[str, set[str]] = {}
             for e in edges[:_EDGE_CAP]:

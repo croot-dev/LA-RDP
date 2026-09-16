@@ -177,6 +177,11 @@ class _Repo:
             runs = [r for r in runs if r.run_id > after_run_id]
         return runs[:limit]
 
+    def root_runs_by_path(self, job_id, module_id, path):
+        roots = [r for r in RUNS.values() if r.module_id == module_id]
+        hit = [r for r in roots if r.input_uri == path or r.input_uri.endswith("/" + path)]
+        return sorted(hit, key=lambda r: (r.input_uri != path, r.run_id))
+
     def runs_by_ids(self, job_id, run_ids):
         return [RUNS[i] for i in run_ids if i in RUNS]
 
@@ -300,19 +305,46 @@ def test_run_lineage_carries_neighbour_objects() -> None:
 # ── ④ 문서 하나 · 컴포넌트 하나 ─────────────────────────────────────
 
 
-def test_one_document_is_the_same_shape_as_the_list_row() -> None:
+def test_one_document_is_found_by_its_name() -> None:
+    """사용자가 스캔에서 고른 이름으로 찾는다 — 전체 경로든 파일 이름만이든."""
     client = _client()
-    one = client.get(f"/jobs/{JOB}/lineage/documents/{A_IN}").json()
     row = next(
         d
         for d in client.get(f"/jobs/{JOB}/lineage/documents").json()["documents"]
         if d["source_id"] == A_IN
     )
-    assert one == row
-    assert client.get(f"/jobs/{JOB}/lineage/documents/{A_EX}").status_code == 404, (
-        "뿌리가 아닌 run 을 문서로 받았다"
+    assert client.get(f"/jobs/{JOB}/lineage/document", params={"path": "/in/a.docx"}).json() == row
+    assert client.get(f"/jobs/{JOB}/lineage/document", params={"path": "a.docx"}).json() == row
+    assert (
+        client.get(f"/jobs/{JOB}/lineage/document", params={"path": "nope.pdf"}).status_code == 404
     )
-    assert client.get(f"/jobs/{JOB}/lineage/documents/nope").status_code == 404
+    assert client.get("/jobs/999/lineage/document", params={"path": "a.docx"}).status_code == 404
+
+
+def test_an_ambiguous_name_is_refused_with_candidates() -> None:
+    """`in/x.docx` 와 `other/x.docx` 가 있으면 «x.docx» 로는 고르지 않는다 — 409 와 후보."""
+    twin = _run(
+        "11111111-0000-5000-8000-000000000009",
+        "ardp-connector",
+        "main",
+        RunStatus.COMPLETED,
+        "/other/a.docx",
+        "s3://ardp/job/7/3/z/a.docx",
+    )
+    RUNS[twin.run_id] = twin
+    try:
+        r = _client().get(f"/jobs/{JOB}/lineage/document", params={"path": "a.docx"})
+        assert r.status_code == 409
+        assert {c["source_path"] for c in r.json()["candidates"]} == {"/in/a.docx", "/other/a.docx"}
+        #: 전체 경로면 정확한 것 하나로 푼다
+        assert (
+            _client()
+            .get(f"/jobs/{JOB}/lineage/document", params={"path": "/in/a.docx"})
+            .json()["source_id"]
+            == A_IN
+        )
+    finally:
+        del RUNS[twin.run_id]
 
 
 def test_component_view_lists_what_each_run_ate_and_produced() -> None:
