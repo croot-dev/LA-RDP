@@ -57,6 +57,49 @@ docker compose --env-file .env up -d --force-recreate frontend app-api
 
 `NEXT_PUBLIC_*` 은 기동 시점에 번들에 박히므로 frontend 는 재기동 없이는 안 바뀐다.
 
+## 2.1 무엇을 고쳤을 때 무엇을 다시 띄우나 — 서비스별 명령
+
+전부 `cd /mnt/d/lardp` 에서. `.env` 는 `--env-file .env` 로 매번 준다.
+셋으로 갈린다: **소스가 bind 마운트라 그냥 재시작**이면 되는 것, **이미지에 구워져 `--build`** 가
+필요한 것, **`.env` 를 기동 때 읽어 `--force-recreate`** 가 필요한 것.
+
+| 서비스 | 소스 | 코드를 고쳤을 때 | `.env` 를 고쳤을 때 |
+|---|---|---|---|
+| `connector` (+`connector-migrate`) | bind (`backend/ardp-connector/src`) | `docker compose --env-file .env restart connector` | `… up -d --force-recreate connector` |
+| `orchestrator-api` | bind (`backend/`) | `… restart orchestrator-api` | `… up -d --force-recreate orchestrator-api` |
+| `orchestrator-ui` (Dagster) | bind (`backend/`) | `… restart orchestrator-ui` (센서 상태는 DB 에 남는다) | `… up -d --force-recreate orchestrator-ui` |
+| `orchestrator-migrate` | bind | DDL 을 더했으면 `… up orchestrator-migrate` (한 번 돌고 끝) | — |
+| `app-api` | bind (`backend/`, `--reload`) | 저절로 리로드. 안 먹으면 `… restart app-api` | `… up -d --force-recreate app-api` |
+| `frontend` | bind (`frontend/`, `next dev`) | 저절로 리로드 | `… up -d --force-recreate frontend` (`NEXT_PUBLIC_*` 가 번들에 박힌다) |
+| `governance` (+`-migrate`) | **이미지** (`build/Dockerfile.governance`) | `… up -d --build governance` | `… up -d --force-recreate governance` |
+| `packager` | **이미지** (`build/Dockerfile.packager`) | `… up -d --build packager` | `… up -d --force-recreate packager` |
+| `stub` | **이미지** (`build/Dockerfile.stub`, `tools/fake_processor.py` + 샘플) | `… up -d --build stub` | `… up -d --force-recreate stub` |
+| `postgres` · `seaweedfs` · `ftp` | 이미지(외부) + named volume | — | `… up -d --force-recreate postgres` (데이터는 남는다) |
+
+자주 쓰는 묶음:
+
+```bash
+# 1. 백엔드(bind) 코드만 고쳤다 — 오케스트레이터 · 커넥터
+docker compose --env-file .env restart orchestrator-api orchestrator-ui connector
+
+# 2. 이미지에 들어가는 것을 고쳤다 — packager · stub · governance · uv.lock
+docker compose --env-file .env up -d --build packager stub governance
+
+# 3. .env 를 고쳤다 — 읽는 서비스만 다시 만든다 (ARDP_API_HOST 면 frontend, URL·PREFIX 면 app-api …)
+docker compose --env-file .env up -d --force-recreate frontend app-api orchestrator-api orchestrator-ui connector governance packager stub
+
+# 4. 전부 — 처음이거나 무엇을 고쳤는지 모를 때 (이미지 재빌드 + 재생성)
+docker compose --env-file .env up -d --build --force-recreate
+
+# 확인
+docker compose ps                       # 전부 Up (healthy). *-migrate 는 Exited (0)
+docker compose logs -f --tail 50 <서비스>
+```
+
+`restart` 는 컨테이너를 그대로 두고 프로세스만 다시 올려 `.env` 변경을 «못» 본다.
+`up -d --force-recreate` 는 컨테이너를 새로 만들어 `.env` 를 다시 읽지만 이미지는 그대로다.
+`up -d --build` 는 이미지를 다시 굽고, 바뀌었으면 컨테이너도 새로 만든다.
+
 ## 3. Job 하나 끝까지 돌리기
 
 1. 포털 `http://localhost:3000` 로그인 — 계정은 로그인 화면에 힌트로 적혀 있다.
