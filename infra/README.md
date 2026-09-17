@@ -11,6 +11,7 @@
 |---|---|
 | `postgres` | 데이터베이스 2개 — `ardp`(앱) · `dagster`(런 이력) |
 | `seaweedfs` | master · volume · filer · S3 게이트웨이 한 프로세스 |
+| `ollama` | LLM 서빙 — extractor 가 부르는 모델 둘. **프로파일 `llm`** 이라 기본으로는 안 뜬다 (8절) |
 
 **왜 인스턴스 하나인가.** Dagster 는 자기 테이블을 접속 DB 의 기본 스키마에 만들고
 스키마를 지정하는 설정이 없다. 그래서 앱 DB 와 **데이터베이스로** 나눠 담는다.
@@ -189,11 +190,60 @@ docker compose exec postgres createdb -U ardp -O dagster dagster
 
 ---
 
-## 8. 여기 없는 것
+## 8. LLM 서빙 — Ollama (프로파일 `llm`)
+
+extractor(외주)가 이미지 처리에 부르는 모델을 같은 compose 의 `ollama` 가 서빙한다. **CPU 전용**이고
+`make infra-up` · `docker compose up -d` 로는 **안 뜬다**.
+
+| 역할 | 태그 (`.env` [llm] 절) | 크기 |
+|---|---|---|
+| VLM — 이미지 안의 값 파싱 | `qwen3-vl:4b-instruct-q4_K_M` | 3.3GB |
+| 캡션 — 이미지 요약 · 설명 (internlm/CapRL-3B) | `hf.co/mradermacher/CapRL-3B-GGUF:Q4_K_M` | 1.9GB + mmproj 약 1GB |
+
+```bash
+make llm-up       # ollama 기동 → healthy 뒤 ollama-pull 이 두 모델을 받고 끝난다
+make llm-logs     # pull 진행. 두 번째부터는 매니페스트만 확인하고 몇 초에 끝난다
+make llm-ps       # 받은 모델 · 지금 메모리에 올라온 모델
+make llm-down     # 컨테이너만 내린다 — 모델(ardp-dev_ollama-data)은 남는다
+```
+
+**부르는 주소.** compose 안에서는 `http://ollama:11434`, 호스트 · 다른 PC 에서는
+`http://<서버 IP>:11434` (`ARDP_PORT_OLLAMA`). OpenAI 호환 API 는 같은 주소의 `/v1` 이다.
+요청의 `"model"` 은 `.env` 의 태그와 **같은 문자열**이어야 한다 — 다르면 404 다.
+
+**⚠️ 받은 뒤 이미지로 한 번 불러 본다.** CapRL 은 Ollama 라이브러리 모델이 아니라 Hugging Face 의
+GGUF(가중치 + 비전 프로젝터 mmproj 가 따로인 llama.cpp 형식)다. pull 이 성공해도 Ollama 가 mmproj 를
+못 붙이면 **이미지를 무시하고 글만 보고 답한다** — 에러가 아니라서 눈으로 봐야 안다:
+
+```bash
+for m in qwen3-vl:4b-instruct-q4_K_M hf.co/mradermacher/CapRL-3B-GGUF:Q4_K_M; do
+  curl -s localhost:11434/api/chat -d "{\"model\": \"$m\", \"stream\": false,
+    \"messages\": [{\"role\": \"user\", \"content\": \"이 이미지를 설명해줘\",
+                   \"images\": [\"$(base64 -w0 page.png)\"]}]}" | head -c 600; echo
+done
+docker compose exec ollama ollama show hf.co/mradermacher/CapRL-3B-GGUF:Q4_K_M   # Capabilities 에 vision 이 있어야 한다
+```
+
+vision 이 안 붙으면 GGUF 와 mmproj 를 받아 `Modelfile`(`FROM` 두 줄)로 `ollama create` 하거나,
+CapRL 만 llama.cpp `llama-server --mmproj` 로 따로 서빙한다.
+
+**알아 둘 것**
+
+- **컨텍스트.** Ollama 기본 4096 토큰은 넘치면 «말없이 앞을 자른다». `ARDP_OLLAMA_CONTEXT_LENGTH=16384`
+  로 올려 뒀고, 요청의 `options.num_ctx` 가 있으면 그것이 이긴다.
+- **CPU 속도.** 이미지가 낀 요청은 프롬프트 처리에만 수십 초가 든다. 오케스트레이터의 타임아웃과 같이 본다.
+- **GPU 로 옮길 때.** NVIDIA Container Toolkit 을 깔고 `ollama` 서비스에
+  `deploy.resources.reservations.devices`(driver: nvidia, capabilities: [gpu])를 넣는다.
+- **모델을 지우려면** `make llm-down && docker volume rm ardp-dev_ollama-data`. `make infra-reset` 은 안 건드린다.
+- **인증이 없다.** 포트를 아는 누구나 모델을 돌리고 지울 수 있다 — 9절.
+
+---
+
+## 9. 여기 없는 것
 
 - **개발용 FTP 소스.** 수집 경로를 실제로 돌려보려면 루트 `docker-compose.yml` 의
   `--profile dev` FTP 컨테이너가 필요하다 (`docs/runbook.md` 7절).
 - **앱 컨테이너.** 개발 PC 에서 소스로 돌리는 전제다. 서버에 앱까지 올리려면
   루트 `docker-compose.yml` 의 `--profile app` 을 쓴다 (`docs/runbook.md` 8절).
-- **인증·TLS.** 사내망 전용이다. PostgreSQL 도 S3 도 계정이 개발 기본값이라
-  외부에 열면 안 된다.
+- **인증·TLS.** 사내망 전용이다. PostgreSQL 도 S3 도 계정이 개발 기본값이고 Ollama(:11434)는
+  인증이 아예 없다 — 외부에 열면 안 된다.

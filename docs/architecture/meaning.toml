@@ -106,6 +106,10 @@ postgres = "postgres"
 seaweedfs = "s3"
 ftp = ""
 otel-collector = ""
+# LLM 서빙 — 프로파일 llm (make llm-up). ollama-pull 은 모델을 받고 끝나는 1회성(*-migrate 와 같은
+# 성격)인데 이름이 그 규칙이 아니라서 여기 적는다.
+ollama = ""
+ollama-pull = ""
 
 # 대역 — 진짜 컴포넌트 대신 호출을 받는 가짜 (tools/fake_processor.py). .env 의 ARDP_<이름>_URL 이
 # 이 포트를 가리키면 그 컴포넌트는 #stubbed 다. 진짜가 서면 .env 를 되돌리고 여기는 그대로 둔다.

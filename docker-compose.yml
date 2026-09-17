@@ -15,6 +15,7 @@
 # 셋이 조금씩 갈렸다. 인프라만 띄우려면 `make infra-up`(= 서비스 이름을 골라 up),
 # 전부 띄우려면 `docker compose up -d`. 인프라 자산(init 스크립트 · s3.json · otel 설정)은
 # infra/ 에 있다. 앱은 «어느 인프라»인지 모른다 — 접속 정보는 .env 뿐이다.
+# LLM 서빙(ollama)은 프로파일 `llm` 뒤에 있다 (2026-09-17) — `make llm-up`. 기본 `up -d` 로는 안 뜬다.
 # migrate 만 postgres 의 healthy 를 기다린다: 한 파일에서 같이 뜨면 DB 보다 먼저 돌아
 # 「연결 실패」로 죽는 것이 «설정 오류»와 구분되지 않기 때문이다.
 
@@ -154,6 +155,65 @@ services:
       - "4317:4317"
       - "4318:4318"
       - "55679:55679"
+
+  # ═══ LLM 서빙 (:11434) — 프로파일 llm. extractor 가 부르는 모델 둘 ════════
+  #   make llm-up      (= docker compose --profile llm up -d ollama ollama-pull)
+  # 프로파일로 뺀 이유: 첫 기동이 모델 약 6GB 를 받고, 둘을 올리면 RAM 을 10GB 안팎 쓴다.
+  # `docker compose up -d` 한 줄에 그것이 조용히 끼면 안 된다.
+  # CPU 전용이다 — GPU 예약(deploy.resources.reservations.devices)을 적지 않았다. NVIDIA Container
+  # Toolkit 이 없는 호스트에서는 그 블록이 «있는 것만으로» 컨테이너가 안 뜬다. GPU 호스트가 생기면 그때 넣는다.
+  # 이미지 버전은 고정한다 — qwen3-vl 은 0.12.7 부터 돈다. 올릴 때는 아래 두 서비스를 같이 올린다.
+  ollama:
+    profiles: ["llm"]
+    image: ollama/ollama:0.34.1
+    environment:
+      # 모델을 메모리에 붙들어 두는 시간. 기본 5m 이면 한가해질 때마다 디스크에서 다시 읽는다.
+      OLLAMA_KEEP_ALIVE: ${ARDP_OLLAMA_KEEP_ALIVE:-30m}
+      # VLM · 캡션 모델을 «둘 다» 올려 둔다. RAM 이 모자라면 1 — 그러면 번갈아 부를 때마다 갈아 끼운다.
+      OLLAMA_MAX_LOADED_MODELS: ${ARDP_OLLAMA_MAX_LOADED_MODELS:-2}
+      # CPU 에서 동시 요청은 빨라지지 않고 KV 캐시만 배로 든다. 넘치는 요청은 Ollama 가 줄 세운다.
+      OLLAMA_NUM_PARALLEL: ${ARDP_OLLAMA_NUM_PARALLEL:-1}
+      # ⚠️ Ollama 의 기본 컨텍스트는 4096 이고 넘치면 «말없이 앞을 자른다» — 문서 · 이미지 추출에는
+      # 모자란다. 요청의 options.num_ctx 가 있으면 그것이 이긴다.
+      OLLAMA_CONTEXT_LENGTH: ${ARDP_OLLAMA_CONTEXT_LENGTH:-16384}
+    # ⚠️ Ollama 에는 인증이 없다. 사내망 전용 — 밖으로 열지 않는다 (infra/README.md 9절).
+    ports:
+      - "${ARDP_PORT_OLLAMA:-11434}:11434"
+    restart: unless-stopped
+    volumes:
+      # 받은 모델. make infra-reset 은 이 볼륨을 «안» 지운다 — 다시 받지 않으려고.
+      - ollama-data:/root/.ollama
+    # 이미지에 curl 이 없다. `ollama list` 는 서버에 실제로 물어보므로 그것으로 본다.
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  # 모델을 받고 끝난다 — *-migrate 와 같은 모양. 이미 받았으면 매니페스트만 확인하고 몇 초에 끝난다.
+  # 진행은 `docker compose logs -f ollama-pull`. 태그는 .env 의 ARDP_OLLAMA_MODEL_* 가 정본이다 —
+  # extractor 가 요청의 "model" 에 적는 이름과 «같은 문자열»이어야 한다.
+  ollama-pull:
+    profiles: ["llm"]
+    image: ollama/ollama:0.34.1
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      MODEL_VLM: "${ARDP_OLLAMA_MODEL_VLM:-qwen3-vl:4b-instruct-q4_K_M}"
+      # Ollama 라이브러리에 없는 모델 — Hugging Face 의 GGUF 를 `hf.co/<리포>:<양자화>` 로 바로 받는다.
+      MODEL_CAPTION: "${ARDP_OLLAMA_MODEL_CAPTION:-hf.co/mradermacher/CapRL-3B-GGUF:Q4_K_M}"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for m in "$$MODEL_VLM" "$$MODEL_CAPTION"; do
+          echo "── pull $$m"
+          ollama pull "$$m"
+        done
+        ollama list
+    restart: "no"
+    depends_on:
+      ollama:
+        condition: service_healthy
 
   # ═══ 커넥터 (:8110) ═══════════════════════════════════════════════
   # DDL 을 적용하고 끝난다. 두 번째부터는 「이미 최신」.
@@ -365,5 +425,7 @@ volumes:
   pg-data:
   seaweed-data:
   ftp-data:
+  # Ollama 가 받은 모델(약 6GB). 인프라 데이터와 수명이 다르다 — make infra-reset 이 건드리지 않는다.
+  ollama-data:
   dagster-home:
   frontend-node-modules:
