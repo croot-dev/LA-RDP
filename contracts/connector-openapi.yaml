@@ -1,0 +1,1837 @@
+# ARDP Connector API — OpenAPI 3.0.2
+# 생성: build_spec.py (원본은 backend/ardp-connector 의 FastAPI openapi.json). 손으로 고치지 말고 스크립트를 고친다.
+# x-ardp-id: 인터페이스 ID · x-ardp-caller: 누가 부르나(orchestrator · portal · ops) · x-ardp-source: 근거 코드
+openapi: 3.0.2
+info:
+  title: ARDP Connector API
+  description: |-
+    ARDP(AI Ready Data Platform) 의 커넥터 컴포넌트(`ardp-connector`)가 여는 HTTP 표면이다.
+
+    커넥터는 데이터 원천(FTP · PostgreSQL)에 접속해 **무엇이 있는지 목록을 만들고(스캔)**, 오케스트레이터가 고른 것을 **오브젝트 스토리지(S3)로 옮긴다(수집)**. 파일이나 테이블의 내용을 해석하지 않는다 — 그것은 다음 단계(extractor)의 일이다.
+
+    ### 부르는 쪽이 둘이다
+
+    - **포털(화면)** — `ardp-app-api` 가 `/api/v1/data-connector/*` 로 그대로 중계한다. 커넥션 관리 · 스캔 · 항목 선택이 여기다.
+    - **오케스트레이터(`ardp-app-orchestrator`)** — 파이프라인 1단계(`ardp-connector/main`)를 이 컴포넌트에 «보낸다». `GET /health` 로 받을 수 있는지 보고 `POST /main/execute` 로 항목 1건씩 넘긴 뒤, 끝났다는 것을 `callback_url` 로 «받는다». 각 operation 의 `x-ardp-caller` 가 누가 부르는지를 적는다.
+
+    ### 알아 둘 것
+
+    - 인증이 없다. 사내망 · compose 네트워크 안에서만 닿는 것을 전제한다.
+    - **오류 응답은 RFC 9457(`application/problem+json`)** 이고 화면은 `code` 로 분기한다. `detail` 문구는 예고 없이 바뀐다.
+    - **연결 테스트는 실패해도 200** 이다. 성공 여부는 `connected` 로 본다.
+    - **스캔 실패는 HTTP 로 오지 않는다.** 백그라운드라서 `GET /scans/{scan_id}` 의 `status` · `error` 로 본다.
+    - 오브젝트 스토리지 설정(`ARDP_S3_*`)이 없으면 `/main/execute` 만 503 이고 나머지는 그대로 돈다.
+
+    정본: `contracts/interface.md` §2.2 · `contracts/component-surface.md`. 코드: `backend/ardp-connector/src/api/*.py`.
+  contact:
+    name: ARDP 플랫폼팀 (AX3)
+    email: sslee@ligaccuver.dooray.com
+  license:
+    name: Proprietary — LIG 내부용
+  version: 0.1.0
+servers:
+- url: http://connector:8110
+  description: compose 네트워크 안 — 오케스트레이터가 부르는 주소 (ARDP_CONNECTOR_URL)
+- url: http://localhost:8000/api/v1/data-connector
+  description: 로컬 — app-api 중계 (포털이 보는 경로, ARDP_CONNECTOR_PREFIX)
+- url: http://10.240.1.10:8000/api/v1/data-connector
+  description: 개발서버 — app-api 중계
+- url: http://localhost:8110
+  description: 로컬 — 직접 (compose 가 호스트로 낸 포트 CONNECTOR_PORT)
+tags:
+- name: system
+  description: 살아 있는가 · 받을 수 있는가. 오케스트레이터가 보내기 «전»에 본다
+- name: main
+  description: 수집 — 파이프라인 1단계. 오케스트레이터만 부른다. 화면이 직접 부르는 API 가 아니다
+- name: connection-types
+  description: 커넥션 유형과 유형별 폼 정의 (FTP · PostgreSQL)
+- name: connections
+  description: 커넥션(접속 정보) 등록 · 조회 · 수정 · 삭제 · 연결 테스트
+- name: scans
+  description: 원천의 목록 수집(스캔)과 항목 선택. Job 등록의 재료
+externalDocs:
+  description: 컴포넌트가 열어야 하는 표면 — 구현자 체크리스트
+  url: contracts/component-surface.md
+x-ardp-callers:
+  orchestrator: ardp-app-orchestrator 가 부른다 (backend/ardp-app-orchestrator/src/adapters/component.py)
+  portal: 포털 화면이 app-api 중계(/api/v1/data-connector)를 거쳐 부른다
+  ops: 운영 · 모니터링(헬스체크 · compose healthcheck)
+paths:
+  /health:
+    get:
+      tags:
+      - system
+      summary: 헬스 체크 — 살아 있는가
+      description: |-
+        프로세스가 살아 있는지 답한다. 저장소 등 의존 자원은 보지 않는다 — 여기서 DB 까지 보면 DB 가 잠깐 끊긴 순간 정상 프로세스가 재시작 대상으로 오인된다. 지금 요청을 처리할 수 있는지는 `GET /ready` 다.
+
+        **오케스트레이터가 배치를 보내기 «전» 매번 부른다** (`component.py` `health()`). 200 이 아니면 «지금은 없다»로 보고 그 배치를 다음 주기로 미룬다 — 실패로 세지 않는다. `runs` 에 `main` 이 있어야 표(`stages/table.py`)와 대조가 맞는다.
+      operationId: getHealth
+      x-ardp-id: CN-IF-003
+      x-ardp-caller:
+      - orchestrator
+      - ops
+      x-ardp-source: src/api/health.py
+      responses:
+        '200':
+          description: 살아 있다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthOut'
+              example:
+                status: ok
+                component: ardp-connector
+                component_version: 0.1.0
+                runs:
+                - main
+  /ready:
+    get:
+      tags:
+      - system
+      summary: 준비 상태 — 받을 수 있는가
+      description: 저장소(PostgreSQL) 연결을 시도해 그 결과로 답한다. 실패하면 503. `/health` 와 다른 질문이다 — `/health` 는 살아 있는가, `/ready`
+        는 지금 요청을 처리할 수 있는가. compose 의 healthcheck 는 `/health` 를 쓴다.
+      operationId: getReady
+      x-ardp-id: CN-IF-004
+      x-ardp-caller:
+      - ops
+      x-ardp-source: src/api/health.py
+      responses:
+        '200':
+          description: 준비됨
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
+              example:
+                status: ready
+        '503':
+          description: 저장소에 닿지 못한다
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  detail:
+                    type: string
+              example:
+                detail: '저장소에 닿지 못한다: ConnectionRefusedError'
+  /main/execute:
+    post:
+      tags:
+      - main
+      summary: 수집 요청 접수 — 원천의 항목 1건을 S3 로 옮긴다
+      description: |-
+        원천의 항목 1건(파일 하나 · 테이블 하나)을 오브젝트 스토리지로 옮겨 달라는 요청을 접수한다. **202 는 «받았다»다.** 실제 전송은 백그라운드 워커가 하고, 끝나면 `callback_url` 로 결과를 1번 보낸다(아래 callbacks). 본문 네 필드는 모든 컴포넌트가 공통으로 받는 모양이다 (`contracts/interface.md` §2.2). 커넥터만 `parameters.job_connection_id` 를 필수로 읽는다 — 어느 접속 정보 사본으로 원천에 붙을지다.
+
+        **같은 run 을 다시 보내도 안전하다.** `callback_url` 경로의 마지막 세그먼트(`run_id`)로 판단한다.
+        - 처음 온 run — 큐에 넣는다
+        - 대기 중 · 전송 중 — 아무것도 하지 않는다
+        - 실패로 끝난 run — 다시 큐에 넣는다 (오케스트레이터가 재시도를 만든 것)
+        - 성공으로 끝난 run — 전송하지 않고 콜백만 다시 보낸다 (콜백이 유실된 것)
+
+        산출물 이름은 커넥터가 정한다: FTP 는 원본 파일 이름 그대로, PostgreSQL 은 `schema.table.csv`. `output_uri` 프리픽스 밑에 그 한 장을 쓰고, 콜백의 `output_uri` 는 그 파일의 전체 주소다.
+
+        **오케스트레이터가 부르는 방식** (`stages/external.py` `run_submit` · `_parameters`): 1단계 run 이 `REQUESTED` 가 되면 `dispatch_connector_main` 센서가 `input_uri = 스캔 항목의 source_path`, `output_uri = s3://ardp/job/{job_id}/{component_id}/{run_id}/`, `callback_url = {ARDP_ORCHESTRATOR_CALLBACK_URL}/callback/{run_id}?a={attempt_seq}&t={token}`, `parameters = job.parameters + {job_connection_id}` 로 보낸다. 202 를 받으면 run 을 `RUNNING` 으로 옮기고 `ARDP_EXECUTE_TIMEOUT_MINUTES`(120) 안에 콜백이 없으면 스윕이 재제출한다.
+      operationId: executeMain
+      x-ardp-id: CN-IF-002
+      x-ardp-caller:
+      - orchestrator
+      x-ardp-source: src/api/execute.py · src/services/collect.py
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExecuteIn'
+            example:
+              input_uri: /upload/XCAL5.docx
+              output_uri: s3://ardp/job/81/3/0284ad5a-f50a-5a33-bd05-cd5e73286199/
+              callback_url: http://orchestrator-api:3071/callback/0284ad5a-f50a-5a33-bd05-cd5e73286199?a=1&t=9c1e4a7b2f
+              parameters:
+                job_connection_id: 17
+                destination_connection_id: 5
+      responses:
+        '202':
+          description: 접수했다 — 끝났다는 뜻이 아니다. 결과는 콜백으로 온다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecuteAcceptedOut'
+              example:
+                accepted: true
+                component_version: 0.1.0
+        '400':
+          description: '`job_connection_id` 로 접속 정보 사본을 찾지 못했다. 다시 보내도 같다 — 오케스트레이터는 그 run 을 1회에 닫는다'
+          content:
+            application/problem+json:
+              schema: &id001
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: /errors/unknown-job-connection
+                title: Unknown job connection
+                status: 400
+                detail: job_connection_id=17 에 해당하는 ardp.orc_job_connection 행이 없다
+                code: unknown_job_connection
+        '422':
+          description: 요청이 계약을 벗어났다 — `callback_url` 의 마지막 세그먼트가 UUID 가 아니거나, `output_uri` 가 `s3://버킷/키/` 프리픽스가
+            아니다. 다시 보내도 같다
+          content:
+            application/problem+json:
+              schema: *id001
+              example:
+                type: /errors/invalid-execute-request
+                title: Invalid execute request
+                status: 422
+                detail: 'output_uri 는 슬래시로 끝나는 프리픽스여야 한다: ''s3://ardp/job/81/3/x'''
+                code: invalid_execute_request
+        '503':
+          description: 지금은 받을 수 없다 — 오브젝트 스토리지 설정(`ARDP_S3_*`)이 없거나(`storage_not_configured`), 접속 정보 사본 표를 읽지 못한다(`job_connection_unavailable`).
+            오케스트레이터는 실패로 세지 않고 다음 주기에 다시 보낸다
+          content:
+            application/problem+json:
+              schema: *id001
+              examples:
+                storage:
+                  summary: 스토리지 설정 없음
+                  value:
+                    type: /errors/storage-not-configured
+                    title: Object storage is not configured
+                    status: 503
+                    detail: ARDP_S3_ENDPOINT 가 없다 — 옮길 곳이 없다
+                    code: storage_not_configured
+                lookup:
+                  summary: 사본 표 조회 실패
+                  value:
+                    type: /errors/job-connection-unavailable
+                    title: Job connection lookup unavailable
+                    status: 503
+                    detail: ardp.orc_job_connection 을 읽지 못했다
+                    code: job_connection_unavailable
+      callbacks:
+        onFinished:
+          '{$request.body#/callback_url}':
+            post:
+              summary: CN-CB-001 수집 결과 콜백 — 커넥터가 오케스트레이터를 부른다
+              description: |-
+                전송이 끝나면(성공 · 실패 확정) 접수 때 받은 `callback_url` 을 **쿼리까지 그대로** 부른다. `a` · `t` 는 해석하지 않는다.
+
+                - 성공: `status=COMPLETED`, `output_uri` 는 실제로 쓴 `s3://` 파일 주소, `status_msg` 는 `{"size_bytes", "source_hash"}` JSON 문자열 — 옮긴 바이트의 크기와 sha256. 팩 provenance 의 뿌리가 된다.
+                - 실패: `status=FAILED`, `output_uri=null`, `status_msg` 는 `{"error_code", "error"}`. 재시도할 만한 코드(`source_busy` · `unreachable` · `timeout` · `disk_full`)는 커넥터가 `collect_max_retries`(2)회 안에서 스스로 다시 해 본 뒤에야 FAILED 로 알린다.
+
+                **2xx 를 받을 때까지 `collect_report_interval_seconds` 마다 다시 보낸다.** 오케스트레이터는 이미 끝난 run · 옛 시도의 늦은 콜백에도 200 `{ok:true, outcome:"already"}` 를 주므로 두 번 보내도 안전하다 (`OR-IF-001`).
+              requestBody:
+                required: true
+                content:
+                  application/json:
+                    schema:
+                      $ref: '#/components/schemas/CallbackResult'
+                    examples:
+                      completed:
+                        summary: 성공
+                        value:
+                          status: COMPLETED
+                          status_msg: '{"size_bytes": 3798, "source_hash": "sha256:8ace8a5516f77cf7c0fb0f48ad2647bfb8e6c88a2a566c2093bfb275bc132bb3"}'
+                          output_uri: s3://ardp/job/81/3/0284ad5a-f50a-5a33-bd05-cd5e73286199/XCAL5.docx
+                          component_version: 0.1.0
+                      failed:
+                        summary: 실패 확정
+                        value:
+                          status: FAILED
+                          status_msg: '{"error_code": "source_not_found", "error": "/upload/XCAL5.docx 가 원천에 없다"}'
+                          output_uri: null
+                          component_version: 0.1.0
+              responses:
+                '200':
+                  description: 받았다 — 커넥터는 여기서 멈춘다. `outcome=already` 는 이미 끝난 run 이었다는 뜻
+                  content:
+                    application/json:
+                      schema:
+                        type: object
+                        properties:
+                          ok:
+                            type: boolean
+                          outcome:
+                            type: string
+                            nullable: true
+                      example:
+                        ok: true
+                '404':
+                  description: 모르는 run — 재시도하지 않는다
+                '422':
+                  description: 본문이 계약과 다르다 (status 어휘 · output_uri 자리) — 다시 보내도 같다
+                5XX:
+                  description: 오케스트레이터 저장소 장애 — 다음 주기에 다시 보낸다
+  /connection-types:
+    get:
+      tags:
+      - connection-types
+      summary: 커넥션 유형 목록 조회
+      description: |-
+        등록 가능한 커넥션 유형과 유형별 설정 스키마(JSON Schema), 스캔 결과 목록의 컬럼 정의를 돌려준다. 화면은 이 응답으로 등록 폼을 그리고 목록 머리를 만든다. 저장소를 보지 않으므로 DB 와 무관하게 늘 답한다.
+
+        지금 유형은 `ftp` · `postgres` 둘이다 (`src/drivers/registry.py`). `config_schema` 가 곧 `POST /connections` 의 `config` 검증 규칙이다 — 모르는 키는 거절한다(`extra=forbid`).
+      operationId: listConnectionTypes
+      x-ardp-id: CN-IF-005
+      x-ardp-caller:
+      - portal
+      x-ardp-source: src/api/connection_types.py · src/drivers/registry.py
+      responses:
+        '200':
+          description: 유형 목록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionTypeList'
+              example:
+                types:
+                - connection_type: ftp
+                  label: FTP
+                  config_schema:
+                    type: object
+                    required:
+                    - host
+                    - base_path
+                    - username
+                    properties:
+                      host:
+                        type: string
+                      port:
+                        type: integer
+                        default: 21
+                      base_path:
+                        type: string
+                      username:
+                        type: string
+                      is_passive:
+                        type: boolean
+                        default: true
+                  list_columns:
+                  - field: name
+                    label: 파일명
+                    type: text
+                  - field: item_type
+                    label: 형식
+                    type: text
+                  - field: size_bytes
+                    label: 크기
+                    type: bytes
+                  - field: modified_at
+                    label: 수정일
+                    type: datetime
+                - connection_type: postgres
+                  label: PostgreSQL
+                  config_schema:
+                    type: object
+                    required:
+                    - host
+                    - database
+                    - username
+                    properties:
+                      host:
+                        type: string
+                      port:
+                        type: integer
+                        default: 5432
+                      database:
+                        type: string
+                      username:
+                        type: string
+                      is_ssl:
+                        type: boolean
+                        default: true
+                  list_columns:
+                  - field: name
+                    label: 테이블
+                    type: text
+                  - field: item_type
+                    label: 종류
+                    type: text
+                  - field: size_bytes
+                    label: 크기
+                    type: bytes
+  /connections:
+    get:
+      tags:
+      - connections
+      summary: 커넥션 목록 조회
+      description: |-
+        등록된 커넥션을 페이지로 돌려준다. 최신 등록 순.
+
+        - `q` 는 이름과 접속 정보(host 등)를 검색한다. 비밀번호는 검색 대상이 아니다.
+        - `connection_type` · `status` 로 좁힌다. `status` 는 `unverified` · `ok` · `warning` · `error`.
+        - `size` 상한은 서버 설정(`CONNECTOR_PAGE_SIZE_MAX`, 기본 200). 넘으면 422 `invalid_query`.
+      operationId: listConnections
+      x-ardp-id: CN-IF-006
+      x-ardp-caller:
+      - portal
+      x-ardp-source: src/api/connections.py
+      parameters:
+      - name: q
+        in: query
+        required: false
+        description: 이름 · 접속 정보 부분일치
+        schema:
+          type: string
+          default: ''
+      - name: connection_type
+        in: query
+        required: false
+        description: 유형으로 좁힌다
+        schema:
+          $ref: '#/components/schemas/ConnectionType'
+      - name: status
+        in: query
+        required: false
+        description: 상태로 좁힌다
+        schema:
+          $ref: '#/components/schemas/ConnectionStatus'
+      - &id006
+        $ref: '#/components/parameters/Page'
+      - &id007
+        $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: 목록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionPage'
+              example:
+                items:
+                - &id002
+                  connection_id: 3
+                  name: 개발서버 FTP
+                  connection_type: ftp
+                  description: 개발서버 10.240.1.10 의 pure-ftpd. 수집 원천.
+                  config:
+                    host: 10.240.1.10
+                    port: 2121
+                    base_path: /upload
+                    username: ardp
+                    is_passive: true
+                  status: ok
+                  info_primary: 10.240.1.10:2121
+                  info_secondary: 'Path: /upload'
+                  last_tested_at: '2026-09-16T02:11:40+00:00'
+                  last_latency_ms: 38
+                  last_error: null
+                  created_at: '2026-09-15T08:02:11+00:00'
+                  updated_at: '2026-09-16T02:11:40+00:00'
+                page: 1
+                size: 10
+                total: 1
+                total_pages: 1
+        '422': &id004
+          $ref: '#/components/responses/InvalidRequest'
+    post:
+      tags:
+      - connections
+      summary: 커넥션 등록
+      description: |-
+        새 커넥션을 등록한다. `config` 는 `connection_type` 의 스키마로 검증하고, `secret`(비밀번호)은 저장 뒤 어떤 응답에도 실리지 않는다.
+
+        등록 시점에 연결을 시도하지 않는다 — 미리 확인하려면 `POST /connections/test`(CN-IF-001) 를 먼저 부른다. 같은 이름이 있으면 409.
+      operationId: createConnection
+      x-ardp-id: CN-IF-007
+      x-ardp-caller:
+      - portal
+      x-ardp-source: src/api/connections.py · src/services/connections.py
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectionCreate'
+            example:
+              name: 개발서버 FTP
+              connection_type: ftp
+              description: 수집 원천
+              config:
+                host: 10.240.1.10
+                port: 2121
+                base_path: /upload
+                username: ardp
+                is_passive: true
+              secret: '********'
+      responses:
+        '201':
+          description: 등록됨
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionOut'
+              example: *id002
+        '409':
+          description: 같은 이름의 커넥션이 있다
+          content:
+            application/problem+json:
+              schema: *id001
+              example:
+                type: /errors/duplicate-name
+                title: Connection name already exists
+                status: 409
+                detail: '''개발서버 FTP'' 는 이미 있다'
+                code: duplicate_name
+        '422':
+          description: 유형을 모르거나(`unknown_type`) `config` 가 그 유형의 스키마와 맞지 않는다(`invalid_config`) · 본문 규격 위반(`invalid_request`)
+          content:
+            application/problem+json:
+              schema: *id001
+              example:
+                type: /errors/invalid-config
+                title: Invalid connection config
+                status: 422
+                detail: 'ftp: base_path 는 비울 수 없다'
+                code: invalid_config
+  /connections/test:
+    post:
+      tags:
+      - connections
+      summary: 커넥션 설정 테스트 — 저장하지 않고 붙어 본다
+      description: |-
+        아직 저장하지 않은 접속 정보로 연결을 시도하고 결과를 돌려준다. 등록 전에 «이 값으로 되나»를 볼 때 쓴다.
+
+        **연결에 실패해도 200 이다.** 붙어 봤더니 안 된 것은 정상적인 검사 결과이지 요청 실패가 아니다. 성공 여부는 `connected`, 사유는 `code`(`ProbeCode`)로 본다. 아무것도 저장하지 않는다.
+
+        `path` 를 주면 접속뿐 아니라 그 경로(FTP 디렉터리 · PostgreSQL 스키마)까지 접근되는지 본다.
+
+        주의(2026-09-16 로컬 확인): PostgreSQL 은 `config.is_ssl` 기본값이 `true` 라 SSL 이 없는 서버(로컬 compose postgres)에는 `rejected SSL upgrade` 로 실패한다 — `is_ssl:false` 로 등록해야 한다.
+      operationId: testConnectionConfig
+      x-ardp-id: CN-IF-001
+      x-ardp-caller:
+      - portal
+      x-ardp-source: src/api/connections.py · src/drivers/*.py probe()
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProbeRequest'
+            example:
+              connection_type: postgres
+              config:
+                host: postgres
+                port: 5432
+                database: ardp
+                username: ardp
+                is_ssl: false
+              secret: '********'
+              path: public
+      responses:
+        '200':
+          description: 검사 결과 — `connected` 로 판단한다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProbeOut'
+              examples:
+                ok:
+                  summary: 붙었다
+                  value:
+                    connected: true
+                    code: ok
+                    detail: 접속 성공. 스키마 public 접근 가능
+                    latency_ms: 12
+                    path_checked: true
+                    checked_at: '2026-09-16T02:11:40+00:00'
+                refused:
+                  summary: 못 붙었다
+                  value:
+                    connected: false
+                    code: unreachable
+                    detail: 'ConnectionRefusedError: [Errno 111] Connection refused'
+                    latency_ms: 3
+                    path_checked: false
+                    checked_at: '2026-09-16T02:11:40+00:00'
+        '422':
+          description: 유형을 모르거나(`unknown_type`) `config` 가 스키마와 맞지 않는다(`invalid_config`)
+          content:
+            application/problem+json:
+              schema: *id001
+              example:
+                type: /errors/unknown-type
+                title: Unknown connection type
+                status: 422
+                detail: '모르는 커넥션 유형이다: s3 (아는 것: ftp, postgres)'
+                code: unknown_type
+  /connections/{connection_id}:
+    parameters:
+    - &id005
+      $ref: '#/components/parameters/ConnectionId'
+    get:
+      tags:
+      - connections
+      summary: 커넥션 단건 조회
+      description: 커넥션 하나의 상세를 돌려준다. `secret` 은 없다. 없는 번호면 404.
+      operationId: getConnection
+      x-ardp-id: CN-IF-008
+      x-ardp-caller:
+      - portal
+      x-ardp-source: src/api/connections.py
+      responses:
+        '200':
+          description: 커넥션
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionOut'
+              example: *id002
+        '404': &id003
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags:
+      - connections
+      summary: 커넥션 수정
+      description: |-
+        보낸 필드만 반영한다. `name` · `config` · `secret` · `description` 전부 선택이다.
+
+        **`null` 을 보내지 않는다.** 바꾸지 않을 필드는 아예 뺀다. 값을 비우려면 빈 문자열. `secret` 을 안 보내면 기존 비밀번호가 그대로 남는다. `config` 를 보내면 유형 스키마로 다시 검증하고, 검사 결과(`status`)는 `unverified` 로 돌아간다.
+      operationId: updateConnection
+      x-ardp-id: CN-IF-009
+      x-ardp-caller:
+      - portal
+      x-ardp-source: src/api/connections.py
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectionUpdate'
+            example:
+              description: 수집 원천 (2026-09 부터 /upload)
+              config:
+                host: 10.240.1.10
+                port: 2121
+                base_path: /upload
+                username: ardp
+                is_passive: true
+      responses:
+        '200':
+          description: 수정됨
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionOut'
+              example: *id002
+        '404': *id003
+        '409':
+          description: 바꾼 이름이 이미 있다
+          content:
+            application/problem+json:
+              schema: *id001
+              example:
+                type: /errors/duplicate-name
+                title: Connection name already exists
+                status: 409
+                detail: '''개발서버 FTP'' 는 이미 있다'
+                code: duplicate_name
+        '422': *id004
+    delete:
+      tags:
+      - connections
+      summary: 커넥션 삭제
+      description: 행을 실제로 지운다(soft delete 아님). 그 커넥션의 스캔과 스캔 항목도 같이 지워진다. 이미 등록된 Job 은 영향이 없다 — Job 은 등록 시점에 접속
+        정보를 `orc_job_connection` 사본으로 굳혀 두기 때문이다.
+      operationId: deleteConnection
+      x-ardp-id: CN-IF-010
+      x-ardp-caller:
+      - portal
+      x-ardp-source: src/api/connections.py
+      responses:
+        '204':
+          description: 삭제됨 (본문 없음)
+        '404': *id003
+  /connections/{connection_id}/test:
+    parameters:
+    - *id005
+    post:
+      tags:
+      - connections
+      summary: 저장된 커넥션 테스트
+      description: |-
+        저장된 접속 정보로 실제 연결을 시도한다. 실패해도 200 — `connected` 로 본다. 결과는 커넥션에 기록되어 목록의 `status` · `last_tested_at` · `last_latency_ms` · `last_error` 에 반영된다 (`ok` / 느리면 `warning`(`CONNECTOR_PROBE_WARN_LATENCY_MS`, 1000ms) / 실패 `error`).
+
+        본문은 선택이다. `path` 를 주면 경로까지 확인한다.
+      operationId: testSavedConnection
+      x-ardp-id: CN-IF-011
+      x-ardp-caller:
+      - portal
+      x-ardp-source: src/api/connections.py
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SavedProbeRequest'
+            example:
+              path: /upload
+      responses:
+        '200':
+          description: 검사 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProbeOut'
+              example:
+                connected: true
+                code: ok
+                detail: 접속 성공
+                latency_ms: 38
+                path_checked: true
+                checked_at: '2026-09-16T02:11:40+00:00'
+        '404': *id003
+  /scans:
+    get:
+      tags:
+      - scans
+      summary: 스캔 목록 조회
+      description: |-
+        스캔을 페이지로 돌려준다. 최근 생성 순.
+
+        - `scan_id` 는 콤마로 여럿(`12,13`). 스캔을 요청한 화면이 받은 번호들의 상태를 한 번에 볼 때 쓴다 — 다른 사용자의 스캔이 섞이지 않는다. 숫자가 아니면 422.
+        - `connection_id` · `source_path` · `status` 로 좁힌다. `source_path` 는 같은 경로를 다시 스캔하기 전에 가장 최근에 끝난 스캔을 찾는 용도다.
+      operationId: listScans
+      x-ardp-id: CN-IF-012
+      x-ardp-caller:
+      - portal
+      x-ardp-source: src/api/scans.py
+      parameters:
+      - name: scan_id
+        in: query
+        required: false
+        description: 콤마로 구분한 scan_id 목록
+        schema:
+          type: string
+          default: ''
+        example: 12,13
+      - name: connection_id
+        in: query
+        required: false
+        schema:
+          type: integer
+          nullable: true
+      - name: source_path
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+      - name: status
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/ScanStatus'
+      - *id006
+      - *id007
+      responses:
+        '200':
+          description: 목록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanPage'
+              example:
+                items:
+                - &id008
+                  scan_id: 12
+                  connection_id: 3
+                  source_path: /upload
+                  status: done
+                  item_count: 10
+                  total_bytes: 48213904
+                  unknown_size_count: 0
+                  error: null
+                  created_at: '2026-09-16T02:12:00+00:00'
+                  started_at: '2026-09-16T02:12:00+00:00'
+                  finished_at: '2026-09-16T02:12:03+00:00'
+                page: 1
+                size: 10
+                total: 1
+                total_pages: 1
+        '422': *id004
+    post:
+      tags:
+      - scans
+      summary: 스캔 요청 — 원천의 목록을 수집한다
+      description: |-
+        커넥션에 붙어 «무엇이 있는지» 목록(이름 · 경로 · 크기 · 수정일)을 모으는 작업을 등록한다. 즉시 202 로 답하고 수집은 백그라운드다 — 파일이 많은 원천은 수 분이 걸려 요청을 붙잡으면 프록시 타임아웃으로 끊긴다. 진행은 `GET /scans/{scan_id}` 로 본다.
+
+        - `source_path` 는 **어디부터**다. FTP 는 커넥션 `base_path` 아래로 이어 붙는 디렉터리(`base_path=/download`, `source_path=/upload` → `/download/upload`), PostgreSQL 은 스키마 이름(생략 시 `public`).
+        - 같은 커넥션 · 같은 경로에 `queued` · `running` 스캔이 있으면 409 `scan_already_running`.
+        - 내용은 읽지 않는다. 옮기는 것은 수집(`/main/execute`)이다.
+      operationId: startScan
+      x-ardp-id: CN-IF-013
+      x-ardp-caller:
+      - portal
+      x-ardp-source: src/api/scans.py · src/services/scans.py
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScanCreate'
+            example:
+              connection_id: 3
+              source_path: /upload
+      responses:
+        '202':
+          description: 등록됨 — `status=queued`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanOut'
+              example:
+                scan_id: 12
+                connection_id: 3
+                source_path: /upload
+                status: queued
+                item_count: 0
+                total_bytes: 0
+                unknown_size_count: 0
+                error: null
+                created_at: '2026-09-16T02:12:00+00:00'
+                started_at: null
+                finished_at: null
+        '404':
+          description: 모르는 `connection_id`
+          content:
+            application/problem+json:
+              schema: *id001
+              example:
+                type: /errors/not-found
+                title: Not found
+                status: 404
+                detail: connection_id=99 가 없다
+                code: not_found
+        '409':
+          description: 같은 커넥션 · 경로의 스캔이 이미 돌고 있다
+          content:
+            application/problem+json:
+              schema: *id001
+              example:
+                type: /errors/scan-already-running
+                title: Scan already running
+                status: 409
+                detail: connection_id=3 source_path=/upload 스캔 12 가 running 이다
+                code: scan_already_running
+        '422': *id004
+  /scans/{scan_id}:
+    parameters:
+    - &id009
+      $ref: '#/components/parameters/ScanId'
+    get:
+      tags:
+      - scans
+      summary: 스캔 단건 조회 — 진행 상태
+      description: 스캔 하나의 상태와 집계를 돌려준다. 화면은 `running` 인 동안 이것을 주기적으로 불러 갱신한다 — `item_count` · `total_bytes` 가 계속
+        는다. `status` 가 `failed` 면 `error` 에 사유가 있다. `interrupted` 는 서비스 재시작으로 끊긴 것 — 재실행(`/rerun`)하면 된다.
+      operationId: getScan
+      x-ardp-id: CN-IF-014
+      x-ardp-caller:
+      - portal
+      x-ardp-source: src/api/scans.py
+      responses:
+        '200':
+          description: 스캔
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanOut'
+              example: *id008
+        '404': *id003
+    delete:
+      tags:
+      - scans
+      summary: 스캔 삭제
+      description: 스캔과 그 항목을 지운다. **주의:** 오케스트레이터는 Job 등록(`POST /jobs`) 때 이 스캔의 항목을 읽어 run 을 만든다. 등록이 끝난 뒤에는 지워도
+        Job 에 영향이 없지만, 등록 «전»에 지우면 그 스캔으로는 Job 을 만들 수 없다.
+      operationId: deleteScan
+      x-ardp-id: CN-IF-015
+      x-ardp-caller:
+      - portal
+      x-ardp-source: src/api/scans.py
+      responses:
+        '204':
+          description: 삭제됨 (본문 없음)
+        '404': *id003
+  /scans/{scan_id}/cancel:
+    parameters:
+    - *id009
+    post:
+      tags:
+      - scans
+      summary: 스캔 취소
+      description: |-
+        진행 중인 스캔을 취소한다. 즉시 멈추지는 않는다 — 돌던 배치가 끝나는 시점에 `cancelled` 가 되므로 응답 직후엔 아직 `running` 으로 보일 수 있다. 취소하면 그때까지 모은 항목이 지워지고 집계가 0 으로 돌아간다(되돌릴 수 없다).
+
+        이미 `cancelled` 면 그대로 200(멱등). 이미 끝난 스캔(`done` · `failed` · `interrupted`)은 409 `scan_not_cancellable` — 항목이 적은 원천은 1초 안에 끝나 이 경우가 흔하다.
+      operationId: cancelScan
+      x-ardp-id: CN-IF-016
+      x-ardp-caller:
+      - portal
+      x-ardp-source: src/api/scans.py
+      responses:
+        '200':
+          description: 취소 요청됨
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanOut'
+              example:
+                scan_id: 12
+                connection_id: 3
+                source_path: /upload
+                status: cancelled
+                item_count: 0
+                total_bytes: 0
+                unknown_size_count: 0
+                error: null
+                created_at: '2026-09-16T02:12:00+00:00'
+                started_at: '2026-09-16T02:12:00+00:00'
+                finished_at: '2026-09-16T02:12:03+00:00'
+        '404': *id003
+        '409':
+          description: 이미 끝난 스캔이라 취소할 것이 없다
+          content:
+            application/problem+json:
+              schema: *id001
+              example:
+                type: /errors/scan-not-cancellable
+                title: Scan is not cancellable
+                status: 409
+                detail: scan 12 는 done 이다
+                code: scan_not_cancellable
+  /scans/{scan_id}/rerun:
+    parameters:
+    - *id009
+    post:
+      tags:
+      - scans
+      summary: 스캔 재실행
+      description: 같은 커넥션 · 같은 경로로 **새** 스캔을 하나 더 만든다. 기존 행은 덮어쓰지 않는다 — 그 결과로 만든 Job 의 이력이 그대로 남아야 하기 때문이다. `previous_scan_id`
+        가 기준이 된 이전 스캔이다. 이전 스캔이 아직 `queued` · `running` 이면 409.
+      operationId: rerunScan
+      x-ardp-id: CN-IF-017
+      x-ardp-caller:
+      - portal
+      x-ardp-source: src/api/scans.py
+      responses:
+        '202':
+          description: 새 스캔 등록됨
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RerunOut'
+              example:
+                scan_id: 13
+                connection_id: 3
+                source_path: /upload
+                status: queued
+                item_count: 0
+                total_bytes: 0
+                unknown_size_count: 0
+                error: null
+                created_at: '2026-09-16T02:12:00+00:00'
+                started_at: null
+                finished_at: null
+                previous_scan_id: 12
+        '404': *id003
+        '409':
+          description: 이전 스캔이 아직 돌고 있다
+          content:
+            application/problem+json:
+              schema: *id001
+              example:
+                type: /errors/scan-already-running
+                title: Scan already running
+                status: 409
+                detail: scan 12 가 running 이다
+                code: scan_already_running
+  /scans/{scan_id}/items:
+    parameters:
+    - *id009
+    get:
+      tags:
+      - scans
+      summary: 스캔 항목 목록 조회
+      description: |-
+        스캔이 찾아낸 항목(파일 · 테이블)을 페이지로 돌려준다. 어느 필드를 어떤 이름으로 보여줄지는 `GET /connection-types` 의 `list_columns` 를 따른다.
+
+        - `q` 는 이름과 경로 부분일치.
+        - `include_archives=true` 가 아니면 압축 파일(`is_archive`)은 빠진다. 조회 필터라 다시 스캔하지 않아도 바로 반영된다.
+        - `selected_count` 는 현재 페이지가 아니라 **이 스캔 전체**의 선택 수다.
+
+        여기서 `is_selected=true` 인 항목이 곧 **Job 의 대상**이다 — 오케스트레이터가 `POST /jobs` 에서 이 스캔의 선택 항목을 1단계 run 으로 펼치고, 각 항목의 `source_path` 가 그 run 의 `input_uri` 가 된다.
+      operationId: listScanItems
+      x-ardp-id: CN-IF-018
+      x-ardp-caller:
+      - portal
+      x-ardp-source: src/api/scans.py
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+          default: ''
+      - name: include_archives
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+      - *id006
+      - *id007
+      responses:
+        '200':
+          description: 항목 목록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanItemPage'
+              example:
+                items:
+                - item_id: 101
+                  source_path: /upload/XCAL5.docx
+                  name: XCAL5.docx
+                  item_type: docx
+                  size_bytes: 3798
+                  modified_at: '2026-09-10T05:03:51+00:00'
+                  is_archive: false
+                  is_selected: true
+                page: 1
+                size: 10
+                total: 10
+                total_pages: 1
+                selected_count: 10
+        '404': *id003
+        '422': *id004
+    patch:
+      tags:
+      - scans
+      summary: 스캔 항목 선택 변경
+      description: |-
+        항목의 `is_selected` 를 바꾼다. 대상은 **둘 중 하나로만** 지정한다.
+
+        - `item_ids` — 지정한 항목만. 이때 `q` · `include_archives` 는 무시.
+        - `all: true` — 현재 필터(`q` · `include_archives`)에 해당하는 전부. 항목이 많을 때 ID 를 다 보내지 않기 위한 길.
+
+        둘을 같이 보내거나 둘 다 빼면 422 — 대상이 불분명한 요청을 전체 선택으로 처리하면 의도치 않은 대량 변경이 된다. 응답의 `selected_count` 는 필터와 무관한 스캔 전체의 선택 수다.
+      operationId: updateScanSelection
+      x-ardp-id: CN-IF-019
+      x-ardp-caller:
+      - portal
+      x-ardp-source: src/api/scans.py
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SelectionUpdate'
+            examples:
+              by_ids:
+                summary: 지정한 항목만
+                value:
+                  item_ids:
+                  - 101
+                  - 102
+                  is_selected: true
+              all_filtered:
+                summary: 필터 전체
+                value:
+                  all: true
+                  q: .docx
+                  include_archives: false
+                  is_selected: true
+      responses:
+        '200':
+          description: 변경됨
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SelectionResult'
+              example:
+                changed: 2
+                selected_count: 10
+        '404': *id003
+        '422': *id004
+components:
+  schemas:
+    ConnectionType:
+      type: string
+      description: 커넥션 유형. 드라이버 레지스트리(`src/drivers/registry.py`)가 정본
+      enum:
+      - ftp
+      - postgres
+      example: ftp
+    ConnectionStatus:
+      type: string
+      description: 마지막 연결 테스트 결과에서 만든 상태. 서버가 아는 것은 마지막 테스트 하나뿐이다
+      enum:
+      - unverified
+      - ok
+      - warning
+      - error
+      example: ok
+    ScanStatus:
+      type: string
+      description: '`failed` 는 원천 문제(접속 정보를 고쳐야 한다), `interrupted` 는 서비스 재시작(다시 실행하면 된다)'
+      enum:
+      - queued
+      - running
+      - done
+      - failed
+      - cancelled
+      - interrupted
+      example: done
+    ProbeCode:
+      type: string
+      description: 연결 테스트가 그렇게 끝난 이유 — 사용자가 «무엇을 고쳐야 하는가»로 나눈 안정적인 키. 200 응답 안의 값이며 4xx 의 `code` 와 이름공간이 다르다
+      enum:
+      - ok
+      - unreachable
+      - timeout
+      - auth_failed
+      - database_not_found
+      - path_not_found
+      - unknown
+      example: ok
+    CollectErrorCode:
+      type: string
+      description: 수집(전송)이 실패한 이유. 콜백 `status_msg.error_code`. `source_busy` · `unreachable` · `timeout` · `disk_full`
+        은 커넥터가 스스로 재시도한 뒤에야 FAILED 로 보고한다
+      enum:
+      - source_busy
+      - unreachable
+      - timeout
+      - disk_full
+      - auth_failed
+      - source_not_found
+      - source_unreadable
+      - storage_failed
+      - connection_not_found
+      - unknown
+      example: source_not_found
+    Problem:
+      type: object
+      description: RFC 9457 오류 응답(`application/problem+json`). 화면은 `code` 로 분기한다 — `detail` 은 사람 읽는 문구라 바뀐다
+      required:
+      - type
+      - title
+      - status
+      - detail
+      - code
+      properties:
+        type:
+          type: string
+          description: '`/errors/<code with dashes>`'
+          example: /errors/not-found
+        title:
+          type: string
+          example: Not found
+        status:
+          type: integer
+          example: 404
+        detail:
+          type: string
+          description: 사람 읽는 사유. 분기 조건으로 쓰지 않는다
+          example: connection_id=99 가 없다
+        code:
+          type: string
+          description: 안정적인 오류 키. 9장 표 참조
+          example: not_found
+        errors:
+          type: array
+          description: '`invalid_request`(422) 일 때만. pydantic 오류에서 `input` 을 뺀 것 — 본문의 비밀번호가 평문으로 되돌아가지 않게'
+          items:
+            type: object
+            properties:
+              loc:
+                type: array
+                items:
+                  type: string
+              msg:
+                type: string
+              type:
+                type: string
+    HealthOut:
+      type: object
+      description: 헬스 체크 응답. 모든 컴포넌트가 같은 모양이다 (`contracts/interface.md` §2.1)
+      required:
+      - status
+      - component
+      - component_version
+      - runs
+      properties:
+        status:
+          type: string
+          example: ok
+        component:
+          type: string
+          description: 컴포넌트 이름 — 표(`COMPONENT_NAMES`)와 같다
+          example: ardp-connector
+        component_version:
+          type: string
+          description: 떠 있는 코드의 버전(패키지 메타데이터). 오케스트레이터가 `orc_component.version` 에 적는다
+          example: 0.1.0
+        runs:
+          type: array
+          description: 이 컴포넌트가 여는 모듈. `POST /{이름}/execute` 로 부른다. 오케스트레이터가 표와 대조한다
+          items:
+            type: string
+          example:
+          - main
+    ExecuteIn:
+      type: object
+      description: 수집 요청 본문. 네 필드는 모든 컴포넌트가 같다 (`contracts/interface.md` §2.2). 커넥터만 `parameters.job_connection_id`
+        를 읽는다
+      required:
+      - input_uri
+      - output_uri
+      - callback_url
+      - parameters
+      properties:
+        input_uri:
+          type: string
+          description: 원천 «안»의 주소 — 스캔 항목의 `source_path` 그대로. FTP 는 경로, PostgreSQL 은 `schema.table`. URI 로 감싸지 않는
+            이유는 유형마다 모양이 달라서다
+          example: /upload/XCAL5.docx
+        output_uri:
+          type: string
+          description: 산출물을 놓을 자리. `s3://ardp/job/{job_id}/{component_id}/{run_id}/` — **슬래시로 끝나는 프리픽스**. 파일 이름은
+            커넥터가 정한다(FTP 원본 이름 · PostgreSQL `schema.table.csv`)
+          example: s3://ardp/job/81/3/0284ad5a-f50a-5a33-bd05-cd5e73286199/
+        callback_url:
+          type: string
+          format: uri
+          description: 끝났을 때 결과를 보낼 곳. **쿼리까지 그대로** 부른다. 경로의 마지막 세그먼트가 `run_id`(UUID) 이고 커넥터의 멱등 판정이 그것을 쓴다
+          example: http://orchestrator-api:3071/callback/0284ad5a-f50a-5a33-bd05-cd5e73286199?a=1&t=9c1e4a7b2f
+        parameters:
+          $ref: '#/components/schemas/MainParameters'
+    MainParameters:
+      type: object
+      description: '`POST /main/execute` 의 `parameters`. 오케스트레이터가 `job.parameters` 위에 `job_connection_id` 를 얹어 보낸다.
+        커넥터가 읽는 것은 그 하나뿐이고 나머지 키는 그대로 통과한다'
+      required:
+      - job_connection_id
+      properties:
+        job_connection_id:
+          type: integer
+          description: 어느 접속 정보 사본으로 원천에 붙을지 — 오케스트레이터 `ardp.orc_job_connection` 의 PK. Job 등록 시점에 커넥션을 복사해 둔 것이라
+            원본 커넥션이 바뀌거나 지워져도 진행 중인 Job 은 끝까지 돈다
+          example: 17
+      additionalProperties: true
+    ExecuteAcceptedOut:
+      type: object
+      description: 접수 결과. «받았다»이지 «됐다»가 아니다
+      required:
+      - component_version
+      properties:
+        accepted:
+          type: boolean
+          description: 202 와 함께 항상 true
+          default: true
+          example: true
+        component_version:
+          type: string
+          description: 이 요청을 접수한 커넥터의 버전
+          example: 0.1.0
+    CallbackResult:
+      type: object
+      description: 커넥터 → 오케스트레이터 콜백 본문 (`contracts/interface.md` §2.2 ②). 오케스트레이터 `POST /callback/{run_id}` 가 받는다
+      required:
+      - status
+      - status_msg
+      - output_uri
+      - component_version
+      properties:
+        status:
+          type: string
+          enum:
+          - COMPLETED
+          - FAILED
+          description: 이 둘뿐이다. 다른 값은 오케스트레이터가 422 로 거절한다
+        status_msg:
+          type: string
+          description: 'JSON 문자열. 성공 `{"size_bytes": int, "source_hash": "sha256:…"}` — 옮긴 바이트의 크기와 해시(팩 provenance
+            의 뿌리). 실패 `{"error_code": CollectErrorCode, "error": str}`. 오케스트레이터는 그대로 보관하고 계보 API 가 `lineage_info`
+            로 푼다'
+        output_uri:
+          type: string
+          nullable: true
+          description: 성공이면 실제로 쓴 파일의 `s3://` 주소 — 우리가 준 `output_uri` 프리픽스 «밑»이어야 한다(아니면 422). 실패면 null
+          example: s3://ardp/job/81/3/0284ad5a-f50a-5a33-bd05-cd5e73286199/XCAL5.docx
+        component_version:
+          type: string
+          example: 0.1.0
+    ConnectionTypeList:
+      type: object
+      required:
+      - types
+      properties:
+        types:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConnectionTypeOut'
+    ConnectionTypeOut:
+      type: object
+      required:
+      - connection_type
+      - label
+      - config_schema
+      - list_columns
+      properties:
+        connection_type:
+          $ref: '#/components/schemas/ConnectionType'
+        label:
+          type: string
+          description: 화면 표시 이름
+          example: FTP
+        config_schema:
+          type: object
+          description: '`config` 의 JSON Schema. 등록 폼의 입력 칸 정의이자 서버 검증 규칙. 모르는 키는 거절된다'
+          additionalProperties: true
+        list_columns:
+          type: array
+          description: 이 유형의 스캔 결과에서 어떤 컬럼을 어떤 이름으로 보여줄지
+          items:
+            $ref: '#/components/schemas/ColumnOut'
+    ColumnOut:
+      type: object
+      required:
+      - field
+      - label
+      - type
+      properties:
+        field:
+          type: string
+          description: '`ScanItemOut` 의 필드명'
+          example: size_bytes
+        label:
+          type: string
+          example: 크기
+        type:
+          type: string
+          description: 화면 렌더 힌트 (`text` · `bytes` · `datetime`)
+          example: bytes
+    FtpConfig:
+      type: object
+      description: '`connection_type=ftp` 의 `config`. 모르는 키는 거절한다'
+      required:
+      - host
+      - base_path
+      - username
+      properties:
+        host:
+          type: string
+          example: 10.240.1.10
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          default: 21
+          example: 2121
+        base_path:
+          type: string
+          description: 스캔 · 수집의 뿌리. `source_path` 는 이 아래로 이어 붙는다
+          example: /upload
+        username:
+          type: string
+          example: ardp
+        is_passive:
+          type: boolean
+          default: true
+          description: PASV. 방화벽 환경에서 서버가 알려 준 포트로 데이터 연결을 연다
+    PostgresConfig:
+      type: object
+      description: '`connection_type=postgres` 의 `config`. 모르는 키는 거절한다'
+      required:
+      - host
+      - database
+      - username
+      properties:
+        host:
+          type: string
+          description: compose 안에서는 서비스 이름(`postgres`). `localhost` 는 커넥터 컨테이너 자신이다
+          example: postgres
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          default: 5432
+        database:
+          type: string
+          example: ardp
+        username:
+          type: string
+          example: ardp
+        is_ssl:
+          type: boolean
+          default: true
+          description: '`ssl=require` 로 붙는다. SSL 이 없는 서버면 false 로 — 기본값이 true 라 Job 마법사(토글 없음)에서 바로 붙이면 `rejected
+            SSL upgrade`'
+    ConnectionCreate:
+      type: object
+      required:
+      - name
+      - connection_type
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: 유일해야 한다
+          example: 개발서버 FTP
+        connection_type:
+          $ref: '#/components/schemas/ConnectionType'
+        description:
+          type: string
+          default: ''
+          example: 수집 원천
+        config:
+          description: 유형별 접속 정보. `FtpConfig` 또는 `PostgresConfig`
+          oneOf:
+          - $ref: '#/components/schemas/FtpConfig'
+          - $ref: '#/components/schemas/PostgresConfig'
+        secret:
+          type: string
+          nullable: true
+          description: 비밀번호. 저장 뒤 어떤 응답에도 실리지 않는다
+          example: '********'
+    ConnectionUpdate:
+      type: object
+      description: 보낸 필드만 반영. `null` 을 보내지 않는다 — 비우려면 빈 문자열
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+        config:
+          oneOf:
+          - $ref: '#/components/schemas/FtpConfig'
+          - $ref: '#/components/schemas/PostgresConfig'
+        secret:
+          type: string
+          description: 안 보내면 기존 값 유지
+    ConnectionOut:
+      type: object
+      description: 커넥션 한 건. 비밀번호는 없다
+      required:
+      - connection_id
+      - name
+      - connection_type
+      - description
+      - config
+      - status
+      - info_primary
+      - info_secondary
+      - last_tested_at
+      - last_latency_ms
+      - last_error
+      - created_at
+      - updated_at
+      properties:
+        connection_id:
+          type: integer
+          example: 3
+        name:
+          type: string
+          example: 개발서버 FTP
+        connection_type:
+          $ref: '#/components/schemas/ConnectionType'
+        description:
+          type: string
+        config:
+          type: object
+          description: '`secret` 을 뺀 접속 정보 그대로'
+          additionalProperties: true
+        status:
+          $ref: '#/components/schemas/ConnectionStatus'
+        info_primary:
+          type: string
+          description: 목록의 CONNECTION INFO 첫 줄 — `host:port`. 유형을 아는 곳이 서버뿐이라 서버가 만든다
+          example: 10.240.1.10:2121
+        info_secondary:
+          type: string
+          description: '둘째 줄 — FTP `Path: …`, PostgreSQL `Database: …`'
+          example: 'Path: /upload'
+        last_tested_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_latency_ms:
+          type: integer
+          nullable: true
+        last_error:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ConnectionPage:
+      type: object
+      required:
+      - items
+      - page
+      - size
+      - total
+      - total_pages
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConnectionOut'
+        page:
+          type: integer
+          description: 1부터
+          example: 1
+        size:
+          type: integer
+          example: 10
+        total:
+          type: integer
+          example: 1
+        total_pages:
+          type: integer
+          example: 1
+    ProbeRequest:
+      type: object
+      required:
+      - connection_type
+      properties:
+        connection_type:
+          $ref: '#/components/schemas/ConnectionType'
+        config:
+          oneOf:
+          - $ref: '#/components/schemas/FtpConfig'
+          - $ref: '#/components/schemas/PostgresConfig'
+        secret:
+          type: string
+          nullable: true
+        path:
+          type: string
+          nullable: true
+          description: 주면 접속뿐 아니라 이 경로(FTP 디렉터리 · PostgreSQL 스키마)까지 확인한다
+    SavedProbeRequest:
+      type: object
+      properties:
+        path:
+          type: string
+          nullable: true
+          description: 주면 경로까지 확인한다
+    ProbeOut:
+      type: object
+      description: 연결 테스트 결과. **실패해도 HTTP 200** — `connected` 로 판단한다
+      required:
+      - connected
+      - code
+      - detail
+      - latency_ms
+      - path_checked
+      - checked_at
+      properties:
+        connected:
+          type: boolean
+          description: 이 설정으로 붙어서 요청한 경로까지 쓸 수 있으면 true. 네트워크 도달만 뜻하지 않는다 — 인증 실패 · 경로 없음도 false
+        code:
+          $ref: '#/components/schemas/ProbeCode'
+        detail:
+          type: string
+          description: 사람 읽는 설명. 분기 조건으로 쓰지 않는다
+        latency_ms:
+          type: integer
+          description: 원천에 붙는 데 걸린 시간
+        path_checked:
+          type: boolean
+          description: 요청에 `path` 를 넣어 경로까지 확인했으면 true
+        checked_at:
+          type: string
+          format: date-time
+    ScanCreate:
+      type: object
+      required:
+      - connection_id
+      properties:
+        connection_id:
+          type: integer
+          example: 3
+        source_path:
+          type: string
+          nullable: true
+          description: 어디부터. FTP 는 `base_path` 아래 디렉터리, PostgreSQL 은 스키마 이름. 생략하면 FTP `base_path` · PostgreSQL `public`
+          example: /upload
+    ScanOut:
+      type: object
+      description: 스캔 한 건의 진행 상태와 집계
+      required:
+      - scan_id
+      - connection_id
+      - source_path
+      - status
+      - item_count
+      - total_bytes
+      - unknown_size_count
+      - error
+      - created_at
+      - started_at
+      - finished_at
+      properties:
+        scan_id:
+          type: integer
+          example: 12
+        connection_id:
+          type: integer
+          example: 3
+        source_path:
+          type: string
+          description: 실제로 훑은 경로(FTP 는 `base_path` 와 합성된 값)
+          example: /upload
+        status:
+          $ref: '#/components/schemas/ScanStatus'
+        item_count:
+          type: integer
+          description: 찾은 항목 수. `running` 동안 는다
+          example: 10
+        total_bytes:
+          type: integer
+          format: int64
+          example: 48213904
+        unknown_size_count:
+          type: integer
+          description: 크기를 못 읽은 항목 수(PostgreSQL 뷰 등)
+          example: 0
+        error:
+          type: string
+          nullable: true
+          description: '`failed` 일 때 사유'
+        created_at:
+          type: string
+          format: date-time
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+    RerunOut:
+      allOf:
+      - $ref: '#/components/schemas/ScanOut'
+      - type: object
+        required:
+        - previous_scan_id
+        properties:
+          previous_scan_id:
+            type: integer
+            description: 이번 재실행의 기준이 된 이전 스캔
+            example: 12
+    ScanPage:
+      type: object
+      required:
+      - items
+      - page
+      - size
+      - total
+      - total_pages
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScanOut'
+        page:
+          type: integer
+        size:
+          type: integer
+        total:
+          type: integer
+        total_pages:
+          type: integer
+    ScanItemOut:
+      type: object
+      description: 스캔이 찾아낸 항목 하나 — 파일일 수도 테이블일 수도 있다. 유형과 관계없이 필드가 같다
+      required:
+      - item_id
+      - source_path
+      - name
+      - item_type
+      - size_bytes
+      - modified_at
+      - is_archive
+      - is_selected
+      properties:
+        item_id:
+          type: integer
+          example: 101
+        source_path:
+          type: string
+          description: 원천 안의 주소. **Job 등록 시 1단계 run 의 `input_uri` 가 되고 `run_id` 의 재료다.** FTP 는 경로, PostgreSQL 은
+            `schema.table`
+          example: /upload/XCAL5.docx
+        name:
+          type: string
+          description: 마지막 세그먼트(파일 이름 · 테이블 이름)
+          example: XCAL5.docx
+        item_type:
+          type: string
+          description: FTP 는 확장자, PostgreSQL 은 `table` · `view` · `materialized_view` · `foreign_table`
+          example: docx
+        size_bytes:
+          type: integer
+          format: int64
+          nullable: true
+          example: 3798
+        modified_at:
+          type: string
+          format: date-time
+          nullable: true
+        is_archive:
+          type: boolean
+          description: 압축 파일. 기본 목록에서 빠진다
+        is_selected:
+          type: boolean
+          description: Job 의 대상인가. `PATCH /scans/{scan_id}/items` 로 바꾼다
+    ScanItemPage:
+      type: object
+      required:
+      - items
+      - page
+      - size
+      - total
+      - total_pages
+      - selected_count
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScanItemOut'
+        page:
+          type: integer
+        size:
+          type: integer
+        total:
+          type: integer
+        total_pages:
+          type: integer
+        selected_count:
+          type: integer
+          description: 이 스캔 전체의 선택 수(페이지 · 필터 무관)
+    SelectionUpdate:
+      type: object
+      description: '`item_ids` 또는 `all` 중 **하나만**'
+      required:
+      - is_selected
+      properties:
+        is_selected:
+          type: boolean
+        item_ids:
+          type: array
+          nullable: true
+          items:
+            type: integer
+          description: 지정한 항목만. 이때 `q` · `include_archives` 무시
+        all:
+          type: boolean
+          default: false
+          description: 현재 필터 전체
+        q:
+          type: string
+          default: ''
+          description: '`all` 일 때의 필터'
+        include_archives:
+          type: boolean
+          default: false
+          description: '`all` 일 때의 필터'
+    SelectionResult:
+      type: object
+      required:
+      - changed
+      - selected_count
+      properties:
+        changed:
+          type: integer
+          description: 이번 요청으로 바뀐 수
+          example: 2
+        selected_count:
+          type: integer
+          description: 스캔 전체의 선택 수
+          example: 10
+  parameters:
+    ConnectionId:
+      name: connection_id
+      in: path
+      required: true
+      description: 커넥션 번호(`ardp.con_connections.connection_id`)
+      schema:
+        type: integer
+      example: 3
+    ScanId:
+      name: scan_id
+      in: path
+      required: true
+      description: 스캔 번호(`ardp.con_scans.scan_id`). Job 등록의 `scan_ids[]` 가 이 값이다
+      schema:
+        type: integer
+      example: 12
+    Page:
+      name: page
+      in: query
+      required: false
+      description: 1부터
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    Size:
+      name: size
+      in: query
+      required: false
+      description: 한 쪽 건수. 기본 `CONNECTOR_PAGE_SIZE_DEFAULT`(10), 상한 `CONNECTOR_PAGE_SIZE_MAX`(200) — 넘으면 422 `invalid_query`
+      schema:
+        type: integer
+        minimum: 1
+        nullable: true
+  responses:
+    InvalidRequest:
+      description: 요청 본문 · 경로 · 쿼리가 규격과 맞지 않는다 (`invalid_request` · `invalid_query`). `errors` 에 필드별 사유
+      content:
+        application/problem+json:
+          schema: *id001
+          example:
+            type: /errors/invalid-request
+            title: Invalid request
+            status: 422
+            detail: 요청 본문이나 경로 값이 규격과 맞지 않는다
+            code: invalid_request
+    NotFound:
+      description: 대상이 없다
+      content:
+        application/problem+json:
+          schema: *id001
+          example:
+            type: /errors/not-found
+            title: Not found
+            status: 404
+            detail: scan_id=99 가 없다
+            code: not_found
+    InternalError:
+      description: 처리하지 못했다 — 사유는 서버 로그에
+      content:
+        application/problem+json:
+          schema: *id001
+          example:
+            type: /errors/internal-error
+            title: Internal server error
+            status: 500
+            detail: 예기치 않은 오류
+            code: internal_error
