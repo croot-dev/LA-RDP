@@ -36,7 +36,7 @@ model {
         source 'backend/ardp-app-orchestrator'
         url_key '-'
         port '-'
-        routes '17'
+        routes '21'
         compose '-'
       }
       api = component 'orchestrator-api' {
@@ -47,7 +47,7 @@ model {
           source 'backend/ardp-app-orchestrator'
           url_key 'ARDP_ORCHESTRATOR_CALLBACK_URL'
           port '3071'
-          routes '17'
+          routes '21'
           compose 'orchestrator-api'
         }
       }
@@ -114,15 +114,15 @@ model {
       }
     }
     packager = container 'ardp-packager' {
-      #ours #missing #stubbed
-      technology '(표면 없음) · 지금은 대역 :9101 가 받는다'
-      description '팩 봉인(bundling) · 목적지로 발행(publishing). 라이브러리 — HTTP 표면 없음'
+      #ours
+      technology 'FastAPI · :8104'
+      description '팩 봉인(bundling) · 발행(publishing). 봉인은 오케스트레이터 계보 API 를 되짚어 모듈 산출물 단위로 — FastAPI :8104 (2026-09-15 서비스로)'
       metadata {
         source 'backend/ardp-packager'
         url_key 'ARDP_PACKAGER_URL'
-        port '-'
-        routes '-'
-        compose '-'
+        port '8104'
+        routes '3'
+        compose 'packager'
       }
     }
     postgres = datastore 'PostgreSQL' {

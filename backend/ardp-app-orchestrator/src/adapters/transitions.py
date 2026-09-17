@@ -1669,6 +1669,136 @@ class Transitions:
         ).fetchall()
         return [to_edge(r) for r in rows]
 
+    def root_runs(
+        self,
+        job_id: int,
+        module_id: int,
+        *,
+        after_run_id: str | None,
+        limit: int,
+    ) -> list[Run]:
+        """1단계 run 을 `run_id` 순으로 한 쪽 — 「문서 단위 계보」의 뿌리들.
+
+        키셋 페이징이다. `after_run_id` 다음부터 `limit` 건. 순서가 `run_id`(UUID) 인 이유 —
+        등록은 한 문장(`register_targets`)이라 `created_at` 이 전부 같아 그것으로는 쪽이
+        안 갈린다. 화면은 이 순서를 «정렬»이 아니라 «쪽 번호» 로만 쓴다.
+        """
+        after = " AND r.run_id > %(after)s::uuid" if after_run_id else ""
+        rows = self._conn.execute(
+            f"""
+            SELECT * FROM ({_LATEST}
+             WHERE r.job_id = %(job_id)s AND r.module_id = %(module_id)s{after}
+             ORDER BY r.run_id, r.attempt_seq DESC) t
+             ORDER BY t.run_id
+             LIMIT %(limit)s
+            """,
+            {"job_id": job_id, "module_id": module_id, "after": after_run_id, "limit": limit},
+        ).fetchall()
+        return [to_run(r) for r in rows]
+
+    def component_runs(
+        self,
+        job_id: int,
+        component_nm: str,
+        *,
+        module_nm: str | None,
+        status: str | None,
+        after_run_id: str | None,
+        limit: int,
+    ) -> list[Run]:
+        """그 Job 에서 그 컴포넌트가 맡은 run 들 — 최신 시도 한 줄씩, `run_id` 키셋 한 쪽.
+
+        `root_runs` 와 같은 페이징이다. 모듈 · 상태로 좁힐 수 있다 (상태는 최신 시도 기준).
+        """
+        narrow = ""
+        if module_nm is not None:
+            narrow += " AND t.module_nm = %(module_nm)s"
+        if status is not None:
+            narrow += " AND t.status = %(status)s"
+        after = " AND t.run_id > %(after)s::uuid" if after_run_id else ""
+        rows = self._conn.execute(
+            f"""
+            SELECT * FROM ({_LATEST}
+             WHERE r.job_id = %(job_id)s
+             ORDER BY r.run_id, r.attempt_seq DESC) t
+             WHERE t.component_nm = %(component_nm)s{narrow}{after}
+             ORDER BY t.run_id
+             LIMIT %(limit)s
+            """,
+            {
+                "job_id": job_id,
+                "component_nm": component_nm,
+                "module_nm": module_nm,
+                "status": status,
+                "after": after_run_id,
+                "limit": limit,
+            },
+        ).fetchall()
+        return [to_run(r) for r in rows]
+
+    def root_runs_by_path(self, job_id: int, module_id: int, path: str) -> list[Run]:
+        """1단계 run 을 «문서 이름»으로 찾는다 — 정확히 같거나, `…/이름` 으로 끝나는 것.
+
+        `input_uri` 는 스캔 항목의 `source_path` 그대로다(FTP 는 경로, PostgreSQL 은
+        `schema.table`). 사용자는 보통 파일 이름만 기억하므로 끝부분 일치도 받되,
+        여럿이면 호출자가 «모호하다»고 답한다 — 여기서 하나를 고르지 않는다.
+        """
+        rows = self._conn.execute(
+            f"""
+            SELECT * FROM ({_LATEST}
+             WHERE r.job_id = %(job_id)s AND r.module_id = %(module_id)s
+               AND (r.input_uri = %(path)s OR r.input_uri LIKE %(suffix)s)
+             ORDER BY r.run_id, r.attempt_seq DESC) t
+             ORDER BY (t.input_uri = %(path)s) DESC, t.run_id
+             LIMIT 10
+            """,
+            {
+                "job_id": job_id,
+                "module_id": module_id,
+                "path": path,
+                "suffix": "%/" + path.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"),
+            },
+        ).fetchall()
+        return [to_run(r) for r in rows]
+
+    def runs_by_ids(self, job_id: int, run_ids: Sequence[str]) -> list[Run]:
+        """그 Job 의 run 들 — 최신 시도 한 줄씩. 간선을 따라간 뒤 «누구인가»를 채우는 재료."""
+        if not run_ids:
+            return []
+        rows = self._conn.execute(
+            _LATEST + " WHERE r.job_id = %(job_id)s AND r.run_id = ANY(%(ids)s::uuid[])"
+            " ORDER BY r.run_id, r.attempt_seq DESC",
+            {"job_id": job_id, "ids": list(run_ids)},
+        ).fetchall()
+        return [to_run(r) for r in rows]
+
+    def stage_edge_counts(self, job_id: int) -> list[dict[str, Any]]:
+        """단계 짝마다 간선 수 — `(부모 단계) → (자식 단계)` 로 접은 것. Job 계보 그래프의 재료.
+
+        run 짝을 세지 시도 짝을 세지 않는다 — 재시도가 간선을 복사하므로 시도로 세면
+        재시도 한 번이 관계 하나를 둘로 보이게 한다.
+        """
+        rows = self._conn.execute(
+            """
+            SELECT pc.component_nm AS parent_component_nm, pm.module_nm AS parent_module_nm,
+                   cc.component_nm AS child_component_nm,  cm.module_nm AS child_module_nm,
+                   count(DISTINCT (e.parent_run_id, e.child_run_id)) AS n
+              FROM ardp.orc_run_edge e
+              JOIN ardp.orc_run pr ON pr.run_id = e.parent_run_id
+                                  AND pr.attempt_seq = e.parent_attempt_seq
+              JOIN ardp.orc_component_module pm ON pm.module_id = pr.module_id
+              JOIN ardp.orc_component pc ON pc.component_id = pm.component_id
+              JOIN ardp.orc_run cr ON cr.run_id = e.child_run_id
+                                  AND cr.attempt_seq = e.child_attempt_seq
+              JOIN ardp.orc_component_module cm ON cm.module_id = cr.module_id
+              JOIN ardp.orc_component cc ON cc.component_id = cm.component_id
+             WHERE e.job_id = %(job_id)s
+             GROUP BY 1, 2, 3, 4
+            """,
+            {"job_id": job_id},
+        ).fetchall()
+        return [dict(r) for r in rows]
+
     def stage_runs(self, job_id: int, module_id: int) -> list[Run]:
         """그 Job 의 그 단계 run 전부 — run 마다 «최신 시도» 한 줄. 재개의 재료."""
         rows = self._conn.execute(

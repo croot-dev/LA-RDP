@@ -1,0 +1,21 @@
+{
+  "record_version": "3.0",
+  "document_id": "[제10072호]관광통역안내 표준약관(`24.7.24. 개정)",
+  "derived_from": "blocks.jsonl",
+  "render": {
+    "file": "source.md",
+    "is_original": false
+  },
+  "thresholds": {
+    "green_min": 0.85,
+    "yellow_min": 0.5
+  },
+  "totals": {
+    "blocks": 107,
+    "green": 107,
+    "yellow": 0,
+    "red": 0
+  },
+  "items": [],
+  "truncated": false
+}

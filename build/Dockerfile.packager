@@ -1,0 +1,23 @@
+# ardp-packager — 팩 봉인(bundling) · 발행(publishing). 서비스 (:8104).
+#
+# 2026-09-15 라이브러리에서 서비스로. 봉인은 오케스트레이터의 계보 API(OR-IF-014)를
+# 읽어 하고, 산출물은 S3 게이트웨이에서 직접 읽는다 — DB 를 보지 않는다 (규칙 1).
+# 거버넌스와 같은 모양: 워크스페이스에서 «이 패키지만» sync 한다.
+
+FROM python:3.11-slim-bookworm
+
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+COPY backend/ backend/
+
+RUN uv sync --frozen --package ardp-packager \
+    && useradd --system --uid 10006 ardp
+
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1
+
+USER 10006
+EXPOSE 8104
+CMD ["ardp-packager"]

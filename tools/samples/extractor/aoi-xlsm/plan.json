@@ -1,0 +1,35 @@
+{
+  "record_version": "2.0",
+  "document_id": "2025 AOI 생산일보",
+  "created_at": "2026-09-08T14:53:53Z",
+  "input": {
+    "file": "2025 AOI 생산일보.xlsm",
+    "format": "xlsm",
+    "bytes": 611622,
+    "page_count": 1,
+    "encrypted": false,
+    "sha256": "e213af52cb3e54a93c7e08aec8d7a3f94bf45b12ed434065baf4259e7b31c6e3"
+  },
+  "structure": {
+    "strategy": "sheet_boundary",
+    "fallbacks": [],
+    "converted_via": null
+  },
+  "parameters": {
+    "min_text_chars": 20,
+    "trusted_text_chars": 200,
+    "min_text_area_ratio": 0.02,
+    "repeated_line_ratio": 0.6,
+    "ocr_preference_ratio": 1.5
+  },
+  "units": [
+    {
+      "page": 1,
+      "mode": "direct",
+      "reason": ".xlsm 는 텍스트가 구조 안에 있어 OCR 라우팅 대상이 아니다",
+      "tasks": [
+        "structure_read"
+      ]
+    }
+  ]
+}

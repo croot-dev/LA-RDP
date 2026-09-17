@@ -100,6 +100,19 @@ infra-reset: ## 데이터까지 지운다 — 콜드스타트용. **되돌릴 �
 	$(COMPOSE) rm -sfv $(INFRA_SERVICES) otel-collector
 	docker volume rm -f ardp-dev_pg-data ardp-dev_seaweed-data ardp-dev_ftp-data
 
+# ── LLM 서빙 (Ollama) — 프로파일 llm ─────────────────────────────
+# extractor 가 부르는 모델 둘(.env [llm] 절의 ARDP_OLLAMA_MODEL_*). 인프라와 따로 다룬다 —
+# infra-reset 이 모델 볼륨(ardp-dev_ollama-data)을 지우면 안 되기 때문이다.
+llm-up:      ## Ollama 기동 + 모델 pull (첫 회 약 6GB). 진행은 make llm-logs
+	$(COMPOSE) --profile llm up -d ollama ollama-pull
+llm-down:    ## Ollama 만 내린다 — 받은 모델(볼륨)은 남는다
+	$(COMPOSE) --profile llm rm -sf ollama ollama-pull
+llm-logs:    ## 모델 pull 진행 상황
+	$(COMPOSE) --profile llm logs -f ollama-pull
+llm-ps:      ## 받은 모델 · 지금 메모리에 올라온 모델
+	$(COMPOSE) --profile llm exec ollama ollama list
+	$(COMPOSE) --profile llm exec ollama ollama ps
+
 # ── 검사 — 커밋 전에 이것부터 ────────────────────────────────────
 check: lint arch-model test-architecture test-unit test-orchestrator test-contract test-e2e  ## 구조·계약 전체 검사
 
@@ -150,6 +163,10 @@ test-orchestrator:  ## 실패 분류 · Job 종료 경로 (워크플로우 엔�
 	UV_PROJECT_ENVIRONMENT="backend/ardp-app-orchestrator/.venv" \
 	  uv run --package ardp-app-orchestrator --with pytest pytest \
 	  backend/ardp-app-orchestrator/tests backend/ardp-app-orchestrator/integration-tests -q
+
+test-packager:  ## 계보 → 팩 봉인 · 서비스 표면 (DB · S3 · HTTP 없이) — 자기 환경에서
+	UV_PROJECT_ENVIRONMENT="backend/ardp-packager/.venv" \
+	  uv run --package ardp-packager --with pytest pytest backend/ardp-packager/tests -q
 
 lint:
 	uv run ruff check backend tools && uv run ruff format --check backend tools
