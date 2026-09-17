@@ -82,6 +82,10 @@ class ModuleRecord:
     run: dict[str, Any]
     files: list[dict[str, Any]] = field(default_factory=list)
     spec: dict[str, Any] | None = None
+    #: 콜백 LINEAGE_INFO(component-surface.md §4)의 «컴포넌트 안» 과정 — 그대로 싣는다.
+    #: 해석하지 않는다.
+    steps: list[dict[str, Any]] = field(default_factory=list)
+    inputs: list[dict[str, Any]] = field(default_factory=list)
     qa: dict[str, list[str]] = field(
         default_factory=lambda: {"missing": [], "undeclared": [], "mismatch": []}
     )
@@ -248,7 +252,15 @@ def assemble(
     }
     for m in ordered:
         files[m.path] = _json(
-            {"run": m.run, "stub": m.stub, "files": m.files, "spec": m.spec, "qa": m.qa}
+            {
+                "run": m.run,
+                "stub": m.stub,
+                "files": m.files,
+                "inputs": m.inputs,
+                "steps": m.steps,
+                "spec": m.spec,
+                "qa": m.qa,
+            }
         )
 
     manifest = DataPackManifest(
@@ -285,7 +297,13 @@ def assemble(
 
 def _module_record(run: dict[str, Any], storage: Storage) -> ModuleRecord:
     """run 의 프리픽스 밑을 «전부» 읽어 sha256 을 잰다. 구성명세가 있으면 대조한다."""
-    rec = ModuleRecord(run=run, stub=bool(_info(run).get("stub")))
+    info = _info(run)
+    rec = ModuleRecord(
+        run=run,
+        stub=bool(info.get("stub")),
+        steps=[x for x in info.get("steps", []) if isinstance(x, dict)],
+        inputs=[x for x in info.get("inputs", []) if isinstance(x, dict)],
+    )
     prefix = _prefix_of(run.get("output_uri"))
     if not prefix:
         rec.qa["missing"].append("output_uri 없음")
@@ -297,6 +315,15 @@ def _module_record(run: dict[str, Any], storage: Storage) -> ModuleRecord:
         rec.files.append(
             {"name": obj.name, "uri": obj.uri, "bytes": len(data), "sha256": digest_of(data)}
         )
+    #: 콜백이 «놓았다»고 적은 것과 실제로 놓인 것을 대조한다 — 둘이 다르면 QA 에 적는다.
+    declared_out = {
+        o.get("name"): o for o in info.get("outputs", []) if isinstance(o, dict) and o.get("name")
+    }
+    for name, o in declared_out.items():
+        if name not in contents:
+            rec.qa["missing"].append(f"callback:{name}")
+        elif o.get("sha256") and _sha_prefixed(o["sha256"]) != digest_of(contents[name]):
+            rec.qa["mismatch"].append(f"callback:{name}")
     if SPEC_FILE in contents:
         try:
             spec = json.loads(contents[SPEC_FILE].decode("utf-8"))

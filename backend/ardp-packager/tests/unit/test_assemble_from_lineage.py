@@ -96,7 +96,16 @@ def _fixture():
             "main",
             ext_prefix + "document.json",
             version="stub+extract-0.5.3",
-            info={"stub": True, "sample": "xcal5-docx"},
+            info={
+                "stub": True,
+                "sample": "xcal5-docx",
+                "inputs": [{"uri": con_prefix + "XCAL5.docx"}],
+                "outputs": [
+                    {"name": "document.json", "role": "primary"},
+                    {"name": "ghost.json", "role": "artifact"},
+                ],
+                "steps": [{"name": "extract", "tool": "ardp-extractor/extract-0.5.3"}],
+            },
         ),
         _run(
             SEM,
@@ -199,6 +208,12 @@ def test_pack_is_assembled_from_lineage_and_sealed() -> None:
     assert ext["spec"]["processing"]["pipeline_version"] == "extract-0.5.3"
     assert "converted.pdf" in ext["qa"]["missing"], "구성명세가 적었는데 없는 파일을 QA 가 놓쳤다"
     assert ext["qa"]["mismatch"] == [], "샘플의 sha256 은 전부 맞아야 한다"
+    assert "callback:ghost.json" in ext["qa"]["missing"], (
+        "콜백이 놓았다고 한 파일이 없는데 QA 가 조용하다"
+    )
+    assert ext["steps"][0]["name"] == "extract" and ext["inputs"][0]["uri"].endswith(
+        "XCAL5.docx"
+    ), "LINEAGE_INFO 의 steps · inputs 가 모듈 기록에 안 실렸다"
 
     # ② provenance — 커넥터 해시와 옮긴 바이트의 대조
     (prov,) = json.loads(pack.files["provenance.json"])

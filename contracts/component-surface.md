@@ -95,17 +95,65 @@ POST {callback_url}   (받은 그대로)
 | `COMPLETED` 면 `output_uri` 필수, 그리고 **우리가 준 `output_uri` «밑»** 이어야 한다 | 422 (`우리가 준 자리 밖`) |
 | `output_uri` 는 대표 산출물 «하나»의 주소. 나머지는 프리픽스 밑에 있으면 된다 | — |
 | `component_version` 을 싣는다 — run 의 `component_version` 에 남고 팩의 `execution` 에 들어간다 | `null` 로 남는다 (거절은 안 함) |
-| `status_msg` 는 문자열. **JSON 객체 문자열이면** 계보 API 가 `lineage_info` 로 풀어 화면 · 팩에 싣는다 | 문자열 그대로 보관 |
+| `status_msg` 는 성공이면 **§4.1 LINEAGE_INFO JSON** — 산출 파일 위치 · 크기 · 해시 · 입력 · 과정 | JSON 이 아니면 문자열로만 보관, 컴포넌트 안 계보가 끊긴다 |
 | 콜백 응답 200 `{ok:true}` 또는 200 `{ok:true, outcome:"already"}`(옛 시도의 늦은 콜백) 면 **멈춘다** | — |
 | 콜백 응답 4xx 면 **재시도하지 않는다** (요청이 틀린 것). 5xx 면 재시도 | — |
 
-`status_msg` 에 실을 LINEAGE_INFO 의 권장 모양 (커넥터 · 대역이 지금 이렇게 한다):
+### 4.1 `status_msg` = LINEAGE_INFO — **성공 콜백의 필수 규격**
+
+`status_msg` 는 문자열이지만, **성공(`COMPLETED`)이면 아래 모양의 JSON 객체를 직렬화한 문자열**이다.
+산출물이 «어디에 · 얼마나 · 무엇으로부터 · 어떤 과정으로» 만들어졌는지를 컴포넌트가 스스로 적는다.
+오케스트레이터는 그대로 보관하고(`orc_run.status_msg`), 계보 API 가 `lineage_info` 로 풀어 화면에
+싣고, 패키저가 팩의 `modules/<component>/<module>/<run_id>.json` 에 `files · inputs · steps` 로 옮기고
+QA 로 대조한다. 실패(`FAILED`)면 사유 문자열이어도 된다.
 
 ```json
-{ "files": [{"name": "document.json", "bytes": 12345, "sha256": "…"}, …],
-  "source_hash": "sha256:…",      ← 1단계(커넥터)만: 옮긴 바이트의 해시. 팩 provenance 의 뿌리
-  "size_bytes": 3798 }
+{
+  "outputs": [                                   ← 이 run 이 «놓은» 파일 전부 (필수)
+    { "uri": "s3://ardp/job/81/4/<run>/document.json",
+      "name": "document.json",                   ← output_uri 프리픽스 밑의 상대 이름
+      "bytes": 45120,
+      "sha256": "sha256:9f2c…",                  ← 내용 해시. 접두사 sha256: 권장
+      "role": "primary" },                       ← primary | artifact | report | spec | log
+    { "uri": "…/blocks.jsonl", "name": "blocks.jsonl", "bytes": 310204, "sha256": "sha256:…", "role": "artifact" },
+    { "uri": "…/구성명세.json", "name": "구성명세.json", "bytes": 2210, "sha256": "sha256:…", "role": "spec" }
+  ],
+  "inputs": [                                    ← 실제로 «읽은» 것 (필수)
+    { "uri": "s3://ardp/job/81/3/<run>/a.docx", "bytes": 3798, "sha256": "sha256:8ace…" }
+  ],
+  "steps": [                                     ← 컴포넌트 «안»에서 거친 과정, 순서대로 (필수)
+    { "name": "convert",  "tool": "libreoffice/7.6.4",
+      "started_at": "2026-09-16T01:02:03+00:00", "ended_at": "2026-09-16T01:02:09+00:00",
+      "inputs": ["a.docx"], "outputs": ["converted.pdf"] },
+    { "name": "parse",    "tool": "ardp-extractor/extract-0.5.3", "models": ["qwen2.5-7b"],
+      "parameters": { "intent_prompt_sha256": "…" },
+      "started_at": "…", "ended_at": "…",
+      "inputs": ["converted.pdf"], "outputs": ["document.json", "blocks.jsonl"] },
+    { "name": "validate", "tool": "ardp-extractor/extract-0.5.3",
+      "inputs": ["document.json", "blocks.jsonl"], "outputs": ["validation_report.json"] }
+  ],
+  "source_hash": "sha256:8ace…",                 ← 1단계(커넥터)만. 옮긴 원본 바이트의 해시 — 팩 provenance 의 뿌리
+  "size_bytes": 3798,                            ← 1단계(커넥터)만
+  "stub": true                                   ← 대역이면 true. 진짜는 안 적는다
+}
 ```
+
+| 키 | 필수 | 규칙 |
+|---|---|---|
+| `outputs[]` | ✅ | `output_uri` 프리픽스 밑에 실제로 쓴 파일 **전부**. `uri` 는 절대 S3 주소, `name` 은 프리픽스 밑 상대 이름. `sha256` 은 내용 해시 — 패키저가 다시 재서 다르면 `qa.mismatch`, 적었는데 없으면 `qa.missing` 에 남는다 |
+| `outputs[].role` | ✅ | `primary`(대표 — 다음 단계의 `input_uri` 가 되는 것, **정확히 하나**) · `artifact` · `report` · `spec`(구성명세) · `log` |
+| `inputs[]` | ✅ | 실제로 읽은 것. `input_uri` 와 그 밑에서 읽은 파일. 해시를 알면 적는다 — 앞 run 의 `outputs[].sha256` 과 같아야 두 run 이 이어진다 |
+| `steps[]` | ✅ | 컴포넌트 안의 과정. `name` · `tool`(이름/버전) 필수, `inputs` · `outputs` 는 이 run 의 파일 이름(상대). `models` · `parameters` · 시각은 있으면 적는다. **추정 금지 — 실제로 돈 것만** |
+| `source_hash` · `size_bytes` | 1단계만 | 커넥터가 옮긴 원본의 해시 · 크기. `document.json` 의 `source.sha256` 과 같아야 한다 |
+| `stub` | 대역만 | `true`. 팩의 `index.stubbed` 와 실행 기록에 그대로 드러난다 |
+
+- 콜백 최상위 `output_uri` 는 **`outputs` 중 `role: primary` 의 `uri` 와 같은 값**이다. 둘을 따로 두는
+  이유: 오케스트레이터는 `status_msg` 를 해석하지 않고 최상위 `output_uri` 로만 다음 run 을 연다.
+- 모르는 키는 그대로 보관된다 — 컴포넌트 고유 정보(`sample` · `note` …)를 더 실어도 된다.
+- JSON 이 아니면 계보 API 의 `lineage_info` 는 `null` 이고, 팩의 모듈 기록에 `steps` · `inputs` 가 비며
+  QA 는 S3 에 실제로 놓인 파일만으로 돈다. 즉 «있으면 더 정확, 없어도 안 죽는다» — 하지만
+  **리니지가 컴포넌트 안까지 이어지려면 반드시 실어야 한다.**
+- 지금 이 모양대로 내는 것: 커넥터(`source_hash` · `size_bytes`), 대역(`tools/fake_processor.py`).
 
 ## 5. `GET /openapi.json` — Swagger 탭
 

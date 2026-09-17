@@ -170,8 +170,8 @@ class Handler(BaseHTTPRequestHandler):
         - `main`(extractor 대역): 입력 확장자에 맞는 샘플 폴더의 파일 전부. 이름 그대로.
           `component_version` 은 구성명세의 pipeline_version 앞에 `stub+` 를 붙인다.
         - 그 밖(domain-agent 대역): `stub.json` 한 장 — 무엇을 받았고 아무것도 안 했다는 기록.
-        - `status_msg` 는 LINEAGE_INFO 를 JSON 문자열로 — 놓은 파일과 sha256.
-          받는 쪽은 text 로 둔다.
+        - `status_msg` 는 LINEAGE_INFO 를 JSON 문자열로 (contracts/component-surface.md §4):
+          outputs(uri · bytes · sha256 · role) · inputs · steps. 받는 쪽은 text 로 둔다.
         """
         import hashlib
         import os
@@ -184,10 +184,16 @@ class Handler(BaseHTTPRequestHandler):
         client = _s3_client()
         uploaded: list[dict] = []
 
-        def put(name: str, data: bytes) -> None:
+        def put(name: str, data: bytes, role: str = "artifact") -> None:
             client.put_object(Bucket=bucket, Key=key_prefix + name, Body=data)
             uploaded.append(
-                {"name": name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+                {
+                    "uri": prefix + name,
+                    "name": name,
+                    "bytes": len(data),
+                    "sha256": "sha256:" + hashlib.sha256(data).hexdigest(),
+                    "role": role,
+                }
             )
 
         if run == "main":
@@ -197,19 +203,37 @@ class Handler(BaseHTTPRequestHandler):
                 raise FileNotFoundError(f"샘플 폴더 없음: {sample}")
             for f in sorted(sample.iterdir()):
                 if f.is_file():
-                    put(f.name, f.read_bytes())
+                    role = (
+                        "primary"
+                        if f.name == "document.json"
+                        else ("spec" if f.name == SPEC_FILE else "artifact")
+                    )
+                    put(f.name, f.read_bytes(), role)
             spec = (
                 json.loads((sample / SPEC_FILE).read_text(encoding="utf-8"))
                 if (sample / SPEC_FILE).is_file()
                 else {}
             )
             version = "stub+" + str(spec.get("processing", {}).get("pipeline_version", "unknown"))
+            proc = spec.get("processing", {})
+            #: LINEAGE_INFO — contracts/component-surface.md §4 의 모양 그대로.
             info = {
+                "outputs": uploaded,
+                "inputs": [{"uri": request.get("input_uri")}],
+                "steps": [
+                    {
+                        "name": "extract",
+                        "tool": f"ardp-extractor/{proc.get('pipeline_version', 'unknown')}",
+                        "models": proc.get("models", []),
+                        "parameters": proc.get("parameters", {}),
+                        "started_at": proc.get("started_at"),
+                        "ended_at": proc.get("ended_at"),
+                        "inputs": [request.get("input_uri")],
+                        "outputs": [u["name"] for u in uploaded],
+                    }
+                ],
                 "stub": True,
                 "sample": sample.name,
-                "input_uri": request.get("input_uri"),
-                "files": uploaded,
-                "spec": SPEC_FILE,
                 "note": "진짜 extractor 가 아니다 — 로렌 샘플 산출물을 그대로 놓았다. "
                 "document.source 는 샘플 원본을 가리킨다",
             }
@@ -228,14 +252,26 @@ class Handler(BaseHTTPRequestHandler):
             "parameters": request.get("parameters", {}),
             "note": "대역 — 입력을 읽지 않았고 산출물을 만들지 않았다. 리니지를 잇기 위한 자리표시",
         }
-        put("stub.json", json.dumps(record, ensure_ascii=False, indent=2).encode())
+        put("stub.json", json.dumps(record, ensure_ascii=False, indent=2).encode(), "primary")
         print(f"  ↑ stub.json → {prefix}", file=sys.stderr)
+        info = {
+            "outputs": uploaded,
+            "inputs": [{"uri": request.get("input_uri")}],
+            "steps": [
+                {
+                    "name": run,
+                    "tool": f"fake_processor/{VERSION}",
+                    "inputs": [request.get("input_uri")],
+                    "outputs": ["stub.json"],
+                    "note": "아무것도 하지 않았다",
+                }
+            ],
+            "stub": True,
+        }
         return {
             "output_uri": prefix + "stub.json",
             "component_version": VERSION,
-            "status_msg": json.dumps(
-                {"stub": True, "module": run, "files": uploaded}, ensure_ascii=False
-            ),
+            "status_msg": json.dumps(info, ensure_ascii=False),
         }
 
     def _send(self, code: int, body: dict, headers: dict | None = None) -> None:

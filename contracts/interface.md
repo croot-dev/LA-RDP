@@ -121,6 +121,10 @@
             }
         →  200   { "ok": true }                    
 ```
+`status_msg` 의 LINEAGE_INFO 는 성공이면 **JSON 객체 문자열**이다 — `outputs[]`(uri · name · bytes ·
+sha256 · role) · `inputs[]` · `steps[]`(컴포넌트 안의 과정). 규격은 [`component-surface.md` §4.1](component-surface.md)
+이 정본이다. 최상위 `output_uri` 는 `outputs` 중 `role: primary` 의 `uri` 와 같다.
+
 콜백URL 예시:
   http://orchestrator:3071/callback/018f-b7c2-...?a=1&t=9c1e4a...
 
