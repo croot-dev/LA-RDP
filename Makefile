@@ -168,6 +168,9 @@ test-packager:  ## 계보 → 팩 봉인 · 서비스 표면 (DB · S3 · HTTP �
 	UV_PROJECT_ENVIRONMENT="backend/ardp-packager/.venv" \
 	  uv run --package ardp-packager --with pytest pytest backend/ardp-packager/tests -q
 
+test-extractor:  ## 추출 본체 · 서비스 표면 (S3 · LLM 없이) — 자기 환경(워크스페이스 밖, 자기 락)에서
+	cd backend/ardp-extractor && uv run --frozen --extra dev pytest -q
+
 lint:
 	uv run ruff check backend tools && uv run ruff format --check backend tools
 	cd frontend && pnpm lint && pnpm typecheck

@@ -326,6 +326,26 @@ services:
       retries: 6
       start_period: 15s
 
+  # ═══ extractor (:8101) — 문서 추출 · 샘플 구현 ════════════════════════
+  # 워크스페이스 밖 — 자기 락 · 자기 Dockerfile (backend/ardp-extractor, connector 와 같은 모양).
+  # 원본은 S3 에서 읽고 산출물 6종을 output_uri 밑에 놓는다 (contracts/extractor-interface.md).
+  # 그림 캡션은 ollama(프로파일 llm)를 부른다 — depends_on 을 걸지 않는다: ollama 가 없어도
+  # 캡션만 빠지고 선다 (독립 가동). 외주 이미지가 오면 image/build 만 바꾼다.
+  extractor:
+    build:
+      context: ./backend/ardp-extractor
+    image: ardp-dev-extractor
+    env_file: .env
+    ports:
+      - "${ARDP_EXTRACTOR_PORT:-8101}:8101"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8101/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
   # ═══ stub (:9101) — extractor · domain-agent «대역» (#stubbed) ═══════════
   # 진짜 컴포넌트가 오기 전, 잡을 «끝까지» 돌려 리니지를 보기 위한 자리. build/Dockerfile.stub.
   # main 은 입력 확장자에 맞는 실제 extractor 샘플 산출물(tools/samples/extractor)을
@@ -352,7 +372,7 @@ services:
 
   # ═══ app-api (:8000) — 프론트가 아는 유일한 주소 ═══════════════════
   # 컴포넌트 URL 은 전부 .env 에서 읽는다. compose 안의 것(connector · orchestrator-api ·
-  # governance · packager · stub)은 서비스 이름으로, 호스트에서 도는 것은 IP 로.
+  # governance · packager · extractor · stub)은 서비스 이름으로, 호스트에서 도는 것은 IP 로.
   # depends_on 은 걸지 않는다 — 뒤가 하나도 없어도 뜬다. Swagger 취합은 타임아웃으로 건너뛴다.
   app-api:
     build:

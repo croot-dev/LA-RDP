@@ -36,7 +36,8 @@ docker compose ps                                               # 전부 Up (hea
 | orchestrator-api | 3071 | 콜백 수신 · Job/run/계보 REST | |
 | orchestrator-ui | 3070 | Dagster — 센서가 보낸다 | **센서는 기본 STOPPED** (§3) |
 | governance(-migrate) | 8103 | 판정 | |
-| **stub** | (호스트 포트 없음) | extractor · domain-agent **대역** | 실제 extractor 샘플 산출물을 S3 에 놓고 `stub+…` 로 콜백 |
+| **extractor** | 8101 | 문서 추출 — **샘플 구현** (`backend/ardp-extractor`) | PDF 텍스트 레이어 → 산출물 6종, 그림 캡션은 ollama. `stub+extract-sample-…` 로 콜백. 명세 `contracts/extractor-interface.md` |
+| **stub** | (호스트 포트 없음) | domain-agent **대역** | `stub.json` 을 S3 에 놓고 `stub+…` 로 콜백 |
 | **packager** | 8104 | bundling(팩 봉인) · publishing(포인터) | 계보 API 를 되짚어 봉인 |
 | app-api | 8000 | 유일한 문 — 중계 · CORS · Swagger 취합 | |
 | frontend | 3000 | 포털 | `next dev`, 첫 기동은 pnpm install 로 느리다 |
@@ -73,6 +74,7 @@ docker compose --env-file .env up -d --force-recreate frontend app-api
 | `frontend` | bind (`frontend/`, `next dev`) | 저절로 리로드 | `… up -d --force-recreate frontend` (`NEXT_PUBLIC_*` 가 번들에 박힌다) |
 | `governance` (+`-migrate`) | **이미지** (`build/Dockerfile.governance`) | `… up -d --build governance` | `… up -d --force-recreate governance` |
 | `packager` | **이미지** (`build/Dockerfile.packager`) | `… up -d --build packager` | `… up -d --force-recreate packager` |
+| `extractor` | **이미지** (`backend/ardp-extractor/Dockerfile`, 워크스페이스 밖) | `… up -d --build extractor` | `… up -d --force-recreate extractor` |
 | `stub` | **이미지** (`build/Dockerfile.stub`, `tools/fake_processor.py` + 샘플) | `… up -d --build stub` | `… up -d --force-recreate stub` |
 | `postgres` · `seaweedfs` · `ftp` | 이미지(외부) + named volume | — | `… up -d --force-recreate postgres` (데이터는 남는다) |
 
@@ -137,7 +139,7 @@ docker compose logs -f --tail 50 <서비스>
 | 목적지 테스트 `Connection refused` (localhost:5500) | 컨테이너 안의 localhost 는 자기 자신 | Host `postgres` · Port `5432` |
 | `rejected SSL upgrade` | `is_ssl=true` 기본값 | 커넥션 관리에서 SSL 끄고 불러오기 |
 | 1단계가 `REQUESTED` 에서 안 움직임 | 센서 STOPPED | §3-4 |
-| extractor 단계가 안 잡히고 «health 에 안 닿음» | `ARDP_EXTRACTOR_URL` 이 안 뜬 주소를 가리킴 | `.env` 가 `http://stub:9101` 인지, stub 이 healthy 인지 |
+| extractor 단계가 안 잡히고 «health 에 안 닿음» | `ARDP_EXTRACTOR_URL` 이 안 뜬 주소를 가리킴 | `.env` 가 `http://extractor:8101` 인지, extractor 가 healthy 인지 |
 | 포털이 서버 데이터를 보여 준다 | `ARDP_API_HOST=10.240.1.10` | §5 — `localhost` 로 바꾸고 frontend 재기동 |
 | postgres unhealthy (WSL `/mnt/d`) | bind mount 위 postgres | 이미 named volume — `make infra-reset` 은 데이터를 지운다 |
 
