@@ -78,15 +78,15 @@ model {
       }
     }
     extractor = container 'ardp-extractor' {
-      #outsourced #notRunning #stubbed
-      technology 'FastAPI · :8101 · 지금은 대역 :9101 가 받는다'
+      #outsourced
+      technology 'FastAPI · :8101'
       description '파싱 · 청크. 벤더링 — 우리는 service/ 만 얹었다'
       metadata {
         source 'backend/ardp-extractor'
         url_key 'ARDP_EXTRACTOR_URL'
         port '8101'
         routes '2'
-        compose '-'
+        compose 'extractor'
       }
     }
     domainAgent = container 'ardp-domain-agent' {

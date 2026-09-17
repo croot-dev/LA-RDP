@@ -67,7 +67,7 @@
 | 메서드 | 경로 |
 |---|---|
 | `GET` | `/health` |
-| `POST` | `/{run}/execute` |
+| `POST` | `/{module}/execute` |
 
 ## ardp-governance — `ARDP_GOVERNANCE_URL` (:8103)
 
