@@ -2,14 +2,14 @@
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import type { JobState } from "@/lib/api/jobs";
 import { cn } from "@/lib/utils";
 
 import { panel } from "./panel";
-import type { Scenario } from "./processing-data";
 
 /** {@link GovernanceSummary} 의 props. */
 export interface GovernanceSummaryProps {
-  scenario: Scenario;
+  scenario: JobState;
   /** Review 탭으로 넘어가는 처리. 탭 상태를 쥔 곳이 상위라 위임 */
   onReview: () => void;
 }

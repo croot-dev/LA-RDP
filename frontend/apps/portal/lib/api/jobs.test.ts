@@ -3,7 +3,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiClientModule from "@/lib/api/client";
 
-import { createJob, getJobDetails, listJobs, startJob, toJobListQuery } from "./jobs";
+import {
+  createJob,
+  getJobConnections,
+  getJobDetails,
+  getJobOverview,
+  getStageOutputs,
+  listJobs,
+  startJob,
+  toJobListQuery,
+} from "./jobs";
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 // `detailOf` 는 실제 구현을 쓴다. 오류 문구를 검증하는 테스트가 그 결과를 본다.
@@ -145,5 +154,65 @@ describe("Orchestrator contracts", () => {
   it.each([0, -1, 1.5, NaN, Infinity])("rejects invalid id %s before requesting", async (id) => {
     await expect(getJobDetails(id)).rejects.toThrow("Job 번호");
     expect(get).not.toHaveBeenCalled();
+  });
+});
+
+describe("Job detail API integration", () => {
+  it("loads overview and uncontracted destination fields from the real gateway", async () => {
+    const response = {
+      job_id: 81,
+      title: "실제 Job",
+      status: "RUNNING",
+      destination: { connection_type: "ftp", config: { host: "files.internal", port: 21 } },
+    };
+    get.mockResolvedValue({ data: response });
+    await expect(getJobOverview("81")).resolves.toEqual(response);
+    expect(get).toHaveBeenCalledWith("/api/v1/jobs/definitions/jobs/{job_id}", {
+      params: { path: { job_id: 81 } },
+    });
+  });
+  it.each(["bad", "0", "-1", "1.5"])("rejects invalid Job ID %s without a request", async (id) => {
+    await expect(getJobOverview(id)).rejects.toThrow("Job 번호");
+    expect(get).not.toHaveBeenCalled();
+  });
+  it("rejects an overview from a different Job", async () => {
+    get.mockResolvedValue({ data: { job_id: 82 } });
+    await expect(getJobOverview("81")).rejects.toThrow("개요 응답이 다릅니다");
+  });
+  it("surfaces backend errors instead of using sample data", async () => {
+    get.mockResolvedValue({ error: { detail: "Job not found" } });
+    await expect(getJobOverview("81")).rejects.toThrow("Job not found");
+  });
+  it("rejects an empty overview", async () => {
+    get.mockResolvedValue({});
+    await expect(getJobOverview("81")).rejects.toThrow("불러오지 못했습니다");
+  });
+  it("loads step counts and source rows through their individual endpoints", async () => {
+    const details = { job_id: 81, stages: [] };
+    const connections = { job_id: 81, items: [] };
+    get.mockResolvedValueOnce({ data: details }).mockResolvedValueOnce({ data: connections });
+    await expect(getJobDetails(81)).resolves.toEqual(details);
+    await expect(getJobConnections(81)).resolves.toEqual(connections);
+    expect(get).toHaveBeenNthCalledWith(1, "/api/v1/jobs/definitions/jobs/{job_id}/details", {
+      params: { path: { job_id: 81 } },
+    });
+    expect(get).toHaveBeenNthCalledWith(2, "/api/v1/jobs/definitions/jobs/{job_id}/connections", {
+      params: { path: { job_id: 81 } },
+    });
+  });
+  it("sends output filters and page size to the server and keeps the server total", async () => {
+    const result = {
+      items: [{ run_id: "run-1", name: "매뉴얼.pdf", status: "FAILED", output_uri: null }],
+      total: 67,
+      page: 2,
+      size: 10,
+    };
+    const query = { q: "매뉴얼", status: "FAILED", page: 2, size: 10 };
+    get.mockResolvedValue({ data: result });
+    await expect(getStageOutputs(81, "extract", query)).resolves.toEqual(result);
+    expect(get).toHaveBeenCalledWith(
+      "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/outputs",
+      { params: { path: { job_id: 81, stage_id: "extract" }, query } },
+    );
   });
 });

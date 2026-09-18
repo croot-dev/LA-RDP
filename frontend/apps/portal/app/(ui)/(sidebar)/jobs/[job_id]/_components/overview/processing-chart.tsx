@@ -2,16 +2,19 @@
 import type { EChartsOption } from "echarts";
 import { EChart } from "@/components/ardp/echarts";
 import { STAGE_LABEL } from "../../../_components/job-ui";
-import type { ProcessingStage } from "./processing-data";
+/* eslint-disable @typescript-eslint/no-explicit-any */
 
-export function ProcessingChart({
-  stages,
-  mode,
-}: {
-  stages: ProcessingStage[];
-  mode: "volume" | "time";
-}) {
+export function ProcessingChart({ stages, mode }: { stages: any[]; mode: "volume" | "time" }) {
   const volume = mode === "volume";
+  if (
+    !stages.some((stage) => (volume ? stage.counts.total != null : stage.elapsed_seconds != null))
+  ) {
+    return (
+      <div className="text-muted-foreground flex h-[215px] items-center justify-center text-sm">
+        {volume ? "처리 통계 없음" : "경과 시간 정보 없음"}
+      </div>
+    );
+  }
   const option: EChartsOption = {
     aria: { enabled: true },
     tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, renderMode: "richText" },
@@ -32,7 +35,8 @@ export function ProcessingChart({
       type: "category",
       inverse: true,
       data: stages.map(
-        (stage) => `${STAGE_LABEL[stage.id]}${stage.total === null ? " (미집계)" : ""}`,
+        (stage) =>
+          `${STAGE_LABEL[stage.id] ?? stage.id}${(volume ? stage.counts.total : stage.elapsed_seconds) == null ? " (미집계)" : ""}`,
       ),
       axisTick: { show: false },
       axisLine: { show: false },
@@ -52,9 +56,11 @@ export function ProcessingChart({
           barMaxWidth: 18,
           itemStyle: { color: series.color },
           data: stages.map((stage) =>
-            stage.total === null
+            stage.counts.total === null
               ? null
-              : stage[series.key as "completed" | "failed" | "running" | "waiting" | "aborted"],
+              : series.key === "waiting"
+                ? stage.counts.registered + stage.counts.requested
+                : stage.counts[series.key],
           ),
         }))
       : [
@@ -63,7 +69,9 @@ export function ProcessingChart({
             type: "bar",
             barMaxWidth: 18,
             itemStyle: { color: "#526fbd" },
-            data: stages.map((stage) => (stage.total === null ? null : stage.seconds)),
+            data: stages.map((stage) =>
+              stage.counts.total === null ? null : (stage.elapsed_seconds ?? null),
+            ),
           },
         ],
   };

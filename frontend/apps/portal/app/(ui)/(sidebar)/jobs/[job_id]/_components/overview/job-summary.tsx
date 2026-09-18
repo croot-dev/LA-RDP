@@ -1,12 +1,11 @@
 "use client";
 
-import type { components } from "@ardp/api-client";
+/* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { cn } from "@/lib/utils";
 
 import { detailGrid, DetailRow } from "./detail-row";
 import { format, panel } from "./panel";
-import type { jobTimestamps } from "./processing-data";
 
 /**
  * 실행 옵션을 한 줄로 요약.
@@ -24,14 +23,19 @@ function parameterSummary(parameters: Record<string, unknown>): string {
 
 /** {@link JobSummary} 의 props. */
 export interface JobSummaryProps {
-  job: components["schemas"]["Orchestrator_JobOut"];
-  times: ReturnType<typeof jobTimestamps>;
+  job: any;
+
   /** 상태의 표시 이름. 미수행과 대기를 가르는 판단이 호출부에 있음 */
   statusLabel: string;
 }
 
 /** Job 한 건의 식별 정보와 실행 시각. */
-export function JobSummary({ job, times, statusLabel }: JobSummaryProps) {
+export function JobSummary({ job, statusLabel }: JobSummaryProps) {
+  const times = {
+    createdAt: job.timestamps?.created_at ?? job.created_at,
+    startedAt: job.timestamps?.started_at ?? job.started_at,
+    endedAt: job.timestamps?.ended_at ?? job.ended_at,
+  };
   return (
     <section className={cn(panel, "flex flex-col gap-3")} aria-label="Job 개요">
       <div className="flex items-baseline justify-between gap-2">
@@ -48,12 +52,12 @@ export function JobSummary({ job, times, statusLabel }: JobSummaryProps) {
         {[
           ["Job 이름", job.title],
           ["상태", statusLabel],
-          ["대상 파일", job.file_count === 0 ? "—" : `${format(job.file_count)}건`],
+          ["대상 파일", job.file_count == null ? "—" : `${format(job.file_count)}건`],
           ["생성 시간", times.createdAt ?? "—"],
           ["실행 시간", times.startedAt ?? "—"],
-          ["종료 시간", times.endedAt ?? (times.startedAt === null ? "—" : "진행 중")],
-          job.supersedes_job_id === null ? null : ["이전 판", `#${job.supersedes_job_id} 대체`],
-          Object.keys(job.parameters).length === 0
+          ["종료 시간", times.endedAt ?? (job.status === "RUNNING" ? "진행 중" : "—")],
+          job.supersedes_job_id == null ? null : ["이전 판", `#${job.supersedes_job_id} 대체`],
+          Object.keys(job.parameters ?? {}).length === 0
             ? null
             : ["실행 옵션", parameterSummary(job.parameters)],
         ]

@@ -1,10 +1,13 @@
 "use client";
+/* eslint-disable @typescript-eslint/no-explicit-any */
 
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 
 import { DataTable } from "@/components/ardp/data-table";
 import { Pagination } from "@/components/ardp/pagination";
 import { StatusBadge } from "@/components/ardp/status-badge";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -14,73 +17,60 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { TableCell, TableHead } from "@/components/ui/table";
+import type { JobPipelineStage, JobState } from "@/lib/api/jobs";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
+import { stageOutputsQueryOptions, JOB_DETAILS_POLL_MS } from "@/lib/queries/jobs";
 
 import { STAGE_LABEL } from "../../../_components/job-ui";
 import { CopyCell, detailGrid, DetailRow } from "./detail-row";
 import { panel } from "./panel";
-import { registration, type ProcessingStage, type Scenario } from "./processing-data";
-
-/** 화면에 세워 둘 산출물 이름. 실제 API 를 보게 되면 사라진다. */
-const NAMES = [
-  "서비스 이용 가이드.pdf",
-  "제품 매뉴얼.pdf",
-  "고객 지원 FAQ.csv",
-  "계정 관리.pdf",
-  "결제 및 환불 정책.pdf",
-  "관리자 설정.pdf",
-];
-
-/** 경로에 끼울 run id. 실제 API 를 보게 되면 사라진다. */
-const RUN_IDS = [
-  "8aea097a-85e2-5263-b981-3ec98f6959ba",
-  "1c40b2de-0f71-4a83-9d15-7b2e6c8a4419",
-  "4f81e6c3-92ab-4d70-8e15-2c9f7a1b6d38",
-  "b73d5e91-0c48-4a26-9f83-5d1e8c4b7a02",
-  "2e9a4c87-6b13-4f52-a8d9-3c7e1f6b9084",
-  "9d2f7b05-3e64-48c1-b7a2-6f8c5d4e1930",
-];
+import { statusLabel } from "./pipeline-data";
 
 /** {@link OutputBrowser} 의 props. */
 export interface OutputBrowserProps {
-  stages: ProcessingStage[];
-  scenario: Scenario;
+  jobId: number;
+  stages: JobPipelineStage[];
+  scenario: JobState;
 }
 
 /** 단계 하나가 만들어 낸 산출물 목록. */
-export function OutputBrowser({ stages, scenario }: OutputBrowserProps) {
+export function OutputBrowser({ jobId, stages, scenario }: OutputBrowserProps) {
   const [outputStep, setOutputStep] = useState("ingest");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const [detail, setDetail] = useState<{
-    name: string;
-    failed: boolean;
-    uri: string | null;
-  } | null>(null);
-
-  const output = stages.find((item) => item.id === outputStep)!;
-  const outputs =
-    output.total === null
-      ? []
-      : NAMES.map((name, index) => {
-          const failed = index === 5 && output.failed > 0;
-          return {
-            name,
-            source: registration.sources[index % 3].name,
-            failed,
-            // 실패하면 산출물이 없어 경로도 없다 — 계약의 `output_uri` 가 null 인 경우.
-            uri: failed ? null : `s3://ardp/job/81/${outputStep}/${RUN_IDS[index]}/${name}`,
-          };
-        });
-  const filtered = outputs.filter(
-    (item) =>
-      item.name.toLowerCase().includes(search.toLowerCase()) &&
-      (status === "all" || (status === "failed" ? item.failed : !item.failed)),
-  );
+  // source_name/status_msg는 아직 계약에 없는 확장 필드다.
+  const [detail, setDetail] = useState<any>(null);
+  const [settledSearch, setSettledSearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSettledSearch(search);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+  const query = useQuery({
+    ...stageOutputsQueryOptions(jobId, outputStep, {
+      q: settledSearch,
+      status: status === "all" ? "" : status,
+      page,
+      size: pageSize,
+    }),
+    placeholderData: undefined,
+    refetchInterval: scenario === "RUNNING" ? JOB_DETAILS_POLL_MS : false,
+  });
+  const output = stages.find((item) => item.id === outputStep);
+  const outputs = query.data?.items ?? [];
   const inactive = scenario === "FAILED" || scenario === "CANCELED";
-
+  const tone = (value: string) =>
+    value === "COMPLETED"
+      ? "success"
+      : value === "FAILED"
+        ? "error"
+        : value === "RUNNING"
+          ? "running"
+          : "waiting";
   return (
     <>
       <section className={panel} aria-label="단계 별 산출물">
@@ -97,11 +87,13 @@ export function OutputBrowser({ stages, scenario }: OutputBrowserProps) {
               setPage(1);
             }}
           >
-            {stages.map((stage) => (
-              <option key={stage.id} value={stage.id}>
-                {STAGE_LABEL[stage.id]}
-              </option>
-            ))}
+            {(stages.length ? stages : Object.keys(STAGE_LABEL).map((id) => ({ id }))).map(
+              (stage) => (
+                <option key={stage.id} value={stage.id}>
+                  {STAGE_LABEL[stage.id]}
+                </option>
+              ),
+            )}
           </select>
           <select
             aria-label="산출물 상태 필터"
@@ -113,8 +105,8 @@ export function OutputBrowser({ stages, scenario }: OutputBrowserProps) {
             }}
           >
             <option value="all">모든 상태</option>
-            <option value="success">완료</option>
-            <option value="failed">실패</option>
+            <option value="COMPLETED">완료</option>
+            <option value="FAILED">실패</option>
           </select>
           <Input
             className="h-8 min-w-40 flex-1 text-xs"
@@ -127,17 +119,28 @@ export function OutputBrowser({ stages, scenario }: OutputBrowserProps) {
             }}
           />
         </div>
-        <DataTable
-          rows={filtered.slice((page - 1) * pageSize, page * pageSize)}
-          rowKey={(item) => item.name}
+        {query.isError && (
+          <div role="alert" className="text-status-error mb-3 text-xs">
+            {query.error.message}
+            <Button variant="link" onClick={() => void query.refetch()}>
+              다시 시도
+            </Button>
+          </div>
+        )}
+        <DataTable<any>
+          rows={query.isError ? [] : outputs}
+          isPending={query.isPending}
+          rowKey={(item) => `${item.run_id}:${item.attempt_seq}`}
           columnCount={5}
           className="[&_table]:min-w-[760px] [&_table]:text-xs"
           empty={
-            output.total === null
-              ? inactive
-                ? "미수행 · 산출물 없음"
-                : "실행 대기 · 산출물 없음"
-              : "검색 결과 없음"
+            query.isError
+              ? "조회 실패"
+              : output?.counts.total === null
+                ? inactive
+                  ? "미수행 · 산출물 없음"
+                  : "실행 대기 · 산출물 없음"
+                : "검색 결과 없음"
           }
           head={
             <>
@@ -151,16 +154,14 @@ export function OutputBrowser({ stages, scenario }: OutputBrowserProps) {
           renderRow={(item) => (
             <>
               <TableCell className="font-medium">{item.name}</TableCell>
-              <TableCell className="text-muted-foreground">{item.source}</TableCell>
-              {item.uri === null ? (
+              <TableCell className="text-muted-foreground">{item.source_name ?? "—"}</TableCell>
+              {item.output_uri == null ? (
                 <TableCell className="text-muted-foreground">—</TableCell>
               ) : (
-                <CopyCell label="저장 경로" value={item.uri} />
+                <CopyCell label="저장 경로" value={item.output_uri} />
               )}
               <TableCell>
-                <StatusBadge tone={item.failed ? "error" : "success"}>
-                  {item.failed ? "실패" : "완료"}
-                </StatusBadge>
+                <StatusBadge tone={tone(item.status)}>{statusLabel(item.status)}</StatusBadge>
               </TableCell>
               <TableCell>
                 <button
@@ -176,12 +177,16 @@ export function OutputBrowser({ stages, scenario }: OutputBrowserProps) {
           )}
         />
         <Pagination
+          disabled={query.isFetching || query.isError}
           page={page}
           pageSize={pageSize}
-          total={filtered.length}
+          total={query.data?.total ?? 0}
           unit="건"
           onPage={setPage}
-          onPageSize={setPageSize}
+          onPageSize={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
           className="mt-3"
         />
       </section>
@@ -197,11 +202,12 @@ export function OutputBrowser({ stages, scenario }: OutputBrowserProps) {
             <DialogDescription>{STAGE_LABEL[outputStep]}</DialogDescription>
           </DialogHeader>
           <p className="text-sm">
-            {detail?.failed ? "산출물 생성 실패 · 요청 시간 초과" : "산출물 생성 완료"}
+            {detail ? statusLabel(detail.status) : ""}
+            {detail?.status_msg ? ` · ${detail.status_msg}` : ""}
           </p>
-          {detail?.uri ? (
+          {detail?.output_uri ? (
             <dl className={detailGrid}>
-              <DetailRow label="저장 경로" value={detail.uri} copyable />
+              <DetailRow label="저장 경로" value={detail.output_uri} copyable />
             </dl>
           ) : null}
         </DialogContent>

@@ -1,3 +1,5 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
 import type { components, paths } from "@ardp/api-client";
 
 import { apiClient, detailOf } from "@/lib/api/client";
@@ -62,6 +64,19 @@ export async function listJobs(filter: JobFilter): Promise<JobPage> {
     throw new Error("Failed to load jobs: response contained no data");
   }
 
+  return data;
+}
+
+/** Job 개요. Destination·시각 확장 필드는 스키마 확정 전까지 any로 받는다. */
+export async function getJobOverview(jobId: string): Promise<any> {
+  const id = Number(jobId);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error("올바르지 않은 Job 번호입니다.");
+  const { data, error } = await apiClient.GET("/api/v1/jobs/definitions/jobs/{job_id}", {
+    params: { path: { job_id: id } },
+  });
+
+  if (error || !data) throw new Error(`Job 상세 정보를 불러오지 못했습니다: ${detailOf(error)}`);
+  if (data.job_id !== id) throw new Error("요청한 Job과 개요 응답이 다릅니다.");
   return data;
 }
 

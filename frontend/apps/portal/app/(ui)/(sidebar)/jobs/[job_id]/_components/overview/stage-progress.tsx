@@ -7,11 +7,11 @@ import { DataTable } from "@/components/ardp/data-table";
 import { StatusBadge } from "@/components/ardp/status-badge";
 import { Button } from "@/components/ui/button";
 import { TableCell, TableHead } from "@/components/ui/table";
+import type { JobPipelineStage, JobState } from "@/lib/api/jobs";
 import { cn } from "@/lib/utils";
 
 import { STATE_VIEW, STAGE_LABEL } from "../../../_components/job-ui";
 import { format, panel } from "./panel";
-import type { ProcessingStage, Scenario } from "./processing-data";
 
 const ProcessingChart = dynamic(
   () => import("./processing-chart").then((module) => module.ProcessingChart),
@@ -23,15 +23,15 @@ type ChartMode = "volume" | "time";
 
 /** {@link StageProgress} 의 props. */
 export interface StageProgressProps {
-  stages: ProcessingStage[];
-  scenario: Scenario;
+  stages: JobPipelineStage[];
+  scenario: JobState;
   /** 상태의 표시 이름을 내는 함수. 미수행과 대기를 가르는 판단이 호출부에 있음 */
-  stateLabel: (value: Scenario) => string;
+  stateLabel: (value: JobState) => string;
 }
 
 /** 단계별 건수 표와 통계 차트. */
 export function StageProgress({ stages, scenario, stateLabel }: StageProgressProps) {
-  const [mode, setMode] = useState<ChartMode>("time");
+  const [mode, setMode] = useState<ChartMode>("volume");
 
   return (
     <section className={panel} aria-label="단계별 처리 현황">
@@ -41,6 +41,7 @@ export function StageProgress({ stages, scenario, stateLabel }: StageProgressPro
       <div className="grid gap-4 2xl:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]">
         <DataTable
           rows={stages}
+          empty="처리 단계 없음"
           rowKey={(stage) => stage.id}
           columnCount={8}
           className="min-w-0 [&_table]:min-w-[680px] [&_table]:text-xs [&_table]:tabular-nums"
@@ -67,25 +68,25 @@ export function StageProgress({ stages, scenario, stateLabel }: StageProgressPro
                 <span className="text-muted-foreground mr-3 text-[10px]">
                   0{stages.indexOf(stage) + 1}
                 </span>
-                {STAGE_LABEL[stage.id]}
+                {STAGE_LABEL[stage.id] ?? stage.id}
               </TableHead>
               <TableCell>
-                <StatusBadge tone={STATE_VIEW[stage.status].tone}>
+                <StatusBadge tone={STATE_VIEW[stage.status]?.tone ?? "waiting"}>
                   {stateLabel(stage.status)}
                 </StatusBadge>
               </TableCell>
               <TableCell className="text-muted-foreground text-right">
-                {stage.total === null ? "—" : format(stage.total)}
+                {stage.counts.total === null ? "—" : format(stage.counts.total)}
               </TableCell>
               <TableCell className="text-right font-semibold">
-                {stage.total === null ? "—" : format(stage.completed)}
+                {stage.counts.total === null ? "—" : format(stage.counts.completed)}
               </TableCell>
               {(
                 [
-                  ["failed", stage.failed],
-                  ["running", stage.running],
-                  ["waiting", stage.waiting],
-                  ["aborted", stage.aborted],
+                  ["failed", stage.counts.failed],
+                  ["running", stage.counts.running],
+                  ["waiting", stage.counts.registered + stage.counts.requested],
+                  ["aborted", stage.counts.aborted],
                 ] as const
               ).map(([key, count]) => (
                 <TableCell
@@ -97,7 +98,7 @@ export function StageProgress({ stages, scenario, stateLabel }: StageProgressPro
                     key === "running" && count > 0 && "text-status-running font-semibold",
                   )}
                 >
-                  {stage.total === null ? "—" : format(count)}
+                  {stage.counts.total === null ? "—" : format(count)}
                 </TableCell>
               ))}
             </>

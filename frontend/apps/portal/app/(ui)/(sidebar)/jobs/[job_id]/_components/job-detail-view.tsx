@@ -7,14 +7,15 @@ import { useState } from "react";
 
 import { PageHeader } from "@/components/ardp/page-header";
 import { StatusBadge } from "@/components/ardp/status-badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { getJobOverview } from "@/lib/api/job-detail";
+import { getJobOverview } from "@/lib/api/jobs";
 
-import { STATE_VIEW } from "../../_components/job-ui";
+import { STATE_VIEW, STAGE_LABEL } from "../../_components/job-ui";
 import { JobLogPanel } from "./job-logs";
 import { JobStepOverview } from "./overview/overview";
-import { registration, type Scenario } from "./overview/processing-data";
+
 import { JobProcessingStatus } from "./overview/processing-status";
 import { JobResources } from "./resources/resources";
 
@@ -29,7 +30,7 @@ const STEP_ALIAS: Readonly<Record<string, string>> = { ingest: "collect" };
 
 export function JobDetailView({ jobId }: { jobId: string }) {
   const [activeTab, setActiveTab] = useState("status");
-  const [scenario, setScenario] = useState<Scenario>("RUNNING");
+
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -49,42 +50,45 @@ export function JobDetailView({ jobId }: { jobId: string }) {
   const query = useQuery({
     queryKey: ["job-overview", jobId],
     queryFn: () => getJobOverview(jobId),
-    enabled: activeTab !== "status",
+    refetchInterval: (query) => (query.state.data?.status === "RUNNING" ? 5000 : false),
   });
 
-  if (activeTab !== "status" && query.isPending)
+  if (query.isPending)
     return (
       <div className="space-y-5">
         <Skeleton className="h-24 w-full" />
         <Skeleton className="h-[520px] w-full" />
       </div>
     );
-  if (activeTab !== "status" && query.isError)
+  if (query.isError)
     return (
-      <div className="border-destructive/30 bg-destructive/5 text-destructive rounded-lg border p-6 text-sm">
+      <div
+        role="alert"
+        className="border-destructive/30 bg-destructive/5 text-destructive rounded-lg border p-6 text-sm"
+      >
         {query.error.message}
+        <Button variant="link" onClick={() => void query.refetch()}>
+          다시 시도
+        </Button>
       </div>
     );
 
-  const { job, steps } =
-    activeTab === "status"
-      ? {
-          job: { name: registration.jobName, status: STATE_VIEW[scenario].label },
-          steps: [],
-        }
-      : query.data;
+  const job = query.data;
+  const jobState = STATE_VIEW[job.status as keyof typeof STATE_VIEW];
+  const steps = Object.entries(STAGE_LABEL).map(([id, label]) => ({
+    id: id === "ingest" ? "collect" : id,
+    label,
+    status: jobState?.label ?? job.status,
+  }));
   return (
     <div className="space-y-5">
       <PageHeader
         title="Job 상세"
-        description={job.name}
+        description={job.title}
         path={[{ label: "Job", href: "/jobs" }, { label: "Job 상세" }]}
         actions={
-          <StatusBadge
-            tone={activeTab === "status" ? STATE_VIEW[scenario].tone : "success"}
-            className="h-7 px-3 text-[13px]"
-          >
-            {job.status}
+          <StatusBadge tone={jobState?.tone ?? "waiting"} className="h-7 px-3 text-[13px]">
+            {jobState?.label ?? job.status}
           </StatusBadge>
         }
       />
@@ -129,8 +133,8 @@ export function JobDetailView({ jobId }: { jobId: string }) {
         <TabsContent value={activeTab} className="min-w-0 space-y-5">
           {activeTab === "status" ? (
             <JobProcessingStatus
-              scenario={scenario}
-              onScenarioChange={setScenario}
+              job={job}
+              jobId={Number(jobId)}
               onReview={() => setActiveTab("review")}
             />
           ) : activeTab === "logs" ? (
