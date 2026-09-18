@@ -74,6 +74,7 @@ export function ConnectionAddDialog({
   duplicate,
   title,
   description,
+  direction,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -82,6 +83,7 @@ export function ConnectionAddDialog({
   duplicate?: (connectionId: string) => boolean;
   title: string;
   description: string;
+  direction: "source" | "destination";
 }) {
   // Source 와 Destination 의 대화상자가 함께 마운트되므로 id 가 겹치면 안 된다.
   const selectId = useId();
@@ -95,13 +97,18 @@ export function ConnectionAddDialog({
   const [justCreated, setJustCreated] = useState<ConnectionRow | null>(null);
 
   const { data, isPending } = useQuery({
-    ...connectionsQueryOptions({ size: 100 }),
+    ...connectionsQueryOptions({ size: 100, direction_type: direction }),
+    // 목록 화면의 keepPreviousData 를 끈다. 다른 용도의 Connection 이 잠깐 비친다.
+    placeholderData: undefined,
     enabled: open,
   });
-  // 등록한 행이 목록에 아직 없으면 앞에 세운다. 무효화 후 재조회가 끝나면 목록 쪽이 이긴다.
+  // 등록한 행이 목록에 아직 없으면 뒤에 세운다. 무효화 후 재조회가 끝나면 목록 쪽이 이긴다.
+  // 질의가 이미 용도로 좁히므로 목록은 다시 거르지 않고, 서버를 거치지 않은 이 행만 본다.
   const fetched = data?.items ?? [];
   const connections =
-    justCreated && !fetched.some((row) => row.connection_id === justCreated.connection_id)
+    justCreated &&
+    justCreated.direction_type === direction &&
+    !fetched.some((row) => row.connection_id === justCreated.connection_id)
       ? [...fetched, justCreated]
       : fetched;
   const picked = connections.find((row) => String(row.connection_id) === connectionId) ?? null;
@@ -257,6 +264,7 @@ export function ConnectionAddDialog({
 
       {/* Connection 목록 화면과 동일한 등록 폼. 닫으면 선택으로 복귀. */}
       <ConnectionSheet
+        fixedDirection={direction}
         open={registering}
         row={null}
         onClose={() => setRegistering(false)}

@@ -352,6 +352,7 @@ export function SourceStep({
 
       {/* form 밖에 둔다. 안에 있으면 대화상자의 submit 이 바깥 form 까지 전파. */}
       <ConnectionAddDialog
+        direction="source"
         open={adding}
         onOpenChange={setAdding}
         onAdd={(connection) => void addSource(connection)}

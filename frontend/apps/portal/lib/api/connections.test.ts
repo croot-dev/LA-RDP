@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createConnection,
+  deleteConnection,
   listConnections,
   testConnection,
   testSavedConnection,
+  updateConnection,
 } from "./connections";
 
 const fetchMock = vi.fn();
@@ -27,6 +29,31 @@ function respond(body: unknown, status = 200) {
     }),
   );
 }
+
+describe("Connection update and deletion", () => {
+  it("sends a name-only patch without credentials or config", async () => {
+    respond({ connection_id: 7, name: "새 이름" });
+    await updateConnection(7, { name: "새 이름" });
+    expect(fetchMock.mock.calls[0][1].method).toBe("PATCH");
+    expect(await new Response(fetchMock.mock.calls[0][1].body as BodyInit).json()).toEqual({
+      name: "새 이름",
+    });
+  });
+
+  it("accepts deletion with an empty 204 response", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await expect(deleteConnection(7)).resolves.toBeUndefined();
+    expect(fetchMock.mock.calls[0][1].method).toBe("DELETE");
+    expect(new URL(fetchMock.mock.calls[0][0] as string).pathname).toBe(
+      "/api/v1/data-connector/connections/7",
+    );
+  });
+
+  it("surfaces deletion failures to the caller", async () => {
+    respond({ detail: "connection in use" }, 409);
+    await expect(deleteConnection(7)).rejects.toThrow("connection in use");
+  });
+});
 
 describe("Connection direction contract", () => {
   it.each(["source", "destination"])("filters the list by %s", async (direction) => {

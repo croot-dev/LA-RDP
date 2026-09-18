@@ -7,6 +7,7 @@ import { connectionUriOf } from "./connection-uri";
 function row(overrides: Partial<ConnectionRow> = {}): ConnectionRow {
   return {
     connection_id: 1,
+    direction_type: "source",
     name: "영업 DW",
     connection_type: "postgres",
     config: { host: "dw.local", port: 5432, username: "reader", database: "sales" },

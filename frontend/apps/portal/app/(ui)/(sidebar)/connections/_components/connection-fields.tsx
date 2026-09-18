@@ -2,7 +2,7 @@
 
 import { Eye, EyeOff } from "lucide-react";
 
-import { Field } from "@/components/ardp/field";
+import { Field, ReadField } from "@/components/ardp/field";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -15,12 +15,18 @@ import {
 } from "@/components/ui/select";
 import type { ConnectionType, ConnectionTypeInfo } from "@/lib/api/connections";
 
-import type { ConnectionDraft, ConnectionDraftErrors } from "./connection-form";
+import { ConnectionDirectionField, ConnectionDirectionLabel } from "./connection-direction";
+import {
+  DESTINATION_CONNECTION_TYPES,
+  type ConnectionDraft,
+  type ConnectionDraftErrors,
+} from "./connection-form";
 
 interface ConnectionFieldsProps {
   draft: ConnectionDraft;
   errors: ConnectionDraftErrors;
   editing: boolean;
+  directionLocked?: boolean;
   showPassword: boolean;
   types: ConnectionTypeInfo[];
   onFieldChange: <K extends keyof ConnectionDraft>(key: K, value: ConnectionDraft[K]) => void;
@@ -32,6 +38,7 @@ export function ConnectionFields({
   draft,
   errors,
   editing,
+  directionLocked = false,
   showPassword,
   types,
   onFieldChange,
@@ -39,6 +46,14 @@ export function ConnectionFields({
   onTogglePassword,
 }: ConnectionFieldsProps) {
   const isFtp = draft.connection_type === "ftp";
+  const typeLabel =
+    types.find((info) => info.connection_type === draft.connection_type)?.label ??
+    draft.connection_type;
+  const availableTypes = types.filter(
+    (info) =>
+      draft.direction_type !== "destination" ||
+      DESTINATION_CONNECTION_TYPES.includes(info.connection_type),
+  );
 
   return (
     <>
@@ -56,20 +71,38 @@ export function ConnectionFields({
           />
         </Field>
 
-        <Field id="connection-type" label="Connection 유형" required>
-          <Select value={draft.connection_type} onValueChange={onTypeChange}>
-            <SelectTrigger id="connection-type" className="w-full" aria-required="true">
-              <SelectValue placeholder="유형 선택">
-                {types.find((info) => info.connection_type === draft.connection_type)?.label ??
-                  draft.connection_type}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="postgres">DB (PostgreSQL)</SelectItem>
-              <SelectItem value="ftp">FTP</SelectItem>
-            </SelectContent>
-          </Select>
-        </Field>
+        {editing ? (
+          <LockedIdentity direction={draft.direction_type} typeLabel={typeLabel} />
+        ) : (
+          <>
+            <ConnectionDirectionField
+              value={draft.direction_type}
+              onChange={(value) => onFieldChange("direction_type", value)}
+              readOnly={directionLocked}
+              error={errors.direction_type}
+            />
+
+            <Field
+              id="connection-type"
+              label="Connection 유형"
+              error={errors.connection_type}
+              required
+            >
+              <Select value={draft.connection_type} onValueChange={onTypeChange}>
+                <SelectTrigger id="connection-type" className="w-full" aria-required="true">
+                  <SelectValue placeholder="유형 선택">{typeLabel}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {availableTypes.map((info) => (
+                    <SelectItem key={info.connection_type} value={info.connection_type}>
+                      {info.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          </>
+        )}
       </section>
 
       <section className="space-y-4 border-t pt-5">
@@ -180,5 +213,26 @@ export function ConnectionFields({
         </label>
       </section>
     </>
+  );
+}
+
+/**
+ * 수정 화면에서 잠기는 용도·유형.
+ *
+ * @remarks
+ * 둘 다 등록 후 못 바꾸므로 한 벌로 묶는다. 한쪽만 `disabled` 된 입력으로 두면 모양이
+ * 갈리고, 눌러 볼 수 있을 것처럼 보인다.
+ */
+function LockedIdentity({ direction, typeLabel }: { direction: string; typeLabel: string }) {
+  return (
+    <div className="bg-muted/40 rounded-md border p-3">
+      {/* 좁으면 라벨·값 두 칸으로 접힌다. 네 칸을 유지하면 값이 눌린다. */}
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-x-6">
+        <ReadField label="용도">
+          <ConnectionDirectionLabel value={direction} />
+        </ReadField>
+        <ReadField label="유형">{typeLabel}</ReadField>
+      </dl>
+    </div>
   );
 }
