@@ -147,8 +147,8 @@ describe("Orchestrator contracts", () => {
     await expect(listJobs({})).rejects.toThrow("조회 실패");
     await expect(getJobDetails(42)).rejects.toThrow("조회 실패");
     get.mockResolvedValue({});
-    await expect(listJobs({})).rejects.toThrow("no data");
-    await expect(getJobDetails(42)).rejects.toThrow("비어");
+    await expect(listJobs({})).rejects.toThrow("조회 실패");
+    await expect(getJobDetails(42)).rejects.toThrow("조회 실패");
   });
 
   it.each([0, -1, 1.5, NaN, Infinity])("rejects invalid id %s before requesting", async (id) => {
@@ -185,7 +185,7 @@ describe("Job detail API integration", () => {
   });
   it("rejects an empty overview", async () => {
     get.mockResolvedValue({});
-    await expect(getJobOverview("81")).rejects.toThrow("불러오지 못했습니다");
+    await expect(getJobOverview("81")).rejects.toThrow("개요 조회 실패");
   });
   it("loads step counts and source rows through their individual endpoints", async () => {
     const details = { job_id: 81, stages: [] };

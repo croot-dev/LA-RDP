@@ -5,6 +5,17 @@ import type { components, paths } from "@ardp/api-client";
 import { apiClient, detailOf } from "@/lib/api/client";
 
 /**
+ * `ardp-app-orchestrator` 의 Job API. 게이트웨이가 `/api/v1/jobs/definitions/*` 로 중계.
+ *
+ * @packageDocumentation
+ */
+
+/** 유효한 Job 번호인지 확인. 아니면 요청 전에 예외. */
+function assertJobId(jobId: number) {
+  if (!Number.isSafeInteger(jobId) || jobId <= 0) throw new Error("올바르지 않은 Job 번호입니다.");
+}
+
+/**
  * Job 의 상태 어휘.
  *
  * @remarks
@@ -51,31 +62,31 @@ export function toJobListQuery(filter: JobFilter): JobListQuery {
   };
 }
 
+/** Job 목록 한 페이지. */
 export async function listJobs(filter: JobFilter): Promise<JobPage> {
   const { data, error } = await apiClient.GET("/api/v1/jobs/definitions/jobs", {
     params: { query: toJobListQuery(filter) },
   });
 
-  if (error) {
-    throw new Error(`Failed to load jobs: ${detailOf(error)}`);
-  }
-
-  if (!data) {
-    throw new Error("Failed to load jobs: response contained no data");
-  }
-
+  if (error || !data) throw new Error(`Job 목록 조회 실패: ${detailOf(error)}`);
   return data;
 }
 
-/** Job 개요. Destination·시각 확장 필드는 스키마 확정 전까지 any로 받는다. */
+/**
+ * Job 개요.
+ *
+ * @remarks
+ * Destination·시각 필드가 `openapi.json` 에 미포함이라 반환 타입이 `any`.
+ * `ardp-app-api` 가 응답 모델을 선언하면 생성 타입으로 교체 필요.
+ */
 export async function getJobOverview(jobId: string): Promise<any> {
   const id = Number(jobId);
-  if (!Number.isSafeInteger(id) || id <= 0) throw new Error("올바르지 않은 Job 번호입니다.");
+  assertJobId(id);
   const { data, error } = await apiClient.GET("/api/v1/jobs/definitions/jobs/{job_id}", {
     params: { path: { job_id: id } },
   });
 
-  if (error || !data) throw new Error(`Job 상세 정보를 불러오지 못했습니다: ${detailOf(error)}`);
+  if (error || !data) throw new Error(`Job 개요 조회 실패: ${detailOf(error)}`);
   if (data.job_id !== id) throw new Error("요청한 Job과 개요 응답이 다릅니다.");
   return data;
 }
@@ -99,9 +110,9 @@ export async function createJob(input: JobCreate): Promise<JobRow["job_id"]> {
   return jobId;
 }
 
-/** 생성된 Job의 실행 시작 요청. */
+/** 생성된 Job 의 실행 시작 요청. */
 export async function startJob(jobId: JobRow["job_id"]): Promise<void> {
-  if (!Number.isSafeInteger(jobId) || jobId <= 0) throw new Error("올바르지 않은 Job 번호입니다.");
+  assertJobId(jobId);
   const { error, response } = await apiClient.POST("/api/v1/jobs/definitions/jobs/{job_id}/start", {
     params: { path: { job_id: jobId } },
   });
@@ -109,14 +120,14 @@ export async function startJob(jobId: JobRow["job_id"]): Promise<void> {
 }
 
 /**
- * Job 한 건을 지운다.
+ * Job 한 건 삭제.
  *
  * @remarks
- * 딸린 run 과 실행 계보가 함께 사라진다. 되돌릴 수 없으므로 부르기 전에 되묻는다.
- * 돌고 있는 Job 은 서버가 409 로 거절한다.
+ * 딸린 run 과 실행 계보가 함께 삭제되며 복구 불가. 호출 전 사용자 확인 필요.
+ * 실행 중인 Job 은 서버가 409 로 거절.
  */
 export async function deleteJob(jobId: JobRow["job_id"]): Promise<void> {
-  if (!Number.isSafeInteger(jobId) || jobId <= 0) throw new Error("올바르지 않은 Job 번호입니다.");
+  assertJobId(jobId);
   const { error, response } = await apiClient.DELETE("/api/v1/jobs/definitions/jobs/{job_id}", {
     params: { path: { job_id: jobId } },
   });
@@ -127,43 +138,29 @@ export async function deleteJob(jobId: JobRow["job_id"]): Promise<void> {
  * 펼친 행 하나의 파이프라인 상세.
  *
  * @remarks
- * 목록 전체에 `details=true` 를 붙이는 대신 이 경로를 쓴다. 한 번에 펼치는 행은 보통
- * 한둘이라 나머지 상세는 만들어도 버려진다.
+ * 목록 전체에 `details=true` 를 붙이는 대신 이 경로를 사용. 한 번에 펼치는 행은 보통
+ * 한둘이라 나머지 상세는 생성해도 미사용.
  */
 export async function getJobDetails(jobId: JobRow["job_id"]): Promise<JobPipelineDetails> {
-  if (!Number.isSafeInteger(jobId) || jobId <= 0) throw new Error("올바르지 않은 Job 번호입니다.");
+  assertJobId(jobId);
   const { data, error } = await apiClient.GET("/api/v1/jobs/definitions/jobs/{job_id}/details", {
     params: { path: { job_id: jobId } },
   });
 
-  if (error) {
-    throw new Error(`Job 상세를 불러오지 못했습니다: ${detailOf(error)}`);
-  }
-
-  if (!data) {
-    throw new Error("Job 상세를 불러오지 못했습니다: 응답이 비어 있습니다");
-  }
-
+  if (error || !data) throw new Error(`Job 상세 조회 실패: ${detailOf(error)}`);
   if (data.job_id !== jobId) throw new Error("요청한 Job과 상세 응답이 다릅니다.");
   return data;
 }
 
-/** Job 이 어느 Connection 에서 얼마나 가져왔는지 조회. 수집 단계의 원천별 결과. */
+/** Job 이 어느 Connection 에서 얼마나 가져왔는지. 수집 단계의 원천별 결과. */
 export async function getJobConnections(jobId: JobRow["job_id"]): Promise<JobConnections> {
-  if (!Number.isSafeInteger(jobId) || jobId <= 0) throw new Error("올바르지 않은 Job 번호입니다.");
+  assertJobId(jobId);
   const { data, error } = await apiClient.GET(
     "/api/v1/jobs/definitions/jobs/{job_id}/connections",
     { params: { path: { job_id: jobId } } },
   );
 
-  if (error) {
-    throw new Error(`원천 정보를 불러오지 못했습니다: ${detailOf(error)}`);
-  }
-
-  if (!data) {
-    throw new Error("원천 정보를 불러오지 못했습니다: 응답이 비어 있습니다");
-  }
-
+  if (error || !data) throw new Error(`원천 정보 조회 실패: ${detailOf(error)}`);
   if (data.job_id !== jobId) throw new Error("요청한 Job과 원천 응답이 다릅니다.");
   return data;
 }
@@ -172,8 +169,8 @@ export async function getJobConnections(jobId: JobRow["job_id"]): Promise<JobCon
  * 단계 하나의 진행 조회.
  *
  * @remarks
- * `/details` 가 다섯 단계를 한 번에 주지만 이 경로는 한 칸만 준다. 상세 화면은 고른
- * STEP 하나만 그리므로, 나머지 넷을 받아 버리지 않기 위함.
+ * `/details` 는 다섯 단계를 한 번에 반환하지만 이 경로는 한 단계만 반환. 상세 화면은
+ * 선택한 STEP 하나만 렌더링하므로 나머지 넷의 수신이 불필요하기 때문.
  *
  * @param stageId - 단계 식별자. 수집은 `ingest`
  */
@@ -181,20 +178,13 @@ export async function getStagePipeline(
   jobId: JobRow["job_id"],
   stageId: string,
 ): Promise<StagePipeline> {
-  if (!Number.isSafeInteger(jobId) || jobId <= 0) throw new Error("올바르지 않은 Job 번호입니다.");
+  assertJobId(jobId);
   const { data, error } = await apiClient.GET(
     "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/pipeline",
     { params: { path: { job_id: jobId, stage_id: stageId } } },
   );
 
-  if (error) {
-    throw new Error(`단계 진행을 불러오지 못했습니다: ${detailOf(error)}`);
-  }
-
-  if (!data) {
-    throw new Error("단계 진행을 불러오지 못했습니다: 응답이 비어 있습니다");
-  }
-
+  if (error || !data) throw new Error(`단계 진행 조회 실패: ${detailOf(error)}`);
   return data;
 }
 
@@ -203,26 +193,19 @@ export async function getStagePipeline(
  *
  * @param stageId - 단계 식별자. 수집은 `ingest`
  * @param query - `q` 는 이름 부분일치, `status` 는 `orc_run.status`(빈 값이면 전체),
- * `page` 는 **1부터**
+ * `page` 는 1부터 시작
  */
 export async function getStageOutputs(
   jobId: JobRow["job_id"],
   stageId: string,
   query: { q?: string; status?: string; page: number; size: number },
 ): Promise<StageOutputs> {
-  if (!Number.isSafeInteger(jobId) || jobId <= 0) throw new Error("올바르지 않은 Job 번호입니다.");
+  assertJobId(jobId);
   const { data, error } = await apiClient.GET(
     "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/outputs",
     { params: { path: { job_id: jobId, stage_id: stageId }, query } },
   );
 
-  if (error) {
-    throw new Error(`산출물 목록을 불러오지 못했습니다: ${detailOf(error)}`);
-  }
-
-  if (!data) {
-    throw new Error("산출물 목록을 불러오지 못했습니다: 응답이 비어 있습니다");
-  }
-
+  if (error || !data) throw new Error(`산출물 목록 조회 실패: ${detailOf(error)}`);
   return data;
 }

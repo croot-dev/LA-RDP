@@ -18,6 +18,11 @@ describe("submit failure message", () => {
 
   it("falls back to the value itself", () => {
     expect(messageOf("네트워크 오류")).toBe("네트워크 오류");
-    expect(messageOf(null)).toBe("null");
+  });
+
+  // `null` · `undefined` 를 문자열로 만들면 화면에 `null` 이 그대로 노출된다.
+  it("replaces an absent body with readable text", () => {
+    expect(messageOf(null)).toBe("응답 본문 없음");
+    expect(messageOf(undefined)).toBe("응답 본문 없음");
   });
 });
