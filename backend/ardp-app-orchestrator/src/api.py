@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import json
+import math
 import secrets
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -276,6 +277,15 @@ class JobListRowOut(BaseModel):
     stages: list[JobStageSummaryOut]
 
 
+def _total_pages(total: int, size: int) -> int:
+    """**0 페이지짜리 화면은 없다.** 빈 목록도 1페이지로 센다.
+
+    커넥터의 `Page.total_pages` 와 같은 규칙이다. 두 컴포넌트가 같은 목록 봉투를
+    내기로 했으므로 (contracts/interface.md 공통 페이지네이션) 계산도 같아야 한다.
+    """
+    return max(1, math.ceil(total / size)) if size else 1
+
+
 class JobCountsOut(BaseModel):
     total: int = Field(description="아래 네 상태의 합. 취소된 Job 은 세지 않는다")
     draft: int
@@ -285,7 +295,12 @@ class JobCountsOut(BaseModel):
 
 
 class JobPageOut(BaseModel):
+    #: `counts` 를 뺀 나머지는 목록 API 공통 봉투다 (contracts/interface.md).
     total: int
+    page: int
+    size: int
+    total_pages: int
+    #: 여기에만 있다 — 필터와 무관한 상태별 Job 수.
     counts: JobCountsOut
     items: list[JobListRowOut]
 
@@ -384,6 +399,7 @@ class StageOutputsOut(BaseModel):
     total: int
     page: int
     size: int
+    total_pages: int
 
 
 class ErrorOut(BaseModel):
@@ -1071,6 +1087,9 @@ def create_app(
 
         return JobPageOut(
             total=total,
+            page=page,
+            size=size,
+            total_pages=_total_pages(total, size),
             counts=_counts(by_status),
             items=[
                 _job_row(job, progress.get(job.job_id), activity.get(job.job_id)) for job in jobs
@@ -1422,6 +1441,7 @@ def create_app(
             total=total,
             page=page,
             size=size,
+            total_pages=_total_pages(total, size),
         )
 
     @app.get(
