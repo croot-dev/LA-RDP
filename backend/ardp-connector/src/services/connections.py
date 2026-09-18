@@ -14,7 +14,14 @@ from src.domain import Connection, Page
 from src.drivers.base import ConnectionInfo, Driver, ProbeResult
 from src.drivers.registry import REGISTRY, get_driver
 from src.enums import ConnectionStatus, status_from_probe
-from src.errors import InvalidConfig, InvalidQuery, NotFound, UnknownConnectionType
+from src.errors import (
+    DirectionUnverified,
+    InvalidConfig,
+    InvalidQuery,
+    NotFound,
+    UnknownConnectionType,
+    UnsupportedDirection,
+)
 from src.repositories.connections import ConnectionRepository
 
 
@@ -35,17 +42,34 @@ class ConnectionService:
         *,
         name: str,
         connection_type: str,
+        direction_type: str,
         config: dict[str, Any],
         secret: str | None,
         description: str,
     ) -> Connection:
         # 모르는 유형이면 UnknownConnectionType 이 여기서 난다 (422).
         driver = get_driver(connection_type)
+        # 설정 검증보다 먼저 본다. 방향이 애초에 불가능한데 config 가 틀렸다고
+        # 알려주면 사용자가 config 를 고치고 다시 막힌다.
+        self._check_direction(driver, connection_type, direction_type)
         validated = self._validate(driver, config)
+
+        # **등록 시점에 실제로 붙어 본다.** 방향을 적어 두기만 하면 그 방향으로
+        # 쓸 수 있는지는 아무도 확인하지 않고, 그 사실이 수집이나 적재가 돌 때
+        # 드러난다.
+        verified = await driver.verify_direction(
+            validated,
+            secret,
+            direction_type=direction_type,
+            timeout_seconds=self._probe_timeout_seconds,
+        )
+        if not verified.connected:
+            raise DirectionUnverified(verified.detail)
 
         return await self._repository.insert(
             name=name,
             connection_type=connection_type,
+            direction_type=direction_type,
             config=validated.model_dump(mode="json"),
             secret=secret,
             description=description,
@@ -56,6 +80,7 @@ class ConnectionService:
         *,
         q: str = "",
         connection_type: str = "",
+        direction_type: str = "",
         status: str = "",
         page: int = 1,
         size: int = 10,
@@ -71,7 +96,12 @@ class ConnectionService:
             raise InvalidQuery(f"모르는 status 다: {status} (아는 것: {known})")
 
         items, total = await self._repository.list_page(
-            q=q, connection_type=connection_type, status=status, page=page, size=size
+            q=q,
+            connection_type=connection_type,
+            direction_type=direction_type,
+            status=status,
+            page=page,
+            size=size,
         )
         return Page(items=items, page=page, size=size, total=total)
 
@@ -118,6 +148,21 @@ class ConnectionService:
         merged = config if config is not None else current.config
         validated = self._validate(driver, merged)
 
+        # **원천을 향하는 값이 바뀔 때만 붙어 본다.** 등록만 검사하고 수정을 열어 두면
+        # 못 붙는 커넥션이 수정으로 들어오고, 등록 검사는 한 단계 늘린 것으로 끝난다.
+        # 반대로 이름이나 설명까지 붙어 보면, 원천이 죽어 있는 동안 고장 난 커넥션의
+        # 이름조차 고치지 못해 정리할 방법이 없어진다.
+        if config is not None or secret_given:
+            verified = await driver.verify_direction(
+                validated,
+                secret if secret_given else await self.secret_of(connection_id),
+                # 방향은 수정 대상이 아니다. 지금 저장된 값으로 확인한다.
+                direction_type=current.direction_type,
+                timeout_seconds=self._probe_timeout_seconds,
+            )
+            if not verified.connected:
+                raise DirectionUnverified(verified.detail)
+
         updated = await self._repository.update(
             connection_id,
             name=name if name is not None else current.name,
@@ -144,14 +189,20 @@ class ConnectionService:
         self,
         *,
         connection_type: str,
+        direction_type: str,
         config: dict[str, Any],
         secret: str | None,
         path: str | None,
     ) -> tuple[ProbeResult, int]:
-        """등록하기 전에 하는 연결 시험이다. **아무것도 저장하지 않는다.**"""
+        """등록하기 전에 하는 연결 시험이다. **아무것도 저장하지 않는다.**
+
+        등록과 **같은 검사**를 부른다. 둘이 갈리면 테스트를 통과한 값이
+        등록에서 거절되고, 사용자는 어느 쪽을 믿어야 할지 모르게 된다.
+        """
         driver = get_driver(connection_type)
+        self._check_direction(driver, connection_type, direction_type)
         validated = self._validate(driver, config)
-        return await self._timed(driver, validated, secret, path)
+        return await self._timed(driver, validated, secret, direction_type, path)
 
     async def probe_saved(
         self, connection_id: int, *, path: str | None
@@ -163,7 +214,9 @@ class ConnectionService:
         validated = self._validate(driver, connection.config)
         secret = await self._repository.get_secret(connection_id)
 
-        result, latency_ms = await self._timed(driver, validated, secret, path)
+        result, latency_ms = await self._timed(
+            driver, validated, secret, connection.direction_type, path
+        )
 
         updated = await self._repository.record_probe(
             connection_id,
@@ -175,13 +228,30 @@ class ConnectionService:
         return result, latency_ms, updated
 
     async def _timed(
-        self, driver: Driver, config: BaseModel, secret: str | None, path: str | None
+        self,
+        driver: Driver,
+        config: BaseModel,
+        secret: str | None,
+        direction_type: str,
+        path: str | None,
     ) -> tuple[ProbeResult, int]:
         started = time.perf_counter()
-        result = await driver.probe(
-            config, secret, path=path, timeout_seconds=self._probe_timeout_seconds
+        result = await driver.verify_direction(
+            config,
+            secret,
+            direction_type=direction_type,
+            path=path,
+            timeout_seconds=self._probe_timeout_seconds,
         )
         return result, int((time.perf_counter() - started) * 1000)
+
+    @staticmethod
+    def _check_direction(driver: Driver, connection_type: str, direction_type: str) -> None:
+        if direction_type not in driver.supported_directions:
+            allowed = ", ".join(sorted(driver.supported_directions))
+            raise UnsupportedDirection(
+                f"{connection_type} 은 {direction_type} 으로 쓸 수 없다 (지원: {allowed})"
+            )
 
     @staticmethod
     def _validate(driver: Driver, config: dict[str, Any]) -> BaseModel:

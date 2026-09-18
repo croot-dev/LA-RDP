@@ -152,8 +152,8 @@ def test_connections_never_carry_the_secret(db, client, make_job, make_connectio
 def test_connections_leave_out_the_destination(db, client, make_job, make_connection) -> None:
     """목적지 사본은 이 카드가 아니다. 원천만 낸다."""
     job_id = make_job("고객 상담 데이터 분석")
-    source = make_connection(job_id, nm="상담 NAS", role="source")
-    make_connection(job_id, nm="배포 FTP", role="destination")
+    source = make_connection(job_id, nm="상담 NAS", direction_type="source")
+    make_connection(job_id, nm="배포 FTP", direction_type="destination")
     db.commit()
 
     items = client.get(f"/jobs/{job_id}/connections").json()["items"]
@@ -349,3 +349,17 @@ def test_outputs_of_an_unknown_stage_is_404(db, client, make_job) -> None:
 
     assert client.get(f"/jobs/{job_id}/steps/collect/outputs").status_code == 404
     assert client.get("/jobs/999999/steps/ingest/outputs").status_code == 404
+
+
+def test_outputs_carry_the_same_page_envelope(db, client, make_job, make_runs) -> None:
+    """`outputs` 도 같은 다섯 필드를 낸다. `total_pages` 만 빠져 있었다."""
+    job_id = make_job("고객 상담 데이터 분석")
+    make_runs(job_id, *CONNECTOR, status="COMPLETED", count=12)
+    db.commit()
+
+    body = client.get(f"/jobs/{job_id}/steps/ingest/outputs", params={"page": 2, "size": 10}).json()
+
+    assert body["total"] == 12
+    assert body["page"] == 2
+    assert body["size"] == 10
+    assert body["total_pages"] == 2

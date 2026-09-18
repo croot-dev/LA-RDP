@@ -212,6 +212,7 @@ Source 설정 표에 **경로가 `/` 인 줄이 실제로 있다**(`백업 NAS`)
 | `id` | `bigint GENERATED ALWAYS AS IDENTITY`. DB 가 발급하며 앱은 id 를 만들지 않는다 |
 | `name` | 유일하다. 화면이 이름으로 찾는다 |
 | `connection_type` | `postgres` · `ftp` 등이며 **레지스트리가 검증한다** (§9) |
+| `direction_type` | `source` · `destination`. 수집해 오는 원천인지 결과를 내보내는 목적지인지다 |
 | `config` | 유형별 접속정보. **비밀번호는 여기 없다** |
 | `secret` | 비밀번호·액세스 키. **`config` 밖에** 분리해서 저장한다. MVP 범위에서는 평문이다 (§18) |
 | `status` | `unverified` · `ok` · `warning` · `error` |
@@ -496,6 +497,7 @@ CREATE TABLE ardp.con_connections (
     connection_id     bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name              text        NOT NULL,
     connection_type   text        NOT NULL,
+    direction_type    text        NOT NULL DEFAULT 'source' CHECK (direction_type IN ('source', 'destination')),
     config            jsonb       NOT NULL DEFAULT '{}'::jsonb,
     secret            text,
     description       text        NOT NULL DEFAULT '',
@@ -509,6 +511,7 @@ CREATE TABLE ardp.con_connections (
 
 CREATE UNIQUE INDEX connections_name_key  ON ardp.con_connections (name);
 CREATE INDEX connections_by_type    ON ardp.con_connections (connection_type);
+CREATE INDEX con_connections_by_direction ON ardp.con_connections (direction_type);
 CREATE INDEX connections_by_status  ON ardp.con_connections (status);
 CREATE INDEX connections_by_created ON ardp.con_connections (created_at DESC);
 
@@ -595,7 +598,7 @@ CASCADE 가 굳이 필요하지 않고, FK 가 없으면 삭제 순서를 코드
 | **SQL 은 `repositories/` 안에 상수로 모은다** | 흩어지면 어떤 쿼리가 도는지 코드를 다 읽어야 안다 |
 | **행 → 도메인 매핑을 손으로 쓴다** | ORM 이 해주던 일이다. 컬럼을 더할 때 매핑도 같이 고쳐야 한다 |
 | **문자열 조립으로 SQL 을 만들지 않는다** | 값은 언제나 `$1` 파라미터다. 검색어가 들어오는 자리라 더 그렇다 |
-| **동적 조건은 있는 것만 덧붙인다** | `q`·`connection_type`·`status` 는 선택이다. `WHERE ($1 = '' OR …)` 로 뭉치면 인덱스를 못 탄다 |
+| **동적 조건은 있는 것만 덧붙인다** | `q`·`connection_type`·`direction_type`·`status` 는 선택이다. `WHERE ($1 = '' OR …)` 로 뭉치면 인덱스를 못 탄다 |
 
 **폴더 이름이 `repositories/` 인 것은 패턴 이름이지 이 폴더의 성질이 아니다.** 여기가
 지키는 성질은 SQL 이 여기에만 있다는 것이고, 그것은 Repository 보다 DAO 의 관심사에
@@ -708,6 +711,7 @@ class Driver(Protocol):
 | `host` | string | O | | 예: db.company.internal |
 | `port` | integer | X | `5432` | |
 | `database` | string | O | | 예: customer_db |
+| `schema_name` | string | X | `public` | 예: sales. 등록할 때 읽기 권한을 이 스키마로 확인합니다 |
 | `username` | string | O | | 예: readonly_user |
 | `is_ssl` | boolean | X | `true` | 암호화된 연결을 사용합니다 |
 
@@ -764,7 +768,7 @@ Job 화면의 선택 시 경로까지 테스트한다는 안내가 그 사실을
 | `GET /connection-types` | 유형 목록 + 폼 스키마 | 유형을 선택하면 입력 항목이 표시된다 |
 | `POST /connections/test` | 연결 테스트이며 **저장하지 않는다** | 등록 폼의 연결 테스트 |
 | `POST /connections` | 등록 | 등록 버튼 |
-| `GET /connections` | 목록이며 `q` · `connection_type` · `status` · `page` · `size` 를 받는다 | 목록 화면 |
+| `GET /connections` | 목록이며 `q` · `connection_type` · `direction_type` · `status` · `page` · `size` 를 받는다 | 목록 화면 |
 | `GET /connections/{id}` | 단건 조회 | 수정을 클릭할 때 폼을 채운다 |
 | `PATCH /connections/{id}` | 수정 | 수정 버튼 |
 | `DELETE /connections/{id}` | **삭제하며 실제로 지운다** | 화면 근거 없음 (§16) |

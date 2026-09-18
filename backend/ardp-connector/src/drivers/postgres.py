@@ -18,6 +18,18 @@ from src.drivers.base import Column, ConnectionInfo, ProbeResult, ScannedItem, S
 from src.enums import CollectErrorCode, ProbeCode
 from src.errors import CollectFailure, ScanSourceLost, ScanTargetUnreadable
 
+#: 스키마가 있는지와 읽을 수 있는지를 한 번에 본다.
+#:
+#: **`information_schema.schemata` 를 쓰지 않는다.** 그것은 권한이 있는 스키마만
+#: 보여줘서 없는 것과 못 보는 것이 같아진다. `to_regnamespace` 는 권한과 무관하게
+#: 찾고, 없으면 NULL 이다. `has_schema_privilege` 에 이름 문자열을 그대로 주면
+#: 없는 스키마에서 예외가 나므로 oid 를 넘기고 NULL 은 거짓으로 접는다.
+_VERIFY_SCHEMA_ACCESS = """
+SELECT n.oid IS NOT NULL                                AS schema_exists,
+       COALESCE(has_schema_privilege(n.oid, 'USAGE'), false) AS can_read
+FROM (SELECT to_regnamespace($1) AS oid) AS n
+"""
+
 #: 항목으로 인정하는 관계 종류. `r`(테이블)·`p`(파티션 부모)·`v`(뷰)·`m`(matview)·
 #: `f`(foreign table). 목록과 존재 확인이 둘 다 이것을 받는다 (설계 ③ §7).
 _ITEM_RELKINDS = ["r", "p", "v", "m", "f"]
@@ -92,15 +104,6 @@ def collect_error_of(exc: BaseException) -> CollectErrorCode:
     return CollectErrorCode.UNKNOWN
 
 
-#: 스캔 요청이 `source_path` 를 안 주면 이 스키마를 본다.
-#:
-#: **스키마는 커넥션의 정보가 아니다.** 커넥션이 담는 것은 이 DB 에 이 계정으로
-#: 접속한다는 것까지이고, 그 안의 어느 스키마를 볼지는 스캔할 때마다 달라진다. 커넥션에
-#: 넣어 두면 스키마 하나당 커넥션을 하나씩 등록해야 하고, 같은 DB 를 가리키는
-#: 커넥션이 여럿 생기면 비밀번호가 바뀔 때 몇 개를 고쳐야 하는지 아무도 모른다.
-_DEFAULT_SCHEMA = "public"
-
-
 def _connect_failure_code(exc: BaseException) -> ProbeCode:
     """접속 자체가 실패한 이유를 사용자가 무엇을 고쳐야 하는지로 나눈다.
 
@@ -123,8 +126,8 @@ def _connect_failure_code(exc: BaseException) -> ProbeCode:
 class PostgresConfig(BaseModel):
     """PostgreSQL 원천에 붙는 데 필요한 접속 정보입니다.
 
-    스키마는 여기 없습니다. 스캔을 요청할 때 `source_path` 로 지정하며,
-    생략하면 `public` 을 봅니다.
+    스키마는 `schema_name` 으로 받되 선택입니다. 생략하면 `public` 입니다.
+    스캔을 요청할 때 `source_path` 로 다른 스키마를 지정하면 그쪽이 우선합니다.
     """
 
     #: FtpConfig 와 같은 이유로 모르는 필드를 거절한다 (Task 3 리뷰 H-1).
@@ -133,6 +136,11 @@ class PostgresConfig(BaseModel):
     host: str = Field(min_length=1, description="예: db.company.internal")
     port: int = Field(default=5432, ge=1, le=65535)
     database: str = Field(min_length=1, description="예: customer_db")
+    #: 필수로 두지 않는 이유 — 스키마 하나당 커넥션을 하나씩 등록하게 되고, 같은 DB 를
+    #: 가리키는 커넥션이 여럿 생기면 비밀번호가 바뀔 때 몇 개를 고쳐야 하는지 아무도
+    #: 모른다. 필드를 두는 이유는 등록 시점의 권한 검증이 어느 스키마를 볼지
+    #: 알아야 하기 때문이다.
+    schema_name: str = Field(default="public", min_length=1, description="예: sales")
     username: str = Field(min_length=1, description="예: readonly_user")
     is_ssl: bool = Field(default=True, description="암호화된 연결을 사용합니다")
 
@@ -141,6 +149,7 @@ class PostgresDriver:
     connection_type: str = "postgres"
     label: str = "PostgreSQL"
     config_model: type[BaseModel] = PostgresConfig
+    supported_directions: frozenset[str] = frozenset({"source"})
 
     def list_columns(self) -> list[Column]:
         return [
@@ -165,7 +174,75 @@ class PostgresDriver:
 
     def resolve_path(self, config: BaseModel, path: str | None) -> str:
         assert isinstance(config, PostgresConfig)
-        return path or _DEFAULT_SCHEMA
+        return path or config.schema_name
+
+    async def verify_direction(
+        self,
+        config: BaseModel,
+        secret: str | None,
+        *,
+        direction_type: str,
+        path: str | None = None,
+        timeout_seconds: int = 10,
+    ) -> ProbeResult:
+        """`supported_directions` 가 source 하나뿐이라 여기 오는 요청은 언제나 읽기 검증이다."""
+        assert isinstance(config, PostgresConfig)
+        assert direction_type == "source"
+        target = path or config.schema_name
+
+        try:
+            conn = await asyncpg.connect(
+                host=config.host,
+                port=config.port,
+                database=config.database,
+                user=config.username,
+                password=secret,
+                # probe() 와 같은 이유로 "disable" 을 명시한다.
+                ssl="require" if config.is_ssl else "disable",
+                timeout=timeout_seconds,
+            )
+        except (TimeoutError, OSError, asyncpg.PostgresError) as exc:
+            return ProbeResult(
+                connected=False,
+                detail=f"{type(exc).__name__}: {exc}",
+                path_checked=True,
+                code=_connect_failure_code(exc),
+            )
+
+        try:
+            row = await conn.fetchrow(_VERIFY_SCHEMA_ACCESS, target, timeout=timeout_seconds)
+            assert row is not None
+            if not row["schema_exists"]:
+                return ProbeResult(
+                    connected=False,
+                    detail=f"스키마를 찾지 못했습니다: {target}",
+                    path_checked=True,
+                    code=ProbeCode.PATH_NOT_FOUND,
+                )
+            if not row["can_read"]:
+                return ProbeResult(
+                    connected=False,
+                    detail=f"{target} 스키마를 읽을 권한이 없습니다",
+                    path_checked=True,
+                    code=ProbeCode.PATH_NOT_FOUND,
+                )
+            return ProbeResult(
+                connected=True,
+                detail=f"{target} 스키마를 읽을 수 있습니다",
+                path_checked=True,
+                code=ProbeCode.OK,
+            )
+        except (TimeoutError, OSError, asyncpg.PostgresError) as exc:
+            # probe() 와 같은 이유다. 접속한 뒤의 실패도 결과로 돌려준다.
+            return ProbeResult(
+                connected=False,
+                detail=f"{type(exc).__name__}: {exc}",
+                path_checked=True,
+                code=ProbeCode.TIMEOUT if isinstance(exc, TimeoutError) else ProbeCode.UNKNOWN,
+            )
+        finally:
+            with contextlib.suppress(Exception):
+                await conn.close(timeout=timeout_seconds)
 
     async def probe(
         self,
@@ -293,7 +370,7 @@ class PostgresDriver:
         max_depth 는 여기서 의미가 없다. 스키마 아래에 계층이 없기 때문이다.
         """
         assert isinstance(config, PostgresConfig)
-        target = path or _DEFAULT_SCHEMA
+        target = path or config.schema_name
 
         try:
             conn = await asyncpg.connect(

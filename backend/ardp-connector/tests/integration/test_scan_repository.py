@@ -21,6 +21,7 @@ async def scan(pool: asyncpg.Pool):
     connection = await connections.insert(
         name="스캔 저장소 테스트",
         connection_type="ftp",
+        direction_type="source",
         config={"host": "h", "port": 21, "base_path": "/", "username": "u"},
         secret=None,
         description="",

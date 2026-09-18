@@ -227,3 +227,32 @@ def test_a_job_without_runs_still_has_a_progress_time(db, client, make_job) -> N
 
     assert item["progress"]["at"] is not None
     assert item["progress"]["percent"] == 0
+
+
+def test_the_envelope_carries_the_page_numbers_the_screen_draws(db, client, make_job) -> None:
+    """**목록 봉투는 커넥터와 같은 다섯 필드다** (contracts/interface.md 공통 페이지네이션).
+
+    `page` · `size` 를 돌려주지 않으면 서버가 상한으로 깎았을 때 화면이 그 사실을
+    모른다. `total_pages` 가 없으면 페이지 번호 목록을 화면이 직접 계산하게 되고,
+    그 계산이 커넥터 목록과 두 벌이 된다.
+    """
+    for index in range(12):
+        make_job(f"Job {index:02d}")
+    db.commit()
+
+    body = client.get("/jobs", params={"page": 2, "size": 10}).json()
+
+    assert body["total"] == 12
+    assert body["page"] == 2
+    assert body["size"] == 10
+    assert body["total_pages"] == 2
+
+
+def test_an_empty_list_is_still_one_page(db, client) -> None:
+    """0 페이지짜리 화면은 없다. 커넥터와 같은 규칙이다."""
+    db.commit()
+
+    body = client.get("/jobs").json()
+
+    assert body["total"] == 0
+    assert body["total_pages"] == 1

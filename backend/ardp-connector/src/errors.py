@@ -34,6 +34,28 @@ class InvalidConfig(ConnectorError):
     status = 422
 
 
+class UnsupportedDirection(ConnectorError):
+    """이 유형은 그 방향으로 쓸 수 없다.
+
+    PostgreSQL 이 destination 이 될 수 없는 것이 그 예다. 팩은 파일이고,
+    목적지가 될 수 있는 것은 파일을 받는 유형뿐이다.
+    """
+
+    code = "unsupported_direction"
+    status = 400
+
+
+class DirectionUnverified(ConnectorError):
+    """등록하려는 방향으로 실제 접속·권한을 확인하지 못했다.
+
+    422 인 이유는 같은 값을 다시 보내도 원천 쪽 상태가 그대로면 같은 결과이기
+    때문이다. 고칠 것은 요청이 아니라 원천이거나 요청의 값이다.
+    """
+
+    code = "direction_unverified"
+    status = 422
+
+
 class DuplicateName(ConnectorError):
     code = "duplicate_name"
     status = 409
