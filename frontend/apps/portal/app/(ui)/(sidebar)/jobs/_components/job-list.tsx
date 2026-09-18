@@ -2,7 +2,6 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { LayoutList, List, Search } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { Pagination } from "@/components/ardp/pagination";
@@ -29,7 +28,7 @@ import {
   type JobFilterState,
 } from "./job-filter";
 import { JobListRow } from "./job-list-row";
-import { MENU_LABEL, type JobAction, type JobMenuItem } from "./job-ui";
+import type { JobAction } from "./job-ui";
 
 /** 검색어 입력이 멈춘 뒤 질의를 보내기까지의 대기 시간. */
 const TYPING_PAUSE_MS = 500;
@@ -48,7 +47,6 @@ type JobViewMode = "list" | "expanded";
  */
 export function JobList() {
   const alert = useAlert();
-  const router = useRouter();
   const [viewMode, setViewMode] = useState<JobViewMode>("expanded");
 
   const [filter, setFilter] = useState<JobFilterState>({
@@ -74,14 +72,6 @@ export function JobList() {
   /** 필터 변경 시 1페이지로 복귀. 3페이지에서 조건을 좁히면 빈 페이지 노출. */
   function narrow(patch: Partial<JobFilterState>) {
     setFilter((current) => ({ ...current, ...patch, page: 1 }));
-  }
-
-  async function runMenu(job: JobRow, item: JobMenuItem) {
-    if (item !== "details") {
-      await notReady(job, MENU_LABEL[item]);
-      return;
-    }
-    router.push(`/jobs/${encodeURIComponent(job.job_id)}`);
   }
 
   async function notReady(job: JobRow, what: string) {
@@ -210,7 +200,6 @@ export function JobList() {
                 <JobListRow
                   key={job.job_id}
                   job={job}
-                  onMenu={(item) => void runMenu(job, item)}
                   onAction={(action) => void notReady(job, ACTION_LABEL[action])}
                 />
               ))}
@@ -223,7 +212,6 @@ export function JobList() {
             <li key={job.job_id}>
               <JobCard
                 job={job}
-                onMenu={(item) => void runMenu(job, item)}
                 onAction={(action: JobAction) => void notReady(job, ACTION_LABEL[action])}
               />
             </li>

@@ -114,8 +114,8 @@ describe("Job display from API fields", () => {
     expect(STATE_VIEW.CANCELED.label).toBe("취소");
     expect(stageBadge({ ...stage, status: "CANCELED" }, "CANCELED").label).toBe("취소");
   });
-  it("offers start and details for draft jobs", () => {
-    expect(jobMenu("DRAFT")).toEqual(["start", "details", "delete"]);
+  it("offers deletion in the draft menu", () => {
+    expect(jobMenu("DRAFT")).toEqual(["delete"]);
   });
   it.each(["RUNNING", "DONE", "FAILED", "CANCELED"] as const)(
     "does not offer start for %s",
@@ -128,6 +128,6 @@ describe("Job display from API fields", () => {
   });
   it("does not offer delete while running", () => {
     // 지우는 «동안»에도 run 이 오간다. 서버도 409 로 거절한다.
-    expect(jobMenu("RUNNING")).toEqual(["details"]);
+    expect(jobMenu("RUNNING")).toEqual([]);
   });
 });
