@@ -152,8 +152,8 @@ def test_connections_never_carry_the_secret(db, client, make_job, make_connectio
 def test_connections_leave_out_the_destination(db, client, make_job, make_connection) -> None:
     """목적지 사본은 이 카드가 아니다. 원천만 낸다."""
     job_id = make_job("고객 상담 데이터 분석")
-    source = make_connection(job_id, nm="상담 NAS", role="source")
-    make_connection(job_id, nm="배포 FTP", role="destination")
+    source = make_connection(job_id, nm="상담 NAS", direction_type="source")
+    make_connection(job_id, nm="배포 FTP", direction_type="destination")
     db.commit()
 
     items = client.get(f"/jobs/{job_id}/connections").json()["items"]

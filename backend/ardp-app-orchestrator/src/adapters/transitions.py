@@ -136,8 +136,25 @@ class ScanRef:
     status: str
     #: 이 스캔이 어느 커넥션을 봤나. 사본을 뜰 대상이다.
     connection_id: int
+    #: 그 커넥션이 원천용인가. `source` 가 아니면 등록을 거절한다 — 적재용으로
+    #: 등록한 곳을 훑어서 수집 대상으로 삼는 일을 여기서 막는다.
+    connection_direction_type: str
     #: 선택된 항목 수. 0 이면 등록을 거절한다 — 대상 없는 Job 은 열어 둘 이유가 없다.
     selected_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class ConnectionRef:
+    """커넥터의 `ardp.con_connections` 한 줄 중 **목적지 검사가 실제로 읽는 것만**.
+
+    `ScanRef` 와 같은 이유로 컬럼을 다 끌어오지 않는다. 남의 테이블이라, 여기 없는
+    컬럼은 저쪽이 자유롭게 바꿔도 우리가 안 깨진다.
+    """
+
+    connection_id: int
+    name: str
+    connection_type: str
+    direction_type: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,7 +178,7 @@ class JobProgress:
 
 #: 사본을 읽는 자리는 이 한 줄뿐이다. 컬럼을 늘리면 여기만 고친다.
 _JOB_CONNECTION_COLUMNS = """
-    SELECT job_connection_id, job_id, role, origin_connection_id,
+    SELECT job_connection_id, job_id, direction_type, origin_connection_id,
            connection_nm, connection_type, config, secret
       FROM ardp.orc_job_connection
 """
@@ -256,7 +273,7 @@ def to_job_connection(row: dict[str, Any]) -> JobConnection:
     return JobConnection(
         job_connection_id=int(row["job_connection_id"]),
         job_id=int(row["job_id"]),
-        role=str(row["role"]),
+        direction_type=str(row["direction_type"]),
         connection_nm=str(row["connection_nm"]),
         connection_type=str(row["connection_type"]),
         config=row.get("config") or {},
@@ -1032,7 +1049,7 @@ class Transitions:
                    count(*) FILTER (WHERE l.status = 'ABORTED')       AS aborted
               FROM ardp.orc_job_connection jc
               LEFT JOIN latest l ON l.job_connection_id = jc.job_connection_id
-             WHERE jc.job_id = %(job_id)s AND jc.role = 'source'
+             WHERE jc.job_id = %(job_id)s AND jc.direction_type = 'source'
              GROUP BY jc.job_connection_id, jc.connection_nm, jc.connection_type, jc.config
              ORDER BY jc.job_connection_id
             """,
@@ -1275,15 +1292,21 @@ class Transitions:
 
         여기서 안 거르면 대상 0건짜리 Job 이 저장됐다가 시작한 뒤에 닫힌다.
         사용자는 이유를 두 번 찾게 된다.
+
+        `con_connections` 를 조인하는 이유는 그 커넥션이 원천용인지도 같이 보기
+        위해서다. 목적지는 입구에서 방향을 보는데 원천은 안 보면 검사가 한쪽만
+        있는 셈이다.
         """
         rows = self._conn.execute(
             """
             SELECT s.scan_id, s.status, s.connection_id,
+                   c.direction_type AS connection_direction_type,
                    count(*) FILTER (WHERE i.is_selected) AS selected_count
               FROM ardp.con_scans s
+              JOIN ardp.con_connections c ON c.connection_id = s.connection_id
               LEFT JOIN ardp.con_scan_items i ON i.scan_id = s.scan_id
              WHERE s.scan_id = ANY(%(scan_ids)s)
-             GROUP BY s.scan_id, s.status, s.connection_id
+             GROUP BY s.scan_id, s.status, s.connection_id, c.direction_type
             """,
             {"scan_ids": list(scan_ids)},
         ).fetchall()
@@ -1292,6 +1315,7 @@ class Transitions:
                 scan_id=int(r["scan_id"]),
                 status=str(r["status"]),
                 connection_id=int(r["connection_id"]),
+                connection_direction_type=str(r["connection_direction_type"]),
                 selected_count=int(r["selected_count"]),
             )
             for r in rows
@@ -1308,7 +1332,8 @@ class Transitions:
         rows = self._conn.execute(
             """
             INSERT INTO ardp.orc_job_connection
-                (job_id, role, origin_connection_id, connection_nm, connection_type, config, secret)
+                (job_id, direction_type, origin_connection_id, connection_nm,
+                 connection_type, config, secret)
             SELECT DISTINCT %(job_id)s, 'source', c.connection_id, c.name,
                             c.connection_type, c.config, c.secret
               FROM ardp.con_scans s
@@ -1321,35 +1346,51 @@ class Transitions:
         ).fetchall()
         return len(rows)
 
-    def snapshot_destination(
-        self,
-        job_id: int,
-        *,
-        connection_nm: str,
-        connection_type: str,
-        config: dict,
-        secret: str | None,
-    ) -> int:
+    def connection_for_destination(self, connection_id: int) -> ConnectionRef | None:
+        """목적지 후보 한 줄. 없으면 `None`.
+
+        `config` 와 `secret` 은 안 읽는다 — 사본은 SQL 이 그대로 복사하므로 값이
+        파이썬을 거칠 이유가 없고, 거치면 비밀번호가 로그에 실릴 자리가 하나 는다.
+        """
+        row = self._conn.execute(
+            "SELECT connection_id, name, connection_type, direction_type"
+            "  FROM ardp.con_connections WHERE connection_id = %(connection_id)s",
+            {"connection_id": connection_id},
+        ).fetchone()
+        if row is None:
+            return None
+        return ConnectionRef(
+            connection_id=int(row["connection_id"]),
+            name=row["name"],
+            connection_type=row["connection_type"],
+            direction_type=row["direction_type"],
+        )
+
+    def snapshot_destination(self, job_id: int, destination_connection_id: int) -> int:
         """목적지 접속 정보를 Job 사본으로 굳힌다. `job_connection_id` 반환.
 
-        원천과 달리 복사할 원본이 없다 — 등록 요청 본문이 곧 원본이다. 목적지는
-        미리 등록해 두는 것이 아니라 Job 마다 정해지기 때문이다.
+        **원천(`snapshot_sources`)과 같은 모양이다.** 등록 요청은 번호 하나만 주고,
+        실제 값은 `con_connections` 에서 그대로 복사한다. 전에는 요청 본문이 곧
+        원본이라 같은 목적지를 Job 마다 다시 입력해야 했다.
         """
         row = self._conn.execute(
             """
             INSERT INTO ardp.orc_job_connection
-                (job_id, role, connection_nm, connection_type, config, secret)
-                 VALUES (%(job_id)s, 'destination', %(nm)s, %(type)s, %(config)s, %(secret)s)
+                (job_id, direction_type, origin_connection_id, connection_nm,
+                 connection_type, config, secret)
+            SELECT %(job_id)s, 'destination', c.connection_id, c.name,
+                   c.connection_type, c.config, c.secret
+              FROM ardp.con_connections c
+             WHERE c.connection_id = %(destination_connection_id)s
+               AND c.direction_type = 'destination'
               RETURNING job_connection_id
             """,
-            {
-                "job_id": job_id,
-                "nm": connection_nm,
-                "type": connection_type,
-                "config": Json(config),
-                "secret": secret,
-            },
+            {"job_id": job_id, "destination_connection_id": destination_connection_id},
         ).fetchone()
+        assert row is not None, (
+            f"destination_connection_id={destination_connection_id} 가 없거나 destination "
+            "방향이 아니다 — 입구에서 먼저 걸렀어야 한다"
+        )
         return int(row["job_connection_id"])
 
     def register_targets(
@@ -1388,7 +1429,7 @@ class Transitions:
               JOIN ardp.con_scans s ON s.scan_id = i.scan_id
               JOIN ardp.orc_job_connection jc
                 ON jc.job_id = %(job_id)s
-               AND jc.role = 'source'
+               AND jc.direction_type = 'source'
                AND jc.origin_connection_id = s.connection_id
              WHERE i.scan_id = ANY(%(scan_ids)s)
                AND i.is_selected
@@ -1417,7 +1458,7 @@ class Transitions:
     def destination_of(self, job_id: int) -> JobConnection | None:
         """그 Job 의 목적지 사본. 목적지로 보내는 단계를 열어도 되는지가 이것으로 갈린다."""
         row = self._conn.execute(
-            _JOB_CONNECTION_COLUMNS + " WHERE job_id = %s AND role = 'destination'",
+            _JOB_CONNECTION_COLUMNS + " WHERE job_id = %s AND direction_type = 'destination'",
             (job_id,),
         ).fetchone()
         return to_job_connection(row) if row else None
@@ -1483,7 +1524,7 @@ class Transitions:
                        AND c.component_nm = %(component_nm)s
                        AND m.module_nm = %(module_nm)s) AS published_at,
                    (SELECT d.connection_nm FROM ardp.orc_job_connection d
-                     WHERE d.job_id = j.job_id AND d.role = 'destination'
+                     WHERE d.job_id = j.job_id AND d.direction_type = 'destination'
                      LIMIT 1) AS destination
               FROM ardp.orc_job j JOIN family USING (job_id)
              ORDER BY j.created_at, j.job_id
