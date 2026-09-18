@@ -46,20 +46,23 @@ class HttpOrchestrator:
         self._base, self._client = base.rstrip("/"), client
 
     def documents(self, job_id: int) -> list[dict[str, Any]]:
+        #: 쪽 번호로 끝까지 넘긴다. **`total_pages` 로 끝을 판정한다** — 빈 쪽을 끝으로 보면
+        #: 마지막 쪽이 정확히 `size` 로 떨어질 때 한 바퀴를 더 돈다. 2026-09-18 이전의
+        #: `cursor` · `next_cursor` 키셋은 없어졌다 (OR-IF-014).
         out: list[dict[str, Any]] = []
-        cursor = ""
+        page = 1
         while True:
             r = self._client.get(
                 f"{self._base}/jobs/{job_id}/lineage/documents",
-                params={"limit": 200, "cursor": cursor},
+                params={"page": page, "size": 200},
                 timeout=30,
             )
             r.raise_for_status()
             body = r.json()
             out.extend(body["documents"])
-            cursor = body.get("next_cursor") or ""
-            if not cursor:
+            if page >= body["total_pages"]:
                 return out
+            page += 1
 
     def graph(self, job_id: int) -> dict[str, Any]:
         r = self._client.get(f"{self._base}/jobs/{job_id}/lineage/graph", timeout=30)

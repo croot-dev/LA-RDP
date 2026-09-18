@@ -37,6 +37,7 @@ from ..stages.table import as_arrays, first_stage, stages_of
 from ..state import (
     RUN_ACTIVE,
     RUN_OPEN,
+    Hold,
     Job,
     JobConnection,
     JobStatus,
@@ -85,9 +86,31 @@ RUN_FIELDS = (
     "backfill_engine_run_id",
     #: 010 — 이 시도를 «보낸» 엔진 실행 (claim 이 찍는다).
     "dispatch_engine_run_id",
+    #: 012 — 재실행 API 가 이 시도를 열었을 때 그 요청자.
+    "reopened_by",
 )
 
 _RUN_COLUMNS = ", ".join(f'r."{name}"' for name in RUN_FIELDS)
+
+#: 「지금 집을 수 있다」의 조건 — **한 벌**이다 (docs/design/0003 §5.1).
+#: `claim()` · `pending()` · `queue_counts()` · `queue_next()` 가 같은 문자열을 쓴다. 갈리면
+#: 화면의 `waiting` 과 실제로 집히는 수가 달라지고, 그것은 돌려 봐야 안다.
+#: 별칭 `r` = orc_run. 파라미터 `status` · `stale` 는 호출자가 같이 준다.
+_CLAIMABLE = """
+    r.status = %(status)s
+    AND (r.requested_at IS NULL
+         OR r.requested_at < now() - make_interval(mins => %(stale)s))
+    AND NOT EXISTS (SELECT 1 FROM ardp.orc_job_hold h
+                     WHERE h.job_id = r.job_id
+                       AND (h.module_id IS NULL OR h.module_id = r.module_id))
+"""
+
+#: 보류 «만» 보는 조각 — `queue_counts()` 의 `held` 와 `held_run_ids()`(전송 직전 확인).
+_HELD = """
+    EXISTS (SELECT 1 FROM ardp.orc_job_hold h
+             WHERE h.job_id = r.job_id
+               AND (h.module_id IS NULL OR h.module_id = r.module_id))
+"""
 
 #: 간선 한 줄을 읽는 자리는 이 하나다.
 _EDGE_COLUMNS = """
@@ -226,6 +249,17 @@ def to_run(row: dict[str, Any]) -> Run:
         retry_limit=row.get("retry_limit"),
         backfill_engine_run_id=row.get("backfill_engine_run_id"),
         dispatch_engine_run_id=row.get("dispatch_engine_run_id"),
+        reopened_by=row.get("reopened_by"),
+    )
+
+
+def to_hold(row: dict[str, Any]) -> Hold:
+    return Hold(
+        job_id=int(row["job_id"]),
+        module_id=int(row["module_id"]) if row.get("module_id") is not None else None,
+        held_at=row.get("held_at"),
+        held_by=row.get("held_by"),
+        reason=row.get("reason"),
     )
 
 
@@ -251,6 +285,7 @@ def to_job(row: dict[str, Any]) -> Job:
         supersedes_job_id=(
             int(row["supersedes_job_id"]) if row.get("supersedes_job_id") is not None else None
         ),
+        priority=int(row.get("priority") or 0),
     )
 
 
@@ -313,6 +348,13 @@ class Transitions:
             component_id=int(row["component_id"]),
             component_nm=row["component_nm"],
         )
+
+    def component_version(self, component_id: int) -> str | None:
+        """카탈로그가 마지막으로 들은 그 컴포넌트의 판. 들은 적 없으면 `None`."""
+        row = self._conn.execute(
+            "SELECT version FROM ardp.orc_component WHERE component_id = %s", (component_id,)
+        ).fetchone()
+        return row["version"] if row else None
 
     def note_component_version(self, component_id: int, version: str | None) -> None:
         """콜백·health 가 알려 준 버전을 카탈로그에 갱신 — 버전의 자리는 여기 하나."""
@@ -394,16 +436,19 @@ class Transitions:
         - 잠금을 처리 내내 쥐면 500행이 오래 잠겨 VACUUM 이 dead tuple 회수 실패,
           490번째에서 죽으면 앞의 489건 전부 롤백
         """
+        #: 012 — 정책은 여기 두 줄이다. `_CLAIMABLE` 이 보류를 거르고, 정렬이 우선순위를
+        #: 본다. Job 을 조인하는 이유는 `priority` 가 Job 의 컬럼이라서다 — run 에 복사해
+        #: 두면 우선순위를 바꿀 때 수천 행을 고쳐야 한다. `FOR UPDATE OF r` 로 run 행만 잠근다.
         rows = self._conn.execute(
             f"""
             WITH picked AS (
-                SELECT run_id, attempt_seq FROM ardp.orc_run
-                 WHERE status = %(status)s AND module_id = %(module_id)s
-                   AND (requested_at IS NULL
-                        OR requested_at < now() - make_interval(mins => %(stale)s))
-                 ORDER BY created_at
+                SELECT r.run_id, r.attempt_seq
+                  FROM ardp.orc_run r
+                  JOIN ardp.orc_job j USING (job_id)
+                 WHERE r.module_id = %(module_id)s AND {_CLAIMABLE}
+                 ORDER BY j.priority DESC, r.created_at
                  LIMIT %(limit)s
-                   FOR UPDATE SKIP LOCKED
+                   FOR UPDATE OF r SKIP LOCKED
             )
             UPDATE ardp.orc_run r
                SET requested_at = now(),
@@ -686,11 +731,9 @@ class Transitions:
         센서가 빈 런을 띄운다.
         """
         row = self._conn.execute(
-            """
-            SELECT 1 FROM ardp.orc_run
-             WHERE module_id = %(module_id)s AND status = %(status)s
-               AND (requested_at IS NULL
-                    OR requested_at < now() - make_interval(mins => %(stale)s))
+            f"""
+            SELECT 1 FROM ardp.orc_run r
+             WHERE r.module_id = %(module_id)s AND {_CLAIMABLE}
              LIMIT 1
             """,
             {
@@ -1200,7 +1243,7 @@ class Transitions:
         )
         rows = self._conn.execute(
             f"""
-            SELECT job_id, title, status, status_msg, parameters, created_at
+            SELECT job_id, title, status, status_msg, parameters, created_at, priority
               FROM ardp.orc_job
              WHERE TRUE {narrow}
              ORDER BY created_at DESC, job_id DESC
@@ -1263,7 +1306,12 @@ class Transitions:
     # ── ⑥ Job 생애 ─────────────────────────────────────────────────
 
     def create_job(
-        self, *, title: str, parameters: dict | None, supersedes_job_id: int | None = None
+        self,
+        *,
+        title: str,
+        parameters: dict | None,
+        supersedes_job_id: int | None = None,
+        priority: int = 0,
     ) -> int:
         """Job 을 `DRAFT` 로 만듦 (`OR-IF-003`). 대상 등록은 `open_run(REGISTERED)`.
 
@@ -1272,9 +1320,9 @@ class Transitions:
         - `supersedes_job_id` 는 데이터의 버전 사슬 (ddl/009). 존재 검증은 호출자가 한다
         """
         row = self._conn.execute(
-            "INSERT INTO ardp.orc_job (title, status, parameters, supersedes_job_id)"
-            " VALUES (%s, %s, %s, %s) RETURNING job_id",
-            (title, JobStatus.DRAFT.value, Json(parameters or {}), supersedes_job_id),
+            "INSERT INTO ardp.orc_job (title, status, parameters, supersedes_job_id, priority)"
+            " VALUES (%s, %s, %s, %s, %s) RETURNING job_id",
+            (title, JobStatus.DRAFT.value, Json(parameters or {}), supersedes_job_id, priority),
         ).fetchone()
         return int(row["job_id"])
 
@@ -1490,7 +1538,8 @@ class Transitions:
 
     def job(self, job_id: int) -> Job | None:
         row = self._conn.execute(
-            "SELECT job_id, title, status, status_msg, parameters, created_at, supersedes_job_id"
+            "SELECT job_id, title, status, status_msg, parameters, created_at,"
+            " supersedes_job_id, priority"
             " FROM ardp.orc_job WHERE job_id = %s",
             (job_id,),
         ).fetchone()
@@ -1737,71 +1786,6 @@ class Transitions:
         ).fetchall()
         return [to_run(r) for r in rows]
 
-    def component_runs(
-        self,
-        job_id: int,
-        component_nm: str,
-        *,
-        module_nm: str | None,
-        status: str | None,
-        after_run_id: str | None,
-        limit: int,
-    ) -> list[Run]:
-        """그 Job 에서 그 컴포넌트가 맡은 run 들 — 최신 시도 한 줄씩, `run_id` 키셋 한 쪽.
-
-        `root_runs` 와 같은 페이징이다. 모듈 · 상태로 좁힐 수 있다 (상태는 최신 시도 기준).
-        """
-        narrow = ""
-        if module_nm is not None:
-            narrow += " AND t.module_nm = %(module_nm)s"
-        if status is not None:
-            narrow += " AND t.status = %(status)s"
-        after = " AND t.run_id > %(after)s::uuid" if after_run_id else ""
-        rows = self._conn.execute(
-            f"""
-            SELECT * FROM ({_LATEST}
-             WHERE r.job_id = %(job_id)s
-             ORDER BY r.run_id, r.attempt_seq DESC) t
-             WHERE t.component_nm = %(component_nm)s{narrow}{after}
-             ORDER BY t.run_id
-             LIMIT %(limit)s
-            """,
-            {
-                "job_id": job_id,
-                "component_nm": component_nm,
-                "module_nm": module_nm,
-                "status": status,
-                "after": after_run_id,
-                "limit": limit,
-            },
-        ).fetchall()
-        return [to_run(r) for r in rows]
-
-    def root_runs_by_path(self, job_id: int, module_id: int, path: str) -> list[Run]:
-        """1단계 run 을 «문서 이름»으로 찾는다 — 정확히 같거나, `…/이름` 으로 끝나는 것.
-
-        `input_uri` 는 스캔 항목의 `source_path` 그대로다(FTP 는 경로, PostgreSQL 은
-        `schema.table`). 사용자는 보통 파일 이름만 기억하므로 끝부분 일치도 받되,
-        여럿이면 호출자가 «모호하다»고 답한다 — 여기서 하나를 고르지 않는다.
-        """
-        rows = self._conn.execute(
-            f"""
-            SELECT * FROM ({_LATEST}
-             WHERE r.job_id = %(job_id)s AND r.module_id = %(module_id)s
-               AND (r.input_uri = %(path)s OR r.input_uri LIKE %(suffix)s)
-             ORDER BY r.run_id, r.attempt_seq DESC) t
-             ORDER BY (t.input_uri = %(path)s) DESC, t.run_id
-             LIMIT 10
-            """,
-            {
-                "job_id": job_id,
-                "module_id": module_id,
-                "path": path,
-                "suffix": "%/" + path.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"),
-            },
-        ).fetchall()
-        return [to_run(r) for r in rows]
-
     def runs_by_ids(self, job_id: int, run_ids: Sequence[str]) -> list[Run]:
         """그 Job 의 run 들 — 최신 시도 한 줄씩. 간선을 따라간 뒤 «누구인가»를 채우는 재료."""
         if not run_ids:
@@ -1868,7 +1852,14 @@ class Transitions:
 
     # ── ⑧ 재개 — 백필이 부른다 ──────────────────────────────────────
 
-    def retry_failed(self, run: Run, *, retry_budget: int, backfill_engine_run_id: str) -> bool:
+    def retry_failed(
+        self,
+        run: Run,
+        *,
+        retry_budget: int,
+        backfill_engine_run_id: str | None,
+        reopened_by: str | None = None,
+    ) -> bool:
         """격리된(`FAILED`) run 에 새 시도 행과 새 예산을 준다. 만들었으면 `True`.
 
         - 논리 신원(`run_id`)은 그대로다 — 산출물 자리가 같고 중복 제출도 PK 가 막는다
@@ -1877,17 +1868,23 @@ class Transitions:
         - 입력 간선은 새 시도로 복사된다 — 같은 부모의 같은 산출물을 다시 먹는다
         - `FAILED` 가 아니면 아무것도 안 한다. 열린 시도가 있는 run 은 이미 돌고 있고,
           성공한 run 은 다시 계산하지 않는다 (재계산은 새 Job 이다)
+        - 누가 열었나는 둘 중 하나다 — 엔진 백필이면 `backfill_engine_run_id`, 재실행 API 면
+          `reopened_by` (012). 둘 다 `None` 이면 열린 경위가 없는 시도라 부르는 쪽이 틀렸다
         """
+        if backfill_engine_run_id is None and reopened_by is None:
+            raise ValueError(
+                "retry_failed: backfill_engine_run_id 나 reopened_by 중 하나는 있어야 한다"
+            )
         if run.status is not RunStatus.FAILED:
             return False
         row = self._conn.execute(
             """
             INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
                                   run_type, status, input_uri, job_connection_id,
-                                  retry_limit, backfill_engine_run_id)
+                                  retry_limit, backfill_engine_run_id, reopened_by)
                  VALUES (%(run_id)s, %(seq)s, %(job_id)s, %(module_id)s,
                          %(run_type)s, %(requested)s, %(input_uri)s, %(job_connection_id)s,
-                         %(retry_limit)s, %(backfill_engine_run_id)s)
+                         %(retry_limit)s, %(backfill_engine_run_id)s, %(reopened_by)s)
             ON CONFLICT DO NOTHING
               RETURNING attempt_seq
             """,
@@ -1902,6 +1899,7 @@ class Transitions:
                 "job_connection_id": run.job_connection_id,
                 "retry_limit": run.attempt_seq + retry_budget,
                 "backfill_engine_run_id": backfill_engine_run_id,
+                "reopened_by": reopened_by,
             },
         ).fetchone()
         if row is None:
@@ -1944,6 +1942,171 @@ class Transitions:
             return None
         self.copy_input_edges(run.run_id, run.attempt_seq, run.attempt_seq + 1)
         return int(row["attempt_seq"])
+
+    # ── ⑩ 배치 제어 — 보류 · 우선순위 · 큐 조회 (ddl/012, docs/design/0003) ─────
+    #
+    # 정책이 «사는» 곳은 `claim()` 의 `_CLAIMABLE` 과 `ORDER BY` 다. 여기는 그 둘이 읽는
+    # 표와 컬럼을 고치고 보여 주는 자리다. 커밋은 호출자 담당.
+
+    def holds(self, job_id: int) -> list[Hold]:
+        """그 Job 의 보류 전부. 없으면 빈 목록 — 「보류 아님」이 기본이라 행이 없는 것이 정상."""
+        rows = self._conn.execute(
+            "SELECT job_id, module_id, held_at, held_by, reason FROM ardp.orc_job_hold"
+            " WHERE job_id = %s ORDER BY module_id NULLS FIRST",
+            (job_id,),
+        ).fetchall()
+        return [to_hold(r) for r in rows]
+
+    def held_job_ids(self, job_ids: Sequence[int]) -> set[int]:
+        """이 Job 들 중 보류 행이 하나라도 있는 것 — 목록 화면의 `held` 배지."""
+        if not job_ids:
+            return set()
+        rows = self._conn.execute(
+            "SELECT DISTINCT job_id FROM ardp.orc_job_hold WHERE job_id = ANY(%s)",
+            (list(job_ids),),
+        ).fetchall()
+        return {int(r["job_id"]) for r in rows}
+
+    def held_run_ids(self, runs: Sequence[Run]) -> set[str]:
+        """이 run 들 중 «지금» 보류에 걸린 것 — 전송 직전 확인용 (`_sender`).
+
+        선점과 전송 사이에 사람이 보류를 걸었으면 그 건은 보내지 않는다. 배치당 질의 한 번.
+        """
+        if not runs:
+            return set()
+        rows = self._conn.execute(
+            f"""
+            SELECT DISTINCT r.run_id FROM ardp.orc_run r
+             WHERE r.run_id = ANY(%(ids)s) AND {_HELD}
+            """,
+            {"ids": [r.run_id for r in runs]},
+        ).fetchall()
+        return {str(r["run_id"]) for r in rows}
+
+    def hold(
+        self,
+        job_id: int,
+        module_id: int | None,
+        *,
+        held_by: str | None = None,
+        reason: str | None = None,
+    ) -> bool:
+        """보류를 건다. `module_id=None` 이면 Job 전체. 이미 있으면 `False` 고 아무것도 안 바꾼다.
+
+        같은 보류를 두 번 거는 것은 오류가 아니다 — 화면이 두 번 눌러도 상태는 하나다.
+        """
+        row = self._conn.execute(
+            """
+            INSERT INTO ardp.orc_job_hold (job_id, module_id, held_by, reason)
+                 VALUES (%(job_id)s, %(module_id)s, %(held_by)s, %(reason)s)
+            ON CONFLICT (job_id, COALESCE(module_id, 0)) DO NOTHING
+              RETURNING job_id
+            """,
+            {"job_id": job_id, "module_id": module_id, "held_by": held_by, "reason": reason},
+        ).fetchone()
+        return row is not None
+
+    def release_hold(self, job_id: int, module_id: int | None) -> int:
+        """보류를 푼다. `module_id=None` 이면 Job 전체 보류 «만» — 단계 보류는 남는다.
+
+        풀린 run 은 다음 센서 주기에 집힌다. 여기서 보내지 않는다 — 보내는 자리는 하나다.
+        """
+        if module_id is None:
+            cur = self._conn.execute(
+                "DELETE FROM ardp.orc_job_hold WHERE job_id = %s AND module_id IS NULL", (job_id,)
+            )
+        else:
+            cur = self._conn.execute(
+                "DELETE FROM ardp.orc_job_hold WHERE job_id = %s AND module_id = %s",
+                (job_id, module_id),
+            )
+        return cur.rowcount
+
+    def set_priority(self, job_id: int, priority: int) -> int | None:
+        """우선순위를 바꾼다. 이전 값을 돌려준다. 모르는 Job 이면 `None`.
+
+        다음 `claim()` 부터 반영된다. 이미 선점된 행은 그 배치대로 나간다 —
+        정렬은 «집을 때»의 일이다.
+        """
+        row = self._conn.execute(
+            """
+            UPDATE ardp.orc_job j
+               SET priority = %(priority)s
+              FROM (SELECT job_id, priority AS previous
+                      FROM ardp.orc_job WHERE job_id = %(job_id)s) o
+             WHERE j.job_id = o.job_id
+         RETURNING o.previous
+            """,
+            {"job_id": job_id, "priority": priority},
+        ).fetchone()
+        return int(row["previous"]) if row else None
+
+    def queue_counts(self, module_id: int, *, stale_minutes: int) -> dict[str, int]:
+        """그 모듈 큐의 «지금» — `waiting` · `claimed` · `held` · `running` · `failed_1h`.
+
+        - `waiting` 은 `claim()` 이 지금 집을 수 있는 수다 — 같은 `_CLAIMABLE` 을 쓴다
+        - `waiting + claimed + held` = 그 모듈의 `REQUESTED` 수. 셋은 서로 겹치지 않는다 —
+          보류가 걸린 행은 선점됐어도 `held` 다 (회수돼도 집히지 않을 것이므로)
+        - `running` 은 `open_count()` 와 같은 수. 화면 한 번에 다 보이려고 여기서도 센다
+        """
+        row = self._conn.execute(
+            f"""
+            SELECT
+              count(*) FILTER (WHERE {_CLAIMABLE}) AS waiting,
+              count(*) FILTER (WHERE r.status = %(status)s AND NOT {_HELD}
+                                 AND r.requested_at IS NOT NULL
+                                 AND r.requested_at >= now() - make_interval(mins => %(stale)s))
+                  AS claimed,
+              count(*) FILTER (WHERE r.status = %(status)s AND {_HELD}) AS held,
+              count(*) FILTER (WHERE r.status = %(running)s) AS running,
+              count(*) FILTER (WHERE r.status = %(failed)s
+                                 AND r.completed_at >= now() - interval '1 hour') AS failed_1h
+              FROM ardp.orc_run r
+             WHERE r.module_id = %(module_id)s
+            """,
+            {
+                "module_id": module_id,
+                "status": RunStatus.REQUESTED.value,
+                "running": RunStatus.RUNNING.value,
+                "failed": RunStatus.FAILED.value,
+                "stale": stale_minutes,
+            },
+        ).fetchone()
+        return {k: int(row[k]) for k in ("waiting", "claimed", "held", "running", "failed_1h")}
+
+    def queue_next(
+        self, module_id: int, *, stale_minutes: int, limit: int = 5
+    ) -> list[dict[str, Any]]:
+        """그 모듈에서 «지금 순서대로» 집힐 Job — 우선순위가 보이는 자리.
+
+        정렬은 `claim()` 과 같다 (`priority DESC, 가장 이른 created_at`). Job 당 한 줄.
+        """
+        rows = self._conn.execute(
+            f"""
+            SELECT j.job_id, j.title, j.priority, count(*) AS waiting
+              FROM ardp.orc_run r
+              JOIN ardp.orc_job j USING (job_id)
+             WHERE r.module_id = %(module_id)s AND {_CLAIMABLE}
+             GROUP BY j.job_id, j.title, j.priority
+             ORDER BY j.priority DESC, min(r.created_at)
+             LIMIT %(limit)s
+            """,
+            {
+                "module_id": module_id,
+                "status": RunStatus.REQUESTED.value,
+                "stale": stale_minutes,
+                "limit": limit,
+            },
+        ).fetchall()
+        return [
+            {
+                "job_id": int(r["job_id"]),
+                "title": r["title"],
+                "priority": int(r["priority"]),
+                "waiting": int(r["waiting"]),
+            }
+            for r in rows
+        ]
 
     def resume_job(self, job_id: int) -> bool:
         """닫힌 Job(`FAILED` · `DONE`)을 다시 `RUNNING` 으로. 재개한 run 이 있을 때만 부른다.
@@ -2048,6 +2211,7 @@ class Transitions:
 
 __all__ = [
     "RUN_FIELDS",
+    "to_hold",
     "ConnectionSettings",
     "JobProgress",
     "ModuleRef",

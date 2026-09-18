@@ -145,6 +145,10 @@ def test_the_page_is_cut_by_the_server(db, client, make_job) -> None:
     assert len(second["items"]) == 2
     assert first["total"] == 5
     assert not {j["job_id"] for j in first["items"]} & {j["job_id"] for j in second["items"]}
+    #: 쪽 형식은 커넥터 `ConnectionPage` · `OR-IF-013` · `OR-IF-014` 와 같다 —
+    #: 목록마다 모양이 다르면 화면이 쪽 계산을 여러 벌 쓴다.
+    assert (first["page"], first["size"], first["total_pages"]) == (1, 2, 3)
+    assert (second["page"], second["total_pages"]) == (2, 3)
 
 
 def test_the_default_page_is_ten(db, client, make_job) -> None:
@@ -157,7 +161,10 @@ def test_the_default_page_is_ten(db, client, make_job) -> None:
 
 
 def test_the_row_carries_exactly_these_fields(db, client, make_job) -> None:
-    """목록 행이 내보내는 필드는 여섯이다. 늘거나 줄면 화면이 조용히 깨진다."""
+    """목록 행이 내보내는 필드는 아홉이다. 늘거나 줄면 화면이 조용히 깨진다.
+
+    `priority` · `held` 는 012(docs/design/0003)가 더한 것 — 카드의 우선순위 · 보류 배지.
+    """
     make_job("닫힌 Job", status="FAILED", msg="ardp-extractor/main 의 run 이 전부 실패했다")
     db.commit()
 
@@ -171,6 +178,8 @@ def test_the_row_carries_exactly_these_fields(db, client, make_job) -> None:
         "file_count",
         "progress",
         "stages",
+        "priority",
+        "held",
     }
 
 

@@ -42,9 +42,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  pack_uri:      {graph['pack_uri']}")
     print(f"  published_uri: {graph['published_uri']}")
 
-    cursor, n = "", 0
+    page, n = 1, 0
     while True:
-        body = _get(f"{a.base}/jobs/{a.job_id}/lineage/documents?limit=50&cursor={cursor}")
+        body = _get(f"{a.base}/jobs/{a.job_id}/lineage/documents?page={page}&size=50")
         for d in body["documents"]:
             n += 1
             print(
@@ -55,10 +55,13 @@ def main(argv: list[str] | None = None) -> int:
                 ver = r.get("component_version") or "-"
                 head = f"{r['sequence_no']}. {r['stage_id']:<9} {r['status']:<9}"
                 print(f"      {head} {ver:<22} {r['output_uri'] or ''}")
-        cursor = body.get("next_cursor") or ""
-        if not cursor:
+        if page >= body["total_pages"]:
             break
-    print(f"\n  문서 {n}건 · 간선 잘림={body['edges_truncated']}")
+        page += 1
+    print(
+        f"\n  문서 {n}/{body['total']}건 · 간선 잘림={body['edges_truncated']}"
+        f" · 문서 잘림={body['documents_truncated']}"
+    )
     return 0
 
 

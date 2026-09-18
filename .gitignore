@@ -42,3 +42,6 @@ docs/architecture/.export/
 
 # SDD 작업 공간 — 계획 실행 중의 원장·브리프·리뷰 꾸러미. 기록은 git 히스토리다.
 .superpowers/
+Claude outputs/
+contracts/*_검수.docx
+contracts/*_초안.docx

@@ -151,6 +151,8 @@ class Job:
     created_at: datetime | None = None
     #: 이 Job 이 «대체하는» 이전 Job — 데이터의 버전 사슬 (ddl/009). NULL 이면 뿌리.
     supersedes_job_id: int | None = None
+    #: ── 012 — 선점 순서. 클수록 먼저. `claim()` 의 ORDER BY 가 읽는다. 다음 선점부터 반영.
+    priority: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,10 +251,27 @@ class Run:
     backfill_engine_run_id: str | None = None
     #: ── 010 — 이 시도를 «보낸» 엔진 실행 ID. `claim` 이 찍는다. 우리 run ↔ 엔진 run 의 연결.
     dispatch_engine_run_id: str | None = None
+    #: ── 012 — 재실행 API 가 이 시도를 열었을 때 그 요청자. 콜백·스윕·백필이 연 시도는 None.
+    reopened_by: str | None = None
 
     @property
     def is_open(self) -> bool:
         return self.status in RUN_OPEN
+
+
+@dataclass(frozen=True, slots=True)
+class Hold:
+    """보류 1행 — `ardp.orc_job_hold` (ddl/012). **더 보내지 않는다**, 그것뿐이다.
+
+    `module_id` 가 `None` 이면 Job 전체. `claim()` · `pending()` 이 `NOT EXISTS` 로 건너뛴다.
+    화면 어휘(`stage_id`)로 푸는 것은 API 의 일이고 여기는 모듈만 안다.
+    """
+
+    job_id: int
+    module_id: int | None
+    held_at: datetime | None = None
+    held_by: str | None = None
+    reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -280,6 +299,7 @@ __all__ = [
     "JobConnection",
     "JobStatus",
     "Run",
+    "Hold",
     "RunEdge",
     "RunStatus",
     "RunType",

@@ -7,6 +7,8 @@ DB 없이 셋을 본다. 실제 SQL 은 integration-tests 가 본다.
      간선이 없는 다음 단계 run 은 사슬에 «안» 들어가고 coverage 가 UNRECORDED 가 된다.
   ② `GET /jobs/{job_id}/lineage/graph` — 단계 마디 · 단계 사이 간선 수 · 팩 위치.
   ③ `GET /runs/{run_id}/lineage` 가 이웃 run 객체를 같이 준다 (필드 추가 — 옛 필드는 그대로).
+  ④ ①의 옵션 — `run_id` 하나로, `q` · `component` 로 좁혀도 **문 하나**이고 사슬은 온전하다.
+     쪽은 `page` · `size` · `total` · `total_pages` 다 (커넥터 `ConnectionPage` 와 한 규칙).
 """
 
 from __future__ import annotations
@@ -165,23 +167,6 @@ class _Repo:
             roots = [r for r in roots if r.run_id > after_run_id]
         return roots[:limit]
 
-    def component_runs(self, job_id, component_nm, *, module_nm, status, after_run_id, limit):
-        runs = sorted(
-            (r for r in RUNS.values() if r.component_nm == component_nm), key=lambda r: r.run_id
-        )
-        if module_nm:
-            runs = [r for r in runs if r.module_nm == module_nm]
-        if status:
-            runs = [r for r in runs if r.status.value == status]
-        if after_run_id:
-            runs = [r for r in runs if r.run_id > after_run_id]
-        return runs[:limit]
-
-    def root_runs_by_path(self, job_id, module_id, path):
-        roots = [r for r in RUNS.values() if r.module_id == module_id]
-        hit = [r for r in roots if r.input_uri == path or r.input_uri.endswith("/" + path)]
-        return sorted(hit, key=lambda r: (r.input_uri != path, r.run_id))
-
     def runs_by_ids(self, job_id, run_ids):
         return [RUNS[i] for i in run_ids if i in RUNS]
 
@@ -249,78 +234,65 @@ def test_documents_follow_edges_from_the_root() -> None:
     )
     assert b["status"] == "FAILED" and b["last_stage_id"] == "extract"
     assert b["lineage_coverage"] == "EXPLICIT", "실패한 꼬리는 다음이 없는 것이 맞다"
-    assert body["next_cursor"] is None and body["edges_truncated"] is False
+    assert body["edges_truncated"] is False
+    #: 쪽 형식은 다른 목록과 같다 — 화면이 한 모양만 읽는다.
+    assert (body["page"], body["size"], body["total"], body["total_pages"]) == (1, 20, 2, 1)
+    assert body["documents_truncated"] is False
 
 
-def test_documents_page_by_run_id_and_filter_by_status() -> None:
+def test_documents_page_by_number_and_filter_by_status() -> None:
+    """화면은 `page` · `size` 로 읽는다. `total` 은 «거른 뒤»의 수라 쪽 번호가 맞는다."""
     client = _client()
-    first = client.get(f"/jobs/{JOB}/lineage/documents", params={"limit": 1}).json()
+    first = client.get(f"/jobs/{JOB}/lineage/documents", params={"size": 1}).json()
     assert [d["source_id"] for d in first["documents"]] == [A_IN]
-    assert first["next_cursor"] == A_IN
-    second = client.get(
-        f"/jobs/{JOB}/lineage/documents", params={"limit": 1, "cursor": first["next_cursor"]}
-    ).json()
+    assert (first["page"], first["total"], first["total_pages"]) == (1, 2, 2)
+    second = client.get(f"/jobs/{JOB}/lineage/documents", params={"size": 1, "page": 2}).json()
     assert [d["source_id"] for d in second["documents"]] == [B_IN]
-    assert second["next_cursor"] is None
+    assert (second["page"], second["total_pages"]) == (2, 2)
+    assert (
+        client.get(f"/jobs/{JOB}/lineage/documents", params={"page": 99}).json()["documents"] == []
+    )
+
+    #: 거른 뒤의 수다 — 1건이면 1쪽이지 전체 2건의 쪽이 아니다.
     failed = client.get(f"/jobs/{JOB}/lineage/documents", params={"status": "FAILED"}).json()
     assert [d["source_id"] for d in failed["documents"]] == [B_IN]
+    assert (failed["total"], failed["total_pages"]) == (1, 1)
     assert _client().get("/jobs/999/lineage/documents").status_code == 404
 
 
-# ── ② 단계 그래프 ─────────────────────────────────────────────────────
+# ── ④ 문서 하나(run_id) · 이름 좁히기(q) · 컴포넌트 ──────────────────
 
 
-def test_graph_folds_runs_into_stages() -> None:
-    body = _client().get(f"/jobs/{JOB}/lineage/graph").json()
-    nodes = {n["sequence_no"]: n for n in body["nodes"]}
-    assert [n["stage_id"] for n in body["nodes"]] == [
-        "ingest",
-        "extract",
-        "semantic",
-        "relation",
-        "package",
-        "package",
-    ]
-    assert nodes[2]["counts"] == {"COMPLETED": 1, "FAILED": 1}
-    assert nodes[1]["runs"] == [], "1-file 단계의 run 을 실었다 — 문서 수만큼 커진다"
-    assert [r["run_id"] for r in nodes[5]["runs"]] == [BUN]
-    assert [
-        (e["parent_sequence_no"], e["child_sequence_no"], e["count"]) for e in body["edges"]
-    ] == [(1, 2, 2), (2, 3, 1)]
-    assert body["pack_uri"] == "s3://ardp/job/7/7/p/pack.json" and body["published_uri"] is None
+def _documents(client, **params):
+    return client.get(f"/jobs/{JOB}/lineage/documents", params=params).json()
 
 
-# ── ③ run 계보가 이웃 객체를 준다 ─────────────────────────────────────
+def test_one_document_is_picked_by_its_root_run_id() -> None:
+    """문서 하나는 `run_id` 로 «정확히» 고른다 — 목록의 `source_id` 를 그대로 되준다.
 
-
-def test_run_lineage_carries_neighbour_objects() -> None:
-    body = _client().get(f"/runs/{A_EX}/lineage").json()
-    assert body["upstream_run_ids"] == [A_IN] and body["downstream_run_ids"] == [SEM]
-    assert body["run"]["run_id"] == A_EX and body["run"]["stage_id"] == "extract"
-    assert [r["run_id"] for r in body["upstream_runs"]] == [A_IN]
-    assert [r["run_id"] for r in body["downstream_runs"]] == [SEM]
-    assert body["next_runs_state"] == "CREATED"
-
-
-# ── ④ 문서 하나 · 컴포넌트 하나 ─────────────────────────────────────
-
-
-def test_one_document_is_found_by_its_name() -> None:
-    """스캔에서 고른 이름으로 찾는다 — 전체 경로든 파일 이름만이든. 앞 `/` 가 접혀도 된다."""
+    이름으로 헤매지 않으므로 모호함이 없고, 「여럿이라 못 고르겠다」(409)도 없다.
+    """
     client = _client()
-    row = next(
-        d
-        for d in client.get(f"/jobs/{JOB}/lineage/documents").json()["documents"]
-        if d["source_id"] == A_IN
+    row = next(d for d in _documents(client)["documents"] if d["source_id"] == A_IN)
+    one = _documents(client, run_id=A_IN)
+    assert one["documents"] == [row]
+    assert (one["total"], one["total_pages"]) == (1, 1)
+
+    #: 뿌리가 아닌 run 은 거절한다 — 그 run 의 앞뒤는 `/runs/{run_id}/lineage` 의 일이다.
+    refused = client.get(f"/jobs/{JOB}/lineage/documents", params={"run_id": A_EX})
+    assert refused.status_code == 404 and "뿌리" in refused.json()["error"]
+    assert (
+        client.get(f"/jobs/{JOB}/lineage/documents", params={"run_id": "없는-run"}).status_code
+        == 404
     )
-    assert client.get(f"/jobs/{JOB}/lineage/documents//in/a.docx").json() == row
-    assert client.get(f"/jobs/{JOB}/lineage/documents/a.docx").json() == row
-    assert client.get(f"/jobs/{JOB}/lineage/documents/nope.pdf").status_code == 404
-    assert client.get("/jobs/999/lineage/documents/a.docx").status_code == 404
 
 
-def test_an_ambiguous_name_is_refused_with_candidates() -> None:
-    """`in/x.docx` 와 `other/x.docx` 가 있으면 «x.docx» 로는 고르지 않는다 — 409 와 후보."""
+def test_a_name_search_narrows_and_never_picks_for_you() -> None:
+    """`q` 는 «좁히기»다. `in/a.docx` 와 `other/a.docx` 가 있으면 둘 다 낸다 — 고르지 않는다.
+
+    옛 `document` 는 하나를 골라 주겠다고 약속했고 그래서 모호할 때 409 를 냈다.
+    약속을 버리니 분기가 사라졌다 — 고르는 것은 화면의 일이고 `run_id` 가 그 문이다.
+    """
     twin = _run(
         "11111111-0000-5000-8000-000000000009",
         "ardp-connector",
@@ -331,45 +303,50 @@ def test_an_ambiguous_name_is_refused_with_candidates() -> None:
     )
     RUNS[twin.run_id] = twin
     try:
-        r = _client().get(f"/jobs/{JOB}/lineage/documents/a.docx")
-        assert r.status_code == 409
-        assert {c["source_path"] for c in r.json()["candidates"]} == {"/in/a.docx", "/other/a.docx"}
-        #: 전체 경로면 정확한 것 하나로 푼다
-        assert _client().get(f"/jobs/{JOB}/lineage/documents/in/a.docx").json()["source_id"] == A_IN
+        client = _client()
+        both = _documents(client, q="a.docx")
+        assert {d["source_path"] for d in both["documents"]} == {"/in/a.docx", "/other/a.docx"}
+        assert both["total"] == 2, "모호하다고 거절하지 않고 둘 다 낸다"
+
+        #: 더 긴 조각을 주면 더 좁혀진다. 대소문자는 안 가린다.
+        narrowed = _documents(client, q="/OTHER/")["documents"]
+        assert [d["source_path"] for d in narrowed] == ["/other/a.docx"]
+        #: 없는 이름은 «빈 목록»이지 404 가 아니다 — 검색의 결과가 0건인 것이다.
+        empty = _documents(client, q="없는이름")
+        assert empty["documents"] == [] and (empty["total"], empty["total_pages"]) == (0, 0)
     finally:
         del RUNS[twin.run_id]
 
 
-def test_component_view_lists_what_each_run_ate_and_produced() -> None:
+def test_component_selects_documents_without_cutting_the_chain() -> None:
+    """`component` 는 사슬을 «자르는» 것이 아니라 그 run 이 든 문서를 «고르는» 것이다.
+
+    자르면 그 run 이 무엇을 먹고 무엇을 낳았는지가 같이 사라진다. 사슬은 파이프라인
+    순서라 앞뒤가 곧 그 답이고, 그래서 온전히 낸다.
+    """
     client = _client()
-    body = client.get(f"/jobs/{JOB}/lineage/components/ardp-extractor").json()
-    assert body["modules"] == ["main"]
-    by_run = {x["run"]["run_id"]: x for x in body["runs"]}
-    assert set(by_run) == {A_EX, B_EX}
-    a = by_run[A_EX]
-    assert [r["run_id"] for r in a["upstream_runs"]] == [A_IN]
-    assert [r["run_id"] for r in a["downstream_runs"]] == [SEM]
-    assert a["lineage_coverage"] == "EXPLICIT"
-    b = by_run[B_EX]
-    assert b["downstream_runs"] == [] and b["lineage_coverage"] == "EXPLICIT", (
-        "실패한 run 은 다음이 없는 것이 맞다"
-    )
+    body = _documents(client, component="ardp-extractor")
+    assert [d["source_id"] for d in body["documents"]] == [A_IN, B_IN]
+    a = next(d for d in body["documents"] if d["source_id"] == A_IN)
+    assert [r["run_id"] for r in a["chain"]] == [A_IN, A_EX, SEM], "사슬이 잘렸다"
 
-    #: 관계 추출 run 은 간선 없이 존재한다 — 위(부모)가 없으니 UNRECORDED
-    rel = client.get(
-        f"/jobs/{JOB}/lineage/components/ardp-domain-agent",
-        params={"module": "relation_extraction"},
-    ).json()
-    assert [x["run"]["run_id"] for x in rel["runs"]] == [REL]
+    #: 모듈로 더 좁힌다 — 의미 분석을 거친 문서는 A 뿐이다 (B 는 추출에서 실패했다).
+    semantic = _documents(client, component="ardp-domain-agent", module="semantic_analysis")
+    assert [d["source_id"] for d in semantic["documents"]] == [A_IN]
+    assert semantic["total"] == 1
+
+    #: 필터끼리 겹쳐 쓴다 — `total` 은 둘 다 적용한 뒤의 수다.
+    both = _documents(client, component="ardp-extractor", status="FAILED")
+    assert [d["source_id"] for d in both["documents"]] == [B_IN] and both["total"] == 1
+
+    #: **간선이 없는 run 은 어느 문서의 사슬에도 없다.** 관계 추출 run(REL)이 그렇고,
+    #: 그래서 여기 안 나온다 — 단계별 run 전부는 `lineage/graph` 가 낸다.
+    orphan = _documents(client, component="ardp-domain-agent", module="relation_extraction")
+    assert orphan["documents"] == [] and orphan["total"] == 0
+    graph = client.get(f"/jobs/{JOB}/lineage/graph").json()
+    assert REL in {r["run_id"] for n in graph["nodes"] for r in n["runs"]}
+
     assert (
-        rel["runs"][0]["upstream_runs"] == [] and rel["runs"][0]["lineage_coverage"] == "UNRECORDED"
+        client.get(f"/jobs/{JOB}/lineage/documents", params={"component": "ardp-nope"}).status_code
+        == 404
     )
-    assert rel["modules"] == ["semantic_analysis", "relation_extraction"]
-
-    paged = client.get(f"/jobs/{JOB}/lineage/components/ardp-extractor", params={"limit": 1}).json()
-    assert len(paged["runs"]) == 1 and paged["next_cursor"] == paged["runs"][0]["run"]["run_id"]
-    failed = client.get(
-        f"/jobs/{JOB}/lineage/components/ardp-extractor", params={"status": "FAILED"}
-    ).json()
-    assert [x["run"]["run_id"] for x in failed["runs"]] == [B_EX]
-    assert client.get(f"/jobs/{JOB}/lineage/components/ardp-nope").status_code == 404

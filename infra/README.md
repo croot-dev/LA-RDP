@@ -231,7 +231,26 @@ CapRL 만 llama.cpp `llama-server --mmproj` 로 따로 서빙한다.
 
 - **컨텍스트.** Ollama 기본 4096 토큰은 넘치면 «말없이 앞을 자른다». `ARDP_OLLAMA_CONTEXT_LENGTH=16384`
   로 올려 뒀고, 요청의 `options.num_ctx` 가 있으면 그것이 이긴다.
-- **CPU 속도.** 이미지가 낀 요청은 프롬프트 처리에만 수십 초가 든다. 오케스트레이터의 타임아웃과 같이 본다.
+- **CPU 속도 — 개발서버 실측 (2026-09-17, 640×300 표 이미지 ≈ 프롬프트 1,060 토큰).**
+
+  | | qwen3-vl 4B | CapRL-3B |
+  |---|---|---|
+  | 모델 적재 (첫 호출만) | 8.9s | 5.6s |
+  | 프롬프트 처리 (이미지 + 글) | 24.9s (43 t/s) | 29.5s (36 t/s) |
+  | 생성 | 10~11 t/s | 14 t/s |
+  | 새 이미지 한 장 | 약 31s | 약 36s |
+
+  둘을 다 올린 컨테이너 RAM 은 약 10GB. 같은 이미지를 다시 보내면 처리해 둔 것을 재사용해 6s 에 끝나지만,
+  «새» 이미지는 매번 프롬프트 처리를 통째로 낸다. **걸리는 시간은 이미지 토큰 수에 비례한다** — 약 40 t/s 라
+  A4 한 장(수천 토큰)은 1~2분이다. 그래서 VLM 에 보내기 전에 줄이고(긴 변 상한), 페이지 전체가 아니라
+  그림 · 표 영역만 잘라 보낸다. `NUM_PARALLEL=1` 이라 요청은 직렬이다 — 한 장이 도는 동안 다음은 기다린다.
+  WSL2(노트북)에서는 같은 구성이 생성 1~3 t/s 로 훨씬 느렸다 — 속도는 서버에서 잰다.
+- **타임아웃.** 파이프라인은 `/execute` → 202 → 콜백이라 VLM 호출 시간이 HTTP 타임아웃에 걸리지 않는다.
+  걸리는 것은 콜백 대기 `ARDP_EXECUTE_TIMEOUT_MINUTES`(문서 단위 run)와 **extractor 가 Ollama 를 부르는
+  HTTP 클라이언트의 타임아웃**(5분 이상, 설정으로 뺀다)이다. `ARDP_OUTSOURCED_TIMEOUT_S`(60s)는 app-api 의
+  중계에만 쓰인다. 진짜 extractor 가 VLM 을 쓰면 `ARDP_IN_FLIGHT_LIMIT_EXTRACTOR` 도 같이 낮춘다 —
+  맡겨 둔 건수가 Ollama 앞에 줄을 서다 콜백 한도를 넘는다.
+- **역할.** 값 파싱은 qwen3-vl 만 쓴다. CapRL 은 요약용이다 — 실측에서 이미지에 없는 `$` 를 덧붙였다.
 - **GPU 로 옮길 때.** NVIDIA Container Toolkit 을 깔고 `ollama` 서비스에
   `deploy.resources.reservations.devices`(driver: nvidia, capabilities: [gpu])를 넣는다.
 - **모델을 지우려면** `make llm-down && docker volume rm ardp-dev_ollama-data`. `make infra-reset` 은 안 건드린다.
