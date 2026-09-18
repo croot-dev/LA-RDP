@@ -4,9 +4,9 @@ import { useState } from "react";
 
 import { StepProgress, type ArdpStep } from "@/components/ardp/step-progress";
 import { useLeaveGuard } from "@/hooks/use-leave-guard";
+import type { ConnectionRow } from "@/lib/api/connections";
 import { cn } from "@/lib/utils";
 
-import type { ConnectionDraft } from "../../../connections/_components/connection-form";
 import { DestinationStep } from "./destination-step";
 import { JobConfirmStep } from "./job-confirm-step";
 import type { JobSourceSelection } from "./job-source-selection";
@@ -14,7 +14,7 @@ import { SourceStep } from "./source-step";
 
 export function JobWizard() {
   const [step, setStep] = useState<"source" | "destination" | "confirm">("source");
-  const [destination, setDestination] = useState<ConnectionDraft | null>(null);
+  const [destination, setDestination] = useState<ConnectionRow | null>(null);
   const [sourceSelection, setSourceSelection] = useState<JobSourceSelection | null>(null);
   /** 지킬 내용이 있는가. 등록을 마치면 해제되어 이동을 막지 않는다. */
   const [dirty, setDirty] = useState(false);
@@ -61,11 +61,10 @@ export function JobWizard() {
       <div className={cn(step !== "destination" && "hidden")}>
         {sourceSelection ? (
           <DestinationStep
+            destination={destination}
+            onChange={setDestination}
             onBack={() => go("source")}
-            onNext={(draft) => {
-              setDestination(draft);
-              go("confirm");
-            }}
+            onNext={() => go("confirm")}
           />
         ) : null}
       </div>

@@ -2,9 +2,9 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { detailGrid, DetailRow } from "@/components/ardp/connection-detail";
 import { cn } from "@/lib/utils";
 
-import { detailGrid, DetailRow } from "./detail-row";
 import { format, panel } from "./panel";
 
 /**

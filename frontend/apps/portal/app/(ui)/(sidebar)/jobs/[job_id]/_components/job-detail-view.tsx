@@ -5,9 +5,9 @@ import { Activity, ChartNoAxesCombined, ClipboardCheck, ScrollText } from "lucid
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
+import { ErrorRetry } from "@/components/ardp/error-retry";
 import { PageHeader } from "@/components/ardp/page-header";
 import { StatusBadge } from "@/components/ardp/status-badge";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getJobOverview } from "@/lib/api/jobs";
@@ -62,15 +62,7 @@ export function JobDetailView({ jobId }: { jobId: string }) {
     );
   if (query.isError)
     return (
-      <div
-        role="alert"
-        className="border-destructive/30 bg-destructive/5 text-destructive rounded-lg border p-6 text-sm"
-      >
-        {query.error.message}
-        <Button variant="link" onClick={() => void query.refetch()}>
-          다시 시도
-        </Button>
-      </div>
+      <ErrorRetry message={query.error.message} onRetry={() => void query.refetch()} />
     );
 
   const job = query.data;

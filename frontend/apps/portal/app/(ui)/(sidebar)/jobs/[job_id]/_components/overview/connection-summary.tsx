@@ -4,14 +4,21 @@
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 
+import {
+  detailGrid,
+  DetailRow,
+  groupLabel,
+  hostPortOf,
+  JsonPopover,
+} from "@/components/ardp/connection-detail";
+import { CopyButton } from "@/components/ardp/copy-button";
 import { DataTable } from "@/components/ardp/data-table";
-import { Button } from "@/components/ui/button";
+import { ErrorRetry } from "@/components/ardp/error-retry";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { TableCell, TableHead } from "@/components/ui/table";
 import type { JobConnectionRow } from "@/lib/api/jobs";
 import { cn } from "@/lib/utils";
 
-import { CopyCell, detailGrid, DetailRow, groupLabel, JsonCell } from "./detail-row";
 import { format, panel } from "./panel";
 
 export function ConnectionSummary({
@@ -50,12 +57,7 @@ export function ConnectionSummary({
           </span>
         </CollapsibleTrigger>
         {error && (
-          <div role="alert" className="text-status-error mt-3 text-xs">
-            {error}
-            <Button size="xs" variant="link" onClick={onRetry}>
-              다시 시도
-            </Button>
-          </div>
+          <ErrorRetry variant="inline" className="mt-3" message={error} onRetry={onRetry} />
         )}
         <CollapsibleContent>
           <div className="mt-4 grid items-start gap-4 border-t pt-4 2xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] 2xl:gap-0">
@@ -81,28 +83,34 @@ export function ConnectionSummary({
                       ))}
                     </>
                   }
-                  renderRow={(source) => (
-                    <>
-                      <TableHead scope="row">{source.connection_nm}</TableHead>
-                      <TableCell>{source.connection_type}</TableCell>
-                      <CopyCell
-                        label="Host"
-                        value={
-                          [source.config.host, source.config.port]
-                            .filter((value) => value != null)
-                            .join(":") || "—"
-                        }
-                      />
-                      <JsonCell label={`${source.connection_nm} 상세 설정`} value={source.config} />
-                      <TableCell className="text-right">{format(source.total)}</TableCell>
-                      <TableCell className="text-right">{format(source.completed)}</TableCell>
-                      <TableCell
-                        className={cn("text-right", source.failed > 0 && "text-status-error")}
-                      >
-                        {format(source.failed)}
-                      </TableCell>
-                    </>
-                  )}
+                  renderRow={(source) => {
+                    const hostPort = hostPortOf(source.config);
+                    return (
+                      <>
+                        <TableHead scope="row">{source.connection_nm}</TableHead>
+                        <TableCell>{source.connection_type}</TableCell>
+                        <TableCell>
+                          <span className="group/copy flex items-center gap-1">
+                            <span className="min-w-0 break-all">{hostPort || "—"}</span>
+                            {hostPort ? <CopyButton value={hostPort} label="Host" /> : null}
+                          </span>
+                        </TableCell>
+                        <TableCell>
+                          <JsonPopover
+                            label={`${source.connection_nm} 상세 설정`}
+                            value={source.config}
+                          />
+                        </TableCell>
+                        <TableCell className="text-right">{format(source.total)}</TableCell>
+                        <TableCell className="text-right">{format(source.completed)}</TableCell>
+                        <TableCell
+                          className={cn("text-right", source.failed > 0 && "text-status-error")}
+                        >
+                          {format(source.failed)}
+                        </TableCell>
+                      </>
+                    );
+                  }}
                 />
               )}
             </div>

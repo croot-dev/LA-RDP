@@ -3,7 +3,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { Button } from "@/components/ui/button";
+import { ErrorRetry } from "@/components/ardp/error-retry";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { JobState } from "@/lib/api/jobs";
 import {
@@ -51,12 +51,7 @@ export function JobProcessingStatus({
         onRetry={() => void connections.refetch()}
       />
       {details.isError ? (
-        <div role="alert" className="text-status-error rounded-xl border p-4 text-sm">
-          {details.error.message}
-          <Button variant="link" onClick={() => void details.refetch()}>
-            다시 시도
-          </Button>
-        </div>
+        <ErrorRetry message={details.error.message} onRetry={() => void details.refetch()} />
       ) : details.isPending ? (
         <Skeleton className="h-72 w-full" />
       ) : (

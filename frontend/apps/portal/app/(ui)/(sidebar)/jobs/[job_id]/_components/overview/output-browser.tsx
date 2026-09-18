@@ -4,10 +4,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
+import { detailGrid, DetailRow } from "@/components/ardp/connection-detail";
+import { CopyButton } from "@/components/ardp/copy-button";
 import { DataTable } from "@/components/ardp/data-table";
+import { ErrorRetry } from "@/components/ardp/error-retry";
 import { Pagination } from "@/components/ardp/pagination";
 import { StatusBadge } from "@/components/ardp/status-badge";
-import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -22,9 +24,8 @@ import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { stageOutputsQueryOptions, JOB_DETAILS_POLL_MS } from "@/lib/queries/jobs";
 
 import { STAGE_LABEL } from "../../../_components/job-ui";
-import { CopyCell, detailGrid, DetailRow } from "./detail-row";
 import { panel } from "./panel";
-import { statusLabel } from "./pipeline-data";
+import { statusLabel, statusTone } from "./pipeline-data";
 
 /** {@link OutputBrowser} 의 props. */
 export interface OutputBrowserProps {
@@ -63,14 +64,6 @@ export function OutputBrowser({ jobId, stages, scenario }: OutputBrowserProps) {
   const output = stages.find((item) => item.id === outputStep);
   const outputs = query.data?.items ?? [];
   const inactive = scenario === "FAILED" || scenario === "CANCELED";
-  const tone = (value: string) =>
-    value === "COMPLETED"
-      ? "success"
-      : value === "FAILED"
-        ? "error"
-        : value === "RUNNING"
-          ? "running"
-          : "waiting";
   return (
     <>
       <section className={panel} aria-label="단계 별 산출물">
@@ -120,12 +113,12 @@ export function OutputBrowser({ jobId, stages, scenario }: OutputBrowserProps) {
           />
         </div>
         {query.isError && (
-          <div role="alert" className="text-status-error mb-3 text-xs">
-            {query.error.message}
-            <Button variant="link" onClick={() => void query.refetch()}>
-              다시 시도
-            </Button>
-          </div>
+          <ErrorRetry
+            variant="inline"
+            className="mb-3"
+            message={query.error.message}
+            onRetry={() => void query.refetch()}
+          />
         )}
         <DataTable<any>
           rows={query.isError ? [] : outputs}
@@ -158,10 +151,17 @@ export function OutputBrowser({ jobId, stages, scenario }: OutputBrowserProps) {
               {item.output_uri == null ? (
                 <TableCell className="text-muted-foreground">—</TableCell>
               ) : (
-                <CopyCell label="저장 경로" value={item.output_uri} />
+                <TableCell>
+                  <span className="group/copy flex items-center gap-1">
+                    <span className="min-w-0 break-all">{item.output_uri}</span>
+                    <CopyButton value={item.output_uri} label="저장 경로" />
+                  </span>
+                </TableCell>
               )}
               <TableCell>
-                <StatusBadge tone={tone(item.status)}>{statusLabel(item.status)}</StatusBadge>
+                <StatusBadge tone={statusTone(item.status)}>
+                  {statusLabel(item.status)}
+                </StatusBadge>
               </TableCell>
               <TableCell>
                 <button

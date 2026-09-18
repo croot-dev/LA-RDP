@@ -12,9 +12,7 @@ export type JobSource = {
   /** 화면 전용 식별자. */
   key: string;
   connection: ConnectionRow;
-  /** 수집 시작 경로. 접두사 제외 — 서버가 부착. */
-  path: string;
-  /** 접수된 스캔. 접수 전이면 `undefined`. */
+  /** 요청된 스캔. 요청 전이면 `undefined`. */
   scanId?: number;
 };
 
@@ -74,67 +72,14 @@ export function sourceSummary(
   return `${scan.item_count}개 항목 (${formatSize(scan.total_bytes)})`;
 }
 
-/** 동일 Connection·경로의 중복 여부. */
-export function isDuplicateSource(sources: JobSource[], connectionId: string, path: string) {
-  const needle = normalizePath(path);
-  return sources.some(
-    (source) =>
-      String(source.connection.connection_id) === connectionId &&
-      normalizePath(source.path) === needle,
-  );
-}
-
-/** 유형별 경로 기본값. FTP 는 디렉터리, PostgreSQL 은 스키마 이름. */
-const DEFAULT_PATHS: Record<string, string> = {
-  ftp: "/",
-  sftp: "/",
-  postgres: "public",
-  postgresql: "public",
-};
-
-/** 유형별 시작 경로 기본값. 미등록 유형은 빈 문자열. */
-export function defaultPathFor(connectionType: string) {
-  return DEFAULT_PATHS[connectionType.toLowerCase()] ?? "";
-}
-
-/** 경로 자리에 스키마 이름을 받는 유형 여부. */
-export function usesSchemaPath(connectionType: string) {
-  return connectionType.toLowerCase().startsWith("postgres");
-}
-
-/** Connection 의 경로 접두사(`base_path`). 미설정이거나 루트면 빈 문자열. */
-export function pathPrefixOf(connection: ConnectionRow): string {
-  if (usesSchemaPath(connection.connection_type)) return "";
-
-  const config = connection.config ?? {};
-  const base = typeof config.base_path === "string" ? config.base_path.trim() : "";
-  if (!base || base === "/") return "";
-  return base.replace(/\/+$/, "");
-}
-
 /**
- * Source 목록에 표시할 경로.
+ * 동일 Connection 의 중복 여부.
  *
  * @remarks
- * `path` 는 사용자가 입력한 하위 경로뿐이고 접두사는 서버가 부착. 입력값만 표시하면
- * 서로 다른 Connection 의 같은 하위 경로가 동일하게 보인다.
- *
- * 표시 전용. 서버 전송값은 `path` 그대로.
- *
- * @returns `{base_path}/{path}` 형식. 접두사와 입력이 모두 없으면 `/`
+ * 수집 범위는 Connection 이 보유하므로 같은 Connection 을 두 번 추가할 이유가 없다.
  */
-export function displayPathOf({ connection, path }: JobSource): string {
-  const prefix = pathPrefixOf(connection);
-  const tail = path.trim().replace(/^\/+/, "");
-  if (!prefix) return path.trim() || "/";
-  return tail ? `${prefix}/${tail}` : prefix;
-}
-
-/** 경로 비교용 정규화. 끝의 `/` 제거, 빈 값은 `/`. */
-export function normalizePath(path: string) {
-  const trimmed = path.trim();
-  if (!trimmed) return "/";
-  return trimmed.length > 1 ? trimmed.replace(/\/+$/, "") : trimmed;
+export function isDuplicateSource(sources: JobSource[], connectionId: string) {
+  return sources.some((source) => String(source.connection.connection_id) === connectionId);
 }
 
 /** 스캔 중인 Source 존재 여부. */

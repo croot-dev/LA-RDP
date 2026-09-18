@@ -1,6 +1,8 @@
 import type { JobConnectionRow, StageCounts } from "@/lib/api/jobs";
 import { ECHARTS_THEME } from "@/lib/charts/theme";
 
+import type { JobTone } from "../../../_components/job-ui";
+
 /**
  * 화면의 STEP 식별자를 API 의 단계 식별자로.
  *
@@ -111,6 +113,18 @@ const STATUS_LABEL: Record<string, string> = {
 /** 그 상태의 표기. 모르는 값은 그대로 보여준다 — 빈 칸보다 낫다. */
 export function statusLabel(status: string): string {
   return STATUS_LABEL[status] ?? status;
+}
+
+/** `orc_run.status` 의 배지 톤. `statusColor` 와 달리 {@link StatusBadge} 가 쓴다. */
+const STATUS_TONE: Record<string, JobTone> = {
+  COMPLETED: "success",
+  FAILED: "error",
+  RUNNING: "running",
+};
+
+/** 그 상태의 배지 톤. 모르는 값은 대기로 본다. */
+export function statusTone(status: string): JobTone {
+  return STATUS_TONE[status] ?? "waiting";
 }
 
 /**
