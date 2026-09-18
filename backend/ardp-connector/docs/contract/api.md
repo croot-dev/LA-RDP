@@ -64,6 +64,8 @@
 |---|---|---|
 | `duplicate_name` | 409 | 이미 있는 이름으로 커넥션을 등록하려 함 |
 | `unknown_type` | 422 | 레지스트리에 없는 `connection_type` |
+| `unsupported_direction` | 400 | 그 유형이 지원하지 않는 `direction_type` (예: `postgres` + `destination`) |
+| `direction_unverified` | 422 | 등록·수정하려는 방향으로 실제 접속·권한을 확인하지 못함 |
 | `invalid_config` | 422 | 접속 정보(`config`)가 해당 유형의 스키마와 맞지 않음 |
 | `invalid_query` | 422 | 쿼리 파라미터가 허용 범위를 벗어남 (예: `size` 가 상한 초과) |
 | `not_found` | 404 | 요청한 커넥션이나 스캔이 존재하지 않음. 존재하지 않는 경로를 부른 경우에도 같은 코드입니다 |
@@ -231,8 +233,12 @@
 ### POST /connections — 커넥션 등록
 
 새 커넥션을 등록합니다. `config` 는 `connection_type` 에 맞는 스키마로
-검증되고, `secret` 은 이후 어떤 응답에도 그대로 노출되지 않습니다. 등록
-시점에는 실제 연결을 시도하지 않습니다. 접속 가능 여부를 미리 확인하려면
+검증되고, `secret` 은 이후 어떤 응답에도 그대로 노출되지 않습니다.
+
+**등록 시점에 실제로 접속합니다.** `direction_type` 이 `source` 면 읽기 권한을,
+`destination` 이면 쓰기 권한을 확인하고, 확인하지 못하면 저장하지 않고 422
+(`direction_unverified`) 를 반환합니다. 유형이 그 방향을 아예 지원하지 않으면
+400 (`unsupported_direction`) 입니다. 저장하기 전에 값만 시험해 보려면
 `POST /connections/test` 를 먼저 호출하세요.
 
 **Request Body**
@@ -241,6 +247,7 @@
 |---|---|---|---|---|
 | `name` | string | O | | 커넥션 이름. 1~100자, 중복 불가 |
 | `connection_type` | string | O | | `ftp`, `postgres` 등 등록된 유형 |
+| `direction_type` | string | O | | `source`(수집 원천) 또는 `destination`(적재 목적지) |
 | `config` | object | X | `{}` | 유형별 접속 정보. 모양은 `config_schema` 참고 |
 | `secret` | string | X | `null` | 비밀번호 등 자격증명. 응답에는 실리지 않음 |
 | `description` | string | X | `""` | 설명 |
@@ -303,8 +310,10 @@ Content-Type: application/json
 | 상태 | code | 발생 조건 |
 |---|---|---|
 | 409 | `duplicate_name` | 같은 이름의 커넥션이 이미 있음 |
+| 400 | `unsupported_direction` | 그 유형이 `direction_type` 을 지원하지 않음 |
 | 422 | `unknown_type` | `connection_type` 이 레지스트리에 없음 |
 | 422 | `invalid_config` | `config` 가 해당 유형의 스키마와 맞지 않음 |
+| 422 | `direction_unverified` | 그 방향으로 접속·권한을 확인하지 못함 |
 | 422 | `invalid_request` | 요청 본문 형식 오류 |
 
 ```json
@@ -328,6 +337,7 @@ Content-Type: application/json
 |---|---|---|---|---|
 | `q` | string | X | `""` | 이름과 접속 정보로 검색. 비밀번호는 검색 대상 아님 |
 | `connection_type` | string | X | `""` | 유형으로 필터링 |
+| `direction_type` | string | X | `""` | `source` · `destination` 으로 필터링 |
 | `status` | string | X | `""` | `unverified`, `ok`, `warning`, `error` 중 하나로 필터링 |
 | `page` | integer | X | 1 | 공통 페이지네이션 참고 |
 | `size` | integer | X | 10 | 공통 페이지네이션 참고 |
@@ -431,6 +441,11 @@ Content-Type: application/json
 `secret` 을 아예 보내지 않으면 기존 값을 그대로 유지합니다. `config` 를
 보내면 커넥션 유형에 맞는 스키마로 다시 검증합니다.
 
+**`config` 나 `secret` 을 보내면 등록 때와 같은 방법으로 실제 접속과 권한을
+확인합니다.** 확인하지 못하면 아무것도 바꾸지 않고 422 (`direction_unverified`)
+입니다. `name` 과 `description` 만 보내면 원천에 접속하지 않습니다. 원천이 죽어
+있는 동안에도 이름은 고칠 수 있어야 하기 때문입니다.
+
 **`name` · `config` · `description` 에 `null` 을 보내면 422 입니다.** 바꾸지
 않을 필드는 아예 빼세요. `null` 은 값을 안 바꾼다는 표현이 아닙니다. 값을 비우려면
 `description` 은 빈 문자열을 보내고, `name` 은 비울 수 없으며, `config` 는 빈
@@ -498,6 +513,7 @@ Content-Type: application/json
 |---|---|---|
 | 404 | `not_found` | 존재하지 않는 `connection_id` |
 | 422 | `invalid_config` | `config` 가 해당 유형의 스키마와 맞지 않음 |
+| 422 | `direction_unverified` | 바꾼 `config` · `secret` 으로 접속·권한을 확인하지 못함 |
 | 422 | `invalid_request` | 요청 본문 형식 오류 |
 
 ### DELETE /connections/{connection_id} — 커넥션 삭제
@@ -525,8 +541,13 @@ Content-Type: application/json
 ### POST /connections/test — 커넥션 설정 테스트
 
 아직 저장하지 않은 접속 정보로 연결을 시도하고 결과를 반환합니다.
-커넥션을 등록하기 전에 입력한 값이 실제로 연결되는지 미리 확인할 때
+커넥션을 등록하기 전에 입력한 값이 실제로 쓸 수 있는지 미리 확인할 때
 씁니다. 이 API 는 아무것도 저장하지 않습니다.
+
+**등록과 같은 검사를 합니다.** `direction_type` 이 `source` 면 읽기를,
+`destination` 이면 실제로 파일을 썼다 지웁니다. 둘이 다른 판정을 하면
+테스트를 통과한 값이 등록에서 거절되고, 어느 쪽을 믿어야 할지 알 수 없습니다.
+유형이 그 방향을 지원하지 않으면 400 (`unsupported_direction`) 입니다.
 
 연결에 실패해도 200을 반환합니다. 연결을 시도해서 그 결과가 "연결
 안 됨"으로 나온 것이지 요청 자체가 실패한 것이 아니기 때문입니다. 성공
@@ -537,9 +558,10 @@ Content-Type: application/json
 | 필드 | 타입 | 필수 | 기본값 | 설명 |
 |---|---|---|---|---|
 | `connection_type` | string | O | | 등록된 유형 |
+| `direction_type` | string | O | | `source`(읽기 확인) 또는 `destination`(쓰기 확인) |
 | `config` | object | X | `{}` | 유형별 접속 정보 |
 | `secret` | string | X | `null` | 비밀번호 등 자격증명 |
-| `path` | string | X | `null` | 지정하면 접속뿐 아니라 그 경로 접근 가능 여부까지 확인 |
+| `path` | string | X | `null` | 지정하면 커넥션이 정한 자리 대신 이 경로를 확인 |
 
 **요청 예시**
 
@@ -549,6 +571,7 @@ Content-Type: application/json
 
 {
   "connection_type": "ftp",
+  "direction_type": "source",
   "config": {
     "host": "127.0.0.1",
     "port": 2121,

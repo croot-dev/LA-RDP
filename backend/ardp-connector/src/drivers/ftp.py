@@ -9,7 +9,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import ftplib
+import io
 import logging
+import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
@@ -88,6 +90,7 @@ class FtpDriver:
     connection_type: str = "ftp"
     label: str = "FTP"
     config_model: type[BaseModel] = FtpConfig
+    supported_directions: frozenset[str] = frozenset({"source", "destination"})
 
     def list_columns(self) -> list[Column]:
         return [
@@ -119,6 +122,109 @@ class FtpDriver:
         if path is None:
             return config.base_path
         return f"{config.base_path.rstrip('/')}/{path.strip('/')}"
+
+    async def verify_direction(
+        self,
+        config: BaseModel,
+        secret: str | None,
+        *,
+        direction_type: str,
+        path: str | None = None,
+        timeout_seconds: int = 10,
+    ) -> ProbeResult:
+        """probe 와 같은 이유로 to_thread 로 감싼다. ftplib 는 blocking 이다."""
+        assert isinstance(config, FtpConfig)
+        target = self.resolve_path(config, path)
+        return await asyncio.to_thread(
+            self._verify_direction_blocking,
+            config,
+            secret,
+            target,
+            direction_type,
+            timeout_seconds,
+        )
+
+    @staticmethod
+    def _verify_direction_blocking(
+        config: FtpConfig,
+        secret: str | None,
+        target: str,
+        direction_type: str,
+        timeout_seconds: int,
+    ) -> ProbeResult:
+        """**FTP 에는 권한을 묻는 명령이 없다.** 해 보는 것이 유일하게 확실한 방법이라
+        읽기는 목록을, 쓰기는 임시 파일을 실제로 시도한다.
+
+        `_probe_blocking` 과 같은 이유로 단계마다 예외를 따로 잡는다. 접속이 안 된 것과
+        권한이 없는 것이 같은 code 로 나가면 사용자가 무엇을 고쳐야 할지 모른다.
+        """
+
+        def failed(code: ProbeCode, exc: BaseException) -> ProbeResult:
+            return ProbeResult(
+                connected=False,
+                detail=f"{type(exc).__name__}: {exc}",
+                path_checked=True,
+                code=code,
+            )
+
+        with ftplib.FTP() as ftp:  # noqa: S321 (고객이 지정한 원천이다)
+            try:
+                ftp.connect(config.host, config.port, timeout=timeout_seconds)
+            except TimeoutError as exc:
+                return failed(ProbeCode.TIMEOUT, exc)
+            except ftplib.all_errors as exc:
+                return failed(ProbeCode.UNREACHABLE, exc)
+
+            try:
+                ftp.login(config.username, secret or "")
+            except ftplib.all_errors as exc:
+                return failed(ProbeCode.AUTH_FAILED, exc)
+
+            ftp.set_pasv(config.is_passive)
+
+            try:
+                ftp.cwd(target)
+            except ftplib.all_errors as exc:
+                return failed(ProbeCode.PATH_NOT_FOUND, exc)
+
+            if direction_type == "source":
+                # **목록을 읽지 않는다.** `cwd` 까지가 읽기 확인이다. 목록을 받으면
+                # 항목이 수백만인 원천에서 확인 한 번이 그 전부를 전송받는다
+                # (`test_probing_never_opens_a_data_connection` 참고). 목록 권한만
+                # 따로 없는 계정은 여기서 안 걸리고 스캔에서 걸린다 — 그 대가를
+                # 알고 고른 것이다.
+                return ProbeResult(
+                    connected=True,
+                    detail=f"{target} 에 들어갈 수 있습니다.",
+                    path_checked=True,
+                    code=ProbeCode.OK,
+                )
+
+            # **점으로 시작하지 않는다.** pure-ftpd 는 숨김 파일의 쓰기를 553 으로
+            # 거절해서, 점을 붙이면 목적지 등록이 어떤 서버에서도 되지 않는다.
+            # 2026-09-18 에 실제 인프라에서 걸렸다.
+            #
+            # uuid 를 붙이는 이유는 다르다 — 같은 목적지를 동시에 등록해도 서로의
+            # 검증 파일을 덮거나 지우지 않는다.
+            probe_name = f"ardp_write_probe_{uuid.uuid4().hex}.tmp"
+            try:
+                ftp.storbinary(f"STOR {probe_name}", io.BytesIO(b""))
+            except ftplib.all_errors as exc:
+                return failed(ProbeCode.PATH_NOT_FOUND, exc)
+
+            try:
+                ftp.delete(probe_name)
+            except ftplib.all_errors:
+                # 쓰기는 됐으므로 검증 자체는 성공이다. 다만 흔적이 남았다는 사실은
+                # 남겨 둔다. 지울 권한이 없는 목적지가 있다는 뜻이다.
+                _log.warning("쓰기 검증용 임시 파일을 못 지웠다: %s", probe_name)
+
+            return ProbeResult(
+                connected=True,
+                detail=f"{target} 에 쓸 수 있습니다.",
+                path_checked=True,
+                code=ProbeCode.OK,
+            )
 
     async def probe(
         self,

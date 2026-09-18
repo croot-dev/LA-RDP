@@ -44,6 +44,7 @@ async def connection_id(client: AsyncClient, tree: FtpFixture) -> int:
         json={
             "name": "고객상담 NAS",
             "connection_type": "ftp",
+            "direction_type": "source",
             "config": {
                 "host": tree.host,
                 "port": tree.port,

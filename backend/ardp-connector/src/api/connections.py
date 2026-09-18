@@ -39,14 +39,18 @@ async def create_connection(
     `config` 의 접속 정보는 `connection_type` 에 맞는 스키마로 검증됩니다.
     `secret` 은 이후 어떤 응답에도 그대로 노출되지 않습니다.
 
-    등록 시점에는 실제 연결을 시도하지 않습니다. 접속 가능 여부를 미리
-    확인하려면 `POST /connections/test` 를 먼저 호출하세요.
+    `direction_type` 은 `source` 또는 `destination` 입니다. 등록 시점에 그 방향으로
+    실제 접속해서 권한까지 확인하고, 확인하지 못하면 저장하지 않고 422를
+    반환합니다. 유형이 그 방향을 아예 지원하지 않으면(예: `postgres` 에
+    `destination`) 400입니다. 저장하기 전에 값만 시험하려면
+    `POST /connections/test` 를 먼저 호출하세요.
 
     같은 이름의 커넥션이 이미 있으면 409를 반환합니다.
     """
     connection = await service.create(
         name=payload.name,
         connection_type=payload.connection_type,
+        direction_type=payload.direction_type,
         config=payload.config,
         secret=payload.secret,
         description=payload.description,
@@ -59,6 +63,7 @@ async def create_connection(
 async def list_connections(
     q: str = "",
     connection_type: str = "",
+    direction_type: str = "",
     status_filter: str = Query(default="", alias="status"),
     page: int = Query(default=1, ge=1),
     size: int | None = Query(default=None, ge=1),
@@ -68,7 +73,7 @@ async def list_connections(
     """등록된 커넥션 목록을 페이지 단위로 조회합니다. 최신 등록 순으로 정렬됩니다.
 
     - `q` 로 이름과 접속 정보를 검색합니다. 비밀번호는 검색 대상이 아닙니다.
-    - `connection_type` 과 `status` 로 결과를 좁힐 수 있습니다.
+    - `connection_type` 과 `direction_type`, `status` 로 결과를 좁힐 수 있습니다.
     - `page` 와 `size` 는 공통 페이지네이션 규칙을 따릅니다.
     """
     resolved_size = size or settings.page_size_default
@@ -80,6 +85,7 @@ async def list_connections(
     found = await service.list_page(
         q=q,
         connection_type=connection_type,
+        direction_type=direction_type,
         status=status_filter,
         page=page,
         size=resolved_size,
@@ -112,6 +118,7 @@ async def test_connection_config(
     """
     result, latency_ms = await service.probe_config(
         connection_type=payload.connection_type,
+        direction_type=payload.direction_type,
         config=payload.config,
         secret=payload.secret,
         path=payload.path,
@@ -181,8 +188,14 @@ async def update_connection(
     필드만 반영됩니다. `secret` 을 아예 보내지 않으면 기존 값을 그대로
     유지합니다.
 
-    `config` 를 보내면 커넥션 유형에 맞는 스키마로 다시 검증합니다. 존재하지
-    않는 `connection_id` 를 요청하면 404를 반환합니다.
+    `config` 를 보내면 커넥션 유형에 맞는 스키마로 다시 검증합니다.
+
+    `config` 나 `secret` 을 보내면 저장하기 전에 등록 때와 같은 방법으로 실제
+    접속과 권한을 확인하고, 확인하지 못하면 아무것도 바꾸지 않고 422를
+    반환합니다. `name` 과 `description` 만 보내면 원천에 접속하지 않습니다.
+    원천이 죽어 있는 동안에도 이름은 고칠 수 있어야 하기 때문입니다.
+
+    존재하지 않는 `connection_id` 를 요청하면 404를 반환합니다.
     """
     connection = await service.update(
         connection_id,

@@ -24,15 +24,36 @@ def test_config_defaults_match_the_mockup():
     assert config.is_ssl is True
 
 
-def test_config_has_no_schema_field():
-    """**스키마는 커넥션의 정보가 아니다.**
+def test_schema_name_is_optional_and_defaults_to_public():
+    """**스키마는 선택이다.** 적지 않으면 `public` 이다.
 
-    이 DB 에 이 계정으로 접속한다는 것과 그 안의 어느 스키마를 볼지는
-    다른 질문이다. 뒤엣것은 스캔할 때마다 달라지므로 스캔 요청의
-    `source_path` 로 받는다. 커넥션에 넣으면 스키마 하나당 커넥션을 하나씩
-    등록하게 되고, 비밀번호가 바뀔 때 몇 개를 고쳐야 하는지 모르게 된다.
+    필수로 두면 스키마 하나당 커넥션을 하나씩 등록하게 되고, 비밀번호가 바뀔 때
+    몇 개를 고쳐야 하는지 모르게 된다. 필드를 두는 이유는 등록 시점의 권한 검증이
+    어느 스키마를 볼지 알아야 하기 때문이고, 스캔은 지금처럼 `source_path` 로
+    다른 스키마를 본다.
+    """
+    config = PostgresConfig(
+        host="db.company.internal", database="customer_db", username="readonly_user"
+    )
 
-    `extra="forbid"` 라서 예전 필드를 보내면 조용히 무시되지 않고 거절된다.
+    assert config.schema_name == "public"
+
+
+def test_config_accepts_a_schema_name():
+    config = PostgresConfig(
+        host="db.company.internal",
+        database="customer_db",
+        schema_name="sales",
+        username="readonly_user",
+    )
+
+    assert config.schema_name == "sales"
+
+
+def test_the_old_schema_field_name_is_still_refused():
+    """이름은 `schema_name` 하나다.
+
+    `extra="forbid"` 라서 옛 이름은 조용히 무시되지 않고 거절된다.
     """
     with pytest.raises(ValidationError):
         PostgresConfig(
@@ -43,13 +64,16 @@ def test_config_has_no_schema_field():
         )
 
 
-def test_default_scan_path_is_the_public_schema():
-    """스캔이 `source_path` 를 생략하면 `public` 을 본다."""
+def test_default_scan_path_is_the_schema_the_connection_names():
+    """스캔이 `source_path` 를 생략하면 커넥션에 적힌 스키마를 본다."""
     config = PostgresConfig(
-        host="db.company.internal", database="customer_db", username="readonly_user"
+        host="db.company.internal",
+        database="customer_db",
+        schema_name="sales",
+        username="readonly_user",
     )
 
-    assert PostgresDriver().resolve_path(config, None) == "public"
+    assert PostgresDriver().resolve_path(config, None) == "sales"
 
 
 def test_config_requires_the_database():

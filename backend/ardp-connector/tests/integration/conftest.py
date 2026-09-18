@@ -93,3 +93,103 @@ def single_connection_ftp_server(tmp_path: Path) -> Iterator[FtpFixture]:
     finally:
         server.close_all()
         thread.join(timeout=5)
+
+
+@pytest.fixture()
+def readonly_ftp_server(tmp_path: Path) -> Iterator[FtpFixture]:
+    """읽기만 되는 서버. 쓰기 권한 검증이 실제로 권한을 보는지 여기서만 드러난다.
+
+    `perm="elr"` 는 목록과 내려받기까지다. `w`(STOR)·`d`(DELE) 가 없어서 쓰기를
+    시도하면 서버가 550 으로 거절한다. `ftp_server` 는 전 권한이라, 그것으로만
+    확인하면 쓰기 검증을 통째로 지워도 테스트가 통과한다.
+    """
+    root = tmp_path / "ftp"
+    root.mkdir()
+
+    authorizer = DummyAuthorizer()
+    authorizer.add_user(FTP_USER, FTP_PASSWORD, str(root), perm="elr")
+
+    handler = FTPHandler
+    handler.authorizer = authorizer
+
+    server = FTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield FtpFixture(
+            host="127.0.0.1",
+            port=server.address[1],
+            user=FTP_USER,
+            password=FTP_PASSWORD,
+            root=root,
+        )
+    finally:
+        server.close_all()
+        thread.join(timeout=5)
+
+
+@pytest.fixture()
+def open_ftp_server(tmp_path: Path) -> Iterator[FtpFixture]:
+    """비밀번호를 따지지 않는 서버. **자격증명의 저장 규칙만 보는 테스트가 쓴다.**
+
+    등록과 수정이 비밀번호가 바뀔 때 실제로 붙어 보기 때문에, 인증하는 서버
+    위에서는 비밀번호를 지우거나 다른 값으로 바꾸는 것을 확인할 수 없다.
+    접속이 먼저 막혀서 저장까지 가지 못한다. 익명 접속을 여는 것은 그 검사를
+    비켜 가려는 것이 아니라, 비밀번호를 안 쓰는 원천이 실제로 있기 때문이다.
+    """
+    root = tmp_path / "ftp"
+    root.mkdir()
+
+    authorizer = DummyAuthorizer()
+    authorizer.add_anonymous(str(root))
+
+    handler = FTPHandler
+    handler.authorizer = authorizer
+
+    server = FTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield FtpFixture(
+            host="127.0.0.1",
+            port=server.address[1],
+            user="anonymous",
+            password=FTP_PASSWORD,
+            root=root,
+        )
+    finally:
+        server.close_all()
+        thread.join(timeout=5)
+
+
+@pytest.fixture()
+def store_only_ftp_server(tmp_path: Path) -> Iterator[FtpFixture]:
+    """쓰기는 되고 지우기는 안 되는 서버. 검증이 만든 파일을 눈으로 확인하려고 쓴다.
+
+    `perm="elrw"` 에는 `d`(DELE) 가 없어서 검증용 임시 파일이 지워지지 않고 남는다.
+    그래야 그 파일의 이름을 볼 수 있다. 이름이 중요한 이유는 pure-ftpd 가 점으로
+    시작하는 파일의 쓰기를 553 으로 거절하기 때문이다.
+    """
+    root = tmp_path / "ftp"
+    root.mkdir()
+
+    authorizer = DummyAuthorizer()
+    authorizer.add_user(FTP_USER, FTP_PASSWORD, str(root), perm="elrw")
+
+    handler = FTPHandler
+    handler.authorizer = authorizer
+
+    server = FTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield FtpFixture(
+            host="127.0.0.1",
+            port=server.address[1],
+            user=FTP_USER,
+            password=FTP_PASSWORD,
+            root=root,
+        )
+    finally:
+        server.close_all()
+        thread.join(timeout=5)
