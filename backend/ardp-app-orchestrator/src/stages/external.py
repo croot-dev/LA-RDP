@@ -6,6 +6,7 @@
     run_submit(단계)   health 확인 → 컨테이너로
     close_run(run)     run 1건이 terminal 이 된 뒤처리. 다음 단계를 열고 Job 을 닫는다
     run_sweep()        만료된 run 회수
+    reopen_stage(단계) 끊긴 자리를 다시 연다 — 재실행 API 와 엔진 백필이 같이 부른다 (0003 §2.5)
 
 - 폴링 없음. `RUNNING → COMPLETED` 는 콜백 담당 (`api.py`, :3071)
 - 제출 «전» health 확인은 배치당 1회 (interface.md §2.1)
@@ -18,6 +19,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 
 from .. import identity, uri
 from ..adapters.component import (
@@ -29,9 +31,10 @@ from ..adapters.component import (
 from ..adapters.protocol import ExecuteRequest
 from ..adapters.transitions import ModuleRef, Transitions, connect
 from ..settings import OrchestratorSettings
-from ..state import Run, RunType
+from ..state import JobStatus, Run, RunStatus, RunType
 from .runner import run_stage
 from .table import (
+    PIPELINE,
     Stage,
     StageResult,
     next_stage,
@@ -136,7 +139,15 @@ def _sender(
     """`run_stage(work=…)` 에 넘길 물건. 결과는 보냈다(None) / 못 보냈다(예외) 2개뿐."""
 
     def work(batch: Sequence[Run]) -> Iterable[tuple[Run, None | Exception]]:
+        #: 012 — 선점과 전송 사이에 사람이 보류를 걸었으면 그 건은 보내지 않는다.
+        #: `Transient` 로 돌려주면 `run_stage` 가 선점만 풀고(`release`) 시도로 안 센다 —
+        #: 보류는 고장이 아니다. 배치당 질의 한 번. 이것이 없으면 「보류」를 누른 뒤
+        #: 최대 `stale_claim_minutes` 동안 그 Job 의 건이 계속 나간다 (0003 §4.2).
+        held = repo.held_run_ids(batch)
         for run in batch:
+            if run.run_id in held:
+                yield run, Transient(f"{run.run_id}: 보류 중 — 보내지 않음")
+                continue
             try:
                 token = identity.callback_token(
                     run.run_id, settings.callback_secret, run.attempt_seq
@@ -374,6 +385,107 @@ def _module_of(repo: Transitions, stage: Stage) -> ModuleRef:
 # ── ④ 만료 회수 ─────────────────────────────────────────────────────
 
 
+# ── ④ 재개 — 끊긴 자리를 다시 연다 (재실행 API · 엔진 백필) ─────────────────
+
+
+@dataclass(frozen=True, slots=True)
+class Reopened:
+    """`reopen_stage` 가 한 일의 수. 셋은 서로 겹치지 않는다."""
+
+    #: `FAILED` → 새 시도 `REQUESTED`.
+    reopened: int = 0
+    #: 앞 단계는 끝났는데 자식이 없던 자리를 새로 열었다.
+    opened: int = 0
+    #: `COMPLETED` · 열린 시도가 있는 run — 손대지 않았다.
+    skipped: int = 0
+    #: 재개한 run 이 그 단계의 보류에 걸려 있어 열렸어도 집히지 않는다.
+    held: bool = False
+
+    @property
+    def touched(self) -> int:
+        return self.reopened + self.opened
+
+
+def reopen_stage(
+    repo: Transitions,
+    settings: OrchestratorSettings,
+    job_id: int,
+    stage: Stage,
+    *,
+    backfill_engine_run_id: str | None = None,
+    reopened_by: str | None = None,
+) -> Reopened:
+    """단계 하나의 «끊긴 자리»를 다시 연다. **커밋하지 않는다** — 호출자가 한다.
+
+    - 빠진 run 을 열고(`_open_missing`), `FAILED` run 에 새 시도를 준다(`retry_failed`),
+      하나라도 열었으면 Job 을 다시 연다(`resume_job`) — `settle_job` 이 나중에 닫을 수 있게
+    - 성공한 run 은 다시 계산하지 않는다 — 재계산은 새 Job 이다 (ddl/009)
+    - `ABORTED` 는 되살리지 않는다 — 「취소는 되돌리지 않는다」. `ValueError`
+    - `DRAFT` · `CANCELED` Job 도 `ValueError` — 시작은 `POST /jobs/{id}/start`
+    - 누가 열었나는 둘 중 하나다: 엔진 백필이면 `backfill_engine_run_id`,
+      재실행 API 면 `reopened_by`
+    """
+    job = repo.job(job_id)
+    if job is None:
+        raise ValueError(f"모르는 Job: {job_id}")
+    if job.status in (JobStatus.DRAFT, JobStatus.CANCELED):
+        raise ValueError(
+            f"Job {job_id} 은 {job.status.value} 다 — 시작은 POST /jobs/{job_id}/start,"
+            " 취소는 되돌리지 않는다"
+        )
+    module = _module_of(repo, stage)
+    runs = repo.stage_runs(job_id, module.module_id)
+    if any(r.status is RunStatus.ABORTED for r in runs):
+        raise ValueError(
+            f"Job {job_id} 의 {stage.module_nm} 에 ABORTED run 이 있다 — "
+            "접은 Job 은 새 Job 으로 돈다"
+        )
+
+    opened = _open_missing(repo, settings, job_id, stage, runs)
+    reopened = skipped = 0
+    for run in repo.stage_runs(job_id, module.module_id):
+        if run.status is RunStatus.FAILED and repo.retry_failed(
+            run,
+            retry_budget=settings.max_attempt_count,
+            backfill_engine_run_id=backfill_engine_run_id,
+            reopened_by=reopened_by,
+        ):
+            reopened += 1
+        else:
+            skipped += 1
+    if opened or reopened:
+        #: 열어 둔 것이 있으면 Job 도 열어야 `settle_job` 이 나중에 닫을 수 있다.
+        repo.resume_job(job_id)
+    held = bool(opened or reopened) and any(
+        h.module_id is None or h.module_id == module.module_id for h in repo.holds(job_id)
+    )
+    return Reopened(reopened=reopened, opened=opened, skipped=skipped, held=held)
+
+
+def _open_missing(
+    repo: Transitions, settings: OrchestratorSettings, job_id: int, stage: Stage, runs: list[Run]
+) -> int:
+    """앞 단계는 끝났는데 이 단계에 자식이 없는 부모가 있으면 콜백이 하던 그대로 연다.
+
+    1단계는 부모가 없다 — 대상은 등록이 만들었고, 없으면 그 Job 은 대상이 0건이다.
+    """
+    if stage == PIPELINE[0]:
+        return 0
+    previous = PIPELINE[PIPELINE.index(stage) - 1]
+    parents = repo.completed_runs_in_stage(job_id, _module_of(repo, previous).module_id)
+    if not parents:
+        return 0
+    if stage.run_type == RunType.N_FILE:
+        #: 배리어는 부모 중 하나가 판정을 대표한다 — 나머지는 `ON CONFLICT` 로 접힌다.
+        return 0 if runs else int(open_next(repo, settings, parents[0]) is not None)
+    fed = {r.input_uri for r in runs}
+    return sum(
+        1
+        for parent in parents
+        if parent.output_uri not in fed and open_next(repo, settings, parent) is not None
+    )
+
+
 def run_sweep() -> int:
     """만료된 run 회수. 되돌린 건수 반환.
 
@@ -450,6 +562,8 @@ __all__ = [
     "has_work",
     "open_next",
     "run_submit",
+    "Reopened",
+    "reopen_stage",
     "run_sweep",
     "start_jobs",
 ]

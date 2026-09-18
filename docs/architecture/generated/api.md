@@ -28,17 +28,20 @@
 | `GET` | `/jobs/{job_id}` |
 | `GET` | `/jobs/{job_id}/connections` |
 | `GET` | `/jobs/{job_id}/details` |
+| `POST` | `/jobs/{job_id}/holds` |
+| `DELETE` | `/jobs/{job_id}/holds/{stage_id}` |
 | `GET` | `/jobs/{job_id}/lineage` |
-| `GET` | `/jobs/{job_id}/lineage/components/{component_nm}` |
 | `GET` | `/jobs/{job_id}/lineage/documents` |
-| `GET` | `/jobs/{job_id}/lineage/documents/{document_nm:path}` |
 | `GET` | `/jobs/{job_id}/lineage/graph` |
+| `PUT` | `/jobs/{job_id}/priority` |
 | `POST` | `/jobs/{job_id}/publish` |
 | `GET` | `/jobs/{job_id}/runs` |
 | `POST` | `/jobs/{job_id}/start` |
 | `GET` | `/jobs/{job_id}/steps/{stage_id}/outputs` |
 | `GET` | `/jobs/{job_id}/steps/{stage_id}/pipeline` |
+| `POST` | `/jobs/{job_id}/steps/{stage_id}/retry` |
 | `GET` | `/jobs/{job_id}/versions` |
+| `GET` | `/queues` |
 | `GET` | `/runs/{run_id}` |
 | `GET` | `/runs/{run_id}/lineage` |
 

@@ -24,7 +24,7 @@ from datetime import datetime
 from typing import Any
 
 import psycopg
-from fastapi import FastAPI, Path, Query, Response
+from fastapi import FastAPI, Header, Path, Query, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -37,8 +37,8 @@ from .adapters.protocol import (
 from .adapters.transitions import JobProgress, Transitions, connect
 from .settings import OrchestratorSettings
 from .stages import external
-from .stages.table import PIPELINE, SCREEN_STAGES, first_stage, next_stage, stage_of
-from .state import Job, JobStatus, Run, RunEdge, RunStatus, RunType
+from .stages.table import PIPELINE, SCREEN_STAGES, first_stage, next_stage, stage_of, stages_of
+from .state import Hold, Job, JobStatus, Run, RunEdge, RunStatus, RunType
 from .uri import MalformedUri, under
 
 COMPONENT = "ardp-app-orchestrator"
@@ -188,6 +188,10 @@ class CallbackBody(BaseModel):
     )
 
 
+#: 우선순위의 범위. 밖이면 422. 정수만 — 「조금 더 먼저」는 사람이 숫자로 말한다.
+PRIORITY_MIN, PRIORITY_MAX = -100, 100
+
+
 class DestinationIn(BaseModel):
     """팩을 보낼 곳. **등록 요청 본문이 곧 원본이다.**
 
@@ -251,6 +255,13 @@ class JobIn(BaseModel):
         default=None,
         description="이 Job 이 대체하는 이전 Job. 버전 사슬의 부모다. 새 계열이면 `null`",
     )
+    #: 012 — 선점 순서. 시작하기 전에 정해 두는 것이 자연스러워 등록에서도 받는다.
+    priority: int = Field(
+        default=0,
+        ge=PRIORITY_MIN,
+        le=PRIORITY_MAX,
+        description="선점 순서. 클수록 먼저. 뒤에 `PUT /jobs/{job_id}/priority` 로 바꿀 수 있다",
+    )
 
 
 # ── 조회 응답의 모양 ──────────────────────────────────────────────
@@ -302,6 +313,8 @@ class JobListRowOut(BaseModel):
     file_count: int
     progress: JobProgressOut
     stages: list[JobStageSummaryOut]
+    priority: int = Field(default=0, description="선점 순서. 클수록 먼저 (012)")
+    held: bool = Field(default=False, description="보류 행이 하나라도 있으면 `true` (012)")
 
 
 class JobCountsOut(BaseModel):
@@ -313,9 +326,19 @@ class JobCountsOut(BaseModel):
 
 
 class JobPageOut(BaseModel):
-    total: int
+    """`GET /jobs` 의 응답.
+
+    쪽 형식(`page` · `size` · `total` · `total_pages`)은 커넥터 `ConnectionPage` ·
+    `OR-IF-013` · `OR-IF-014` 와 같다 — 목록마다 모양이 다르면 화면이 쪽 계산을 여러 벌 쓴다.
+    `counts` 는 이 조회에만 있다 (필터와 «무관한» 상태별 Job 수).
+    """
+
+    total: int = Field(description="필터를 적용한 건수. `counts` 와 달리 검색 · 상태에 따라 변한다")
     counts: JobCountsOut
     items: list[JobListRowOut]
+    page: int = Field(default=1, description="1부터")
+    size: int = Field(default=10, description="한 쪽에 담은 건수")
+    total_pages: int = Field(default=0, description="`total` 이 0 이면 0")
 
 
 class JobStageDetailOut(BaseModel):
@@ -323,6 +346,10 @@ class JobStageDetailOut(BaseModel):
     status: JobStatus
     percent: int
     counts: StageCounts
+    held: bool = Field(
+        default=False,
+        description="이 칸이 보류 중인가 — Job 전체 보류이거나 이 칸의 모듈에 보류가 있다 (012)",
+    )
 
 
 class JobDetailsOut(BaseModel):
@@ -344,6 +371,7 @@ class StagePipelineOut(BaseModel):
     )
     percent: int
     counts: StageCounts
+    held: bool = Field(default=False, description="이 칸이 보류 중인가 (012)")
 
 
 class JobConnectionRow(BaseModel):
@@ -411,6 +439,9 @@ class StageOutputsOut(BaseModel):
     total: int
     page: int
     size: int
+    total_pages: int = Field(
+        default=0, description="`total` 이 0 이면 0. 커넥터 `ConnectionPage` 와 같은 규칙"
+    )
 
 
 class ErrorOut(BaseModel):
@@ -469,6 +500,96 @@ class JobStartedOut(BaseModel):
     status: JobStatus
 
 
+# ── 배치 제어 (ddl/012 · docs/design/0003) ─────────────────────────────
+
+
+class HoldOut(BaseModel):
+    """보류 한 줄. `stage_id` 가 `null` 이면 Job 전체."""
+
+    stage_id: str | None = Field(
+        description="화면 칸 이름. `null` 이면 Job 전체 보류. `package` 는 봉인·발행 둘을 접은 것"
+    )
+    held_at: datetime | None
+    held_by: str | None = Field(description="요청 헤더 `X-Ardp-User`. 없으면 `null`")
+    reason: str | None
+
+
+class HoldIn(BaseModel):
+    """`POST /jobs/{job_id}/holds` 본문."""
+
+    stage_id: str | None = Field(
+        default=None,
+        description="보류할 화면 칸. `null` 이면 Job 전체. `ingest` · `extract` · `semantic` · "
+        "`relation` · `package` 중 하나",
+    )
+    reason: str | None = Field(default=None, max_length=4000)
+
+
+class HoldsOut(BaseModel):
+    """`POST` · `DELETE /jobs/{job_id}/holds…` 의 응답 — 남은 보류 전부."""
+
+    job_id: int
+    holds: list[HoldOut]
+
+
+class PriorityIn(BaseModel):
+    priority: int = Field(ge=PRIORITY_MIN, le=PRIORITY_MAX, description="클수록 먼저")
+
+
+class PriorityOut(BaseModel):
+    job_id: int
+    priority: int
+    previous: int
+
+
+class RetryOut(BaseModel):
+    """`POST /jobs/{job_id}/steps/{stage_id}/retry` 의 응답 — 한 일의 수."""
+
+    job_id: int
+    stage_id: str
+    reopened: int = Field(description="`FAILED` → 새 시도 `REQUESTED`")
+    opened: int = Field(description="앞 단계는 끝났는데 자식이 없던 자리를 새로 열었다")
+    skipped: int = Field(description="`COMPLETED` · 열린 시도가 있는 run — 손대지 않았다")
+    held: bool = Field(description="재개한 run 이 보류에 걸려 있어 열렸어도 집히지 않는다")
+    job_status: JobStatus
+
+
+class QueueNextOut(BaseModel):
+    job_id: int
+    title: str
+    priority: int
+    waiting: int
+
+
+class QueueCountsOut(BaseModel):
+    waiting: int = Field(description="`REQUESTED` · 미선점 · 보류 아님 — 지금 집을 수 있는 것")
+    claimed: int = Field(description="`REQUESTED` · 선점됨(requested_at 최근) · 미전송")
+    held: int = Field(description="`REQUESTED` · 보류로 집히지 않는 것")
+    running: int = Field(description="`RUNNING` — in-flight")
+    failed_1h: int = Field(description="최근 1시간 `FAILED` 확정")
+
+
+class QueueRowOut(BaseModel):
+    """모듈 하나의 큐 — 컴포넌트 축. `package` 칸은 여기서 합치지 않는다 (봉인·발행은 다른 큐)."""
+
+    sequence_no: int
+    stage_id: str
+    component_nm: str
+    module_nm: str
+    run_type: str
+    component_version: str | None = Field(description="카탈로그가 마지막으로 들은 판")
+    limit: int = Field(description="in-flight 한도 (`settings.limit_for`)")
+    counts: QueueCountsOut
+    next: list[QueueNextOut] = Field(description="지금 순서대로 집힐 Job — 우선순위가 보이는 자리")
+
+
+class QueuesOut(BaseModel):
+    """`GET /queues` 의 응답."""
+
+    at: datetime
+    queues: list[QueueRowOut]
+
+
 class JobPipelineRowOut(BaseModel):
     """`GET /jobs/{job_id}` 의 `pipeline` 한 줄 — `PIPELINE` 표의 단계 하나.
 
@@ -509,6 +630,10 @@ class JobOut(BaseModel):
     pipeline: list[JobPipelineRowOut] = Field(
         description="`PIPELINE` 표 그대로 6줄. 화면 칸 5개를 내는 "
         "`GET /jobs/{job_id}/details` 의 `stages` 와 다른 목록이다"
+    )
+    priority: int = Field(default=0, description="선점 순서. 클수록 먼저 (012)")
+    holds: list[HoldOut] = Field(
+        default_factory=list, description="걸려 있는 보류. 없으면 빈 목록 — 그것이 기본이다 (012)"
     )
 
 
@@ -740,38 +865,28 @@ class DocumentLineageOut(BaseModel):
 
 
 class JobDocumentsLineageOut(BaseModel):
-    """`GET /jobs/{job_id}/lineage/documents` 의 응답."""
+    """`GET /jobs/{job_id}/lineage/documents` 의 응답.
+
+    쪽 형식은 다른 목록 조회와 같다 (`page` · `size` · `total` · `total_pages`) — 커넥터의
+    `ConnectionPage` · `OR-IF-013` 과 한 규칙이다. `total` 은 **거른 뒤**의 문서 수다.
+    """
 
     job_id: int
     documents: list[DocumentLineageOut]
-    next_cursor: str | None = Field(description="다음 쪽의 `cursor`. 마지막 쪽이면 `null`")
+    page: int = Field(description="1부터. `cursor` 로 읽으면 그 자리가 몇 쪽인지")
+    size: int = Field(description="한 쪽에 담은 문서 수")
+    total: int = Field(description="거른 뒤의 문서 수. `total_pages` 의 분자")
+    total_pages: int = Field(description="`total` 이 0 이면 0")
+    next_cursor: str | None = Field(
+        description="[옛 방식] 다음 쪽의 `cursor`. 마지막 쪽이면 `null`. 화면은 `page` 를 쓴다"
+    )
     edges_truncated: bool = Field(
         description="Job 의 간선이 상한(10000)을 넘어 일부 흐름이 짧게 보일 수 있으면 `true`"
     )
-
-
-class ComponentLineageRunOut(BaseModel):
-    """컴포넌트가 맡은 run 하나와 그 앞뒤 — 「무엇을 먹고 무엇을 낳았나」."""
-
-    run: LineageRunOut
-    upstream_runs: list[LineageRunOut] = Field(
-        description="이 run 에 산출물을 준 run 들 (간선 기준)"
+    documents_truncated: bool = Field(
+        default=False,
+        description="문서가 상한(5000)을 넘어 `total` 이 그 상한까지만 센 것이면 `true`",
     )
-    downstream_runs: list[LineageRunOut] = Field(description="이 run 의 산출물을 먹은 run 들")
-    lineage_coverage: str = Field(
-        description="`EXPLICIT` · `UNRECORDED` — `/runs/{run_id}/lineage` 와 같은 뜻"
-    )
-
-
-class ComponentLineageOut(BaseModel):
-    """`GET /jobs/{job_id}/lineage/components/{component_nm}` 의 응답."""
-
-    job_id: int
-    component_nm: str
-    modules: list[str] = Field(description="표에서 이 컴포넌트가 맡은 모듈들")
-    runs: list[ComponentLineageRunOut]
-    next_cursor: str | None = Field(description="다음 쪽의 `cursor`. 마지막 쪽이면 `null`")
-    edges_truncated: bool
 
 
 class LineageStageNodeOut(BaseModel):
@@ -989,6 +1104,7 @@ def create_app(
                 title=body.job_name,
                 parameters=body.parameters,
                 supersedes_job_id=body.supersedes_job_id,
+                priority=body.priority,
             )
             repo.snapshot_sources(job_id, body.scan_ids)
             repo.snapshot_destination(
@@ -1092,12 +1208,22 @@ def create_app(
             progress = repo.job_progress(ids)
             activity = repo.job_activity(ids)
             by_status = repo.count_jobs_by_status()
+            held = repo.held_job_ids(ids)
 
         return JobPageOut(
             total=total,
+            page=page,
+            size=size,
+            total_pages=_total_pages(total, size),
             counts=_counts(by_status),
             items=[
-                _job_row(job, progress.get(job.job_id), activity.get(job.job_id)) for job in jobs
+                _job_row(
+                    job,
+                    progress.get(job.job_id),
+                    activity.get(job.job_id),
+                    held=job.job_id in held,
+                )
+                for job in jobs
             ],
         )
 
@@ -1128,6 +1254,7 @@ def create_app(
             delivered = (
                 repo.stage_output(job_id, deliver.module_id) if deliver is not None else None
             )
+            holds = _holds_out(repo, repo.holds(job_id))
         return JobOut(
             job_id=job.job_id,
             title=job.title,
@@ -1138,6 +1265,210 @@ def create_app(
             status_msg=job.status_msg,
             supersedes_job_id=job.supersedes_job_id,
             pipeline=[JobPipelineRowOut(**row) for row in _progress(counts)],
+            priority=job.priority,
+            holds=holds,
+        )
+
+    # ── 배치 제어 (ddl/012 · docs/design/0003) ────────────────────────────
+    #
+    # 정책이 «사는» 곳은 `Transitions.claim()` 이다. 여기는 그 정책이 읽는 표와 컬럼을
+    # 사람이 고치는 문이고, 컴포넌트 축으로 큐를 보는 창이다. 컴포넌트 계약은 안 바뀐다.
+
+    @app.get(
+        "/queues",
+        tags=["queue"],
+        summary="컴포넌트별 큐",
+        response_model=QueuesOut,
+    )
+    def read_queues() -> QueuesOut:
+        """파이프라인 여섯 단계의 큐를 컴포넌트 축으로 조회합니다.
+
+        - `waiting` 은 지금 집힐 수 있는 수입니다 — `claim()` 과 같은 조건입니다.
+        - `waiting + claimed + held` 가 그 모듈의 `REQUESTED` 수입니다.
+        - `next` 는 지금 순서대로 집힐 Job 상위 5개입니다. 우선순위가 보이는 자리입니다.
+        - `package` 칸은 합치지 않습니다 — 봉인과 발행은 다른 큐입니다.
+        """
+        rows: list[QueueRowOut] = []
+        with open_repo() as repo:
+            for stage in PIPELINE:
+                module = repo.module(stage.component_nm, stage.module_nm)
+                if module is None:
+                    continue  # migrate 전 — 없는 큐를 0 으로 그리면 「비었다」로 읽힌다
+                rows.append(
+                    QueueRowOut(
+                        sequence_no=stage.sequence_no,
+                        stage_id=stage.stage_id,
+                        component_nm=stage.component_nm,
+                        module_nm=stage.module_nm,
+                        run_type=stage.run_type,
+                        component_version=repo.component_version(module.component_id),
+                        limit=config.limit_for(stage.component),
+                        counts=QueueCountsOut(
+                            **repo.queue_counts(
+                                module.module_id, stale_minutes=config.stale_claim_minutes
+                            )
+                        ),
+                        next=[
+                            QueueNextOut(**row)
+                            for row in repo.queue_next(
+                                module.module_id, stale_minutes=config.stale_claim_minutes
+                            )
+                        ],
+                    )
+                )
+        return QueuesOut(at=datetime.now().astimezone(), queues=rows)
+
+    @app.put(
+        "/jobs/{job_id}/priority",
+        tags=["job"],
+        summary="Job 우선순위",
+        response_model=PriorityOut,
+        responses=_errors(
+            (404, "모르는 job"),
+            (409, "끝난 Job — 바꿔도 아무 일도 안 일어난다"),
+        ),
+    )
+    def set_priority(
+        body: PriorityIn, job_id: int = Path(description="Job 번호")
+    ) -> PriorityOut | JSONResponse:
+        """Job 의 선점 순서를 바꿉니다. 클수록 먼저입니다.
+
+        - 다음 선점부터 반영됩니다. 이미 컴포넌트에 보낸 것(`RUNNING`)에는 영향이 없습니다.
+        - `DRAFT` 도 받습니다 — 시작 전에 정해 두는 것이 자연스럽습니다.
+        - 끝난 Job(`DONE` · `FAILED` · `CANCELED`)은 409 입니다.
+        """
+        with open_repo() as repo:
+            job = repo.job(job_id)
+            if job is None:
+                return _refuse(404, "모르는 job")
+            if job.status not in (JobStatus.DRAFT, JobStatus.RUNNING):
+                return _refuse(409, f"끝난 Job 이다 — 지금 상태: {job.status.value}")
+            previous = repo.set_priority(job_id, body.priority)
+            repo.commit()
+        return PriorityOut(job_id=job_id, priority=body.priority, previous=previous or 0)
+
+    @app.post(
+        "/jobs/{job_id}/holds",
+        status_code=201,
+        tags=["job"],
+        summary="보류",
+        response_model=HoldsOut,
+        responses=_errors(
+            (404, "모르는 job 이거나 모르는 stage_id"),
+            (409, "`RUNNING` 이 아니다 — 보류할 큐가 없다"),
+        ),
+    )
+    def hold_job(
+        body: HoldIn,
+        job_id: int = Path(description="Job 번호"),
+        held_by: str | None = Header(default=None, alias="X-Ardp-User"),
+    ) -> HoldsOut | JSONResponse:
+        """Job 의 한 단계(또는 전체)를 보류합니다 — **더 보내지 않습니다.**
+
+        - 이미 컴포넌트에 보낸 것(`RUNNING`)은 세우지 않습니다. 끝나면 콜백이 오고 다음 단계
+          run 이 열리는데, 그 단계가 보류 대상이면 거기서 멈춥니다.
+        - Job `status` 는 `RUNNING` 그대로입니다. 보류는 상태가 아니라 표입니다.
+        - 같은 보류를 두 번 걸어도 오류가 아닙니다.
+        - `package` 는 봉인·발행 둘을 함께 보류합니다.
+        """
+        if body.stage_id is not None and body.stage_id not in SCREEN_STAGES:
+            return _refuse(404, f"모르는 단계: {body.stage_id!r}")
+        with open_repo() as repo:
+            job = repo.job(job_id)
+            if job is None:
+                return _refuse(404, "모르는 job")
+            if job.status is not JobStatus.RUNNING:
+                return _refuse(409, f"보류할 수 없다 — 지금 상태: {job.status.value}")
+            for module_id in _module_ids_of(repo, body.stage_id):
+                repo.hold(job_id, module_id, held_by=held_by, reason=body.reason)
+            holds = _holds_out(repo, repo.holds(job_id))
+            repo.commit()
+        return HoldsOut(job_id=job_id, holds=holds)
+
+    @app.delete(
+        "/jobs/{job_id}/holds/{stage_id}",
+        tags=["job"],
+        summary="보류 해제",
+        response_model=HoldsOut,
+        responses=_errors((404, "모르는 job 이거나 모르는 stage_id")),
+    )
+    def release_job(
+        job_id: int = Path(description="Job 번호"),
+        stage_id: str = Path(
+            description="풀 화면 칸. `all` 이면 Job 전체 보류 «만» 푼다 — 단계 보류는 남는다"
+        ),
+    ) -> HoldsOut | JSONResponse:
+        """보류를 풉니다. 풀린 run 은 다음 센서 주기(약 30초)에 집힙니다.
+
+        여기서 바로 보내지 않습니다 — 보내는 자리는 하나입니다.
+        """
+        if stage_id != "all" and stage_id not in SCREEN_STAGES:
+            return _refuse(404, f"모르는 단계: {stage_id!r}")
+        with open_repo() as repo:
+            if repo.job(job_id) is None:
+                return _refuse(404, "모르는 job")
+            for module_id in _module_ids_of(repo, None if stage_id == "all" else stage_id):
+                repo.release_hold(job_id, module_id)
+            holds = _holds_out(repo, repo.holds(job_id))
+            repo.commit()
+        return HoldsOut(job_id=job_id, holds=holds)
+
+    @app.post(
+        "/jobs/{job_id}/steps/{stage_id}/retry",
+        tags=["job"],
+        summary="단계 재실행",
+        response_model=RetryOut,
+        responses=_errors(
+            (404, "모르는 job 이거나 모르는 stage_id"),
+            (
+                409,
+                "`DRAFT` · `CANCELED` 이거나 `ABORTED` run 이 있다 — 접은 Job 은 새 Job 으로 돈다",
+            ),
+        ),
+    )
+    def retry_stage(
+        job_id: int = Path(description="Job 번호"),
+        stage_id: str = Path(description="화면 칸 이름"),
+        reopened_by: str | None = Header(default=None, alias="X-Ardp-User"),
+    ) -> RetryOut | JSONResponse:
+        """그 단계의 `FAILED` run 에 새 시도를 주고, 빠진 run 을 엽니다.
+
+        - 성공한 run 은 다시 계산하지 않습니다 — 재계산은 새 Job 입니다.
+        - `ABORTED`(접은 Job)는 되살리지 않습니다 — 409.
+        - 닫힌 Job(`DONE` · `FAILED`)은 재개한 run 이 있으면 다시 `RUNNING` 이 됩니다.
+        - 그 단계가 보류 중이면 열리되 집히지 않습니다 — 응답의 `held` 가 `true` 입니다.
+        - 재개된 run 은 엔진 백필이 아니라 이 API 가 연 것으로 기록됩니다 (`reopened_by`).
+        """
+        if stage_id not in SCREEN_STAGES:
+            return _refuse(404, f"모르는 단계: {stage_id!r}")
+        reopened = opened = skipped = 0
+        held = False
+        with open_repo() as repo:
+            if repo.job(job_id) is None:
+                return _refuse(404, "모르는 job")
+            try:
+                #: `package` 는 봉인 → 발행 순서. 발행의 부모는 봉인이라 이 순서가 곧 규칙이다.
+                for stage in stages_of(stage_id):
+                    done = external.reopen_stage(
+                        repo, config, job_id, stage, reopened_by=reopened_by or "api"
+                    )
+                    reopened += done.reopened
+                    opened += done.opened
+                    skipped += done.skipped
+                    held = held or done.held
+            except ValueError as exc:
+                repo.rollback()
+                return _refuse(409, str(exc))
+            repo.commit()
+            status = repo.job(job_id).status
+        return RetryOut(
+            job_id=job_id,
+            stage_id=stage_id,
+            reopened=reopened,
+            opened=opened,
+            skipped=skipped,
+            held=held,
+            job_status=status,
         )
 
     # ── 데이터의 버전 (`OR-IF-008` · `OR-IF-009`) ──────────────────────
@@ -1311,9 +1642,10 @@ def create_app(
             if job is None:
                 return _refuse(404, "모르는 job")
             progress = repo.job_progress([job_id])
+            held = _held_stage_ids(repo, repo.holds(job_id))
 
         found = progress.get(job_id)
-        return JobDetailsOut(job_id=job_id, stages=found.stages if found else [])
+        return JobDetailsOut(job_id=job_id, stages=_with_holds(found.stages, held) if found else [])
 
     # `/details` 의 같은 칸과 값이 언제나 같다. 집계가 한 자리에서 나온다.
     @app.get(
@@ -1343,6 +1675,7 @@ def create_app(
             if repo.job(job_id) is None:
                 return _refuse(404, "모르는 job")
             progress = repo.job_progress([job_id])
+            held = _held_stage_ids(repo, repo.holds(job_id))
 
         found = progress.get(job_id)
         cell = next((s for s in found.stages if s["id"] == stage_id), None) if found else None
@@ -1354,6 +1687,7 @@ def create_app(
             status=cell["status"],
             percent=cell["percent"],
             counts=cell["counts"],
+            held=stage_id in held,
         )
 
     # 단계 범위가 아니라 Job 범위다 — 커넥션은 Job 에 딸린 것이고, 다른 단계에서
@@ -1446,6 +1780,7 @@ def create_app(
             total=total,
             page=page,
             size=size,
+            total_pages=_total_pages(total, size),
         )
 
     @app.get(
@@ -1595,21 +1930,56 @@ def create_app(
             truncated=len(edges) > limit,
         )
 
+    # ── 문서 단위 계보 — «문 하나»에 옵션 (OR-IF-014) ──────────────────────
+    #
+    # 문서 하나만 볼 때(`document`)와 컴포넌트가 한 일을 볼 때(`component`)를 따로 열지
+    # 않는다. 셋 다 답하는 것이 같기 때문이다 — 「어느 문서가 어느 run 을 거쳤나」. 경로를
+    # 나누면 화면이 세 모양을 읽고, 쪽 · 필터 · 사슬 계산이 세 벌이 된다.
+    #
+    # **사슬은 어떤 필터에도 온전히 낸다.** `component` 는 사슬을 «자르는» 것이 아니라
+    # 그 컴포넌트의 run 이 든 문서를 «고르는» 것이다 — 자르면 그 run 이 무엇을 먹고
+    # 무엇을 낳았는지가 같이 사라진다. 사슬은 파이프라인 순서라 앞뒤가 곧 그 답이다.
     @app.get(
         "/jobs/{job_id}/lineage/documents",
         tags=["lineage"],
         summary="Job 의 계보 — 원천 문서 단위",
         response_model=JobDocumentsLineageOut,
-        responses=_errors((404, "모르는 job")),
+        responses=_errors(
+            (404, "모르는 job · 표에 없는 컴포넌트 · 그 이름의 문서 없음"),
+            (409, "그 이름으로 끝나는 문서가 여럿이다 — 전체 경로로 다시"),
+        ),
     )
     def read_job_lineage_documents(
         job_id: int = Path(description="Job 번호"),
+        document: str = Query(
+            default="",
+            description="문서 하나로 좁힌다. 스캔에서 고른 이름 — 원천 «안»의 경로 그대로"
+            "(`/upload/a.docx` · `public.tbl_card`) 또는 파일 이름만(`a.docx`). "
+            "이름만 주면 `…/이름` 으로 끝나는 것을 찾고, 여럿이면 409 와 후보를 낸다",
+        ),
+        component: str = Query(
+            default="",
+            description="그 컴포넌트의 run 이 사슬에 «있는» 문서만 (`ardp-extractor` 등). "
+            "사슬 자체는 자르지 않는다 — 앞뒤가 그 run 이 먹고 낳은 것이다",
+        ),
+        module: str = Query(
+            default="", description="`component` 와 같이 쓴다 (`semantic_analysis` 등)"
+        ),
         status: str = Query(
             default="",
             description="문서 흐름의 상태(`status`)로 좁힌다. 콤마로 여럿. 없으면 전체",
         ),
-        cursor: str = Query(default="", description="앞 응답의 `next_cursor`. 첫 쪽은 비운다"),
-        limit: int = Query(default=20, ge=1, le=200, description="한 쪽의 문서 수"),
+        page: int = Query(default=1, ge=1, description="1부터 센다"),
+        size: int = Query(default=20, ge=1, le=200, description="한 쪽의 문서 수"),
+        cursor: str = Query(
+            default="", description="[옛 방식] 앞 응답의 `next_cursor`. 주면 `page` 대신 여기서부터"
+        ),
+        limit: int | None = Query(
+            default=None,
+            ge=1,
+            le=200,
+            description="[옛 방식] `size` 의 옛 이름. 주면 이것이 이긴다",
+        ),
     ) -> JobDocumentsLineageOut | JSONResponse:
         """원천 문서마다 「어느 run 을 거쳐 어디까지 갔나」를 run 객체의 사슬로 답합니다.
 
@@ -1619,9 +1989,15 @@ def create_app(
           같은 `run_id` 가 나타나는 것이 정상입니다.
         - `source_hash` 는 커넥터 콜백이 실어 온 값입니다. 추출 산출물 `document.json` 의
           `source.sha256` 과 같아야 두 계보(잡 단위 · 컴포넌트 안)가 이어집니다.
-        - 페이지는 `run_id` 순 키셋입니다. `next_cursor` 를 그대로 돌려주면 다음 쪽입니다.
+        - `document` · `component` · `status` 는 **함께** 줄 수 있고, `total` 은 셋을 모두
+          적용한 뒤의 문서 수입니다.
+        - 간선이 하나도 없는 run(배리어가 홀로 열린 경우 등)은 어느 문서의 사슬에도
+          없어 여기 나오지 않습니다. 단계별 run 전부는 `lineage/graph` 가 냅니다.
         """
         wanted = {x.strip() for x in status.split(",") if x.strip()}
+        if component and not any(st.component_nm == component for st in PIPELINE):
+            return _refuse(404, f"표에 없는 컴포넌트: {component!r}")
+        size = limit or size
         first = first_stage()
         with open_repo() as repo:
             job = repo.job(job_id)
@@ -1630,184 +2006,76 @@ def create_app(
             root_module = repo.module(first.component_nm, first.module_nm)
             if root_module is None:
                 return _refuse(404, "카탈로그에 1단계 모듈이 없다")
+
+            if document:
+                found = repo.root_runs_by_path(job_id, root_module.module_id, document)
+                exact = [r for r in found if r.input_uri == document]
+                if not found:
+                    return _refuse(404, f"그 이름의 문서가 없다: {document!r}")
+                if not exact and len(found) > 1:
+                    return JSONResponse(
+                        status_code=409,
+                        content={
+                            "ok": False,
+                            "error": f"{document!r} 로 끝나는 문서가 {len(found)}개다 — "
+                            "전체 경로로 다시",
+                            "candidates": [
+                                {"source_id": r.run_id, "source_path": r.input_uri} for r in found
+                            ],
+                        },
+                    )
+                roots, roots_truncated = ([exact[0]] if exact else [found[0]]), False
+            else:
+                #: **뿌리를 전부 읽는다.** `status` · `component` 는 사슬을 봐야 판정되므로
+                #: 한 쪽만 읽으면 `total` 을 셀 수 없고, 쪽 번호가 맞지 않는다.
+                #: 상한을 넘으면 `documents_truncated` 로 말한다 — 조용히 자르지 않는다.
+                got = repo.root_runs(
+                    job_id, root_module.module_id, after_run_id=None, limit=_DOCUMENT_CAP + 1
+                )
+                roots, roots_truncated = got[:_DOCUMENT_CAP], len(got) > _DOCUMENT_CAP
+
             edges = repo.job_edges(job_id, limit=_EDGE_CAP + 1)
-            truncated = len(edges) > _EDGE_CAP
+            edges_truncated = len(edges) > _EDGE_CAP
             children: dict[str, set[str]] = {}
             for e in edges[:_EDGE_CAP]:
                 children.setdefault(e.parent_run_id, set()).add(e.child_run_id)
             counts = repo.stage_counts(job_id)
 
-            documents: list[DocumentLineageOut] = []
-            after = cursor or None
-            next_cursor: str | None = None
-            #: 상태로 거르면 한 쪽이 비어 보일 수 있어 뿌리를 «몇 묶음» 더 읽는다.
-            #: 상한을 두는 이유 — 거른 결과가 0건인 큰 Job 에서 끝까지 훑지 않게.
-            for _ in range(_ROOT_BATCHES):
-                roots = repo.root_runs(
-                    job_id, root_module.module_id, after_run_id=after, limit=limit + 1
-                )
-                page, more = roots[:limit], len(roots) > limit
-                if not page:
-                    next_cursor = None
-                    break
-                reach = {r.run_id: _descendants(r.run_id, children) for r in page}
-                needed = sorted({i for ids in reach.values() for i in ids})
-                by_id = {r.run_id: r for r in repo.runs_by_ids(job_id, needed)}
-                for root in page:
-                    chain = [by_id[i] for i in reach[root.run_id] if i in by_id]
-                    doc = _document_lineage(root, chain, counts)
-                    if not wanted or doc.status.value in wanted:
-                        documents.append(doc)
-                after = page[-1].run_id
-                next_cursor = after if more else None
-                if len(documents) >= limit or not more:
-                    break
+            reach = {r.run_id: _descendants(r.run_id, children) for r in roots}
+            needed = sorted({i for ids in reach.values() for i in ids})
+            by_id = {r.run_id: r for r in repo.runs_by_ids(job_id, needed)}
+
+        documents = []
+        for root in roots:
+            chain = [by_id[i] for i in reach[root.run_id] if i in by_id]
+            doc = _document_lineage(root, chain, counts)
+            if wanted and doc.status.value not in wanted:
+                continue
+            if component and not any(
+                r.component_nm == component and (not module or r.module_nm == module)
+                for r in doc.chain
+            ):
+                continue
+            documents.append(doc)
+
+        total = len(documents)
+        if cursor:
+            #: 옛 키셋 — 그 `source_id` «다음»부터. 자리를 알면 쪽 번호도 나온다.
+            ids = [d.source_id for d in documents]
+            start = ids.index(cursor) + 1 if cursor in ids else total
+        else:
+            start = (page - 1) * size
+        shown = documents[start : start + size]
         return JobDocumentsLineageOut(
             job_id=job_id,
-            documents=documents[:limit],
-            next_cursor=next_cursor,
-            edges_truncated=truncated,
-        )
-
-    @app.get(
-        "/jobs/{job_id}/lineage/documents/{document_nm:path}",
-        tags=["lineage"],
-        summary="Job 의 계보 — 원천 문서 하나 (이름으로)",
-        response_model=DocumentLineageOut,
-        responses=_errors(
-            (404, "모르는 job 이거나 그 이름의 문서가 없다"),
-            (409, "그 이름으로 끝나는 문서가 여럿이다 — 전체 경로로 다시"),
-        ),
-    )
-    def read_job_lineage_document(
-        job_id: int = Path(description="Job 번호"),
-        document_nm: str = Path(
-            min_length=1,
-            description="스캔에서 사용자가 고른 문서 이름 — 원천 안의 경로 그대로"
-            "(`/upload/a.docx` · `public.tbl_card`) 또는 파일 이름만(`a.docx`). "
-            "`/` 가 들어가도 된다. 이름만 주면 `…/이름` 으로 끝나는 것을 찾는다",
-        ),
-    ) -> DocumentLineageOut | JSONResponse:
-        """문서 하나의 흐름만 답합니다 — `lineage/documents` 한 줄과 같은 모양입니다.
-
-        - 문서의 이름은 1단계(connector/main) run 의 `input_uri` = 스캔 항목의 `source_path` 입니다.
-        - 정확히 같은 것이 있으면 그것, 없으면 `…/이름` 으로 끝나는 것을 찾습니다.
-          끝부분이 같은 문서가 여럿이면 409 로 후보를 돌려줍니다 — 여기서 하나를 «고르지» 않습니다.
-        - 앞의 `/` 는 경로에서 접힐 수 있습니다(`documents//upload/a.docx`).
-          그래서 끝부분 일치가 있습니다.
-        """
-        path = document_nm
-        first = first_stage()
-        with open_repo() as repo:
-            if repo.job(job_id) is None:
-                return _refuse(404, "모르는 job")
-            root_module = repo.module(first.component_nm, first.module_nm)
-            if root_module is None:
-                return _refuse(404, "카탈로그에 1단계 모듈이 없다")
-            found = repo.root_runs_by_path(job_id, root_module.module_id, path)
-            exact = [r for r in found if r.input_uri == path]
-            if not found:
-                return _refuse(404, f"그 이름의 문서가 없다: {path!r}")
-            if not exact and len(found) > 1:
-                return JSONResponse(
-                    status_code=409,
-                    content={
-                        "ok": False,
-                        "error": f"{path!r} 로 끝나는 문서가 {len(found)}개다 — 전체 경로로 다시",
-                        "candidates": [
-                            {"source_id": r.run_id, "source_path": r.input_uri} for r in found
-                        ],
-                    },
-                )
-            root = exact[0] if exact else found[0]
-            edges = repo.job_edges(job_id, limit=_EDGE_CAP + 1)
-            children: dict[str, set[str]] = {}
-            for e in edges[:_EDGE_CAP]:
-                children.setdefault(e.parent_run_id, set()).add(e.child_run_id)
-            counts = repo.stage_counts(job_id)
-            ids = _descendants(root.run_id, children)
-            by_id = {r.run_id: r for r in repo.runs_by_ids(job_id, ids)}
-        return _document_lineage(root, [by_id[i] for i in ids if i in by_id], counts)
-
-    @app.get(
-        "/jobs/{job_id}/lineage/components/{component_nm}",
-        tags=["lineage"],
-        summary="Job 의 계보 — 컴포넌트 하나가 한 일",
-        response_model=ComponentLineageOut,
-        responses=_errors((404, "모르는 job 이거나 표에 없는 컴포넌트")),
-    )
-    def read_job_lineage_component(
-        job_id: int = Path(description="Job 번호"),
-        component_nm: str = Path(description="`ardp-connector` · `ardp-extractor` · … (표의 이름)"),
-        module: str = Query(
-            default="", description="모듈로 좁힌다 (`semantic_analysis` 등). 없으면 전부"
-        ),
-        status: str = Query(default="", description="`orc_run.status` 로 좁힌다. 없으면 전부"),
-        cursor: str = Query(default="", description="앞 응답의 `next_cursor`"),
-        limit: int = Query(default=20, ge=1, le=200),
-    ) -> ComponentLineageOut | JSONResponse:
-        """그 컴포넌트가 이 Job 에서 맡은 run 마다 「무엇을 먹고 무엇을 낳았나」를 답합니다.
-
-        - 1-file 컴포넌트(connector · extractor)는 run 이 문서 수만큼이라 페이지로 넘깁니다.
-          배리어 컴포넌트(domain-agent · packager)는 모듈당 run 하나라 한 쪽에 다 들어옵니다.
-        - `upstream_runs` · `downstream_runs` 는 간선(`orc_run_edge`) 기준입니다 —
-          추정하지 않습니다.
-        """
-        modules = [st.module_nm for st in PIPELINE if st.component_nm == component_nm]
-        if not modules:
-            return _refuse(404, f"표에 없는 컴포넌트: {component_nm!r}")
-        with open_repo() as repo:
-            if repo.job(job_id) is None:
-                return _refuse(404, "모르는 job")
-            runs = repo.component_runs(
-                job_id,
-                component_nm,
-                module_nm=module or None,
-                status=status or None,
-                after_run_id=cursor or None,
-                limit=limit + 1,
-            )
-            page, more = runs[:limit], len(runs) > limit
-            edges = repo.job_edges(job_id, limit=_EDGE_CAP + 1)
-            truncated = len(edges) > _EDGE_CAP
-            ups: dict[str, set[str]] = {}
-            downs: dict[str, set[str]] = {}
-            for e in edges[:_EDGE_CAP]:
-                ups.setdefault(e.child_run_id, set()).add(e.parent_run_id)
-                downs.setdefault(e.parent_run_id, set()).add(e.child_run_id)
-            needed = sorted(
-                {i for r in page for i in (*ups.get(r.run_id, ()), *downs.get(r.run_id, ()))}
-            )
-            by_id = {r.run_id: r for r in repo.runs_by_ids(job_id, needed)}
-            counts = repo.stage_counts(job_id)
-        first = first_stage()
-        items = []
-        for r in page:
-            up = sorted(ups.get(r.run_id, ()))
-            down = sorted(downs.get(r.run_id, ()))
-            is_source = (r.component_nm, r.module_nm) == (first.component_nm, first.module_nm)
-            following = next_stage(r.component_nm, r.module_nm)
-            next_has_runs = bool(
-                following and counts.get((following.component_nm, following.module_nm))
-            )
-            unrecorded = (not is_source and not up) or (
-                not down and r.status is RunStatus.COMPLETED and next_has_runs
-            )
-            items.append(
-                ComponentLineageRunOut(
-                    run=_lineage_run(r),
-                    upstream_runs=[_lineage_run(by_id[i]) for i in up if i in by_id],
-                    downstream_runs=[_lineage_run(by_id[i]) for i in down if i in by_id],
-                    lineage_coverage="UNRECORDED" if unrecorded else "EXPLICIT",
-                )
-            )
-        return ComponentLineageOut(
-            job_id=job_id,
-            component_nm=component_nm,
-            modules=modules,
-            runs=items,
-            next_cursor=page[-1].run_id if more and page else None,
-            edges_truncated=truncated,
+            documents=shown,
+            page=start // size + 1,
+            size=size,
+            total=total,
+            total_pages=_total_pages(total, size),
+            next_cursor=shown[-1].source_id if shown and start + size < total else None,
+            edges_truncated=edges_truncated,
+            documents_truncated=roots_truncated,
         )
 
     @app.get(
@@ -1980,7 +2248,7 @@ def _stage_status(by_status: dict[str, int], total: int) -> str:
     return RunStatus.RUNNING.value
 
 
-def _job_row(job: Job, progress: JobProgress | None, at: Any) -> dict:
+def _job_row(job: Job, progress: JobProgress | None, at: Any, *, held: bool = False) -> dict:
     """목록 한 행을 만든다.
 
     진행률의 기준 시각은 run 이 없으면 Job 생성 시각이다. `null` 을 내보내면
@@ -1990,12 +2258,15 @@ def _job_row(job: Job, progress: JobProgress | None, at: Any) -> dict:
         job: `ardp.orc_job` 한 줄.
         progress: 그 Job 의 단계 집계. 조회에서 빠졌으면 `None`.
         at: run 이 마지막으로 움직인 시각. 없으면 `job.created_at` 으로 대체.
+        held: 보류 행이 하나라도 있는가 (012).
     """
     moved = at or job.created_at
     return {
         "job_id": job.job_id,
         "title": job.title,
         "status": job.status.value,
+        "priority": job.priority,
+        "held": held,
         "created_at": job.created_at.isoformat() if job.created_at else None,
         #: 1단계 run 수 = 등록할 때 고른 대상 수. 컬럼이 아니라 집계다.
         "file_count": progress.file_count if progress else 0,
@@ -2018,6 +2289,11 @@ def _brief(stages: list[dict]) -> list[dict]:
         {"id": stage["id"], "status": stage["status"], "failed": stage["counts"]["failed"]}
         for stage in stages
     ]
+
+
+def _total_pages(total: int, size: int) -> int:
+    """쪽 수. 0건이면 0 — 「1쪽인데 비었다」와 「쪽이 없다」는 다른 말이다."""
+    return (total + size - 1) // size if size > 0 else 0
 
 
 def _counts(by_status: dict[str, int]) -> dict[str, int]:
@@ -2057,8 +2333,10 @@ def _run_row(run: Run) -> dict:
 
 #: 한 Job 에서 한 번에 읽는 간선의 상한. 넘으면 `edges_truncated=true` 로 알린다.
 _EDGE_CAP = 10000
-#: 상태로 거를 때 뿌리를 더 읽는 묶음 수의 상한.
-_ROOT_BATCHES = 5
+#: 한 Job 에서 이 조회가 훑는 문서(1단계 run)의 상한. 넘으면 `documents_truncated=true`.
+#: **전부 훑는 이유** — `status` · `component` 는 사슬을 봐야 판정되고, `total` 이 필터 뒤의
+#: 수여야 화면의 쪽 번호가 맞는다. 한 쪽만 읽으면 그 수를 셀 수 없다.
+_DOCUMENT_CAP = 5000
 
 
 def _lineage_info(status_msg: str | None) -> dict[str, Any] | None:
@@ -2161,6 +2439,58 @@ def _postgres_repo(dsn: str) -> RepoFactory:
             yield Transitions(conn)
 
     return open_repo
+
+
+# ── 배치 제어의 어휘 번역 — 화면 칸(stage_id) ↔ 모듈(module_id) ────────────
+#
+# 보류 표는 모듈만 안다. 화면은 칸만 안다. 둘 사이의 짝은 `PIPELINE` 이 이미 갖고 있다 (0002 §2).
+
+
+def _module_ids_of(repo: Any, stage_id: str | None) -> list[int | None]:
+    """칸 → 그 칸을 이루는 모듈들. `None` 이면 `[None]` — Job 전체 한 행."""
+    if stage_id is None:
+        return [None]
+    ids: list[int | None] = []
+    for stage in stages_of(stage_id):
+        module = repo.module(stage.component_nm, stage.module_nm)
+        if module is not None:
+            ids.append(module.module_id)
+    return ids
+
+
+def _stage_id_by_module(repo: Any) -> dict[int, str]:
+    return {
+        module.module_id: stage.stage_id
+        for stage in PIPELINE
+        if (module := repo.module(stage.component_nm, stage.module_nm)) is not None
+    }
+
+
+def _holds_out(repo: Any, holds: list[Hold]) -> list[HoldOut]:
+    """보류 행 → 화면 어휘. `package` 의 두 모듈은 한 줄로 접는다 (먼저 걸린 것의 시각·사유)."""
+    by_module = _stage_id_by_module(repo)
+    seen: dict[str | None, HoldOut] = {}
+    for hold in holds:
+        stage_id = None if hold.module_id is None else by_module.get(hold.module_id)
+        if hold.module_id is not None and stage_id is None:
+            continue  # 표에 없는 모듈 — 카탈로그가 바뀐 흔적이고 화면이 그릴 칸이 없다
+        if stage_id not in seen:
+            seen[stage_id] = HoldOut(
+                stage_id=stage_id, held_at=hold.held_at, held_by=hold.held_by, reason=hold.reason
+            )
+    return list(seen.values())
+
+
+def _held_stage_ids(repo: Any, holds: list[Hold]) -> set[str]:
+    """보류 중인 칸. Job 전체 보류면 칸 전부."""
+    if any(h.module_id is None for h in holds):
+        return set(SCREEN_STAGES)
+    by_module = _stage_id_by_module(repo)
+    return {by_module[h.module_id] for h in holds if h.module_id in by_module}
+
+
+def _with_holds(stages: list[dict], held: set[str]) -> list[dict]:
+    return [{**stage, "held": stage["id"] in held} for stage in stages]
 
 
 def _refuse(code: int, reason: str) -> JSONResponse:

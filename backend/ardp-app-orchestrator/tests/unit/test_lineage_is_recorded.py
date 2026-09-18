@@ -114,6 +114,10 @@ class _SendRepo:
     def mark_running(self, run_id: str, *, attempt_seq: int | None = None) -> None:
         self.running.append((run_id, attempt_seq))
 
+    #: 012 — 전송 직전 보류 확인. 이 검사에는 보류가 없다.
+    def held_run_ids(self, runs) -> set[str]:
+        return set()
+
 
 class _SendClient:
     def __init__(self) -> None:

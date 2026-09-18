@@ -65,7 +65,7 @@ from typing import Any
 
 from ..adapters.transitions import Transitions, connect
 from ..settings import OrchestratorSettings
-from ..state import JobStatus, Run, RunStatus, RunType
+from ..state import JobStatus, Run, RunStatus
 from . import external
 from .table import PIPELINE, Stage, stage_of
 
@@ -310,44 +310,13 @@ def resume_stage(
             upstream = _upstream_attempts(repo, job_id, stage)
             return [record_of(_done(job_id, stage, runs), settings, upstream)]
 
-        touched = _open_missing(repo, settings, job_id, stage, runs)
-        for run in repo.stage_runs(job_id, module.module_id):
-            if run.status is RunStatus.ABORTED:
-                raise ValueError(f"{run.run_id} 는 ABORTED 다 — 접은 Job 은 새 Job 으로 돈다")
-            touched += repo.retry_failed(
-                run,
-                retry_budget=settings.max_attempt_count,
-                backfill_engine_run_id=backfill_engine_run_id,
-            )
-        if touched:
-            #: 열어 둔 것이 있으면 Job 도 열어야 `settle_job` 이 나중에 닫을 수 있다.
-            repo.resume_job(job_id)
+        #: 재개의 본체는 `external.reopen_stage` 다 — 재실행 API(0003 §5.4)와 같은 함수.
+        #: 여기는 엔진 실행 ID 를 넘기는 것과, 끝나 있을 때 실체화 재료를 내는 것만 다르다.
+        external.reopen_stage(
+            repo, settings, job_id, stage, backfill_engine_run_id=backfill_engine_run_id
+        )
         repo.commit()
     return []
-
-
-def _open_missing(
-    repo: Transitions, settings: OrchestratorSettings, job_id: int, stage: Stage, runs: list[Run]
-) -> int:
-    """앞 단계는 끝났는데 이 단계에 자식이 없는 부모가 있으면 콜백이 하던 그대로 연다.
-
-    1단계는 부모가 없다 — 대상은 등록이 만들었고, 없으면 그 Job 은 대상이 0건이다.
-    """
-    if stage == PIPELINE[0]:
-        return 0
-    previous = PIPELINE[PIPELINE.index(stage) - 1]
-    parents = repo.completed_runs_in_stage(job_id, external._module_of(repo, previous).module_id)
-    if not parents:
-        return 0
-    if stage.run_type == RunType.N_FILE:
-        #: 배리어는 부모 중 하나가 판정을 대표한다 — 나머지는 `ON CONFLICT` 로 접힌다.
-        return 0 if runs else int(external.open_next(repo, settings, parents[0]) is not None)
-    fed = {r.input_uri for r in runs}
-    return sum(
-        1
-        for parent in parents
-        if parent.output_uri not in fed and external.open_next(repo, settings, parent) is not None
-    )
 
 
 def _done(job_id: int, stage: Stage, runs: Sequence[Run]) -> StageDone:

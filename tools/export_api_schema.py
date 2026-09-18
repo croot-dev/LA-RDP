@@ -33,6 +33,10 @@ os.environ.update(
         "ARDP_GOVERNANCE_PREFIX": "/governance",
         "ARDP_PACKAGER_URL": "http://schema.invalid",
         "ARDP_PACKAGER_PREFIX": "/packager",
+        # app-api 의 GatewaySettings 가 요구하는 키 전부가 여기 있어야 한다 — 중계 표에
+        # 컴포넌트가 늘면(2026-09-16 extractor) 같이 늘린다. 빠지면 스키마 추출이 터진다.
+        "ARDP_EXTRACTOR_URL": "http://schema.invalid",
+        "ARDP_EXTRACTOR_PREFIX": "/extractor",
         "ARDP_ORCHESTRATOR_CALLBACK_URL": "http://schema.invalid",
         "ARDP_ORCHESTRATOR_PREFIX": "/jobs/definitions",
         "ARDP_CALLBACK_SECRET": "schema-extraction-only",

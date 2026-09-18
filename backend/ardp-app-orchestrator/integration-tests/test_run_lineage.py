@@ -323,3 +323,50 @@ def test_the_lineage_api_reads_the_edges(db, postgres_dsn) -> None:
 
     graph = client.get(f"/jobs/{job_id}/lineage").json()
     assert len(graph["edges"]) == 1 and graph["truncated"] is False
+
+
+def test_the_document_lineage_api_pages_and_filters_on_real_sql(db, postgres_dsn) -> None:
+    """`OR-IF-014` 의 문 하나 — 쪽 · `document` · `component` 를 «실제 SQL» 위에서 본다.
+
+    단위 검사는 가짜 저장소라 이름 찾기(`root_runs_by_path` 의 끝부분 일치)와 뿌리 정렬이
+    실제로 도는지를 증명하지 못한다. 화면이 이 문 하나만 부르므로 여기서 한 번 본다.
+    """
+    repo = Transitions(db)
+    settings = _settings(postgres_dsn)
+    job_id = repo.create_job(title="문서 계보", parameters={})
+    assert repo.start_job(job_id)
+    a, b = _running(repo, job_id, "ardp-connector", ["a", "b"])
+    #: a 는 추출까지 가고, b 는 수집에서 실패한다.
+    _complete(repo, settings, a, f"s3://ardp/job/{job_id}/3/{a}/a.pdf")
+    for seq in (1, 2):
+        assert repo.fail(b, status_msg="EOF", max_attempt=3, attempt_seq=seq) is False
+        repo.mark_running(b, attempt_seq=seq + 1)
+    assert repo.fail(b, status_msg="EOF", max_attempt=3, attempt_seq=3) is True
+    db.commit()
+
+    client = TestClient(create_app(settings, repo_factory=_postgres_repo(postgres_dsn)))
+    path = f"/jobs/{job_id}/lineage/documents"
+
+    body = client.get(path).json()
+    assert {d["source_id"] for d in body["documents"]} == {a, b}
+    assert (body["page"], body["size"], body["total"], body["total_pages"]) == (1, 20, 2, 1)
+    assert body["documents_truncated"] is False and body["edges_truncated"] is False
+
+    #: 쪽 — `total` 은 거른 뒤의 수이고 쪽 번호가 거기서 나온다.
+    page2 = client.get(path, params={"size": 1, "page": 2}).json()
+    assert len(page2["documents"]) == 1 and page2["total_pages"] == 2
+
+    #: `document` — 파일 이름만 줘도 끝부분으로 찾는다 (뿌리의 input_uri 는 원천 «안»의 경로다).
+    one = client.get(path, params={"document": "a.pdf"}).json()
+    assert [d["source_id"] for d in one["documents"]] == [a] and one["total"] == 1
+    assert client.get(path, params={"document": "없다.pdf"}).status_code == 404
+
+    #: `component` — 그 run 이 «든» 문서만. 사슬은 자르지 않는다.
+    extracted = client.get(path, params={"component": "ardp-extractor"}).json()
+    assert [d["source_id"] for d in extracted["documents"]] == [a]
+    assert [r["stage_id"] for r in extracted["documents"][0]["chain"]] == ["ingest", "extract"]
+    assert client.get(path, params={"component": "없는-컴포넌트"}).status_code == 404
+
+    #: 필터끼리 겹친다 — 수집에서 실패한 문서는 b 뿐이다.
+    failed = client.get(path, params={"status": "FAILED"}).json()
+    assert [d["source_id"] for d in failed["documents"]] == [b] and failed["total"] == 1
