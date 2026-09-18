@@ -5,9 +5,9 @@ import { Search } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { DataTable } from "@/components/ardp/data-table";
+import { ErrorRetry } from "@/components/ardp/error-retry";
 import { Pagination } from "@/components/ardp/pagination";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
@@ -103,17 +103,10 @@ export function JobStepOutputs({ jobId, stepId }: { jobId: string; stepId: strin
         </div>
 
         {outputsQuery.isError ? (
-          <div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-lg border border-dashed px-4 text-center">
-            <p className="text-status-error text-sm">산출물을 불러오지 못했습니다.</p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void outputsQuery.refetch()}
-            >
-              다시 시도
-            </Button>
-          </div>
+          <ErrorRetry
+            message="산출물을 불러오지 못했습니다."
+            onRetry={() => void outputsQuery.refetch()}
+          />
         ) : (
           <DataTable
             rows={outputs}

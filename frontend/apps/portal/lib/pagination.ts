@@ -1,3 +1,22 @@
+/**
+ * 프론트 공통 목록 처리에 사용하는 페이지 구조.
+ *
+ * @remarks
+ * API 함수의 반환 타입은 OpenAPI 생성 타입을 유지한다. 같은 구조의 응답을
+ * 공통 컴포넌트나 유틸리티에서 받을 때 이 타입을 사용한다.
+ */
+export interface Page<T> {
+  items: T[];
+  /** 현재 페이지 번호. 1부터 시작. */
+  page: number;
+  /** 페이지당 행 수. */
+  size: number;
+  /** 조회 조건에 해당하는 전체 행 수. */
+  total: number;
+  /** 전체 페이지 수. */
+  total_pages: number;
+}
+
 /** 조회 행 수 드롭다운의 선택지. */
 export const PAGE_SIZE_OPTIONS = [10, 20, 30, 50] as const;
 

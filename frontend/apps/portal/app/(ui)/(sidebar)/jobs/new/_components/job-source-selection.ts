@@ -2,9 +2,11 @@ import type { ConnectionType } from "@/lib/api/connections";
 
 export interface JobSourceSummary {
   scanId: number;
+  connectionId: number;
   name: string;
   connectionType: ConnectionType;
-  path: string;
+  /** 접속 설정. 등록 확인 화면이 Host 와 상세를 표시 */
+  config: Record<string, unknown>;
   selectedCount: number;
 }
 

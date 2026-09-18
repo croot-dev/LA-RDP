@@ -2,10 +2,11 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Plus, Search, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { DataTable } from "@/components/ardp/data-table";
 import { Pagination } from "@/components/ardp/pagination";
+import { useToast } from "@/components/ardp/toast-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -25,7 +26,7 @@ import { messageOf } from "@/hooks/use-form-submit";
 import { type ConnectionRow } from "@/lib/api/connections";
 import { connectionUriOf } from "@/lib/connection-uri";
 import { formatWhen } from "@/lib/format";
-import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
+import { DEFAULT_PAGE_SIZE, pageCount } from "@/lib/pagination";
 import {
   connectionTypesQueryOptions,
   useConnectionTypeLabel,
@@ -33,6 +34,7 @@ import {
 import { connectionsQueryOptions, useDeleteConnection } from "@/lib/queries/connections";
 import { cn } from "@/lib/utils";
 
+import { ConnectionDirectionLabel } from "./connection-direction";
 import { ConnectionSheet } from "./connection-sheet";
 
 import { badgeOf } from "./connection-ui";
@@ -46,9 +48,12 @@ const TYPING_PAUSE_MS = 250;
 export function ConnectionTable() {
   const confirm = useConfirm();
   const alert = useAlert();
+  const { toast } = useToast();
+  const removing = useRef(false);
 
   const [keyword, setKeyword] = useState("");
   const [type, setType] = useState<string>(ALL_TYPES);
+  const [direction, setDirection] = useState(ALL_TYPES);
   const { data: types = [] } = useQuery(connectionTypesQueryOptions);
   const labelOfType = useConnectionTypeLabel();
   const [editing, setEditing] = useState<ConnectionRow | null>(null);
@@ -64,10 +69,11 @@ export function ConnectionTable() {
     return () => clearTimeout(timer);
   }, [keyword]);
 
-  const { data, isPending } = useQuery(
+  const { data, isPending, isPlaceholderData } = useQuery(
     connectionsQueryOptions({
       q: settled,
       connection_type: type === ALL_TYPES ? "" : type,
+      direction_type: direction === ALL_TYPES ? "" : direction,
       page,
       size: pageSize,
     }),
@@ -75,28 +81,40 @@ export function ConnectionTable() {
   const rows = data?.items ?? [];
   const total = data?.total ?? 0;
 
+  // 마지막 행 삭제 등으로 현재 페이지가 사라지면 남아 있는 마지막 페이지로 이동한다.
+  useEffect(() => {
+    if (!data || isPlaceholderData) return;
+    const last = pageCount(data.total, pageSize);
+    if (page > last) setPage(last);
+  }, [data, isPlaceholderData, page, pageSize]);
+
   const removal = useDeleteConnection();
 
   async function remove(row: ConnectionRow) {
-    const answered = await confirm({
-      title: `Connection 삭제`,
-      description: `선택한 연결("${row.name}")을 정말 삭제하시겠습니까?`,
-      confirmLabel: "삭제",
-      tone: "destructive",
-    });
-    if (!answered) return;
-
+    if (removing.current) return;
+    removing.current = true;
     try {
+      const answered = await confirm({
+        title: `Connection 삭제`,
+        description: `선택한 연결("${row.name}")을 정말 삭제하시겠습니까?`,
+        confirmLabel: "삭제",
+        tone: "destructive",
+      });
+      if (!answered) return;
+
       await removal.mutateAsync(row.connection_id);
+      toast({ type: "success", title: "Connection을 삭제했습니다.", description: row.name });
     } catch (cause) {
       await alert({
         title: "삭제하지 못했습니다.",
         description: messageOf(cause),
       });
+    } finally {
+      removing.current = false;
     }
   }
 
-  const filtered = keyword.trim() !== "" || type !== ALL_TYPES;
+  const filtered = keyword.trim() !== "" || type !== ALL_TYPES || direction !== ALL_TYPES;
 
   return (
     <TooltipProvider>
@@ -116,6 +134,23 @@ export function ConnectionTable() {
                 className="pl-9"
               />
             </div>
+
+            <Select
+              value={direction}
+              onValueChange={(next) => {
+                setDirection(next);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="w-40" aria-label="용도 필터">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_TYPES}>용도 전체</SelectItem>
+                <SelectItem value="source">Source</SelectItem>
+                <SelectItem value="destination">Destination</SelectItem>
+              </SelectContent>
+            </Select>
 
             <Select
               value={type}
@@ -146,7 +181,7 @@ export function ConnectionTable() {
           <DataTable
             rows={rows}
             rowKey={(row) => row.connection_id}
-            columnCount={5}
+            columnCount={6}
             isPending={isPending}
             empty={
               filtered
@@ -156,6 +191,7 @@ export function ConnectionTable() {
             head={
               <>
                 <TableHead className="w-64">이름</TableHead>
+                <TableHead className="w-32">용도</TableHead>
                 <TableHead className="w-32">유형</TableHead>
                 <TableHead>접속 정보</TableHead>
                 <TableHead className="w-40">수정일자</TableHead>
@@ -175,6 +211,10 @@ export function ConnectionTable() {
                   >
                     {row.name}
                   </button>
+                </TableCell>
+
+                <TableCell>
+                  <ConnectionDirectionLabel value={row.direction_type} />
                 </TableCell>
 
                 <TableCell>
@@ -222,6 +262,7 @@ export function ConnectionTable() {
                           variant="ghost"
                           size="icon-sm"
                           aria-label={`${row.name} 삭제`}
+                          disabled={removal.isPending}
                           onClick={() => void remove(row)}
                         >
                           <Trash2 className="text-status-error" />
@@ -241,7 +282,10 @@ export function ConnectionTable() {
               pageSize={pageSize}
               total={total}
               onPage={setPage}
-              onPageSize={setPageSize}
+              onPageSize={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
             />
           )}
         </CardContent>

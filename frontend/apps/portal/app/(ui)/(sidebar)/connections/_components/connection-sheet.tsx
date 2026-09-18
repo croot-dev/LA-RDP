@@ -15,12 +15,12 @@ import { useCreateConnection, useUpdateConnection } from "@/lib/queries/connecti
 import { ConnectionFields } from "./connection-fields";
 import {
   configFromDraft,
-  connectionChanged,
   createFromDraft,
   createRequestGuard,
   draftFromRow,
   emptyConnectionDraft,
   resetDraftForType,
+  resetDraftForDirection,
   testPlanFor,
   updateFromDraft,
   validateConnectionDraft,
@@ -34,10 +34,13 @@ export function ConnectionSheet({
   row,
   onClose,
   onSaved,
+  fixedDirection,
 }: {
   open: boolean;
   /** 수정 대상. `null` 이면 등록. */
   row: ConnectionRow | null;
+  /** Job의 Source/Destination에서 진입한 경우 용도를 고정한다. */
+  fixedDirection?: "source" | "destination";
   onClose: () => void;
   /**
    * 저장 성공 콜백. 인자는 등록·수정된 행.
@@ -48,7 +51,7 @@ export function ConnectionSheet({
   onSaved?: (saved: ConnectionRow) => void;
 }) {
   const editing = row !== null;
-  const [draft, setDraft] = useState<ConnectionDraft>(emptyConnectionDraft);
+  const [draft, setDraft] = useState<ConnectionDraft>(() => emptyConnectionDraft(fixedDirection));
   const [testing, setTesting] = useState(false);
   const [testState, setTestState] = useState<TestState>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -72,10 +75,10 @@ export function ConnectionSheet({
     clearError,
   } = useFormSubmit(async () => {
     const valid = validate(draft);
-    if (!valid) return;
+    if (!valid || testing) return;
 
     const saved = row
-      ? await update.mutateAsync({ id: row.connection_id, input: updateFromDraft(valid) })
+      ? await update.mutateAsync({ id: row.connection_id, input: updateFromDraft(valid, row) })
       : await create.mutateAsync(createFromDraft(valid));
 
     onSaved?.(saved);
@@ -85,17 +88,22 @@ export function ConnectionSheet({
   useEffect(() => {
     testGuard.current.invalidate();
     if (!open) return;
-    setDraft(row ? draftFromRow(row) : emptyConnectionDraft());
+    setDraft(row ? draftFromRow(row) : emptyConnectionDraft(fixedDirection));
     clearAll();
     clearError();
     setTestState(null);
     setShowPassword(false);
     setTesting(false);
-  }, [open, row, clearAll, clearError]);
+  }, [open, row, fixedDirection, clearAll, clearError]);
 
   function setField<K extends keyof ConnectionDraft>(key: K, value: ConnectionDraft[K]) {
-    setDraft((current) => ({ ...current, [key]: value }));
-    clearField(key);
+    setDraft((current) =>
+      key === "direction_type"
+        ? resetDraftForDirection(current, String(value))
+        : { ...current, [key]: value },
+    );
+    if (key === "direction_type") clearAll();
+    else clearField(key);
     setTestState(null);
     clearError();
     testGuard.current.invalidate();
@@ -127,7 +135,8 @@ export function ConnectionSheet({
           ? await testSavedConnection(row!.connection_id)
           : await testConnection({
               connection_type: valid.connection_type,
-              config: configFromDraft(valid),
+              direction_type: valid.direction_type,
+              config: { ...row?.config, ...configFromDraft(valid) },
               ...(valid.password ? { secret: valid.password } : {}),
             });
       if (testGuard.current.isCurrent(requestGeneration)) {
@@ -153,10 +162,7 @@ export function ConnectionSheet({
     }
   }
 
-  // 접속 정보를 바꿨다면 연결 테스트를 통과해야 저장할 수 있다. 이름·설명만 고쳤으면
-  // 그대로 저장된다. 값을 다시 건드리면 `setField` 가 `testState` 를 지워 다시 잠긴다.
-  const mustTest = connectionChanged(draft, row);
-  const canSave = !mustTest || Boolean(testState?.ok);
+  // 등록·접속 정보 수정 시 서버가 연결과 권한을 검증한다. 별도 테스트는 선택 사항이다.
 
   function closeSheet() {
     if (busy) return;
@@ -175,11 +181,11 @@ export function ConnectionSheet({
       description={
         editing
           ? "접속 정보를 변경한 뒤 연결 상태를 다시 확인해 주세요."
-          : "원천 시스템의 접속 정보를 입력하고 연결을 확인해 주세요."
+          : "Connection 용도와 접속 정보를 입력해 주세요."
       }
       footer={
         <>
-          <Button type="submit" disabled={busy || testing || !canSave}>
+          <Button type="submit" disabled={busy || testing}>
             {busy ? "저장 중…" : editing ? "변경사항 저장" : "등록"}
           </Button>
           <Button type="button" variant="outline" disabled={busy} onClick={() => closeSheet()}>
@@ -188,23 +194,26 @@ export function ConnectionSheet({
         </>
       }
     >
-      <ConnectionFields
-        draft={draft}
-        errors={errors}
-        editing={editing}
-        showPassword={showPassword}
-        types={types}
-        onFieldChange={setField}
-        onTypeChange={(type) => {
-          setDraft((current) => resetDraftForType(current, type));
-          clearAll();
-          clearError();
-          setTestState(null);
-          testGuard.current.invalidate();
-          setTesting(false);
-        }}
-        onTogglePassword={() => setShowPassword((shown) => !shown)}
-      />
+      <fieldset disabled={busy} className="space-y-5">
+        <ConnectionFields
+          draft={draft}
+          errors={errors}
+          editing={editing}
+          directionLocked={fixedDirection !== undefined}
+          showPassword={showPassword}
+          types={types}
+          onFieldChange={setField}
+          onTypeChange={(type) => {
+            setDraft((current) => resetDraftForType(current, type));
+            clearAll();
+            clearError();
+            setTestState(null);
+            testGuard.current.invalidate();
+            setTesting(false);
+          }}
+          onTogglePassword={() => setShowPassword((shown) => !shown)}
+        />
+      </fieldset>
 
       <div className="space-y-3 border-t pt-5">
         <div className="flex items-center justify-between gap-4">

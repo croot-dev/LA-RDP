@@ -5,14 +5,13 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import type { JobRow } from "@/lib/api/jobs";
 
 import { JobProgress, useJobPresenter } from "./job-presenter";
-import type { JobAction, JobPresentation, JobMenuItem } from "./job-ui";
+import type { JobAction, JobPresentation } from "./job-ui";
 
 /** {@link JobListRow} 의 props. */
 export interface JobListRowProps {
   job: JobRow;
   /** 서버 응답에 없는 보조 표시 데이터. 미지정 시 해당 영역 미렌더링 */
   presentation?: JobPresentation;
-  onMenu: (item: JobMenuItem) => void;
   onAction: (action: JobAction) => void;
 }
 
@@ -25,19 +24,20 @@ export interface JobListRowProps {
  *
  * 열 구성은 {@link JobList} 의 헤더와 짝이다. 한쪽만 늘리면 열이 어긋난다.
  */
-export function JobListRow({ job, presentation, onMenu, onAction }: JobListRowProps) {
+export function JobListRow({ job, presentation, onAction }: JobListRowProps) {
   const {
     view,
     progress,
     title,
     identity,
     updated,
+    runButton,
     menu,
     actions,
     hasActions,
     pipeline,
     detailError,
-  } = useJobPresenter({ job, presentation, compact: true, onAction, onMenu });
+  } = useJobPresenter({ job, presentation, compact: true, onAction });
 
   return (
     <TableRow>
@@ -61,7 +61,12 @@ export function JobListRow({ job, presentation, onMenu, onAction }: JobListRowPr
         {detailError}
       </TableCell>
       <TableCell>{updated}</TableCell>
-      <TableCell className="text-right">{menu}</TableCell>
+      <TableCell className="text-right">
+        <div className="flex items-center justify-end gap-1">
+          {runButton}
+          {menu}
+        </div>
+      </TableCell>
     </TableRow>
   );
 }

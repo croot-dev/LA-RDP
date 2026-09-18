@@ -62,6 +62,6 @@ describe("createExpression", () => {
 
   it("응답 본문이 없으면 성공으로 처리하지 않는다", async () => {
     post.mockResolvedValue({ response: { ok: true } });
-    await expect(createExpression(7, input)).rejects.toThrow("표현을 추가하지 못했습니다.");
+    await expect(createExpression(7, input)).rejects.toThrow("표현 추가 실패: 응답 본문 없음");
   });
 });

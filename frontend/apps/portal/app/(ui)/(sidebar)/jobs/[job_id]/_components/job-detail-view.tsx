@@ -5,14 +5,18 @@ import { Activity, ChartNoAxesCombined, ClipboardCheck, ScrollText } from "lucid
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
+import { ErrorRetry } from "@/components/ardp/error-retry";
 import { PageHeader } from "@/components/ardp/page-header";
 import { StatusBadge } from "@/components/ardp/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { getJobOverview } from "@/lib/api/job-detail";
+import { getJobOverview } from "@/lib/api/jobs";
 
+import { STATE_VIEW, STAGE_LABEL } from "../../_components/job-ui";
 import { JobLogPanel } from "./job-logs";
 import { JobStepOverview } from "./overview/overview";
+
+import { JobProcessingStatus } from "./overview/processing-status";
 import { JobResources } from "./resources/resources";
 
 /**
@@ -26,6 +30,7 @@ const STEP_ALIAS: Readonly<Record<string, string>> = { ingest: "collect" };
 
 export function JobDetailView({ jobId }: { jobId: string }) {
   const [activeTab, setActiveTab] = useState("status");
+
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -45,6 +50,7 @@ export function JobDetailView({ jobId }: { jobId: string }) {
   const query = useQuery({
     queryKey: ["job-overview", jobId],
     queryFn: () => getJobOverview(jobId),
+    refetchInterval: (query) => (query.state.data?.status === "RUNNING" ? 5000 : false),
   });
 
   if (query.isPending)
@@ -56,25 +62,25 @@ export function JobDetailView({ jobId }: { jobId: string }) {
     );
   if (query.isError)
     return (
-      <div className="border-destructive/30 bg-destructive/5 text-destructive rounded-lg border p-6 text-sm">
-        {query.error.message}
-      </div>
+      <ErrorRetry message={query.error.message} onRetry={() => void query.refetch()} />
     );
 
-  const { job, steps } = query.data;
+  const job = query.data;
+  const jobState = STATE_VIEW[job.status as keyof typeof STATE_VIEW];
+  const steps = Object.entries(STAGE_LABEL).map(([id, label]) => ({
+    id: id === "ingest" ? "collect" : id,
+    label,
+    status: jobState?.label ?? job.status,
+  }));
   return (
     <div className="space-y-5">
       <PageHeader
-        title={job.name}
-        description={
-          <span>
-            {job.id} · Run #{job.run} · {job.startedAt}–{job.endedAt}
-          </span>
-        }
-        path={[{ label: "Job", href: "/jobs" }, { label: job.name }]}
+        title="Job 상세"
+        description={job.title}
+        path={[{ label: "Job", href: "/jobs" }, { label: "Job 상세" }]}
         actions={
-          <StatusBadge tone="success" className="h-7 px-3 text-[13px]">
-            {job.status}
+          <StatusBadge tone={jobState?.tone ?? "waiting"} className="h-7 px-3 text-[13px]">
+            {jobState?.label ?? job.status}
           </StatusBadge>
         }
       />
@@ -90,7 +96,7 @@ export function JobDetailView({ jobId }: { jobId: string }) {
               className="text-muted-foreground after:bg-primary data-[state=active]:text-primary dark:data-[state=active]:text-primary h-12 flex-none gap-2 rounded-none border-0 px-4 group-data-[orientation=horizontal]/tabs:after:bottom-0"
             >
               <Activity className="size-4" />
-              Overview
+              처리 현황
             </TabsTrigger>
             <TabsTrigger
               value="analyze"
@@ -117,7 +123,13 @@ export function JobDetailView({ jobId }: { jobId: string }) {
           </TabsList>
         </div>
         <TabsContent value={activeTab} className="min-w-0 space-y-5">
-          {activeTab === "logs" ? (
+          {activeTab === "status" ? (
+            <JobProcessingStatus
+              job={job}
+              jobId={Number(jobId)}
+              onReview={() => setActiveTab("review")}
+            />
+          ) : activeTab === "logs" ? (
             <JobLogPanel jobId={jobId} />
           ) : (
             <>

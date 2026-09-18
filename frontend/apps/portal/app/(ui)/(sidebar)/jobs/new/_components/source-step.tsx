@@ -23,6 +23,7 @@ import {
   useUpdateSelection,
 } from "@/lib/queries/scans";
 
+import { ConnectionAddDialog } from "./connection-add-dialog";
 import { FileSelectTable, PAGE_SIZE } from "./file-select-table";
 import {
   canProceed,
@@ -32,7 +33,6 @@ import {
   type JobSource,
 } from "./job-source";
 import type { JobSourceSelection } from "./job-source-selection";
-import { SourceAddDialog } from "./source-add-dialog";
 import { SourceTable } from "./source-table";
 
 /** 검색어 입력 정지 후 질의 전송까지의 대기 시간. */
@@ -101,9 +101,10 @@ export function SourceStep({
             return [
               getScanSelectedCount(scanId).then((count) => ({
                 scanId,
+                connectionId: source.connection.connection_id,
                 name: source.connection.name,
                 connectionType: source.connection.connection_type,
-                path: source.path,
+                config: source.connection.config,
                 selectedCount: count,
               })),
             ];
@@ -149,15 +150,16 @@ export function SourceStep({
     setSettled("");
   }
 
-  async function addSource(connection: ConnectionRow, path: string) {
+  async function addSource(connection: ConnectionRow) {
     const key = `source-${++nextKey.current}`;
-    setSources((current) => [...current, { key, connection, path }]);
+    setSources((current) => [...current, { key, connection }]);
     focus(key);
 
     try {
+      // 수집 범위는 Connection 이 보유. 화면에서 경로를 덧붙이지 않는다.
       const scan = await startScan.mutateAsync({
         connection_id: connection.connection_id,
-        source_path: path || null,
+        source_path: null,
       });
       setSources((current) =>
         current.map((source) =>
@@ -349,11 +351,14 @@ export function SourceStep({
       </form>
 
       {/* form 밖에 둔다. 안에 있으면 대화상자의 submit 이 바깥 form 까지 전파. */}
-      <SourceAddDialog
+      <ConnectionAddDialog
+        direction="source"
         open={adding}
         onOpenChange={setAdding}
-        onAdd={(connection, path) => void addSource(connection, path)}
-        duplicate={(connectionId, path) => isDuplicateSource(sources, connectionId, path)}
+        onAdd={(connection) => void addSource(connection)}
+        duplicate={(connectionId) => isDuplicateSource(sources, connectionId)}
+        title="Source 추가"
+        description="수집할 원천 Connection 을 선택해 주세요."
       />
     </>
   );

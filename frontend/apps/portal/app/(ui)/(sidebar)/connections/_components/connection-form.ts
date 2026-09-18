@@ -1,5 +1,6 @@
 import type {
   ConnectionCreate,
+  ConnectionDirection,
   ConnectionRow,
   ConnectionType,
   ConnectionUpdate,
@@ -16,6 +17,7 @@ import type {
 export type ConnectionDraft = {
   name: string;
   connection_type: ConnectionType;
+  direction_type: ConnectionDirection;
   host: string;
   port: string;
   username: string;
@@ -42,12 +44,16 @@ export function createRequestGuard() {
   };
 }
 
-export function emptyConnectionDraft(): ConnectionDraft {
+/** Destination 지원 유형. 추가 지원 시 이 목록을 확장한다. */
+export const DESTINATION_CONNECTION_TYPES: readonly string[] = ["ftp"];
+
+export function emptyConnectionDraft(direction: ConnectionDirection = "source"): ConnectionDraft {
   return {
     name: "",
-    connection_type: "postgres",
+    connection_type: direction === "destination" ? "ftp" : "postgres",
+    direction_type: direction,
     host: "",
-    port: DEFAULT_PORT.postgres,
+    port: direction === "destination" ? DEFAULT_PORT.ftp : DEFAULT_PORT.postgres,
     username: "",
     password: "",
     path: "",
@@ -63,6 +69,7 @@ export function draftFromRow(row: ConnectionRow): ConnectionDraft {
   return {
     name: row.name,
     connection_type: row.connection_type,
+    direction_type: row.direction_type,
     host: read("host"),
     port: read("port"),
     username: read("username"),
@@ -85,12 +92,33 @@ export function resetDraftForType(
   };
 }
 
+/** 용도 전환 시 지원하지 않는 유형이면 기본 유형과 포트로 바꾼다. */
+export function resetDraftForDirection(
+  draft: ConnectionDraft,
+  direction: ConnectionDirection,
+): ConnectionDraft {
+  const next = { ...draft, direction_type: direction };
+  return direction === "destination" &&
+    !DESTINATION_CONNECTION_TYPES.includes(draft.connection_type)
+    ? resetDraftForType(next, DESTINATION_CONNECTION_TYPES[0])
+    : next;
+}
+
 export function validateConnectionDraft(
   draft: ConnectionDraft,
   options: { passwordRequired?: boolean } = {},
 ): ConnectionDraftErrors {
   const errors: ConnectionDraftErrors = {};
   const port = Number(draft.port);
+  if (
+    draft.direction_type === "destination" &&
+    !DESTINATION_CONNECTION_TYPES.includes(draft.connection_type)
+  ) {
+    errors.connection_type = "Destination에서 지원하는 유형을 선택해 주세요.";
+  }
+  if (!["source", "destination"].includes(draft.direction_type)) {
+    errors.direction_type = "Connection 용도를 선택해 주세요.";
+  }
   if (!draft.name.trim()) errors.name = "Connection 명을 입력해 주세요.";
   if (!draft.host.trim()) errors.host = "호스트를 입력해 주세요.";
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -150,33 +178,18 @@ export function testPlanFor(draft: ConnectionDraft, row: ConnectionRow | null): 
 /** 유형이나 `config` 가 저장된 값과 다른가. 비밀번호는 보지 않는다. */
 function endpointChanged(draft: ConnectionDraft, row: ConnectionRow): boolean {
   if (draft.connection_type !== row.connection_type) return true;
+  if (draft.direction_type !== row.direction_type) return true;
 
   const next = configFromDraft(draft);
-  const previous = row.config ?? {};
+  const previous = configFromDraft(draftFromRow(row));
   return Object.keys(next).some((key) => String(next[key] ?? "") !== String(previous[key] ?? ""));
-}
-
-/**
- * 접속 정보가 바뀌었는가. 바뀌었다면 연결 테스트를 통과해야 저장할 수 있다.
- *
- * @remarks
- * 비밀번호를 새로 입력한 것도 접속 정보 변경으로 본다 — 자격증명이 맞는지는 시험해 봐야
- * 안다. 이름·설명만 고친 경우는 해당하지 않는다. 거기까지 막으면 오타 하나 고치는 데
- * 연결 시험을 강요하게 된다.
- *
- * @param draft - 화면의 현재 값
- * @param row - 수정 중인 Connection. 신규 등록이면 `null`
- */
-export function connectionChanged(draft: ConnectionDraft, row: ConnectionRow | null): boolean {
-  if (!row) return true;
-  if (draft.password) return true;
-  return endpointChanged(draft, row);
 }
 
 export function createFromDraft(draft: ConnectionDraft): ConnectionCreate {
   return {
     name: draft.name.trim(),
     connection_type: draft.connection_type,
+    direction_type: draft.direction_type,
     config: configFromDraft(draft),
     description: "",
     ...(draft.password ? { secret: draft.password } : {}),
@@ -184,10 +197,12 @@ export function createFromDraft(draft: ConnectionDraft): ConnectionCreate {
 }
 
 /** 수정 본문. 비밀번호를 비워 두면 서버가 저장된 것을 유지한다. */
-export function updateFromDraft(draft: ConnectionDraft): ConnectionUpdate {
+export function updateFromDraft(draft: ConnectionDraft, row?: ConnectionRow): ConnectionUpdate {
   return {
     name: draft.name.trim(),
-    config: configFromDraft(draft),
+    ...(!row || endpointChanged(draft, row)
+      ? { config: { ...row?.config, ...configFromDraft(draft) } }
+      : {}),
     ...(draft.password ? { secret: draft.password } : {}),
   };
 }

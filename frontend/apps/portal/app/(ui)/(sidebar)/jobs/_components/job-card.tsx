@@ -7,14 +7,13 @@ import { formatWhen } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { ACCENT, JobProgress, useJobPresenter } from "./job-presenter";
-import { focusLabel, type JobAction, type JobPresentation, type JobMenuItem } from "./job-ui";
+import { focusLabel, type JobAction, type JobPresentation } from "./job-ui";
 
 /** {@link JobCard} 의 props. */
 export interface JobCardProps {
   job: JobRow;
   /** 서버 응답에 없는 보조 표시 데이터. 미지정 시 해당 영역 미렌더링 */
   presentation?: JobPresentation;
-  onMenu: (item: JobMenuItem) => void;
   onAction: (action: JobAction) => void;
 }
 
@@ -25,7 +24,7 @@ export interface JobCardProps {
  * 목록형은 {@link JobListRow} 가 담당한다. 조회·조작은 {@link useJobPresenter} 가 공유하고
  * 여기서는 배치만 한다.
  */
-export function JobCard({ job, presentation, onMenu, onAction }: JobCardProps) {
+export function JobCard({ job, presentation, onAction }: JobCardProps) {
   const {
     view,
     focus,
@@ -33,12 +32,13 @@ export function JobCard({ job, presentation, onMenu, onAction }: JobCardProps) {
     title,
     identity,
     updated,
+    runButton,
     menu,
     actions,
     hasActions,
     pipeline,
     detailError,
-  } = useJobPresenter({ job, presentation, compact: false, onAction, onMenu });
+  } = useJobPresenter({ job, presentation, compact: false, onAction });
 
   return (
     <Card className="relative overflow-hidden py-0 shadow-none">
@@ -65,7 +65,10 @@ export function JobCard({ job, presentation, onMenu, onAction }: JobCardProps) {
           </div>
           <div className="flex shrink-0 items-center gap-3">
             <span className="hidden sm:block">{updated}</span>
-            {menu}
+            <div className="flex items-center gap-1">
+              {runButton}
+              {menu}
+            </div>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-1">

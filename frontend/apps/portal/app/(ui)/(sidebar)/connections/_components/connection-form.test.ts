@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 
+import type { ConnectionRow } from "@/lib/api/connections";
+
 import {
-  connectionChanged,
-  createRequestGuard,
-  testPlanFor,
+  configFromDraft,
   createFromDraft,
+  createRequestGuard,
   draftFromRow,
   emptyConnectionDraft,
-  configFromDraft,
+  resetDraftForDirection,
   resetDraftForType,
+  testPlanFor,
   updateFromDraft,
   validateConnectionDraft,
 } from "./connection-form";
@@ -22,15 +24,46 @@ const filled = {
   path: "sales",
 };
 
-describe("connection form model", () => {
-  it("starts on PostgreSQL with its conventional port", () => {
-    const draft = emptyConnectionDraft();
+/** 저장된 Connection. `config` 는 postgres 키로 채운다. */
+function savedRow(overrides: Partial<ConnectionRow> = {}): ConnectionRow {
+  return {
+    connection_id: 7,
+    direction_type: "source",
+    name: "영업 DW",
+    connection_type: "postgres",
+    config: { host: "dw.local", port: 5432, username: "reader", database: "sales", is_ssl: true },
+    description: "",
+    status: "ok",
+    info_primary: "dw.local:5432",
+    info_secondary: "sales",
+    last_tested_at: null,
+    last_latency_ms: null,
+    last_error: null,
+    created_at: "",
+    updated_at: "",
+    ...overrides,
+  };
+}
 
-    expect(draft.connection_type).toBe("postgres");
-    expect(draft.port).toBe("5432");
+describe("draft defaults", () => {
+  it("starts Source registration on PostgreSQL with its conventional port", () => {
+    expect(emptyConnectionDraft()).toMatchObject({
+      direction_type: "source",
+      connection_type: "postgres",
+      port: "5432",
+    });
   });
 
-  it("switches the port when FTP is selected", () => {
+  // Destination 은 지금 FTP 만 지원한다.
+  it("starts Destination registration on FTP", () => {
+    expect(emptyConnectionDraft("destination")).toMatchObject({
+      direction_type: "destination",
+      connection_type: "ftp",
+      port: "21",
+    });
+  });
+
+  it("switches the port and clears the path when the type changes", () => {
     expect(resetDraftForType(emptyConnectionDraft(), "ftp")).toMatchObject({
       connection_type: "ftp",
       port: "21",
@@ -38,6 +71,32 @@ describe("connection form model", () => {
     });
   });
 
+  it("drops an unsupported type when switching to Destination", () => {
+    expect(resetDraftForDirection(filled, "destination")).toMatchObject({
+      name: filled.name,
+      connection_type: "ftp",
+      port: "21",
+      path: "",
+    });
+  });
+
+  it("keeps a supported type when switching direction", () => {
+    const draft = { ...filled, connection_type: "ftp" as const, port: "2121", path: "/out" };
+
+    expect(resetDraftForDirection(draft, "destination")).toEqual({
+      ...draft,
+      direction_type: "destination",
+    });
+  });
+
+  it("restores a draft from a saved connection without its password", () => {
+    const draft = draftFromRow(savedRow({ direction_type: "destination", config: { is_ssl: false } }));
+
+    expect(draft).toMatchObject({ direction_type: "destination", ssl: false, password: "" });
+  });
+});
+
+describe("validation", () => {
   it("rejects missing required values and an invalid port", () => {
     expect(validateConnectionDraft({ ...emptyConnectionDraft(), port: "70000" })).toEqual({
       name: "Connection 명을 입력해 주세요.",
@@ -55,7 +114,15 @@ describe("connection form model", () => {
     expect(validateConnectionDraft(draft).path).toBe("시작 경로를 입력해 주세요.");
   });
 
-  // 커넥터는 유형마다 config 키가 다르다. postgres 는 database·is_ssl, ftp 는 base_path·is_passive.
+  it("rejects a type the chosen direction does not support", () => {
+    expect(
+      validateConnectionDraft({ ...filled, direction_type: "destination" }).connection_type,
+    ).toBeDefined();
+  });
+});
+
+// 커넥터는 유형마다 config 키가 다르다. postgres 는 database·is_ssl, ftp 는 base_path·is_passive.
+describe("request bodies", () => {
   it("builds the PostgreSQL config with its own keys", () => {
     expect(configFromDraft(filled)).toEqual({
       host: "dw.local",
@@ -79,158 +146,81 @@ describe("connection form model", () => {
   });
 
   // 비밀번호는 config 가 아니라 요청 본문의 secret 으로 간다.
-  it("sends the password as a separate secret", () => {
-    const body = createFromDraft(filled);
+  it("sends the password as a separate secret and keeps the direction", () => {
+    const body = createFromDraft({ ...filled, direction_type: "destination" });
 
     expect(body.secret).toBe("secret");
     expect(body.config).not.toHaveProperty("password");
-    expect(body.name).toBe("영업 DW");
+    expect(body.direction_type).toBe("destination");
   });
 
-  it("omits the secret when editing without a new password", () => {
-    const body = updateFromDraft({ ...filled, password: "" });
+  it("sends a name-only patch without touching the saved endpoint", () => {
+    const saved = savedRow();
 
-    expect(body).not.toHaveProperty("secret");
-    expect(body.name).toBe("영업 DW");
-  });
-
-  it("restores a draft from a saved connection without its password", () => {
-    const draft = draftFromRow({
-      connection_id: 7,
-      name: "영업 DW",
-      connection_type: "postgres",
-      config: {
-        host: "dw.local",
-        port: 5432,
-        username: "reader",
-        database: "sales",
-        is_ssl: false,
-      },
-      description: "",
-      status: "ok",
-      info_primary: "dw.local:5432",
-      info_secondary: "sales",
-      last_tested_at: null,
-      last_latency_ms: null,
-      last_error: null,
-      created_at: "",
-      updated_at: "",
-    });
-
-    expect(draft).toMatchObject({
-      name: "영업 DW",
-      host: "dw.local",
-      port: "5432",
-      username: "reader",
-      path: "sales",
-      ssl: false,
-      password: "",
+    expect(updateFromDraft({ ...draftFromRow(saved), name: "새 이름" }, saved)).toEqual({
+      name: "새 이름",
     });
   });
 
-  it("invalidates a pending request when a newer form session starts", () => {
-    const guard = createRequestGuard();
-    const pending = guard.begin();
+  it("sends only a new secret when the endpoint is unchanged", () => {
+    const saved = savedRow();
 
-    guard.invalidate();
-
-    expect(guard.isCurrent(pending)).toBe(false);
-    expect(guard.isCurrent(guard.begin())).toBe(true);
-  });
-
-  // 커넥터에는 `고친 config + 저장된 secret` 경로가 없다. 그래서 무엇을 시험할지
-  // 셋 중 하나로 가른다.
-  describe("test plan", () => {
-    const saved = {
-      connection_id: 7,
-      name: "영업 DW",
-      connection_type: "postgres",
-      config: { host: "dw.local", port: 5432, username: "reader", database: "sales", is_ssl: true },
-      description: "",
-      status: "ok",
-      info_primary: "dw.local:5432",
-      info_secondary: "sales",
-      last_tested_at: null,
-      last_latency_ms: null,
-      last_error: null,
-      created_at: "",
-      updated_at: "",
-    } as const;
-
-    it("uses the typed values when registering", () => {
-      expect(testPlanFor(filled, null)).toBe("unsaved");
-    });
-
-    it("uses the typed values whenever a password was entered", () => {
-      const draft = { ...draftFromRow(saved), host: "moved.local", password: "new-secret" };
-
-      expect(testPlanFor(draft, saved)).toBe("unsaved");
-    });
-
-    it("asks for the password when the connection details changed", () => {
-      const draft = { ...draftFromRow(saved), host: "moved.local" };
-
-      expect(testPlanFor(draft, saved)).toBe("needs-password");
-    });
-
-    it("falls back to the saved values only when nothing about the connection changed", () => {
-      const draft = { ...draftFromRow(saved), name: "이름만 바꿈" };
-
-      expect(testPlanFor(draft, saved)).toBe("saved");
+    expect(updateFromDraft({ ...draftFromRow(saved), password: "new" }, saved)).toEqual({
+      name: saved.name,
+      secret: "new",
     });
   });
 
-  // 접속 정보가 바뀌었으면 연결 테스트를 통과해야 저장할 수 있다. 이름·설명만 바꾼
-  // 경우까지 막으면 이름 오타 하나 고치는 데 시험을 강요하게 된다.
-  describe("connection changed", () => {
-    const saved = {
-      connection_id: 7,
-      name: "영업 DW",
-      connection_type: "postgres",
-      config: { host: "dw.local", port: 5432, username: "reader", database: "sales", is_ssl: true },
-      description: "",
-      status: "ok",
-      info_primary: "dw.local:5432",
-      info_secondary: "sales",
-      last_tested_at: null,
-      last_latency_ms: null,
-      last_error: null,
-      created_at: "",
-      updated_at: "",
-    } as const;
-
-    it("treats a new connection as changed", () => {
-      expect(connectionChanged(filled, null)).toBe(true);
+  // 폼이 모르는 키(schema 등)를 빠뜨리면 수정 한 번에 서버 설정이 사라진다.
+  it("preserves config fields outside the form when the endpoint changes", () => {
+    const saved = savedRow({
+      config: { host: "dw.local", port: 5432, username: "reader", database: "sales", schema: "rp" },
     });
+    const input = updateFromDraft({ ...draftFromRow(saved), host: "new.local" }, saved);
 
-    it("ignores a name-only edit", () => {
-      const draft = { ...draftFromRow(saved), name: "이름만 바꿈" };
-
-      expect(connectionChanged(draft, saved)).toBe(false);
-    });
-
-    it("catches a host change", () => {
-      expect(connectionChanged({ ...draftFromRow(saved), host: "moved.local" }, saved)).toBe(true);
-    });
-
-    it("catches a port change", () => {
-      expect(connectionChanged({ ...draftFromRow(saved), port: "5433" }, saved)).toBe(true);
-    });
-
-    it("catches an ssl toggle", () => {
-      expect(connectionChanged({ ...draftFromRow(saved), ssl: false }, saved)).toBe(true);
-    });
-
-    it("counts a new password as a connection change", () => {
-      const draft = { ...draftFromRow(saved), password: "new-secret" };
-
-      expect(connectionChanged(draft, saved)).toBe(true);
-    });
-
-    it("catches a type change", () => {
-      const draft = { ...draftFromRow(saved), connection_type: "ftp" as const };
-
-      expect(connectionChanged(draft, saved)).toBe(true);
-    });
+    expect(input.config).toMatchObject({ host: "new.local", schema: "rp" });
+    expect(input).not.toHaveProperty("direction_type");
+    expect(input).not.toHaveProperty("connection_type");
   });
+});
+
+// 커넥터에는 `고친 config + 저장된 secret` 경로가 없다. 그래서 무엇을 시험할지 셋으로 가른다.
+describe("test plan", () => {
+  it("uses the typed values when registering", () => {
+    expect(testPlanFor(filled, null)).toBe("unsaved");
+  });
+
+  it("uses the typed values whenever a password was entered", () => {
+    const saved = savedRow();
+    const draft = { ...draftFromRow(saved), host: "moved.local", password: "new-secret" };
+
+    expect(testPlanFor(draft, saved)).toBe("unsaved");
+  });
+
+  it.each([
+    ["host", { host: "moved.local" }],
+    ["port", { port: "5433" }],
+    ["ssl", { ssl: false }],
+    ["type", { connection_type: "ftp" as const }],
+  ])("asks for the password when the %s changed", (_label, change) => {
+    const saved = savedRow();
+
+    expect(testPlanFor({ ...draftFromRow(saved), ...change }, saved)).toBe("needs-password");
+  });
+
+  it("falls back to the saved values only when nothing about the connection changed", () => {
+    const saved = savedRow();
+
+    expect(testPlanFor({ ...draftFromRow(saved), name: "이름만 바꿈" }, saved)).toBe("saved");
+  });
+});
+
+it("invalidates a pending request when a newer form session starts", () => {
+  const guard = createRequestGuard();
+  const pending = guard.begin();
+
+  guard.invalidate();
+
+  expect(guard.isCurrent(pending)).toBe(false);
+  expect(guard.isCurrent(guard.begin())).toBe(true);
 });

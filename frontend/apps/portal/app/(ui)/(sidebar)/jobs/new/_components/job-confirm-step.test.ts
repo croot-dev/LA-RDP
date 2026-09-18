@@ -2,7 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { emptyConnectionDraft } from "../../../connections/_components/connection-form";
+import type { ConnectionRow } from "@/lib/api/connections";
+
 import { JobConfirmStep } from "./job-confirm-step";
 import type { JobSourceSelection } from "./job-source-selection";
 
@@ -18,7 +19,10 @@ vi.mock("@/components/ardp/toast-provider", () => ({ useToast: () => ({ toast: m
 vi.mock("@/lib/queries/connection-types", () => ({
   useConnectionTypeLabel: () => (type: string) => type,
 }));
-vi.mock("@/lib/queries/jobs", () => ({ useStartJob: () => ({ mutateAsync: mocks.start }) }));
+vi.mock("@/lib/queries/jobs", () => ({
+  useCreateJob: () => ({ mutateAsync: mocks.create }),
+  useStartJob: () => ({ mutateAsync: mocks.start }),
+}));
 vi.mock("@/lib/api/jobs", () => ({ createJob: mocks.create }));
 vi.mock("@/hooks/use-form-submit", () => ({
   useFormSubmit: (action: () => Promise<void>) => {
@@ -31,18 +35,30 @@ const source: JobSourceSelection = {
   jobName: "월간 분석",
   scanIds: [1, 2],
   sources: [
-    { scanId: 1, name: "문서 서버", connectionType: "ftp", path: "/docs", selectedCount: 123 },
-    { scanId: 2, name: "보고서 서버", connectionType: "ftp", path: "/reports", selectedCount: 7 },
+    {
+      scanId: 1,
+      connectionId: 11,
+      name: "문서 서버",
+      connectionType: "ftp",
+      config: { host: "docs.internal", port: 21 },
+      selectedCount: 123,
+    },
+    {
+      scanId: 2,
+      connectionId: 12,
+      name: "보고서 서버",
+      connectionType: "ftp",
+      config: { host: "reports.internal", port: 21 },
+      selectedCount: 7,
+    },
   ],
 };
 const destination = {
-  ...emptyConnectionDraft(),
-  host: "db.internal",
-  port: "5432",
-  path: "analytics",
-  username: "writer",
-  password: "secret-never-render",
-};
+  connection_id: 21,
+  name: "분석 DB",
+  connection_type: "postgres",
+  config: { host: "db.internal", port: 5432, database: "analytics", username: "writer" },
+} as unknown as ConnectionRow;
 function render(onRegistered = vi.fn()) {
   return renderToStaticMarkup(
     createElement(JobConfirmStep, {
@@ -61,39 +77,50 @@ beforeEach(() => {
 });
 
 describe("Job registration confirmation", () => {
-  it("summarizes each Source and the total without exposing credentials", () => {
+  // Host 는 펴서 보이고 나머지 config 는 Popover 로 넘긴다.
+  it("summarizes each Source with its host and the selected total", () => {
     const html = render();
     for (const value of [
       "월간 분석",
       "문서 서버",
+      "docs.internal:21",
       "보고서 서버",
+      "reports.internal:21",
       "123",
       "130",
-      "analytics",
-      "등록 및 실행",
+      "분석 DB",
+      "db.internal:5432",
+      "등록",
     ])
       expect(html).toContain(value);
-    expect(html).not.toContain(destination.password);
     expect(mocks.create).not.toHaveBeenCalled();
     expect(mocks.start).not.toHaveBeenCalled();
   });
-  it("registers and starts only on final submission", async () => {
+  it("registers without starting and returns to the list", async () => {
     const onRegistered = vi.fn();
     render(onRegistered);
     await mocks.submit!();
     expect(mocks.create).toHaveBeenCalledWith(
       expect.objectContaining({ job_name: source.jobName, scan_ids: [1, 2] }),
     );
-    expect(mocks.start).toHaveBeenCalledWith(42);
+    expect(mocks.start).not.toHaveBeenCalled();
     expect(onRegistered).toHaveBeenCalledOnce();
     expect(mocks.push).toHaveBeenCalledWith("/jobs");
   });
-  it("retries starting the same Job after a start failure", async () => {
-    mocks.start.mockRejectedValueOnce(new Error("start failed"));
+  it("allows retry after registration fails", async () => {
+    mocks.create.mockRejectedValueOnce(new Error("create failed"));
     render();
-    await expect(mocks.submit!()).rejects.toThrow("start failed");
+    await expect(mocks.submit!()).rejects.toThrow("create failed");
+    expect(mocks.push).not.toHaveBeenCalled();
+    await mocks.submit!();
+    expect(mocks.create).toHaveBeenCalledTimes(2);
+    expect(mocks.start).not.toHaveBeenCalled();
+  });
+  it("does not create again after success while navigating", async () => {
+    render();
+    await mocks.submit!();
     await mocks.submit!();
     expect(mocks.create).toHaveBeenCalledOnce();
-    expect(mocks.start.mock.calls).toEqual([[42], [42]]);
+    expect(mocks.push).toHaveBeenCalledOnce();
   });
 });

@@ -79,7 +79,7 @@ function renderCard(
     client.setQueryData(["jobs", "details", job.job_id], options.seeded);
   }
 
-  const props = { job, presentation: options.presentation, onMenu: noop, onAction: noop };
+  const props = { job, presentation: options.presentation, onAction: noop };
   const view =
     options.open === false
       ? createElement("table", null, createElement("tbody", null, createElement(JobListRow, props)))

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Clock3, MoreVertical } from "lucide-react";
+import { Clock3, LoaderCircle, MoreVertical, Play } from "lucide-react";
 import Link from "next/link";
 import { useRef, type ReactNode } from "react";
 
@@ -32,7 +32,6 @@ import {
   focusDetail,
   type JobAction,
   type JobPresentation,
-  type JobMenuItem,
   type StageBadgeView,
 } from "./job-ui";
 
@@ -57,7 +56,6 @@ export interface JobPresenterOptions {
   /** 목록형 여부. 파이프라인·조치 영역의 밀도를 결정 */
   compact: boolean;
   onAction: (action: JobAction) => void;
-  onMenu: (item: JobMenuItem) => void;
 }
 
 /**
@@ -71,13 +69,7 @@ export interface JobPresenterOptions {
  * @param options - 대상 Job 과 보기 밀도
  * @returns 각 보기가 배치할 표시 조각과 상태값
  */
-export function useJobPresenter({
-  job,
-  presentation,
-  compact,
-  onAction,
-  onMenu,
-}: JobPresenterOptions) {
+export function useJobPresenter({ job, presentation, compact, onAction }: JobPresenterOptions) {
   const view: StageBadgeView = STATE_VIEW[job.status];
   const start = useStartJob();
   const remove = useDeleteJob();
@@ -139,42 +131,51 @@ export function useJobPresenter({
       {since ? `${since} 업데이트` : "업데이트 정보 없음"}
     </span>
   );
-  const menu = (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button type="button" variant="ghost" size="icon-sm" aria-label={`${job.title} 메뉴`}>
-          <MoreVertical />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-44 p-1">
-        {jobMenu(job.status).map((item) => (
-          <Button
-            key={item}
-            type="button"
-            variant="ghost"
-            className={cn(
-              "w-full justify-start font-normal",
-              (item === "draft" || item === "delete") && "text-status-error",
-            )}
-            disabled={
-              (item === "start" && start.isPending) || (item === "delete" && remove.isPending)
-            }
-            onClick={() => {
-              if (item === "start") return void runStart();
-              if (item === "delete") return void runDelete();
-              onMenu(item);
-            }}
-          >
-            {item === "start" && start.isPending
-              ? "실행 중…"
-              : item === "delete" && remove.isPending
-                ? "삭제 중…"
-                : MENU_LABEL[item]}
+  const runButton =
+    job.status === "DRAFT" ? (
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="text-primary"
+        aria-label={`${job.title} 실행`}
+        title={start.isPending ? "시작 중…" : "실행"}
+        disabled={start.isPending || remove.isPending}
+        aria-busy={start.isPending}
+        onClick={() => void runStart()}
+      >
+        {start.isPending ? <LoaderCircle className="animate-spin" /> : <Play />}
+      </Button>
+    ) : null;
+  const menu =
+    jobMenu(job.status).length > 0 ? (
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={`${job.title} 메뉴`}>
+            <MoreVertical />
           </Button>
-        ))}
-      </PopoverContent>
-    </Popover>
-  );
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-44 p-1">
+          {jobMenu(job.status).map((item) => (
+            <Button
+              key={item}
+              type="button"
+              variant="ghost"
+              className={cn(
+                "w-full justify-start font-normal",
+                item === "delete" && "text-status-error",
+              )}
+              disabled={item === "delete" && (remove.isPending || start.isPending)}
+              onClick={() => {
+                if (item === "delete") return void runDelete();
+              }}
+            >
+              {item === "delete" && remove.isPending ? "삭제 중…" : MENU_LABEL[item]}
+            </Button>
+          ))}
+        </PopoverContent>
+      </Popover>
+    ) : null;
   const actions = (
     <JobCardActions
       job={presentation ?? {}}
@@ -218,6 +219,7 @@ export function useJobPresenter({
     title,
     identity,
     updated,
+    runButton,
     menu,
     actions,
     hasActions,

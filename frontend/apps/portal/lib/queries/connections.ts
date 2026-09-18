@@ -5,6 +5,7 @@ import {
   deleteConnection,
   listConnections,
   updateConnection,
+  type ConnectionFilter,
   type ConnectionUpdate,
 } from "@/lib/api/connections";
 
@@ -17,13 +18,7 @@ import {
 const CONNECTIONS = "connections";
 
 /** 목록 조회 조건. 쪽 번호는 **1부터**. */
-export interface ConnectionFilter {
-  q?: string;
-  connection_type?: string;
-  status?: string;
-  page?: number;
-  size?: number;
-}
+export type { ConnectionFilter } from "@/lib/api/connections";
 
 /**
  * Connection 목록 한 쪽.

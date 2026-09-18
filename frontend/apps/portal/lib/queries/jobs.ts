@@ -1,6 +1,7 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
+  createJob,
   deleteJob,
   getJobConnections,
   getJobDetails,
@@ -32,6 +33,18 @@ export const JOBS_POLL_MS = 10_000;
  * 목록 전체를 그 주기로 부르는 것보다 부담이 작다.
  */
 export const JOB_DETAILS_POLL_MS = 5_000;
+
+/** 등록 후 목록에 실행 대기 중인 Job을 반영한다. 실행은 별도 요청이다. */
+export function useCreateJob() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: createJob,
+    retry: false,
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: [JOBS] });
+    },
+  });
+}
 
 /** 시작 요청 완료 후 Job 목록과 상세 캐시 갱신. */
 export function useStartJob() {

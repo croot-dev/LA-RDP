@@ -205,24 +205,17 @@ export function connectorKind(status: StageStatus, queued: number | null = null)
   return "plain";
 }
 
-export type JobMenuItem =
-  "start" | "rerun" | "duplicate" | "details" | "draft" | "stop-scan" | "delete";
+export type JobMenuItem = "delete";
 
 //: 지울 수 있는 상태. 돌고 있는 Job 은 지우는 «동안»에도 run 이 오가므로 제외한다 —
 //: 서버도 `RUNNING` 을 409 로 거절한다.
 const DELETABLE: readonly JobState[] = ["DRAFT", "DONE", "FAILED", "CANCELED"];
 
 export function jobMenu(status: JobState): JobMenuItem[] {
-  const items: JobMenuItem[] = status === "DRAFT" ? ["start", "details"] : ["details"];
+  const items: JobMenuItem[] = [];
   if (DELETABLE.includes(status)) items.push("delete");
   return items;
 }
 export const MENU_LABEL: Record<JobMenuItem, string> = {
-  start: "Run",
-  rerun: "Re-run",
-  duplicate: "Duplicate",
-  details: "Show Details",
-  draft: "Draft",
-  "stop-scan": "Stop Scanning",
   delete: "Delete",
 };

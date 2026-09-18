@@ -2,17 +2,17 @@
 
 import { Database, RotateCw, Trash2 } from "lucide-react";
 
+import { hostPortOf, JsonPopover } from "@/components/ardp/connection-detail";
+import { CopyButton } from "@/components/ardp/copy-button";
 import { DataTable } from "@/components/ardp/data-table";
 import { StatusBadge } from "@/components/ardp/status-badge";
 import { Button } from "@/components/ui/button";
-import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { TableCell, TableHead } from "@/components/ui/table";
 import type { Scan } from "@/lib/api/scans";
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import {
-  displayPathOf,
   sourceState,
   sourceStateLabel,
   sourceSummary,
@@ -68,7 +68,7 @@ export function SourceTable({
     <DataTable
       rows={sources}
       rowKey={(source) => source.key}
-      columnCount={5}
+      columnCount={6}
       // 위에서 빈 목록을 먼저 걸러 내므로 이 문구는 표시되지 않는다.
       empty="추가된 Source 가 없습니다."
       rowProps={(source) => {
@@ -84,17 +84,19 @@ export function SourceTable({
       head={
         <>
           {/* 잔여 폭을 셋이 분할. 비율 미지정 시 열 폭이 데이터에 따라 변동. */}
-          <TableHead className="w-[28%]">Source 이름</TableHead>
-          <TableHead className="w-[40%]">경로</TableHead>
-          <TableHead className="w-28">상태</TableHead>
-          <TableHead className="w-[32%]">요약</TableHead>
-          <TableHead className="w-24 text-right">관리</TableHead>
+          <TableHead className="w-[26%]">Source 이름</TableHead>
+          <TableHead className="w-[30%]">Host</TableHead>
+          <TableHead className="w-20 text-center">상세</TableHead>
+          <TableHead className="w-28 text-center">상태</TableHead>
+          <TableHead className="w-[28%] text-center">요약</TableHead>
+          <TableHead className="w-24 text-center">기능</TableHead>
         </>
       }
       renderRow={(source) => {
         const scan = scanOf(source);
         const state = sourceState(scan);
         const active = source.key === activeKey;
+        const hostPort = hostPortOf(source.connection.config);
 
         return (
           <>
@@ -104,28 +106,23 @@ export function SourceTable({
                 {source.connection.name}
               </span>
             </TableCell>
-            <TableCell className="max-w-0">
-              {/* Tooltip 미사용. 포인터를 안으로 옮기면 닫혀 드래그 선택과 복사 불가. */}
-              <HoverCard openDelay={200} closeDelay={120}>
-                <HoverCardTrigger asChild>
-                  {/* span 은 기본적으로 포커스 불가. 키보드로 펼치려면 tabIndex 필요. */}
-                  <span
-                    tabIndex={0}
-                    className="text-muted-foreground focus-visible:ring-ring/50 block cursor-default truncate rounded-sm font-mono text-xs focus-visible:outline-none focus-visible:ring-[3px]"
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    {displayPathOf(source)}
-                  </span>
-                </HoverCardTrigger>
-                <HoverCardContent className="w-auto max-w-[28rem] p-3">
-                  <p className="select-text break-all font-mono text-xs">{displayPathOf(source)}</p>
-                </HoverCardContent>
-              </HoverCard>
+            {/* 복사·상세는 행 선택과 별개다. 전파를 막지 않으면 행이 함께 선택된다. */}
+            <TableCell className="max-w-0 text-center" onClick={(event) => event.stopPropagation()}>
+              <span className="group/copy flex items-center gap-1">
+                <span className="truncate">{hostPort || "—"}</span>
+                {hostPort ? <CopyButton value={hostPort} label="Host" /> : null}
+              </span>
             </TableCell>
-            <TableCell>
+            <TableCell className="text-center" onClick={(event) => event.stopPropagation()}>
+              <JsonPopover
+                label={`${source.connection.name} 상세 설정`}
+                value={source.connection.config}
+              />
+            </TableCell>
+            <TableCell className="text-center">
               <StatusBadge tone={TONES[state]}>{sourceStateLabel(state)}</StatusBadge>
             </TableCell>
-            <TableCell className="text-muted-foreground text-sm">
+            <TableCell className="text-muted-foreground text-center text-sm">
               {sourceSummary(scan, formatBytes)}
             </TableCell>
             <TableCell className="text-right">

@@ -1,4 +1,4 @@
-import type { components } from "@ardp/api-client";
+import type { components, paths } from "@ardp/api-client";
 
 import { apiClient, detailOf } from "@/lib/api/client";
 
@@ -10,62 +10,68 @@ import { apiClient, detailOf } from "@/lib/api/client";
  * `/api/v1/data-connector/*` 아래에 그대로 있고, 커넥터 주소(`.env` 의
  * `ARDP_CONNECTOR_URL`)는 `ardp-app-api` 만 안다.
  *
- * 경로도 타입도 손으로 작성 불가 — `packages/api-client/schema.d.ts` 는 `pnpm codegen`
+ * 경로도 타입도 손으로 작성 불가. `packages/api-client/schema.d.ts` 는 `pnpm codegen`
  * 이 컴포넌트 OpenAPI 에서 생성하고, 여기 있는 것은 화면이 부르는 이름을 붙인 별칭뿐.
  * 계약에 없는 경로는 컴파일 실패.
  *
- * 같은 커넥터의 scan API 는 {@link ../api/scans} 에 있다.
+ * 같은 커넥터의 scan API 는 `./scans` 참고.
  *
  * @packageDocumentation
  */
 
 type Schemas = components["schemas"];
 
-/** 서버가 `/connection-types` 로 알려 주는 값. 화면이 목록을 만들지 않는다. */
+/** 서버가 `/connection-types` 로 알려 주는 값. 화면에서 목록 생성 불가. */
 export type ConnectionType = ConnectionRow["connection_type"];
+
+/** Connection의 용도. 생성·연결 테스트 시 서버에 함께 전달한다. */
+export type ConnectionDirection = ConnectionRow["direction_type"];
+
+/** 목록 필터는 생성된 계약을 따른다. Source와 Destination도 여기서 구분한다. */
+export type ConnectionFilter = NonNullable<
+  paths["/api/v1/data-connector/connections"]["get"]["parameters"]["query"]
+>;
 
 /** 유형별 입력 폼을 만드는 근거. `config_schema` 는 JSON Schema. */
 export type ConnectionTypeInfo = Schemas["DataConnector_ConnectionTypeOut"];
 
-/** 목록 한 행. 비밀번호는 어떤 응답에도 실리지 않는다. */
+/** 목록 한 행. 비밀번호는 어떤 응답에도 미포함. */
 export type ConnectionRow = Schemas["DataConnector_ConnectionOut"];
 
-/** 등록 본문. 비밀번호는 `config` 가 아니라 `secret` 으로 따로 보낸다. */
+/** 등록 본문. 비밀번호는 `config` 가 아니라 `secret` 으로 별도 전달. */
 export type ConnectionCreate = Schemas["DataConnector_ConnectionCreate"];
 
-/** 수정 본문. 넘긴 필드만 바뀐다 (PATCH). */
+/** 수정 본문. 전달한 필드만 반영 (PATCH). */
 export type ConnectionUpdate = Schemas["DataConnector_ConnectionUpdate"];
 
-/** 연결 테스트 결과. `code` 로 분기하고 `detail` 을 그대로 보여준다. */
+/** 연결 테스트 결과. `code` 로 분기하고 `detail` 은 그대로 표시. */
 export type ProbeResult = Schemas["DataConnector_ProbeOut"];
 
-/** 한 쪽. `page` 는 1부터 센다 — 커넥터 계약. */
+/** 저장 전 연결 테스트 본문. `direction_type`에 맞는 접근 권한을 확인한다. */
+export type ConnectionProbe = Schemas["DataConnector_ProbeRequest"];
+
+/** 목록 한 페이지. `page` 는 1부터 시작. 커넥터 계약. */
 export type ConnectionPage = Schemas["DataConnector_ConnectionPage"];
 
 const EMPTY_PAGE: ConnectionPage = { items: [], page: 1, size: 0, total: 0, total_pages: 1 };
 
 /**
- * Connection 한 쪽 조회.
+ * Connection 목록 한 페이지.
  *
  * @remarks
- * 읽기 화면이라 실패를 빈 목록으로 흡수 (ADR 0011 §4).
+ * 읽기 화면이라 실패 시 빈 목록 반환 (ADR 0011 §4).
  *
- * @param filter - 검색어·유형·상태·쪽 번호(**1부터**)·쪽당 행 수
+ * @param filter - 검색어·유형·용도·상태·페이지 번호(1부터)·페이지당 행 수
  */
-export async function listConnections(filter: {
-  q?: string;
-  connection_type?: string;
-  status?: string;
-  page?: number;
-  size?: number;
-}): Promise<ConnectionPage> {
+export async function listConnections(filter: ConnectionFilter): Promise<ConnectionPage> {
   try {
-    // 빈 값은 `undefined` 로 넘긴다 — client 가 그런 항목을 질의 문자열에서 뺀다.
+    // 빈 값은 `undefined` 로 전달. client 가 그런 항목을 질의 문자열에서 제외한다.
     const { data, error } = await apiClient.GET("/api/v1/data-connector/connections", {
       params: {
         query: {
           q: filter.q || undefined,
           connection_type: filter.connection_type || undefined,
+          direction_type: filter.direction_type || undefined,
           status: filter.status || undefined,
           page: filter.page ?? 1,
           size: filter.size,
@@ -90,7 +96,7 @@ export async function listConnectionTypes(): Promise<ConnectionTypeInfo[]> {
   }
 }
 
-/** 등록. 쓰기라 실패를 흡수하지 않음. */
+/** 등록. 서버가 지정한 방향의 접속과 권한을 확인하며 실패 시 예외. */
 export async function createConnection(input: ConnectionCreate): Promise<ConnectionRow> {
   const { data, error } = await apiClient.POST("/api/v1/data-connector/connections", {
     body: input,
@@ -99,7 +105,7 @@ export async function createConnection(input: ConnectionCreate): Promise<Connect
   return data;
 }
 
-/** 수정. 넘긴 필드만 바뀐다. */
+/** 수정. 전달한 필드만 반영. */
 export async function updateConnection(
   id: number,
   input: ConnectionUpdate,
@@ -112,6 +118,7 @@ export async function updateConnection(
   return data;
 }
 
+/** 삭제. */
 export async function deleteConnection(id: number): Promise<void> {
   const { error } = await apiClient.DELETE("/api/v1/data-connector/connections/{connection_id}", {
     params: { path: { connection_id: id } },
@@ -123,12 +130,10 @@ export async function deleteConnection(id: number): Promise<void> {
  * 아직 저장하지 않은 접속 정보로 연결 테스트.
  *
  * @remarks
- * 화면에 입력된 값을 그대로 시험한다. 비밀번호를 함께 보내야 하므로 수정 화면에서
- * 비밀번호를 다시 입력하지 않았다면 {@link testSavedConnection} 을 쓴다.
+ * 화면에 입력된 값을 그대로 검증. 비밀번호를 함께 보내야 하므로 수정 화면에서
+ * 비밀번호를 재입력하지 않았다면 {@link testSavedConnection} 을 사용.
  */
-export async function testConnection(
-  input: Schemas["DataConnector_ProbeRequest"],
-): Promise<ProbeResult> {
+export async function testConnection(input: ConnectionProbe): Promise<ProbeResult> {
   const { data, error } = await apiClient.POST("/api/v1/data-connector/connections/test", {
     body: input,
   });
@@ -140,8 +145,8 @@ export async function testConnection(
  * 저장된 Connection 을 그대로 연결 테스트.
  *
  * @remarks
- * 저장된 접속 정보와 비밀번호를 서버가 쓴다. 본문은 `{ path }` 뿐이고 config 를 받지
- * 않는다 — 화면에서 고친 값이 아니라 **저장된 값**을 시험한다는 뜻이다.
+ * 저장된 접속 정보와 비밀번호를 서버가 사용. 본문은 `{ path }` 뿐이고 config 미수신.
+ * 화면에서 수정한 값이 아니라 저장된 값을 검증한다는 뜻.
  */
 export async function testSavedConnection(id: number, path?: string): Promise<ProbeResult> {
   const { data, error } = await apiClient.POST(
