@@ -1,4 +1,4 @@
-import type { components } from "@ardp/api-client";
+import type { components, paths } from "@ardp/api-client";
 
 import { apiClient, detailOf } from "@/lib/api/client";
 
@@ -24,6 +24,14 @@ type Schemas = components["schemas"];
 /** 서버가 `/connection-types` 로 알려 주는 값. 화면에서 목록 생성 불가. */
 export type ConnectionType = ConnectionRow["connection_type"];
 
+/** Connection의 용도. 생성·연결 테스트 시 서버에 함께 전달한다. */
+export type ConnectionDirection = ConnectionRow["direction_type"];
+
+/** 목록 필터는 생성된 계약을 따른다. Source와 Destination도 여기서 구분한다. */
+export type ConnectionFilter = NonNullable<
+  paths["/api/v1/data-connector/connections"]["get"]["parameters"]["query"]
+>;
+
 /** 유형별 입력 폼을 만드는 근거. `config_schema` 는 JSON Schema. */
 export type ConnectionTypeInfo = Schemas["DataConnector_ConnectionTypeOut"];
 
@@ -39,6 +47,9 @@ export type ConnectionUpdate = Schemas["DataConnector_ConnectionUpdate"];
 /** 연결 테스트 결과. `code` 로 분기하고 `detail` 은 그대로 표시. */
 export type ProbeResult = Schemas["DataConnector_ProbeOut"];
 
+/** 저장 전 연결 테스트 본문. `direction_type`에 맞는 접근 권한을 확인한다. */
+export type ConnectionProbe = Schemas["DataConnector_ProbeRequest"];
+
 /** 목록 한 페이지. `page` 는 1부터 시작. 커넥터 계약. */
 export type ConnectionPage = Schemas["DataConnector_ConnectionPage"];
 
@@ -50,15 +61,9 @@ const EMPTY_PAGE: ConnectionPage = { items: [], page: 1, size: 0, total: 0, tota
  * @remarks
  * 읽기 화면이라 실패 시 빈 목록 반환 (ADR 0011 §4).
  *
- * @param filter - 검색어·유형·상태·페이지 번호(1부터)·페이지당 행 수
+ * @param filter - 검색어·유형·용도·상태·페이지 번호(1부터)·페이지당 행 수
  */
-export async function listConnections(filter: {
-  q?: string;
-  connection_type?: string;
-  status?: string;
-  page?: number;
-  size?: number;
-}): Promise<ConnectionPage> {
+export async function listConnections(filter: ConnectionFilter): Promise<ConnectionPage> {
   try {
     // 빈 값은 `undefined` 로 전달. client 가 그런 항목을 질의 문자열에서 제외한다.
     const { data, error } = await apiClient.GET("/api/v1/data-connector/connections", {
@@ -66,6 +71,7 @@ export async function listConnections(filter: {
         query: {
           q: filter.q || undefined,
           connection_type: filter.connection_type || undefined,
+          direction_type: filter.direction_type || undefined,
           status: filter.status || undefined,
           page: filter.page ?? 1,
           size: filter.size,
@@ -90,7 +96,7 @@ export async function listConnectionTypes(): Promise<ConnectionTypeInfo[]> {
   }
 }
 
-/** 등록. 쓰기라 실패 시 예외. */
+/** 등록. 서버가 지정한 방향의 접속과 권한을 확인하며 실패 시 예외. */
 export async function createConnection(input: ConnectionCreate): Promise<ConnectionRow> {
   const { data, error } = await apiClient.POST("/api/v1/data-connector/connections", {
     body: input,
@@ -127,9 +133,7 @@ export async function deleteConnection(id: number): Promise<void> {
  * 화면에 입력된 값을 그대로 검증. 비밀번호를 함께 보내야 하므로 수정 화면에서
  * 비밀번호를 재입력하지 않았다면 {@link testSavedConnection} 을 사용.
  */
-export async function testConnection(
-  input: Schemas["DataConnector_ProbeRequest"],
-): Promise<ProbeResult> {
+export async function testConnection(input: ConnectionProbe): Promise<ProbeResult> {
   const { data, error } = await apiClient.POST("/api/v1/data-connector/connections/test", {
     body: input,
   });
