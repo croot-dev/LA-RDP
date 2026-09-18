@@ -383,6 +383,12 @@ paths:
         description: 유형으로 좁힌다
         schema:
           $ref: '#/components/schemas/ConnectionType'
+      - name: direction_type
+        in: query
+        required: false
+        description: 방향으로 좁힌다
+        schema:
+          $ref: '#/components/schemas/DirectionType'
       - name: status
         in: query
         required: false
@@ -449,6 +455,7 @@ paths:
             example:
               name: 개발서버 FTP
               connection_type: ftp
+              direction_type: source
               description: 수집 원천
               config:
                 host: 10.240.1.10
@@ -1374,11 +1381,19 @@ components:
           default: true
           description: '`ssl=require` 로 붙는다. SSL 이 없는 서버면 false 로 — 기본값이 true 라 Job 마법사(토글 없음)에서 바로 붙이면 `rejected
             SSL upgrade`'
+    DirectionType:
+      type: string
+      description: 수집 원천인지 적재 목적지인지. `postgres` 는 `source` 만 된다
+      enum:
+      - source
+      - destination
+      example: source
     ConnectionCreate:
       type: object
       required:
       - name
       - connection_type
+      - direction_type
       properties:
         name:
           type: string
@@ -1388,6 +1403,8 @@ components:
           example: 개발서버 FTP
         connection_type:
           $ref: '#/components/schemas/ConnectionType'
+        direction_type:
+          $ref: '#/components/schemas/DirectionType'
         description:
           type: string
           default: ''
@@ -1427,6 +1444,7 @@ components:
       - connection_id
       - name
       - connection_type
+      - direction_type
       - description
       - config
       - status
@@ -1446,6 +1464,8 @@ components:
           example: 개발서버 FTP
         connection_type:
           $ref: '#/components/schemas/ConnectionType'
+        direction_type:
+          $ref: '#/components/schemas/DirectionType'
         description:
           type: string
         config:
@@ -1506,11 +1526,15 @@ components:
           example: 1
     ProbeRequest:
       type: object
+      description: 등록과 같은 검사를 한다 — direction_type 에 맞는 읽기·쓰기 권한까지 확인한다
       required:
       - connection_type
+      - direction_type
       properties:
         connection_type:
           $ref: '#/components/schemas/ConnectionType'
+        direction_type:
+          $ref: '#/components/schemas/DirectionType'
         config:
           oneOf:
           - $ref: '#/components/schemas/FtpConfig'
@@ -1521,7 +1545,7 @@ components:
         path:
           type: string
           nullable: true
-          description: 주면 접속뿐 아니라 이 경로(FTP 디렉터리 · PostgreSQL 스키마)까지 확인한다
+          description: 주면 커넥션이 정한 자리 대신 이 경로(FTP 디렉터리 · PostgreSQL 스키마)를 확인한다
     SavedProbeRequest:
       type: object
       properties:

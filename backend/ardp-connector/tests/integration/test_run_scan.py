@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 
 import asyncpg
@@ -45,6 +46,7 @@ async def make_connection(client: AsyncClient, tree: FtpFixture, **over) -> int:
     payload = {
         "name": "고객상담 NAS",
         "connection_type": "ftp",
+        "direction_type": "source",
         "config": {
             "host": tree.host,
             "port": tree.port,
@@ -78,17 +80,28 @@ async def test_a_scan_finishes_and_counts_what_it_saw(
     assert scan["finished_at"] is not None
 
 
-async def test_a_broken_source_fails_and_says_why(
-    client: AsyncClient, app: FastAPI, tree: FtpFixture
-):
-    """**failed 는 원천에 문제가 있다는 뜻이며** 접속 정보를 고쳐야 한다 (spec 7장)."""
-    connection_id = await make_connection(
-        client,
-        tree,
-        name="백업 NAS",
-        config={"host": tree.host, "port": 1, "base_path": "/", "username": "u"},
-        secret="x",  # noqa: S106 (실패를 일으키려고 일부러 넣는 값이다)
+#: 원천이 옮겨 가거나 포트가 막혀서 못 쓰게 된 커넥션이다. **API 로는 못 만든다** —
+#: 등록도 수정도 실제로 붙어 보기 때문이다. 그래서 저장소를 지나 SQL 로 직접 넣는다.
+_UNREACHABLE = {"host": "127.0.0.1", "port": 1, "base_path": "/", "username": "u"}
+
+
+async def break_the_stored_source(pool: asyncpg.Pool, connection_id: int) -> None:
+    await pool.execute(
+        "UPDATE ardp.con_connections SET config = $2::jsonb WHERE connection_id = $1::bigint",
+        connection_id,
+        json.dumps(_UNREACHABLE),
     )
+
+
+async def test_a_broken_source_fails_and_says_why(
+    client: AsyncClient, app: FastAPI, pool: asyncpg.Pool, tree: FtpFixture
+):
+    """**failed 는 원천에 문제가 있다는 뜻이며** 접속 정보를 고쳐야 한다 (spec 7장).
+
+    등록은 실제로 붙어 봐야 통과하므로 붙는 값으로 만든 뒤에 고장 낸다.
+    """
+    connection_id = await make_connection(client, tree, name="백업 NAS")
+    await break_the_stored_source(pool, connection_id)
 
     scan = await run_scan(client, app, connection_id)
 

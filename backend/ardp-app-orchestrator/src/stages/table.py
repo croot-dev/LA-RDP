@@ -62,7 +62,7 @@ class Stage:
     #: 갈렸는지는 돌려 봐야 안다.
     stage_id: str = ""
     #: **목적지로 보내는 단계인가.** 참이면 이 단계의 run 은 Job 의 목적지 사본
-    #: (`orc_job_connection.role = 'destination'`)을 `job_connection_id` 로 가리키고,
+    #: (`orc_job_connection.direction_type = 'destination'`)을 `job_connection_id` 로 가리키고,
     #: 입력은 Job 프리픽스가 아니라 앞 단계가 «실제로 쓴» 산출물 하나(팩)다.
     #: 목적지 사본이 없으면 열지 않고 Job 을 닫는다 (`OR-203`) — 팩을 만들어 놓고
     #: 안 보내면 화면은 DONE 인데 고객에게는 아무것도 안 간다.

@@ -46,13 +46,29 @@ _DESTINATION = {
 # 남의 테이블이라 우리 어댑터를 안 쓴다. 여기서만 SQL 을 직접 쓴다.
 
 
-def _connection(db, name: str, *, kind: str = "ftp", config: dict | None = None) -> int:
+def _connection(
+    db,
+    name: str,
+    *,
+    kind: str = "ftp",
+    config: dict | None = None,
+    direction_type: str = "source",
+    secret: str | None = None,
+) -> int:
     row = db.execute(
-        "INSERT INTO ardp.con_connections (name, connection_type, config, secret)"
-        " VALUES (%s, %s, %s, %s) RETURNING connection_id",
-        (name, kind, Json(config or _FTP), "pw-" + name),
+        "INSERT INTO ardp.con_connections"
+        " (name, connection_type, direction_type, config, secret)"
+        " VALUES (%s, %s, %s, %s, %s) RETURNING connection_id",
+        (name, kind, direction_type, Json(config or _FTP), secret or "pw-" + name),
     ).fetchone()
     return int(row["connection_id"])
+
+
+def _destination(db) -> int:
+    """목적지로 쓸 Connection 하나. 등록 요청은 이제 이 번호만 준다."""
+    return _connection(
+        db, "목적지", config=_DESTINATION["config"], direction_type="destination", secret=_SECRET
+    )
 
 
 def _scan(db, connection_id: int, *, status: str = "done", source_path: str = "/upload") -> int:
@@ -84,18 +100,18 @@ def _module_id(db) -> int:
     return int(row["module_id"])
 
 
-def _register(db, scan_ids: list[int], *, title: str = "테스트") -> int:
+def _register(
+    db,
+    scan_ids: list[int],
+    *,
+    title: str = "테스트",
+    destination_connection_id: int | None = None,
+) -> int:
     """`create_job` 이 하는 순서 그대로. 사본을 먼저 굳히고 대상을 펼친다."""
     repo = Transitions(db)
     job_id = repo.create_job(title=title, parameters={})
     repo.snapshot_sources(job_id, scan_ids)
-    repo.snapshot_destination(
-        job_id,
-        connection_nm="10.253.9.190:15002",
-        connection_type="ftp",
-        config=_DESTINATION["config"],
-        secret=_SECRET,
-    )
+    repo.snapshot_destination(job_id, destination_connection_id or _destination(db))
     repo.register_targets(
         job_id=job_id,
         module_id=_module_id(db),
@@ -194,7 +210,7 @@ def test_each_run_points_at_the_snapshot_of_its_own_source(db) -> None:
         row["job_connection_id"]: row["connection_type"]
         for row in db.execute(
             "SELECT job_connection_id, connection_type FROM ardp.orc_job_connection"
-            " WHERE job_id = %s AND role = 'source'",
+            " WHERE job_id = %s AND direction_type = 'source'",
             (job_id,),
         ).fetchall()
     }
@@ -218,7 +234,7 @@ def test_two_scans_on_one_connection_share_one_snapshot(db) -> None:
     job_id = _register(db, [first, second])
     rows = db.execute(
         "SELECT job_connection_id FROM ardp.orc_job_connection"
-        " WHERE job_id = %s AND role = 'source'",
+        " WHERE job_id = %s AND direction_type = 'source'",
         (job_id,),
     ).fetchall()
     assert len(rows) == 1
@@ -237,27 +253,35 @@ def test_the_snapshot_does_not_follow_the_original(db) -> None:
     )
 
     kept = db.execute(
-        "SELECT config, secret FROM ardp.orc_job_connection WHERE job_id = %s AND role = 'source'",
+        "SELECT config, secret FROM ardp.orc_job_connection"
+        " WHERE job_id = %s AND direction_type = 'source'",
         (job_id,),
     ).fetchone()
     assert kept["config"]["host"] == _FTP["host"]
     assert kept["secret"] == "pw-ftp-dev"
 
 
-def test_the_destination_comes_from_the_request(db) -> None:
-    """목적지는 복사할 원본이 없다 — 등록 요청 본문이 곧 원본이다."""
+def test_the_destination_comes_from_the_registered_connection(db) -> None:
+    """**목적지도 원천처럼 등록된 Connection 에서 사본을 뜬다.**
+
+    전에는 등록 요청 본문이 곧 원본이었다. 그러면 같은 목적지를 Job 마다 다시
+    입력해야 하고, 그 값이 실제로 쓸 수 있는지는 아무도 확인하지 않는다.
+    """
     scan_id = _scan(db, _connection(db, "ftp-dev"))
     _items(db, scan_id, ["/upload/a.pdf"])
-    job_id = _register(db, [scan_id])
+    destination_id = _destination(db)
+
+    job_id = _register(db, [scan_id], destination_connection_id=destination_id)
 
     row = db.execute(
         "SELECT connection_nm, connection_type, config, secret, origin_connection_id"
-        "  FROM ardp.orc_job_connection WHERE job_id = %s AND role = 'destination'",
+        "  FROM ardp.orc_job_connection WHERE job_id = %s AND direction_type = 'destination'",
         (job_id,),
     ).fetchone()
+    assert row["connection_nm"] == "목적지"
     assert row["config"]["base_path"] == "/AAA"
     assert row["secret"] == _SECRET
-    assert row["origin_connection_id"] is None
+    assert row["origin_connection_id"] == destination_id
 
 
 # ── ④ 경로는 그대로 ─────────────────────────────────────────────────
@@ -314,11 +338,16 @@ def client(db, postgres_dsn: str) -> TestClient:
     return TestClient(create_app(settings, repo_factory=_postgres_repo(postgres_dsn)))
 
 
-def _body(scan_ids: list[int]) -> dict:
+def _body(scan_ids: list[int], *, destination_connection_id: int = 424242) -> dict:
+    """기본 목적지 번호가 «없는» 값인 이유 — 스캔 검사가 목적지 검사보다 먼저 돈다.
+
+    스캔이 이미 잘못된 요청은 목적지까지 가지 않으므로, 그 테스트들은 실재하는
+    목적지를 만들 필요가 없다. 성공까지 가야 하는 테스트만 실제로 만들어 넘긴다.
+    """
     return {
         "job_name": "AAAAA",
         "scan_ids": scan_ids,
-        "destination": _DESTINATION,
+        "destination_connection_id": destination_connection_id,
         "parameters": {"domain_code": "insurance"},
     }
 
@@ -326,9 +355,10 @@ def _body(scan_ids: list[int]) -> dict:
 def test_registration_answers_with_the_number_of_targets(db, client: TestClient) -> None:
     scan_id = _scan(db, _connection(db, "ftp-dev"))
     _items(db, scan_id, ["/upload/a.pdf", "/upload/b.pdf"])
+    destination_id = _destination(db)
     db.commit()
 
-    answer = client.post("/jobs", json=_body([scan_id]))
+    answer = client.post("/jobs", json=_body([scan_id], destination_connection_id=destination_id))
     assert answer.status_code == 201, answer.text
     assert answer.json()["file_count"] == 2
     assert answer.json()["status"] == "DRAFT"
@@ -367,9 +397,74 @@ def test_the_secret_never_comes_back(db, client: TestClient) -> None:
     """비밀번호는 `job_connection` 에만 있다. `job.parameters` 에 담으면 여기로 샌다."""
     scan_id = _scan(db, _connection(db, "ftp-dev"))
     _items(db, scan_id, ["/upload/a.pdf"])
+    destination_id = _destination(db)
     db.commit()
 
-    job_id = client.post("/jobs", json=_body([scan_id])).json()["job_id"]
+    job_id = client.post(
+        "/jobs", json=_body([scan_id], destination_connection_id=destination_id)
+    ).json()["job_id"]
     found = client.get(f"/jobs/{job_id}")
     assert found.status_code == 200
     assert _SECRET not in found.text
+
+
+def test_a_scan_on_a_destination_only_connection_is_refused(db, client: TestClient) -> None:
+    """**목적지로 등록한 커넥션을 원천으로 쓸 수 없다.**
+
+    목적지는 입구에서 방향을 보는데 원천은 안 보면 검사가 한쪽만 있는 셈이고,
+    적재용으로 등록한 곳을 훑어서 수집 대상으로 삼는 일이 통과한다.
+    """
+    wrong = _connection(db, "잘못된 원천", direction_type="destination")
+    scan_id = _scan(db, wrong)
+    _items(db, scan_id, ["/upload/a.pdf"])
+    destination_id = _destination(db)
+    db.commit()
+
+    answer = client.post("/jobs", json=_body([scan_id], destination_connection_id=destination_id))
+
+    assert answer.status_code == 400, answer.text
+
+
+def test_an_unknown_destination_connection_is_refused(db, client: TestClient) -> None:
+    scan_id = _scan(db, _connection(db, "ftp-dev"))
+    _items(db, scan_id, ["/upload/a.pdf"])
+    db.commit()
+
+    answer = client.post("/jobs", json=_body([scan_id], destination_connection_id=424242))
+
+    assert answer.status_code == 404, answer.text
+
+
+def test_a_source_connection_cannot_be_the_destination(db, client: TestClient) -> None:
+    """**앞 테스트의 거울이다.** 원천으로 등록한 곳에 팩을 보낼 수 없다."""
+    scan_id = _scan(db, _connection(db, "ftp-dev"))
+    _items(db, scan_id, ["/upload/a.pdf"])
+    source_only = _connection(db, "원천 전용", direction_type="source")
+    db.commit()
+
+    answer = client.post("/jobs", json=_body([scan_id], destination_connection_id=source_only))
+
+    assert answer.status_code == 400, answer.text
+
+
+def test_the_old_inline_destination_is_refused(db, client: TestClient) -> None:
+    """옛 클라이언트가 조용히 통과하지 않는다.
+
+    인라인 `destination` 만 보내면 `destination_connection_id` 가 없어서 422 다.
+    거절하지 않으면 목적지 없는 Job 이 만들어지고, 그 사실은 발행 단계에서야 드러난다.
+    """
+    scan_id = _scan(db, _connection(db, "ftp-dev"))
+    _items(db, scan_id, ["/upload/a.pdf"])
+    db.commit()
+
+    answer = client.post(
+        "/jobs",
+        json={
+            "job_name": "AAAAA",
+            "scan_ids": [scan_id],
+            "destination": _DESTINATION,
+            "parameters": {},
+        },
+    )
+
+    assert answer.status_code == 422, answer.text

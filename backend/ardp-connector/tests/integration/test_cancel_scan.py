@@ -38,6 +38,7 @@ async def make_scan(client: AsyncClient, app: FastAPI, ftp_server: FtpFixture) -
         json={
             "name": "고객상담 NAS",
             "connection_type": "ftp",
+            "direction_type": "source",
             "config": {
                 "host": ftp_server.host,
                 "port": ftp_server.port,
@@ -80,6 +81,7 @@ async def test_cancelling_a_queued_scan_marks_it_cancelled(
         json={
             "name": "가",
             "connection_type": "ftp",
+            "direction_type": "source",
             "config": {
                 "host": ftp_server.host,
                 "port": ftp_server.port,
@@ -138,6 +140,7 @@ async def test_cancelling_a_scan_still_waiting_for_a_slot_is_not_reverted_when_i
                 json={
                     "name": "가",
                     "connection_type": "ftp",
+                    "direction_type": "source",
                     "config": {
                         "host": ftp_server.host,
                         "port": ftp_server.port,
@@ -210,6 +213,7 @@ async def test_cancelling_a_scan_that_never_yields_an_item_is_still_observed(
                     json={
                         "name": "가",
                         "connection_type": "ftp",
+                        "direction_type": "source",
                         "config": {
                             "host": ftp_server.host,
                             "port": ftp_server.port,
@@ -281,6 +285,7 @@ async def test_cancelling_a_running_scan_deletes_items_even_if_one_more_batch_la
                 json={
                     "name": "가",
                     "connection_type": "ftp",
+                    "direction_type": "source",
                     "config": {
                         "host": ftp_server.host,
                         "port": ftp_server.port,
@@ -336,6 +341,7 @@ async def test_cancelling_an_already_cancelled_scan_is_a_no_op(
         json={
             "name": "가",
             "connection_type": "ftp",
+            "direction_type": "source",
             "config": {
                 "host": ftp_server.host,
                 "port": ftp_server.port,
@@ -400,6 +406,7 @@ async def test_shutting_down_marks_a_running_scan_interrupted(
                     json={
                         "name": "가",
                         "connection_type": "ftp",
+                        "direction_type": "source",
                         "config": {
                             "host": ftp_server.host,
                             "port": ftp_server.port,
@@ -451,6 +458,7 @@ async def test_starting_up_marks_orphaned_scans_interrupted(
                 json={
                     "name": "가",
                     "connection_type": "ftp",
+                    "direction_type": "source",
                     "config": {
                         "host": ftp_server.host,
                         "port": ftp_server.port,

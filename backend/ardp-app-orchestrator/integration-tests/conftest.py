@@ -256,15 +256,15 @@ def make_connection(db):
         nm: str,
         connection_type: str = "ftp",
         config: dict | None = None,
-        role: str = "source",
+        direction_type: str = "source",
     ) -> int:
         from psycopg.types.json import Json
 
         row = db.execute(
             "INSERT INTO ardp.orc_job_connection"
-            " (job_id, role, connection_nm, connection_type, config, secret)"
+            " (job_id, direction_type, connection_nm, connection_type, config, secret)"
             " VALUES (%s, %s, %s, %s, %s, %s) RETURNING job_connection_id",
-            (job_id, role, nm, connection_type, Json(config or {}), "비밀번호"),
+            (job_id, direction_type, nm, connection_type, Json(config or {}), "비밀번호"),
         ).fetchone()
         return int(row["job_connection_id"])
 

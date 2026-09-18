@@ -17,6 +17,7 @@ from ardp_app_orchestrator.settings import OrchestratorSettings
 from ardp_app_orchestrator.stages import external
 from ardp_app_orchestrator.state import JobStatus, RunStatus, RunType
 from fastapi.testclient import TestClient
+from psycopg.types.json import Json
 
 
 def _settings(postgres_dsn: str) -> OrchestratorSettings:
@@ -28,14 +29,37 @@ def _settings(postgres_dsn: str) -> OrchestratorSettings:
     )
 
 
+def _destination_connection(repo: Transitions) -> int:
+    """모든 판이 **같은** 목적지를 쓴다. 남의 테이블이라 SQL 을 직접 쓴다.
+
+    `is_current` 는 목적지마다 따로 정해진다 — 같은 목적지로 나간 것 중 발행이 가장
+    늦은 판이 현재다. 판마다 다른 목적지를 만들면 옛 판도 자기 목적지의 최신이 되어
+    사슬 검사가 통째로 무의미해진다.
+    """
+    found = repo._conn.execute(
+        "SELECT connection_id FROM ardp.con_connections WHERE name = %s", ("목적지",)
+    ).fetchone()
+    if found is not None:
+        return int(found["connection_id"])
+    made = repo._conn.execute(
+        "INSERT INTO ardp.con_connections"
+        " (name, connection_type, direction_type, config, secret)"
+        " VALUES ('목적지', 'ftp', 'destination', %s, NULL) RETURNING connection_id",
+        (Json({"host": "ftp.example", "port": 21}),),
+    ).fetchone()
+    return int(made["connection_id"])
+
+
 def _published_job(
     repo: Transitions, settings: OrchestratorSettings, title: str, *, supersedes=None
 ):
-    """봉인 → 발행까지 끝난 Job 하나. 발행 run 은 목적지 사본을 가리킨다."""
+    """봉인 → 발행까지 끝난 Job 하나. 발행 run 은 목적지 사본을 가리킨다.
+
+    목적지도 등록된 Connection 에서 사본을 뜨므로 그 행을 먼저 놓는다. 남의
+    테이블이라 우리 어댑터를 안 쓰고 SQL 을 직접 쓴다.
+    """
     job_id = repo.create_job(title=title, parameters={}, supersedes_job_id=supersedes)
-    destination = repo.snapshot_destination(
-        job_id, connection_nm="ftp.example:21", connection_type="ftp", config={}, secret=None
-    )
+    destination = repo.snapshot_destination(job_id, _destination_connection(repo))
     assert repo.start_job(job_id)
     bundling = repo.module("ardp-packager", "bundling")
     publishing = repo.module("ardp-packager", "publishing")
@@ -162,7 +186,7 @@ def test_a_job_that_supersedes_an_unknown_job_is_refused(db, postgres_dsn) -> No
         json={
             "job_name": "x",
             "scan_ids": [1],
-            "destination": {"connection_type": "ftp", "config": {}},
+            "destination_connection_id": 424242,
             "supersedes_job_id": 999999,
         },
     )

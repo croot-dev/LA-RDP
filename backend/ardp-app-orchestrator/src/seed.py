@@ -219,19 +219,19 @@ def _connections(conn, job_id: int) -> tuple[int, int]:
     진행 중인 Job 이 끝까지 도는 것이 이 표가 사는 이유다.
     """
     made = []
-    for role, origin, nm, config in (
+    for direction_type, origin, nm, config in (
         ("source", 3, "nas-archive", {"host": "10.253.9.190", "port": 15002}),
         ("destination", None, "10.253.9.190:15002", {"host": "10.253.9.190", "port": 15002}),
     ):
         row = conn.execute(
             """
             INSERT INTO ardp.orc_job_connection
-                (job_id, role, origin_connection_id, connection_nm, connection_type,
+                (job_id, direction_type, origin_connection_id, connection_nm, connection_type,
                  config, secret)
                  VALUES (%s, %s, %s, %s, 'ftp', %s, 'seed')
               RETURNING job_connection_id
             """,
-            (job_id, role, origin, nm, Json(config)),
+            (job_id, direction_type, origin, nm, Json(config)),
         ).fetchone()
         made.append(int(row["job_connection_id"]))
     return made[0], made[1]

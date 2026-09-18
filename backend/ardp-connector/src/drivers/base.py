@@ -109,6 +109,10 @@ class Driver(Protocol):
     connection_type: str
     label: str
     config_model: type[BaseModel]
+    #: 이 유형을 어느 방향으로 쓸 수 있는가. 파일을 받을 수 없는 유형은
+    #: destination 을 뺀다. 방향 검사가 이 값 하나만 보므로 서비스 계층에
+    #: 유형별 분기가 생기지 않는다.
+    supported_directions: frozenset[str]
 
     def list_columns(self) -> list[Column]:
         """스캔 목록을 어떤 표로 그릴 것인가."""
@@ -151,6 +155,25 @@ class Driver(Protocol):
         **타임아웃을 드라이버가 정하지 않는다.** 드라이버가 자기 상수를 가지면
         `.env` 의 `CONNECTOR_SOURCE_TIMEOUT_SECONDS` 가 실제와 달라진다. 선언은
         되어 있는데 바꿔도 아무 일이 일어나지 않는 설정이 되는 것이다.
+        """
+        ...
+
+    async def verify_direction(
+        self,
+        config: BaseModel,
+        secret: str | None,
+        *,
+        direction_type: str,
+        path: str | None = None,
+        timeout_seconds: int = 10,
+    ) -> ProbeResult:
+        """그 방향으로 실제로 쓸 수 있는가. source 면 읽기 권한, destination 이면 쓰기 권한.
+
+        **등록과 연결 테스트가 같이 부른다.** 둘이 다른 판정을 하면 테스트를 통과한
+        값이 등록에서 거절되고, 사용자는 어느 쪽을 믿어야 할지 모르게 된다.
+        접속하지 못한 것도 권한이 없는 것도 예외가 아니라 결과다.
+
+        `path` 를 주면 그 경로를 본다. 없으면 커넥션이 정한 자리를 본다.
         """
         ...
 

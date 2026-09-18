@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import json
+import math
 import secrets
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -192,38 +193,6 @@ class CallbackBody(BaseModel):
 PRIORITY_MIN, PRIORITY_MAX = -100, 100
 
 
-class DestinationIn(BaseModel):
-    """팩을 보낼 곳. **등록 요청 본문이 곧 원본이다.**
-
-    목적지는 미리 등록해 두는 것이 아니라 Job 마다 정해진다. 그래서 커넥터의
-    `connections` 에 없고, 여기 온 값을 `ardp.orc_job_connection` 에 그대로 굳힌다.
-
-    `config` 의 모양은 유형이 정한다 — **우리는 검증하지 않는다.** 유형별 스키마를
-    아는 곳은 커넥터의 드라이버뿐이고, 여기서 흉내 내면 두 곳이 갈린다.
-    """
-
-    connection_type: str = Field(
-        description="목적지 유형. 커넥터의 드라이버 이름이다 — `ftp` · `postgresql` 등",
-        examples=["ftp"],
-    )
-    #: **스펙에 `any` 로 나가는 자리다.** 유형마다 키가 달라서 좁힐 수 없고,
-    #: 좁히면 커넥터에 드라이버가 하나 늘 때마다 여기도 고쳐야 한다.
-    config: dict[str, Any] = Field(
-        default_factory=dict,
-        description="유형이 정하는 접속 정보. **오케스트레이터는 해석도 검증도 하지 않고** "
-        "`ardp.orc_job_connection` 에 사본으로 굳힌다. 키의 목록을 아는 곳은 커넥터의 "
-        "드라이버뿐이다",
-        examples=[{"host": "10.240.1.20", "port": 21, "path": "/upload", "user": "ardp"}],
-    )
-    #: 비밀번호. `ardp.orc_job_connection` 에만 들어가고 `job.parameters` 에는 안 담긴다 —
-    #: 담으면 `GET /jobs` 응답과 로그로 그대로 나간다.
-    secret: str | None = Field(
-        default=None,
-        description="비밀번호. **응답에는 절대 나오지 않는다** — `ardp.orc_job_connection` "
-        "에만 들어간다",
-    )
-
-
 class JobIn(BaseModel):
     """`POST /jobs` 본문 (`OR-IF-003`).
 
@@ -241,7 +210,11 @@ class JobIn(BaseModel):
         "받는다 — 진행 중이면 400. 선택 항목이 0건이어도 400",
         examples=[[12, 13]],
     )
-    destination: DestinationIn
+    destination_connection_id: int = Field(
+        description="목적지로 쓸 Connection 의 번호. 커넥터 `ardp.con_connections."
+        "connection_id` 이고 `direction_type='destination'` 으로 등록된 것이어야 한다",
+        examples=[7],
+    )
     #: **스펙에 `any` 로 나가는 자리다.** 여기 담기는 어휘는 «남의» 것이라
     #: 오케스트레이터가 모델을 가질 수 없다.
     parameters: dict[str, Any] = Field(
@@ -317,6 +290,15 @@ class JobListRowOut(BaseModel):
     held: bool = Field(default=False, description="보류 행이 하나라도 있으면 `true` (012)")
 
 
+def _total_pages(total: int, size: int) -> int:
+    """**0 페이지짜리 화면은 없다.** 빈 목록도 1페이지로 센다.
+
+    커넥터의 `Page.total_pages` 와 같은 규칙이다. 두 컴포넌트가 같은 목록 봉투를
+    내기로 했으므로 (contracts/interface.md 공통 페이지네이션) 계산도 같아야 한다.
+    """
+    return max(1, math.ceil(total / size)) if size else 1
+
+
 class JobCountsOut(BaseModel):
     total: int = Field(description="아래 네 상태의 합. 취소된 Job 은 세지 않는다")
     draft: int
@@ -382,9 +364,10 @@ class JobConnectionRow(BaseModel):
     """
 
     job_connection_id: int
-    connection_nm: str = Field(description="표시용 이름. `host:port` 이거나 유형 이름이다")
+    connection_nm: str = Field(description="표시용 이름. 등록 시점 Connection 의 이름이다")
     connection_type: str
-    #: **스펙에 `any` 로 나가는 자리다** — `DestinationIn.config` 와 같은 이유.
+    #: **스펙에 `any` 로 나가는 자리다.** 유형마다 키가 달라서 좁힐 수 없고,
+    #: 좁히면 커넥터에 드라이버가 하나 늘 때마다 여기도 고쳐야 한다.
     config: dict[str, Any] = Field(
         description="등록 때 굳힌 접속 정보 사본. 유형이 모양을 정한다. "
         "`secret` 은 여기 없다 — 평문이라 나가면 그대로 샌다"
@@ -1067,7 +1050,12 @@ def create_app(
         response_model=JobCreatedOut,
         responses=_errors(
             (400, "아직 끝나지 않은 스캔이거나 선택 항목이 0건"),
-            (404, "모르는 `scan_ids` 또는 모르는 `supersedes_job_id`"),
+            (
+                404,
+                "모르는 `scan_ids`, 모르는 `destination_connection_id`, 또는 모르는 "
+                "`supersedes_job_id`",
+            ),
+            (400, "`destination_connection_id` 가 destination 으로 등록된 커넥션이 아니다"),
             (503, "모듈 카탈로그가 비었다 — `migrate` 가 안 돌았다"),
         ),
     )
@@ -1077,8 +1065,9 @@ def create_app(
         **그 run 들이 곧 대상 목록이다** — 별도 원장 테이블이 없다 (schema 참고).
         `REGISTERED` 는 대기열이 아니라서 저장만 하고 닫은 Job 이 밤사이 돌지 않는다.
 
-        접속 정보는 이때 `ardp.orc_job_connection` 에 **사본으로 굳는다.** 사용자가
-        나중에 커넥션을 고치거나 지워도 이 Job 은 등록할 때 고른 그 정보로 끝까지 돈다.
+        접속 정보는 이때 `ardp.orc_job_connection` 에 **사본으로 굳는다.** 원천과
+        목적지 둘 다 등록된 Connection 을 참조하며, 사용자가 나중에 그 Connection 을
+        고치거나 지워도 이 Job 은 등록할 때의 그 정보로 끝까지 돈다.
         """
         stage = first_stage()
         with open_repo() as repo:
@@ -1090,6 +1079,9 @@ def create_app(
                     "migrate 가 안 돌았다",
                 )
             refused = _check_scans(repo, body.scan_ids)
+            if refused is not None:
+                return refused
+            refused = _check_destination_connection(repo, body.destination_connection_id)
             if refused is not None:
                 return refused
             if body.supersedes_job_id is not None and repo.job(body.supersedes_job_id) is None:
@@ -1104,13 +1096,7 @@ def create_app(
                 priority=body.priority,
             )
             repo.snapshot_sources(job_id, body.scan_ids)
-            repo.snapshot_destination(
-                job_id,
-                connection_nm=_destination_nm(body.destination),
-                connection_type=body.destination.connection_type,
-                config=body.destination.config,
-                secret=body.destination.secret,
-            )
+            repo.snapshot_destination(job_id, body.destination_connection_id)
             made = repo.register_targets(
                 job_id=job_id,
                 module_id=module.module_id,
@@ -2495,20 +2481,30 @@ def _check_scans(repo: Any, scan_ids: list[int]) -> JSONResponse | None:
         #: 파일이 이 Job 에 안 들어가고, 아무도 그것을 모른다.
         return _refuse(400, f"아직 끝나지 않은 스캔: {unfinished}")
 
+    wrong_direction = sorted(
+        s.scan_id for s in found.values() if s.connection_direction_type != "source"
+    )
+    if wrong_direction:
+        return _refuse(400, f"source 로 등록된 커넥션이 아닌 스캔: {wrong_direction}")
+
     if not sum(s.selected_count for s in found.values()):
         return _refuse(400, "선택된 항목이 0건 — 대상 없는 Job 은 만들지 않는다")
     return None
 
 
-def _destination_nm(destination: DestinationIn) -> str:
-    """목적지의 표시용 이름. 등록해 둔 것이 아니라 요청으로 오므로 이름이 없다.
+def _check_destination_connection(repo: Any, connection_id: int) -> JSONResponse | None:
+    """등록 «전» 거절할 것. 통과하면 `None`.
 
-    **조회에 안 쓴다** — 목적지는 Job 당 하나라 `role` 로 찾는다. 화면과 로그에서
-    「어디로 보냈나」를 사람이 읽게 하는 값이고, 그래서 못 만들면 유형으로 접는다.
+    `_check_scans` 와 같은 이유로 여기서 안 거르면 사용자가 이유를 두 번 찾는다.
+    사본을 뜨는 SQL 이 조건에 안 맞는 행을 그냥 안 넣기 때문에, 여기서 안 막으면
+    목적지 없는 Job 이 조용히 만들어진다.
     """
-    host = destination.config.get("host")
-    port = destination.config.get("port")
-    return f"{host}:{port}" if host and port else destination.connection_type
+    found = repo.connection_for_destination(connection_id)
+    if found is None:
+        return _refuse(404, f"모르는 destination_connection_id: {connection_id}")
+    if found.direction_type != "destination":
+        return _refuse(400, f"destination 으로 등록된 커넥션이 아니다: {connection_id}")
+    return None
 
 
 #: 모듈 수준 `app` 을 두지 않음 — 만들려면 import 시점에 `.env` 를 읽어야 하고,
@@ -2516,4 +2512,4 @@ def _destination_nm(destination: DestinationIn) -> str:
 #: 기동은 `python -m src serve` 담당.
 
 
-__all__ = ["CallbackBody", "DestinationIn", "ErrorOut", "JobIn", "create_app"]
+__all__ = ["CallbackBody", "ErrorOut", "JobIn", "create_app"]

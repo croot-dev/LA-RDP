@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 
 import asyncpg
@@ -28,6 +29,7 @@ def connection_id(client: TestClient, ftp_server: FtpFixture) -> int:
         json={
             "name": "고객상담 NAS",
             "connection_type": "ftp",
+            "direction_type": "source",
             "config": {
                 "host": ftp_server.host,
                 "port": ftp_server.port,
@@ -64,11 +66,14 @@ def test_scan_source_path_is_composed_under_the_connection_base_path(
     client: TestClient, ftp_server: FtpFixture
 ):
     """받은 source_path 는 base_path 를 대체하지 않고 그 아래로 합성되어 저장된다."""
+    # 등록이 base_path 로 들어가 보므로 그 디렉터리가 실재해야 한다.
+    (ftp_server.root / "download").mkdir(exist_ok=True)
     connection = client.post(
         "/connections",
         json={
             "name": "고객상담 NAS",
             "connection_type": "ftp",
+            "direction_type": "source",
             "config": {
                 "host": ftp_server.host,
                 "port": ftp_server.port,
@@ -94,26 +99,44 @@ def test_scanning_an_unknown_connection_is_a_404(client: TestClient):
     assert response.json()["code"] == "not_found"
 
 
-def test_a_connection_in_error_is_still_scannable(client: TestClient, ftp_server: FtpFixture):
+#: 원천이 옮겨 가거나 포트가 막혀서 못 쓰게 된 커넥션이다. **API 로는 못 만든다** —
+#: 등록도 수정도 실제로 붙어 보기 때문이다. 그래서 저장소를 지나 SQL 로 직접 넣는다.
+_UNREACHABLE = {"host": "127.0.0.1", "port": 1, "base_path": "/", "username": "u"}
+
+
+async def break_the_stored_source(pool: asyncpg.Pool, connection_id: int) -> None:
+    await pool.execute(
+        "UPDATE ardp.con_connections SET config = $2::jsonb WHERE connection_id = $1::bigint",
+        connection_id,
+        json.dumps(_UNREACHABLE),
+    )
+
+
+async def test_a_connection_in_error_is_still_scannable(
+    client: TestClient, pool: asyncpg.Pool, ftp_server: FtpFixture
+):
     """**상태는 경고이지 차단이 아니다.**
 
     목업이 연결 상태에 오류가 있는데 계속 선택할지 묻고, 선택할 수 있도록
     열어 두었다.
     """
+    # 등록은 붙어 봐야 통과하므로, 붙는 값으로 만든 뒤에 고장 낸다.
     broken = client.post(
         "/connections",
         json={
             "name": "백업 NAS",
             "connection_type": "ftp",
+            "direction_type": "source",
             "config": {
                 "host": ftp_server.host,
-                "port": 1,
+                "port": ftp_server.port,
                 "base_path": "/",
-                "username": "u",
+                "username": ftp_server.user,
             },
-            "secret": "x",
+            "secret": ftp_server.password,
         },
     ).json()
+    await break_the_stored_source(pool, broken["connection_id"])
     client.post(f"/connections/{broken['connection_id']}/test")
     assert client.get(f"/connections/{broken['connection_id']}").json()["status"] == "error"
 

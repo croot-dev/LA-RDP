@@ -17,8 +17,8 @@ from src.repositories.sql import deleted_rows, like_safe
 
 _INSERT = """
 INSERT INTO ardp.con_connections
-    (name, connection_type, config, secret, description, status)
-VALUES ($1, $2, $3::jsonb, $4, $5, $6)
+    (name, connection_type, direction_type, config, secret, description, status)
+VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7)
 RETURNING *
 """
 
@@ -65,7 +65,9 @@ RETURNING *
 """
 
 
-def _filters(q: str, connection_type: str, status: str) -> tuple[list[str], list[Any]]:
+def _filters(
+    q: str, connection_type: str, direction_type: str, status: str
+) -> tuple[list[str], list[Any]]:
     """조건 조각과 파라미터를 함께 반환한다. 값은 언제나 $n 으로 넘기고 문자열로 조립하지 않는다."""
     clauses: list[str] = []
     params: list[Any] = []
@@ -77,6 +79,9 @@ def _filters(q: str, connection_type: str, status: str) -> tuple[list[str], list
     if connection_type:
         params.append(connection_type)
         clauses.append(f"connection_type = ${len(params)}")
+    if direction_type:
+        params.append(direction_type)
+        clauses.append(f"direction_type = ${len(params)}")
     if status:
         params.append(status)
         clauses.append(f"status = ${len(params)}")
@@ -93,6 +98,7 @@ def _connection_of(row: asyncpg.Record) -> Connection:
         connection_id=row["connection_id"],
         name=row["name"],
         connection_type=row["connection_type"],
+        direction_type=row["direction_type"],
         config=json.loads(row["config"]) if isinstance(row["config"], str) else row["config"],
         description=row["description"],
         status=ConnectionStatus(row["status"]),
@@ -113,6 +119,7 @@ class ConnectionRepository:
         *,
         name: str,
         connection_type: str,
+        direction_type: str,
         config: dict[str, Any],
         secret: str | None,
         description: str,
@@ -128,6 +135,7 @@ class ConnectionRepository:
                     _INSERT,
                     name,
                     connection_type,
+                    direction_type,
                     json.dumps(config),
                     secret,
                     description,
@@ -157,11 +165,12 @@ class ConnectionRepository:
         *,
         q: str = "",
         connection_type: str = "",
+        direction_type: str = "",
         status: str = "",
         page: int = 1,
         size: int = 10,
     ) -> tuple[list[Connection], int]:
-        clauses, params = _filters(q, connection_type, status)
+        clauses, params = _filters(q, connection_type, direction_type, status)
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
 
         rows_sql = (

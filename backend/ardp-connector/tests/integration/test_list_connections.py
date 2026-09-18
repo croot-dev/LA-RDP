@@ -11,6 +11,8 @@ from fastapi.testclient import TestClient
 from src.api.app import create_app
 from src.config import Settings
 
+from .conftest import FtpFixture
+
 
 @pytest.fixture()
 def client(settings: Settings, pool: asyncpg.Pool) -> Iterator[TestClient]:
@@ -20,19 +22,33 @@ def client(settings: Settings, pool: asyncpg.Pool) -> Iterator[TestClient]:
         yield started
 
 
-def make(client: TestClient, name: str, host: str = "ftp.company.internal") -> dict:
+def make(
+    client: TestClient,
+    ftp_server: FtpFixture,
+    name: str,
+    sub: str = "incoming",
+    direction_type: str = "source",
+) -> dict:
+    """등록이 실제로 붙어 보므로 주소는 실재하는 서버를 가리킨다.
+
+    커넥션마다 다른 접속 정보가 필요한 자리는 호스트가 아니라 `sub`(base_path)
+    로 가른다. 호스트를 가르려면 서버를 여러 개 띄워야 하고, 이 파일이 확인하는
+    것은 목록과 검색이지 접속이 아니다.
+    """
+    (ftp_server.root / sub).mkdir(exist_ok=True)
     response = client.post(
         "/connections",
         json={
             "name": name,
             "connection_type": "ftp",
+            "direction_type": direction_type,
             "config": {
-                "host": host,
-                "port": 21,
-                "base_path": "/incoming/data",
-                "username": "data_user",
+                "host": ftp_server.host,
+                "port": ftp_server.port,
+                "base_path": f"/{sub}",
+                "username": ftp_server.user,
             },
-            "secret": "hunter2",
+            "secret": ftp_server.password,
         },
     )
     assert response.status_code == 201, response.text
@@ -47,10 +63,12 @@ def test_an_empty_list_is_200_not_404(client: TestClient):
     assert response.json() == {"items": [], "page": 1, "size": 10, "total": 0, "total_pages": 1}
 
 
-def test_the_envelope_carries_the_page_numbers_the_screen_draws(client: TestClient):
+def test_the_envelope_carries_the_page_numbers_the_screen_draws(
+    client: TestClient, ftp_server: FtpFixture
+):
     """화면의 페이지 번호 목록과 전체 개수 표시가 이 값들이다."""
     for index in range(12):
-        make(client, f"NAS {index:02d}")
+        make(client, ftp_server, f"NAS {index:02d}")
 
     response = client.get("/connections", params={"page": 2, "size": 10})
     body = response.json()
@@ -61,60 +79,60 @@ def test_the_envelope_carries_the_page_numbers_the_screen_draws(client: TestClie
     assert len(body["items"]) == 2
 
 
-def test_the_list_carries_the_two_summary_lines(client: TestClient):
+def test_the_list_carries_the_two_summary_lines(client: TestClient, ftp_server: FtpFixture):
     """CONNECTION INFO 는 서버가 만든다. 유형을 아는 곳이 서버뿐이기 때문이다."""
-    make(client, "상품정보 FTP", host="ftp.product.local")
+    make(client, ftp_server, "상품정보 FTP", sub="product")
 
     item = client.get("/connections").json()["items"][0]
 
-    assert item["info_primary"] == "ftp.product.local:21"
-    assert item["info_secondary"] == "Path: /incoming/data"
+    assert item["info_primary"] == f"{ftp_server.host}:{ftp_server.port}"
+    assert item["info_secondary"] == "Path: /product"
 
 
-def test_search_looks_at_the_name(client: TestClient):
-    make(client, "고객상담 NAS")
-    make(client, "백업 NAS")
+def test_search_looks_at_the_name(client: TestClient, ftp_server: FtpFixture):
+    make(client, ftp_server, "고객상담 NAS")
+    make(client, ftp_server, "백업 NAS")
 
     body = client.get("/connections", params={"q": "고객상담"}).json()
 
     assert [item["name"] for item in body["items"]] == ["고객상담 NAS"]
 
 
-def test_search_also_looks_at_the_connection_info(client: TestClient):
+def test_search_also_looks_at_the_connection_info(client: TestClient, ftp_server: FtpFixture):
     """목업에 Connection 이름 또는 접속 정보 검색이라고 적혀 있다."""
-    make(client, "가", host="ftp.product.local")
-    make(client, "나", host="nas01.internal")
+    make(client, ftp_server, "가", sub="product")
+    make(client, ftp_server, "나", sub="backup")
 
     body = client.get("/connections", params={"q": "product"}).json()
 
     assert [item["name"] for item in body["items"]] == ["가"]
 
 
-def test_search_never_touches_the_secret(client: TestClient):
+def test_search_never_touches_the_secret(client: TestClient, ftp_server: FtpFixture):
     """자격증명이 config 밖에 있으므로 검색이 비밀번호를 훑지 않는다 (spec 8장)."""
-    make(client, "가")
+    make(client, ftp_server, "가")
 
     body = client.get("/connections", params={"q": "hunter2"}).json()
 
     assert body["items"] == []
 
 
-def test_filtering_by_status_uses_the_stored_column(client: TestClient):
-    make(client, "가")
+def test_filtering_by_status_uses_the_stored_column(client: TestClient, ftp_server: FtpFixture):
+    make(client, ftp_server, "가")
 
     assert client.get("/connections", params={"status": "unverified"}).json()["total"] == 1
     assert client.get("/connections", params={"status": "ok"}).json()["total"] == 0
 
 
-def test_a_wildcard_in_the_search_is_a_literal(client: TestClient):
+def test_a_wildcard_in_the_search_is_a_literal(client: TestClient, ftp_server: FtpFixture):
     """`%` 와 `_` 는 사용자가 입력한 글자이지 ILIKE 의 문법이 아니다.
 
     막지 않으면 `%` 를 친 사람이 전부를 받는다. 파라미터 바인딩은 주입을
     막지 와일드카드를 막지 않는다. 그것은 값이 아니라 패턴의 문법이기 때문이다.
     """
-    make(client, "100%")
-    make(client, "가")
-    make(client, "나")
+    make(client, ftp_server, "100%")
+    make(client, ftp_server, "가")
+    make(client, ftp_server, "나")
 
     everything = client.get("/connections").json()["total"]
     assert everything > 1, "빈 집합 위에서 통과하지 않게"
@@ -137,9 +155,11 @@ def test_size_over_the_cap_is_a_422(client: TestClient):
     assert response.json()["code"] == "invalid_query"
 
 
-def test_one_connection_has_the_same_shape_as_a_list_row(client: TestClient):
+def test_one_connection_has_the_same_shape_as_a_list_row(
+    client: TestClient, ftp_server: FtpFixture
+):
     """단건이 목록 한 줄과 다르면 화면이 타입을 두 벌 갖는다."""
-    created = make(client, "고객상담 NAS")
+    created = make(client, ftp_server, "고객상담 NAS")
 
     one = client.get(f"/connections/{created['connection_id']}")
 
@@ -172,7 +192,7 @@ def test_an_unknown_connection_type_filter_is_a_422_not_an_empty_list(client: Te
 
 @pytest.mark.asyncio
 async def test_a_row_whose_config_no_longer_matches_the_driver_does_not_break_the_list(
-    client: TestClient, pool: asyncpg.Pool
+    client: TestClient, pool: asyncpg.Pool, ftp_server: FtpFixture
 ):
     """**한 행이 목록 전체를 500 으로 만들면 안 된다.**
 
@@ -190,7 +210,7 @@ async def test_a_row_whose_config_no_longer_matches_the_driver_does_not_break_th
         '{"host": "ftp.old.internal", "port": 21, "base_path": "/old", '
         '"username": "old_user", "removed_field": "값"}',
     )
-    make(client, "정상 FTP")
+    make(client, ftp_server, "정상 FTP")
 
     listed = client.get("/connections")
 
@@ -205,3 +225,15 @@ async def test_a_row_whose_config_no_longer_matches_the_driver_does_not_break_th
     one = client.get(f"/connections/{broken['connection_id']}")
     assert one.status_code == 200
     assert one.json() == broken
+
+
+def test_direction_type_narrows_the_list(client: TestClient, ftp_server: FtpFixture):
+    """원천과 목적지는 화면에서 따로 고른다. 한 목록에 섞여 나오면 적재용 커넥션을
+    수집 원천으로 고르는 일이 생긴다.
+    """
+    make(client, ftp_server, "수집 NAS")
+    make(client, ftp_server, "적재 NAS", direction_type="destination")
+
+    found = client.get("/connections", params={"direction_type": "destination"}).json()
+
+    assert [item["name"] for item in found["items"]] == ["적재 NAS"]

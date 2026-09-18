@@ -185,7 +185,7 @@ class JobConnection:
     job_id: int
     #: `source` | `destination`. run 은 이 값을 안 본다 — `job_connection_id` 로
     #: 바로 가리킨다. 등록할 때 「목적지가 있나」를 묻는 자리에서만 쓴다.
-    role: str
+    direction_type: str
     #: 표시용. 등록 시점의 이름이고 원본이 바뀌어도 따라가지 않는다.
     #: **조회에 쓰지 않는다** — 커넥션 이름에 형식 제약이 없다.
     connection_nm: str

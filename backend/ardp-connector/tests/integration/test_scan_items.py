@@ -47,6 +47,7 @@ async def scan_id(client: AsyncClient, app: FastAPI, tree: FtpFixture) -> int:
         json={
             "name": "고객상담 NAS",
             "connection_type": "ftp",
+            "direction_type": "source",
             "config": {
                 "host": tree.host,
                 "port": tree.port,
@@ -281,6 +282,7 @@ async def test_flipping_another_scans_item_id_does_nothing(
         json={
             "name": "고객상담 NAS 2",
             "connection_type": "ftp",
+            "direction_type": "source",
             "config": {
                 "host": tree.host,
                 "port": tree.port,

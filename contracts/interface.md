@@ -47,6 +47,37 @@
 `run_type = (1-file, n-file, api, block, section, chunk..) 등 다양한 값을 가질 수 있다.`
 값을 **늘리는 방법은 `ardp.orc_run_type` 에 INSERT**
 
+### 공통 페이지네이션
+
+**목록을 반환하는 API 는 컴포넌트가 달라도 같은 봉투를 쓴다.** 이 절이 정본이다.
+전에는 커넥터 계약 문서에만 이 선언이 있어서, 그 문서를 읽지 않는 컴포넌트가 제각각
+다른 모양을 냈다. 봉투가 갈리면 화면이 목록마다 다른 처리를 갖게 된다.
+
+요청:
+
+| 파라미터 | 타입 | 기본값 | 설명 |
+|---|---|---|---|
+| `page` | integer | 1 | 1부터 세는 페이지 번호 |
+| `size` | integer | 10 | 한 쪽의 건수. 상한을 넘기면 422 |
+
+응답은 아래 다섯 필드를 **반드시** 가진다. 목록에만 있는 값(예: Job 목록의 `counts`)은
+여기에 더해서 낸다.
+
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| `items` | array | 이번 쪽의 항목 |
+| `page` | integer | 실제로 적용된 페이지 번호 |
+| `size` | integer | 실제로 적용된 쪽 크기. 서버가 상한으로 깎았으면 깎인 값 |
+| `total` | integer | 필터를 적용한 전체 건수 |
+| `total_pages` | integer | 전체 쪽 수. `max(1, ceil(total / size))` — **빈 목록도 1쪽이다** |
+
+`page` 와 `size` 를 돌려주는 이유는 서버가 값을 바꿀 수 있기 때문이다. 안 돌려주면
+화면은 자기가 보낸 값이 그대로 쓰였다고 믿는다.
+
+한 Job 의 커넥션 목록(`OR-IF-012`)처럼 건수가 본래 작아 페이지를 나누지 않는 목록은
+이 규칙 밖이다. 그런 목록은 `page` · `size` 를 **받지도 않는다** — 받으면서 무시하는
+것이 제일 나쁘다.
+
 ---
 
 ## 2. 인터페이스 계약 — 헬스 체크 & 작업 등록 및 콜백
@@ -155,7 +186,7 @@ sha256 · role) · `inputs[]` · `steps[]`(컴포넌트 안의 과정). 규격�
 | `OR-IF-009` | 재발행 (복원) | `ardp-app-orchestrator` | 옛 버전의 팩을 목적지로 다시 보낸다 | HTTP | POST | `POST /jobs/{job_id}/publish`. 그 Job 의 publishing run 에 **새 시도**를 연다 — run_id 는 그대로, `attempt_seq + 1`. 팩은 다시 만들지 않는다 (재계산은 새 Job). Job 이 `DONE` 이 아니거나 publishing 이 성공한 적 없거나 시도가 열려 있으면 409 |
 | `OR-IF-010` | Job 목록 조회 | `ardp-app-orchestrator` | 화면 Job 목록 — 검색 · 상태 필터 · 페이지 · 상태별 건수 | HTTP | GET | `GET /jobs?q=&state=&page=&size=` · `GET /jobs/{job_id}/details`. `state` 는 `orc_job.status` 값을 **콤마로 여럿** 받는다(`DRAFT,RUNNING`), 대문자 그대로이고 모르는 값은 0건이다. 행마다 **항목 다섯**을 싣는다 — `id` 는 화면 칸 이름이다: `ingest` · `extract` · `semantic` · `relation` · `package`. 봉인·발행은 `package` 한 칸으로 합친다. 목록은 `id`·`status`·`failed`, 상세는 거기에 `percent`·`counts` 를 더한다. `status` 는 `DRAFT`(0%) · `RUNNING`(1~99%) · `DONE`(100%) · `FAILED`(실패가 하나라도) 넷이고 **퍼센트에서 파생시킨 임시값**이다 — 단계 상태 컬럼이 생기면 그 표를 읽는다. `counts.total` 은 여섯의 합이 아니라 「그 항목이 최종적으로 가질 수」다 — `1-file` 은 그 단계까지 살아온 파일 수, `relation` 은 `n(n-1)/2`, `package` 는 2. 행의 `file_count` 는 1단계 run 수(= 대상 파일 수)다. 진행은 **저장하지 않고 조회 때 만든다** — `ardp.orc_run` «최신 시도»의 집계다. 쪽 형식은 `page`·`size`·`total`·`total_pages` 로 커넥터 `ConnectionPage` 와 같다 (2026-09-18) — `counts` 는 이 조회에만 있고 필터와 «무관한» 상태별 Job 수다. 설계: [`docs/design/0002`](../docs/design/0002-job-list-and-detail-query.md) |
 | `OR-IF-011` | 단계 진행 조회 | `ardp-app-orchestrator` | 화면 칸 하나의 상태별 run 수 | HTTP | GET | `GET /jobs/{job_id}/steps/{stage_id}/pipeline`. `stage_id` 는 화면 칸 다섯(`ingest`·`extract`·`semantic`·`relation`·`package`) 중 하나이고 그 밖의 값은 404 다. `OR-IF-010` 의 `/details` 가 내는 같은 칸과 값이 «언제나» 같다 — 집계가 한 자리에서 나온다. 칸 하나만 짧은 주기로 갱신할 때 쓴다. `counts.total` 이 `null` 이면 그 칸에 run 이 아직 하나도 없다는 뜻이고, `0` 과 다른 사건이다 |
-| `OR-IF-012` | Job 커넥션 조회 | `ardp-app-orchestrator` | Job 의 원천 커넥션별 수집 결과 | HTTP | GET | `GET /jobs/{job_id}/connections`. 단계가 아니라 **Job 범위**다 — 커넥션은 Job 에 딸린 것이다. `orc_job_connection` 의 `role = 'source'` 만 내고 목적지 사본은 안 낸다. 수치는 1단계 run 을 `job_connection_id` 로 접은 것(«최신 시도» 기준)이고, run 이 없는 커넥션도 0 으로 나온다 — 빠지면 화면에서 사라진다. **`secret` 은 내보내지 않는다** (평문이다). `config` 는 해석하지 않고 그대로 낸다 — 모양은 유형이 정하고 유형별 분기는 커넥터의 `drivers/` 안에서 끝난다 (ddl/003). 「제외」 수치는 커넥터의 스캔 선택 정보라 여기 없다 |
+| `OR-IF-012` | Job 커넥션 조회 | `ardp-app-orchestrator` | Job 의 원천 커넥션별 수집 결과 | HTTP | GET | `GET /jobs/{job_id}/connections`. 단계가 아니라 **Job 범위**다 — 커넥션은 Job 에 딸린 것이다. `orc_job_connection` 의 `direction_type = 'source'` 만 내고 목적지 사본은 안 낸다. 수치는 1단계 run 을 `job_connection_id` 로 접은 것(«최신 시도» 기준)이고, run 이 없는 커넥션도 0 으로 나온다 — 빠지면 화면에서 사라진다. **`secret` 은 내보내지 않는다** (평문이다). `config` 는 해석하지 않고 그대로 낸다 — 모양은 유형이 정하고 유형별 분기는 커넥터의 `drivers/` 안에서 끝난다 (ddl/003). 「제외」 수치는 커넥터의 스캔 선택 정보라 여기 없다 |
 | `OR-IF-013` | 단계 산출물 조회 | `ardp-app-orchestrator` | 화면 칸 하나가 «만들어 낸» 것 — 이름 검색 · 상태 필터 · 페이지 | HTTP | GET | `GET /jobs/{job_id}/steps/{stage_id}/outputs?q=&status=&page=&size=`. **기본은 전체 상태다** — `status` 는 `orc_run.status` 값을 **콤마로 여럿** 받는다(`COMPLETED,FAILED`), 비어 있으면 좁히지 않고 모르는 값은 0건이다. 1행이 run 한 건의 «최신 시도»이고 시도 이력은 `OR-IF-006` 이 낸다. `name` 은 `input_uri` 의 마지막 세그먼트이고, `input_uri` 는 URI 가 아니라 원천 «안»의 경로다(FTP 는 `/download/…`, PostgreSQL 은 `schema.table` 처럼 유형마다 다르다). `size_text` 는 `orc_run.status_msg` 에서 읽은 크기를 사람이 읽는 문구로 바꾼 값이다 — 그 칸은 `text` 이고 JSON 이라는 보장이 없어 못 읽으면 `null` 이다(실패·중단이라 산출물이 없으면 `output_uri` 도 없다). `total` 은 거른 뒤의 건수이고 쪽이 범위를 넘어도 실제 건수다. **`OR-IF-011` 의 `counts.total` 과 다른 수다** — 저쪽은 그 단계의 분모이고 이쪽은 (필터를 적용한) 실제로 나온 산출물 수다. 쪽 형식에 `total_pages` 가 같이 나간다 (2026-09-18, 커넥터 `ConnectionPage` 와 한 규칙) |
 | `OR-IF-015` | 큐 조회 | `ardp-app-orchestrator` | 컴포넌트 축 — 모듈마다 대기 · 선점 · 보류 · 처리 중 · 한도 | HTTP | GET | `GET /queues`. 파이프라인 여섯 단계 한 줄씩(`package` 칸은 봉인 · 발행이 다른 큐라 합치지 않는다). `counts.waiting` 은 **지금 집힐 수 있는 수**이고 `claim()` 과 같은 조건이다 — `waiting + claimed + held` 가 그 모듈의 `REQUESTED` 수. `next` 는 지금 순서대로 집힐 Job 상위 5개(우선순위가 보이는 자리). `limit` 은 in-flight 한도(`.env`). 마지막 health 는 저장하지 않으므로 없다. 설계: [`docs/design/0003`](../docs/design/0003-dispatch-control.md) |
 | `OR-IF-016` | Job 우선순위 | `ardp-app-orchestrator` | 선점 순서 — 클수록 먼저 | HTTP | PUT | `PUT /jobs/{job_id}/priority` `{priority}` (−100~100). `orc_job.priority` 하나이고 `claim()` 이 `ORDER BY priority DESC, created_at` 으로 집는다. **다음 선점부터** 반영 — `RUNNING` 에는 영향 없음. Job 의 모든 단계 run 에 같이 적용된다. `DRAFT` · `RUNNING` 만 받고 끝난 Job 은 409. 등록(`OR-IF-003`)에서도 선택 필드로 받는다. `GET /jobs` 행 · `GET /jobs/{id}` 에 `priority` 가 실린다 |
@@ -195,10 +226,7 @@ sha256 · role) · `inputs[]` · `steps[]`(컴포넌트 안의 과정). 규격�
 |---|---|---|---|
 | `job_name` | `string` | ✅ | 지시서 이름. 화면에 그대로 보인다 |
 | `scan_ids` | `integer[]` | ✅ | 커넥터의 스캔 번호. **선택된 항목**만 대상이 된다 |
-| `destination` | `object` | ✅ | 팩을 보낼 곳. 미리 등록해 두는 것이 아니라 Job 마다 정한다 |
-| `destination.connection_type` | `enum` | ✅ | `ftp` · `postgres` 등. 어느 드라이버로 접속할지 |
-| `destination.config` | `object` | ✅ | 접속 정보. 모양은 유형이 정하고 **오케스트레이터는 해석하지 않는다** |
-| `destination.secret` | `string` | 조건부 | 비밀번호. `ardp.orc_job_connection` 에만 저장하고 **어느 응답에도 포함하지 않는다** |
+| `destination_connection_id` | `integer` | ✅ | 목적지로 쓸 Connection 의 번호. 커넥터의 `ardp.con_connections.connection_id` 이고 `direction_type='destination'` 으로 등록된 것이어야 한다. 모르는 값이면 404, destination 방향이 아니면 400. 접속 정보와 비밀번호는 그 행에서 그대로 복사하므로 요청에 싣지 않는다 |
 | `parameters` | `object` | | 컴포넌트로 그대로 넘어가는 실행 옵션. `domain_code` 등 |
 | `supersedes_job_id` | `integer` | | 이 Job 이 «대체하는» 이전 Job. 같은 데이터를 새 코드·새 옵션으로 다시 만들 때 적는다 — 이것이 데이터의 버전 사슬이다 (`OR-IF-008`). 없는 Job 이면 404 |
 
@@ -211,10 +239,14 @@ sha256 · role) · `inputs[]` · `steps[]`(컴포넌트 안의 과정). 규격�
 |---|---|
 | 없는 `scan_ids` 가 섞여 있다 | 404 |
 | 스캔이 아직 끝나지 않았다 (`status` 가 `done` 이 아니다) | 400 |
+| 스캔이 본 커넥션이 `direction_type='source'` 가 아니다 | 400 |
 | 선택된 항목이 0건이다 | 400 |
+| 없는 `destination_connection_id` | 404 |
+| `destination_connection_id` 가 `direction_type='destination'` 이 아니다 | 400 |
 
 **접속 정보는 이때 사본으로 고정한다.** 사용자가 나중에 커넥션을 수정하거나
-삭제해도 이 Job 은 등록할 때 선택한 그 정보로 끝까지 실행된다.
+삭제해도 이 Job 은 등록할 때 선택한 그 정보로 끝까지 실행된다. **원천과 목적지
+둘 다 등록된 Connection 을 참조한다** — 목적지를 Job 마다 입력하던 방식은 없앴다.
 
 **`run_id` 는 계산한다.** `uuid5(NS, "{job_id}:{module_id}:{job_connection_id}:{input_uri}")`
 이다. `job_connection_id` 가 재료인 이유는, 커넥터 단계의 `input_uri` 가 원천 경로라서
@@ -291,7 +323,7 @@ dispatch 센서가 여느 시도처럼 보내고 콜백이 정산하며, 그 시
   행이 없을 때만 400 이다.
 - 팩을 목적지로 보내는 것은 커넥터가 아니라 **`ardp-packager` 의 `publishing`** 이다
   (2026-09-07, 옛 `connector/deliver` 는 카탈로그에서 내렸다). 같은 4개 필드를 받고
-  `parameters.job_connection_id` 가 `role = 'destination'` 인 사본을 가리킨다.
+  `parameters.job_connection_id` 가 `direction_type = 'destination'` 인 사본을 가리킨다.
   `input_uri` 는 `bundling` 이 실제로 쓴 번들 파일이다. **`publishing` 은 미구현이다.**
 
 설계는 [`docs/design/0001-job-registration-and-collection.md`](../docs/design/0001-job-registration-and-collection.md) 에 있다.

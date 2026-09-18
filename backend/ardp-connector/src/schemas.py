@@ -14,6 +14,9 @@ from src.drivers.base import ConnectionInfo
 class ConnectionCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     connection_type: str
+    #: 이 커넥션을 수집 원천으로 쓰는지 적재 목적지로 쓰는지 나타낸다. 기본값을 두지
+    #: 않는다. 기본값이 있으면 목적지로 쓸 커넥션이 조용히 원천으로 등록된다.
+    direction_type: str
     #: 유형별 접속정보. 모양은 드라이버의 config_model 이 정한다.
     config: dict[str, Any] = Field(default_factory=dict)
     #: 비밀번호. **응답 모델에는 이 필드가 없다.**
@@ -79,6 +82,7 @@ class ConnectionOut(BaseModel):
     connection_id: int
     name: str
     connection_type: str
+    direction_type: str
     config: dict[str, Any]
     description: str
     status: str
@@ -97,6 +101,7 @@ class ConnectionOut(BaseModel):
             connection_id=connection.connection_id,
             name=connection.name,
             connection_type=connection.connection_type,
+            direction_type=connection.direction_type,
             config=connection.config,
             description=connection.description,
             status=str(connection.status),
@@ -120,6 +125,9 @@ class ConnectionPage(BaseModel):
 
 class ProbeRequest(BaseModel):
     connection_type: str
+    #: 어느 방향으로 쓸지. 기본값을 두지 않는다 — 목적지로 쓸 값을 원천으로
+    #: 시험하면 읽기만 확인하고 통과하고, 쓰기는 등록을 눌러야 알게 된다.
+    direction_type: str
     config: dict[str, Any] = Field(default_factory=dict)
     secret: str | None = None
     #: 없으면 접속만, 있으면 그 경로까지 확인한다 (spec 9장).

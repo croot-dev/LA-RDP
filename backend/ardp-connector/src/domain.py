@@ -20,6 +20,7 @@ class Connection:
     connection_id: int
     name: str
     connection_type: str
+    direction_type: str
     config: dict[str, Any]
     description: str
     status: ConnectionStatus
