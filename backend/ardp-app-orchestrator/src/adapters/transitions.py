@@ -1745,31 +1745,6 @@ class Transitions:
         ).fetchall()
         return [to_run(r) for r in rows]
 
-    def root_runs_by_path(self, job_id: int, module_id: int, path: str) -> list[Run]:
-        """1단계 run 을 «문서 이름»으로 찾는다 — 정확히 같거나, `…/이름` 으로 끝나는 것.
-
-        `input_uri` 는 스캔 항목의 `source_path` 그대로다(FTP 는 경로, PostgreSQL 은
-        `schema.table`). 사용자는 보통 파일 이름만 기억하므로 끝부분 일치도 받되,
-        여럿이면 호출자가 «모호하다»고 답한다 — 여기서 하나를 고르지 않는다.
-        """
-        rows = self._conn.execute(
-            f"""
-            SELECT * FROM ({_LATEST}
-             WHERE r.job_id = %(job_id)s AND r.module_id = %(module_id)s
-               AND (r.input_uri = %(path)s OR r.input_uri LIKE %(suffix)s)
-             ORDER BY r.run_id, r.attempt_seq DESC) t
-             ORDER BY (t.input_uri = %(path)s) DESC, t.run_id
-             LIMIT 10
-            """,
-            {
-                "job_id": job_id,
-                "module_id": module_id,
-                "path": path,
-                "suffix": "%/" + path.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"),
-            },
-        ).fetchall()
-        return [to_run(r) for r in rows]
-
     def runs_by_ids(self, job_id: int, run_ids: Sequence[str]) -> list[Run]:
         """그 Job 의 run 들 — 최신 시도 한 줄씩. 간선을 따라간 뒤 «누구인가»를 채우는 재료."""
         if not run_ids:

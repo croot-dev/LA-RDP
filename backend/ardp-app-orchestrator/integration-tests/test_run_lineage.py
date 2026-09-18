@@ -326,10 +326,10 @@ def test_the_lineage_api_reads_the_edges(db, postgres_dsn) -> None:
 
 
 def test_the_document_lineage_api_pages_and_filters_on_real_sql(db, postgres_dsn) -> None:
-    """`OR-IF-014` 의 문 하나 — 쪽 · `document` · `component` 를 «실제 SQL» 위에서 본다.
+    """`OR-IF-014` 의 문 하나 — 쪽 · `run_id` · `q` · `component` 를 «실제 SQL» 위에서 본다.
 
-    단위 검사는 가짜 저장소라 이름 찾기(`root_runs_by_path` 의 끝부분 일치)와 뿌리 정렬이
-    실제로 도는지를 증명하지 못한다. 화면이 이 문 하나만 부르므로 여기서 한 번 본다.
+    단위 검사는 가짜 저장소라 뿌리 정렬과 `run()` 조회가 실제로 도는지를 증명하지 못한다.
+    화면이 이 문 하나만 부르므로 여기서 한 번 본다.
     """
     repo = Transitions(db)
     settings = _settings(postgres_dsn)
@@ -351,15 +351,21 @@ def test_the_document_lineage_api_pages_and_filters_on_real_sql(db, postgres_dsn
     assert {d["source_id"] for d in body["documents"]} == {a, b}
     assert (body["page"], body["size"], body["total"], body["total_pages"]) == (1, 20, 2, 1)
     assert body["documents_truncated"] is False and body["edges_truncated"] is False
+    assert "next_cursor" not in body, "키셋은 없앴다 — 쪽 하나만 남는다"
 
     #: 쪽 — `total` 은 거른 뒤의 수이고 쪽 번호가 거기서 나온다.
     page2 = client.get(path, params={"size": 1, "page": 2}).json()
     assert len(page2["documents"]) == 1 and page2["total_pages"] == 2
 
-    #: `document` — 파일 이름만 줘도 끝부분으로 찾는다 (뿌리의 input_uri 는 원천 «안»의 경로다).
-    one = client.get(path, params={"document": "a.pdf"}).json()
+    #: `run_id` — 목록의 `source_id` 를 그대로 되주면 그 문서 하나다. 모호함이 없다.
+    one = client.get(path, params={"run_id": a}).json()
     assert [d["source_id"] for d in one["documents"]] == [a] and one["total"] == 1
-    assert client.get(path, params={"document": "없다.pdf"}).status_code == 404
+    assert client.get(path, params={"run_id": b[:-1] + "0"}).status_code == 404
+
+    #: `q` — 이름 부분일치. 없으면 404 가 아니라 «빈 목록»이다.
+    found = client.get(path, params={"q": "/A.PDF"}).json()
+    assert [d["source_id"] for d in found["documents"]] == [a], "대소문자를 가렸다"
+    assert client.get(path, params={"q": "없는이름"}).json()["total"] == 0
 
     #: `component` — 그 run 이 «든» 문서만. 사슬은 자르지 않는다.
     extracted = client.get(path, params={"component": "ardp-extractor"}).json()

@@ -873,13 +873,10 @@ class JobDocumentsLineageOut(BaseModel):
 
     job_id: int
     documents: list[DocumentLineageOut]
-    page: int = Field(description="1부터. `cursor` 로 읽으면 그 자리가 몇 쪽인지")
+    page: int = Field(description="1부터")
     size: int = Field(description="한 쪽에 담은 문서 수")
     total: int = Field(description="거른 뒤의 문서 수. `total_pages` 의 분자")
     total_pages: int = Field(description="`total` 이 0 이면 0")
-    next_cursor: str | None = Field(
-        description="[옛 방식] 다음 쪽의 `cursor`. 마지막 쪽이면 `null`. 화면은 `page` 를 쓴다"
-    )
     edges_truncated: bool = Field(
         description="Job 의 간선이 상한(10000)을 넘어 일부 흐름이 짧게 보일 수 있으면 `true`"
     )
@@ -1944,18 +1941,19 @@ def create_app(
         tags=["lineage"],
         summary="Job 의 계보 — 원천 문서 단위",
         response_model=JobDocumentsLineageOut,
-        responses=_errors(
-            (404, "모르는 job · 표에 없는 컴포넌트 · 그 이름의 문서 없음"),
-            (409, "그 이름으로 끝나는 문서가 여럿이다 — 전체 경로로 다시"),
-        ),
+        responses=_errors((404, "모르는 job · 표에 없는 컴포넌트 · 모르는 run_id")),
     )
     def read_job_lineage_documents(
         job_id: int = Path(description="Job 번호"),
-        document: str = Query(
+        run_id: str = Query(
             default="",
-            description="문서 하나로 좁힌다. 스캔에서 고른 이름 — 원천 «안»의 경로 그대로"
-            "(`/upload/a.docx` · `public.tbl_card`) 또는 파일 이름만(`a.docx`). "
-            "이름만 주면 `…/이름` 으로 끝나는 것을 찾고, 여럿이면 409 와 후보를 낸다",
+            description="문서 하나로 좁힌다 — 목록의 `source_id`(뿌리 = 1단계 run 의 `run_id`)를 "
+            "그대로 준다. 이 Job 의 1단계 run 이 아니면 404",
+        ),
+        q: str = Query(
+            default="",
+            description="`source_path` 부분일치. 대소문자를 안 가린다. **여러 건이면 여러 건을 "
+            "그대로 낸다** — 여기서 하나를 «고르지» 않는다. 하나로 정하는 것은 `run_id` 다",
         ),
         component: str = Query(
             default="",
@@ -1971,15 +1969,6 @@ def create_app(
         ),
         page: int = Query(default=1, ge=1, description="1부터 센다"),
         size: int = Query(default=20, ge=1, le=200, description="한 쪽의 문서 수"),
-        cursor: str = Query(
-            default="", description="[옛 방식] 앞 응답의 `next_cursor`. 주면 `page` 대신 여기서부터"
-        ),
-        limit: int | None = Query(
-            default=None,
-            ge=1,
-            le=200,
-            description="[옛 방식] `size` 의 옛 이름. 주면 이것이 이긴다",
-        ),
     ) -> JobDocumentsLineageOut | JSONResponse:
         """원천 문서마다 「어느 run 을 거쳐 어디까지 갔나」를 run 객체의 사슬로 답합니다.
 
@@ -1989,15 +1978,17 @@ def create_app(
           같은 `run_id` 가 나타나는 것이 정상입니다.
         - `source_hash` 는 커넥터 콜백이 실어 온 값입니다. 추출 산출물 `document.json` 의
           `source.sha256` 과 같아야 두 계보(잡 단위 · 컴포넌트 안)가 이어집니다.
-        - `document` · `component` · `status` 는 **함께** 줄 수 있고, `total` 은 셋을 모두
+        - `run_id` · `q` · `component` · `status` 는 **함께** 줄 수 있고, `total` 은 모두
           적용한 뒤의 문서 수입니다.
+        - 이름으로 찾을 때는 `q` 로 «좁히기»만 합니다 — 여러 건이면 여러 건을 그대로 냅니다.
+          하나로 정하는 것은 화면이 그중 하나의 `source_id` 를 `run_id` 로 다시 주는 일입니다.
         - 간선이 하나도 없는 run(배리어가 홀로 열린 경우 등)은 어느 문서의 사슬에도
           없어 여기 나오지 않습니다. 단계별 run 전부는 `lineage/graph` 가 냅니다.
         """
         wanted = {x.strip() for x in status.split(",") if x.strip()}
+        needle = q.strip().casefold()
         if component and not any(st.component_nm == component for st in PIPELINE):
             return _refuse(404, f"표에 없는 컴포넌트: {component!r}")
-        size = limit or size
         first = first_stage()
         with open_repo() as repo:
             job = repo.job(job_id)
@@ -2007,24 +1998,19 @@ def create_app(
             if root_module is None:
                 return _refuse(404, "카탈로그에 1단계 모듈이 없다")
 
-            if document:
-                found = repo.root_runs_by_path(job_id, root_module.module_id, document)
-                exact = [r for r in found if r.input_uri == document]
-                if not found:
-                    return _refuse(404, f"그 이름의 문서가 없다: {document!r}")
-                if not exact and len(found) > 1:
-                    return JSONResponse(
-                        status_code=409,
-                        content={
-                            "ok": False,
-                            "error": f"{document!r} 로 끝나는 문서가 {len(found)}개다 — "
-                            "전체 경로로 다시",
-                            "candidates": [
-                                {"source_id": r.run_id, "source_path": r.input_uri} for r in found
-                            ],
-                        },
+            if run_id:
+                #: 뿌리 하나를 «정확히» 고른다 — 이름으로 헤매지 않는다. 화면은 목록에서 받은
+                #: `source_id` 를 그대로 준다. 모호함이 없으므로 409 도 없다.
+                root = repo.run(run_id)
+                if root is None or root.job_id != job_id:
+                    return _refuse(404, f"이 Job 의 run 이 아니다: {run_id!r}")
+                if root.module_id != root_module.module_id:
+                    return _refuse(
+                        404,
+                        f"뿌리(1단계 run)가 아니다: {run_id!r} — {root.component_nm}/"
+                        f"{root.module_nm}. 그 run 의 앞뒤는 GET /runs/{{run_id}}/lineage 가 낸다",
                     )
-                roots, roots_truncated = ([exact[0]] if exact else [found[0]]), False
+                roots, roots_truncated = [root], False
             else:
                 #: **뿌리를 전부 읽는다.** `status` · `component` 는 사슬을 봐야 판정되므로
                 #: 한 쪽만 읽으면 `total` 을 셀 수 없고, 쪽 번호가 맞지 않는다.
@@ -2051,6 +2037,8 @@ def create_app(
             doc = _document_lineage(root, chain, counts)
             if wanted and doc.status.value not in wanted:
                 continue
+            if needle and needle not in doc.source_path.casefold():
+                continue
             if component and not any(
                 r.component_nm == component and (not module or r.module_nm == module)
                 for r in doc.chain
@@ -2059,21 +2047,14 @@ def create_app(
             documents.append(doc)
 
         total = len(documents)
-        if cursor:
-            #: 옛 키셋 — 그 `source_id` «다음»부터. 자리를 알면 쪽 번호도 나온다.
-            ids = [d.source_id for d in documents]
-            start = ids.index(cursor) + 1 if cursor in ids else total
-        else:
-            start = (page - 1) * size
-        shown = documents[start : start + size]
+        start = (page - 1) * size
         return JobDocumentsLineageOut(
             job_id=job_id,
-            documents=shown,
-            page=start // size + 1,
+            documents=documents[start : start + size],
+            page=page,
             size=size,
             total=total,
             total_pages=_total_pages(total, size),
-            next_cursor=shown[-1].source_id if shown and start + size < total else None,
             edges_truncated=edges_truncated,
             documents_truncated=roots_truncated,
         )
