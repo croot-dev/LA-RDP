@@ -34,17 +34,13 @@ EXCLUDED_DIRS = {".venv", "site-packages", "__pycache__", "node_modules", ".next
 
 #: **벤더링된 컴포넌트** — 리포 안에 있지만 «우리가 쓴 코드»가 아니다.
 #:
-#: `backend/ardp-extractor/src/pipeline/**` 는 받은 것이고 한 줄도 고치지 않는다
-#: (ADR 0015 · `docs/guide/ardp-extractor.md`). 워크스페이스 members 에도,
-#: `Makefile` 의 `MODULES` 에도 없고 자기 `uv.lock` 을 갖는다.
-#:
-#: **그러면 무엇이 그 폴더를 지키나** — 우리가 얹는 어댑터(`pipeline/service/`)는
-#: 그 컴포넌트 «자기» `tests/` 가 본다. 거기 의존성(onnxruntime · opencv)이
-#: 루트 `.venv` 에 없어서 여기서는 import 조차 못 한다.
+#: 2026-09-17 까지 `ardp-extractor` 가 여기 있었다 — 받은 파이프라인(`src/pipeline/**`)을 한 줄도
+#: 고치지 않기로 했기 때문이다. 그 코드를 걷어내고 우리가 쓴 샘플 구현으로 바꿨으므로 **뺐다.**
+#: 외주 이미지가 다시 «리포 안으로» 들어오면 그때 다시 넣는다 — 이미지로만 오면 넣을 것이 없다.
 #:
 #: 여기 이름을 더하는 것은 **결정**이다. 「우리 규칙 밖에 두겠다」는 선언이므로,
 #: 우리가 만드는 컴포넌트를 이 목록에 넣기 시작하면 규칙이 장식이 된다.
-VENDORED = {"ardp-extractor"}
+VENDORED: set[str] = set()
 
 
 def python_sources(root: Path):

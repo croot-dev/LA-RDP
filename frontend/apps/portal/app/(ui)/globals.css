@@ -56,6 +56,12 @@
   --color-status-waiting-subtle: var(--status-waiting-subtle);
   --color-status-waiting-border: var(--status-waiting-border);
 
+  --color-status-success-solid: var(--status-success-solid);
+  --color-status-running-solid: var(--status-running-solid);
+  --color-status-review-solid: var(--status-review-solid);
+  --color-status-error-solid: var(--status-error-solid);
+  --color-status-waiting-solid: var(--status-waiting-solid);
+
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -147,6 +153,20 @@
   --status-waiting-subtle: var(--muted);
   --status-waiting-border: var(--border);
 
+  /*
+   * 면으로 칠하는 상태색. 진행 막대·연결선처럼 색 자체가 정보인 자리에 쓴다.
+   * 위쪽 원색은 글자용이라 채도가 낮아 면으로 쓰면 회색에 가깝게 읽힌다.
+   *
+   * 채도는 차트 팔레트(C 0.12~0.135)에 맞춘다. 이 테마의 채도 상한은 --brand 의
+   * 0.131 이라 그보다 진하면 막대가 페이지에서 가장 튀는 요소가 된다.
+   * review 만 명도를 크게 올린다 — 노란 계열은 명도를 낮추면 탁한 갈색으로 읽힌다.
+   */
+  --status-success-solid: oklch(0.55 0.105 178);
+  --status-running-solid: oklch(0.5 0.115 242);
+  --status-review-solid: oklch(0.7 0.128 79);
+  --status-error-solid: oklch(0.52 0.129 25);
+  --status-waiting-solid: oklch(0.72 0.022 242);
+
   /* Charts: relationship graph, heatmap and run summaries */
   --chart-1: oklch(0.4074 0.0837 242.71);
   --chart-2: oklch(0.5501 0.0694 178.66);
@@ -212,6 +232,13 @@
   --status-waiting: var(--muted-foreground);
   --status-waiting-subtle: var(--muted);
   --status-waiting-border: var(--input);
+
+  /* 면은 어두운 배경 위에 얹히므로 라이트보다 밝게 잡는다. 채도는 다크 차트(C 0.112~0.124) 기준. */
+  --status-success-solid: oklch(0.7 0.095 177);
+  --status-running-solid: oklch(0.66 0.112 242);
+  --status-review-solid: oklch(0.78 0.118 82);
+  --status-error-solid: oklch(0.68 0.118 25);
+  --status-waiting-solid: oklch(0.52 0.028 242);
 
   --chart-1: oklch(0.7146 0.0691 236.78);
   --chart-2: oklch(0.7758 0.0594 175.27);

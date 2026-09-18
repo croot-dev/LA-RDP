@@ -9,7 +9,8 @@ vi.mock("@/hooks/use-confirm", () => ({ useConfirm: () => vi.fn().mockResolvedVa
 import type { JobPipelineDetails, JobRow } from "@/lib/api/jobs";
 
 import { JobCard } from "./job-card";
-import { STAGE_LABEL, type JobPresentation } from "./job-view";
+import { JobListRow } from "./job-list-row";
+import { STAGE_LABEL, type JobPresentation } from "./job-ui";
 
 const pipelineDetails: JobPipelineDetails = {
   job_id: 1,
@@ -61,9 +62,10 @@ const runningJob: JobRow = {
 const noop = () => undefined;
 
 /**
- * 카드 한 장을 그린다.
+ * 두 보기 중 하나를 그린다.
  *
- * @param seeded - 상세 조회 결과. 지정 시 캐시에 미리 넣어 이미 받은 펼친 카드가 된다
+ * @param seeded - 상세 조회 결과. 지정 시 캐시에 미리 넣어 이미 받은 보기가 된다
+ * @param open - `false` 면 목록형. 목록형은 `<tr>` 이라 `<tbody>` 로 감싼다
  */
 function renderCard(
   job: JobRow,
@@ -77,133 +79,84 @@ function renderCard(
     client.setQueryData(["jobs", "details", job.job_id], options.seeded);
   }
 
-  return renderToStaticMarkup(
-    createElement(
-      QueryClientProvider,
-      { client },
-      createElement(JobCard, {
-        job,
-        presentation: options.presentation,
-        defaultOpen: options.open ?? Boolean(options.seeded),
-        onMenu: noop,
-        onAction: noop,
-      }),
-    ),
-  );
+  const props = { job, presentation: options.presentation, onMenu: noop, onAction: noop };
+  const view =
+    options.open === false
+      ? createElement("table", null, createElement("tbody", null, createElement(JobListRow, props)))
+      : createElement(JobCard, props);
+
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, view));
 }
 
-describe("JobCard", () => {
-  it("restores the queued connector badge only while expanded", () => {
+describe("JobCard views", () => {
+  it.each([true, false])("preserves queue counts and failure guidance in expanded=%s", (open) => {
     const seeded = {
       ...pipelineDetails,
       stages: pipelineDetails.stages.map((stage) => ({
         ...stage,
-        // 파이프는 앞 단계와 뒤 단계 사이에 하나뿐이라 extract 의 수만 배지가 된다.
-        counts: { ...stage.counts, requested: stage.id === "extract" ? 37 : 91 },
+        counts: {
+          ...stage.counts,
+          requested: stage.id === "extract" ? 37 : 91,
+          failed: stage.id === "extract" ? 3 : 0,
+        },
       })),
     };
-    const expanded = renderCard(runningJob, { seeded });
-    expect(expanded).toContain(">37<");
-    expect(expanded).not.toContain(">91<");
-    expect(renderCard(runningJob, { seeded, open: false })).not.toContain(">37<");
+    const html = renderCard(runningJob, { open, seeded });
+    expect(html).toContain('aria-label="추출 대기 Queue 37건"');
+    if (open) expect(html).toContain('aria-label="수집 대기 Queue 91건"');
+    else expect(html).not.toContain("Queue 91건");
+    expect(html).toContain(open ? "일부 파일 처리 실패" : 'aria-label="오류 상세: 추출 3건"');
+    expect(html).toContain("추출 3건");
+    if (open) expect(html).toContain('aria-label="추출 실패 3건"');
+    expect(html).not.toContain("상세히 보기");
+    expect(html).not.toContain("간단히 보기");
   });
 
-  it("restores the action area in both collapsed and expanded cards", () => {
+  it("renders flat stages with server percentages and completed counts", () => {
+    const html = renderCard(runningJob, { seeded: pipelineDetails });
+    expect(html).toContain('aria-label="전체 파일 120개"');
+    expect(html).toContain('aria-label="수집 대기 Queue 0건"');
+    expect(html).toContain(">69%<");
+    expect(html).toContain("83 / 120");
+    expect(html).toContain(">42%<");
+    expect(html).toContain('role="progressbar"');
+    expect(html).toContain('aria-valuenow="42"');
+    expect(html).toContain('aria-haspopup="dialog"');
+    expect(html).toContain('data-slot="popover-trigger"');
+    expect(html).not.toContain('title="추출:');
+    expect(html).toContain(STAGE_LABEL.ingest);
+  });
+
+  it("uses a table row in list mode with accessible stage summaries", () => {
+    const html = renderCard(runningJob, { open: false, seeded: pipelineDetails });
+    expect(html).toContain('data-slot="table-row"');
+    expect(html).not.toContain('aria-label="전체 파일 120개"');
+    expect(html).toContain("JOB-1");
+    expect(html).toContain('role="progressbar"');
+    expect(html).toContain('aria-valuenow="42"');
+    expect(html).toContain("진행률 69%");
+    expect(html).not.toContain(">69%<");
+  });
+
+  it("uses list failure counts before details arrive", () => {
+    const html = renderCard({
+      ...runningJob,
+      stages: [{ id: "extract", status: "RUNNING", failed: 4 }],
+    });
+    expect(html).toContain("추출 4건");
+    expect(html).toContain('aria-label="추출 실패 4건"');
+    expect(html).toContain('data-slot="skeleton"');
+  });
+
+  it("keeps scan controls and review actions available", () => {
     const presentation: JobPresentation = {
-      issues: { error: null, failed_files: 3, governance_reviews: 2 },
+      issues: { error: null, failed_files: 0, governance_reviews: 2 },
     };
-    for (const open of [false, true]) {
-      const html = renderCard(runningJob, { open, seeded: pipelineDetails, presentation });
-      expect(html).toContain("실패 파일 3건");
-      expect(html).toContain("Governance 검토 2건");
-      expect(html).toContain("후보 검토");
-    }
-  });
-
-  it("restores scan summary, controls and expanded scan details", () => {
-    const presentation: JobPresentation = {
-      scan: { discovered: 2140, connections: 3, elapsed_minutes: 12 },
-      scanDetails: {
-        connections: { total: 8, done: 5, running: 3 },
-        discovered: 321,
-        file_types: [{ ext: ".csv", count: 210 }],
-        more_types: 2,
-        elapsed_minutes: 7,
-        healthy: true,
-      },
-    };
-    const collapsed = renderCard(runningJob, { open: false, presentation });
-    const expanded = renderCard(runningJob, { open: true, seeded: pipelineDetails, presentation });
-    for (const html of [collapsed, expanded]) {
-      expect(html).toContain("2,140");
-      expect(html).toContain("스캔 중단");
-    }
-    expect(collapsed).not.toContain("CONNECTION");
-    expect(expanded).toContain("CONNECTION");
-    expect(expanded).toContain(".csv");
-  });
-
-  it("restores the current-stage highlight and focus text", () => {
-    const seeded = {
-      ...pipelineDetails,
-      stages: pipelineDetails.stages.map((stage) => ({
-        ...stage,
-        counts: { ...stage.counts, registered: 37 },
-      })),
-    };
-    const html = renderCard(runningJob, { seeded, presentation: { currentStage: "extract" } });
-    expect(html).toContain("현재 병목");
-    expect(html).toContain("추출 · 대기 37");
-    expect(html).toContain('aria-current="step"');
-  });
-  it("keeps the stage summary in compact mode without detailed queue or count content", () => {
-    const markup = renderCard(runningJob);
-
-    expect(markup).toContain(STAGE_LABEL.ingest);
-    expect(markup).toContain(STAGE_LABEL.extract);
-    expect(markup).toContain("진행 중");
-    expect(markup).not.toContain(">37<");
-    expect(markup).not.toContain(">120<");
-    expect(markup).not.toContain("FILE");
-  });
-
-  it("renders per-stage percentages from the detail API", () => {
-    const markup = renderCard(runningJob, { seeded: pipelineDetails });
-
-    // 목록의 file_count 가 아니라 상세의 percent 를 그린다.
-    expect(markup).not.toContain(">37<");
-    expect(markup).toContain(">69%<");
-  });
-
-  it("collapses back even though the fetched details stay in cache", () => {
-    // 접었는데 캐시에 남은 상세를 계속 그리면 카드가 펼친 채로 굳는다.
-    const collapsed = renderCard(runningJob, { open: false, seeded: pipelineDetails });
-
-    expect(collapsed).not.toContain(">69%<");
-    expect(collapsed).not.toContain(">37<");
-  });
-
-  it("holds the shape of what is coming while details are pending", () => {
-    // 캐시가 비어 있으니 펼치는 순간은 조회 중이다.
-    const pending = renderCard(runningJob, { open: true });
-    const loaded = renderCard(runningJob, { seeded: pipelineDetails });
-
-    // 칸은 이미 있고 값 자리만 비어 있다. 아래에 새 블록을 예고하지 않는다.
-    expect(pending).toContain(STAGE_LABEL.ingest);
-    expect(pending).toContain('data-slot="skeleton"');
-    expect(pending).not.toContain("상세 정보를 불러오는 중");
-
-    // 칸 수는 도착 전후가 같아야 띠가 튀지 않는다.
-    const boxes = (markup: string) => markup.match(/<li(?! aria-hidden)/g)?.length;
-    expect(boxes(pending)).toBe(boxes(loaded));
-  });
-
-  it("shows API status without mock-only actions", () => {
-    const markup = renderCard({ ...runningJob, status: "CANCELED", created_at: null });
-    expect(markup).toContain("취소");
-    expect(markup).toContain("생성 시각 미기록");
-    expect(markup).not.toContain("후보 검토");
-    expect(markup).not.toContain("스캔 중단");
-    expect(markup).not.toContain("현재 병목");
+    expect(renderCard(runningJob, { presentation })).toContain("Governance 검토 2건");
+    expect(
+      renderCard(runningJob, {
+        presentation: { scan: { discovered: 2140, connections: 3, elapsed_minutes: 12 } },
+      }),
+    ).toContain("스캔 중단");
   });
 });
