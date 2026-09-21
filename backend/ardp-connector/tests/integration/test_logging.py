@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import UTC, datetime
 
 from fastapi.testclient import TestClient
 
@@ -96,3 +97,68 @@ def test_a_record_logged_during_the_request_carries_its_id(caplog):
     matching = [r for r in caplog.records if r.name == "connector.test"]
     assert matching
     assert matching[0].getMessage() == "request id 는 trace-abc"
+
+
+def test_every_record_carries_the_time_it_happened():
+    """시각이 없으면 나중에 이 줄이 언제 나온 것인지 답할 수 없다.
+
+    도커가 앞에 붙여 주는 시각은 로그를 파일이나 수집기로 넘기면 사라진다.
+    """
+    configure("INFO")
+    formatter = logging.getLogger("connector").handlers[0].formatter
+    assert formatter is not None
+
+    record = logging.LogRecord(
+        name="connector.test",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg="스캔을 시작한다",
+        args=(),
+        exc_info=None,
+    )
+    record.created = datetime(2026, 9, 21, 8, 24, 9, 722000, tzinfo=UTC).timestamp()
+
+    parsed = json.loads(formatter.format(record))
+
+    assert parsed["time"] == "2026-09-21T08:24:09.722+00:00"
+
+
+def test_the_time_is_utc_not_the_local_zone():
+    """컨테이너의 지역 시간대는 환경마다 다르다. 섞이면 로그를 시간순으로 못 세운다."""
+    configure("INFO")
+    formatter = logging.getLogger("connector").handlers[0].formatter
+    assert formatter is not None
+
+    record = logging.LogRecord(
+        name="connector.test",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg="끝났다",
+        args=(),
+        exc_info=None,
+    )
+
+    parsed = json.loads(formatter.format(record))
+
+    assert parsed["time"].endswith("+00:00")
+
+
+def test_the_time_comes_first_so_a_person_can_scan_the_lines():
+    """JSON 은 순서가 의미 없지만 docker logs 로 볼 때는 맨 앞이 읽기 좋다."""
+    configure("INFO")
+    formatter = logging.getLogger("connector").handlers[0].formatter
+    assert formatter is not None
+
+    record = logging.LogRecord(
+        name="connector.test",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg="끝났다",
+        args=(),
+        exc_info=None,
+    )
+
+    assert formatter.format(record).startswith('{"time":')
