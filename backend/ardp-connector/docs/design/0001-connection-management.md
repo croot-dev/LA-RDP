@@ -544,7 +544,9 @@ CREATE TABLE ardp.con_scan_items (
     size_bytes   bigint,                 -- 모를 수 있다. 0 으로 채우지 않는다
     modified_at  timestamptz,            -- 모를 수 있다. DB 유형은 언제나 null
     is_archive   boolean     NOT NULL DEFAULT false,
-    is_selected  boolean     NOT NULL DEFAULT true
+    is_selected  boolean     NOT NULL DEFAULT true,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    updated_at   timestamptz NOT NULL DEFAULT now()   -- is_selected 를 바꾼 시각을 답한다
 );
 
 CREATE UNIQUE INDEX scan_items_source_path_key ON ardp.con_scan_items (scan_id, source_path);
