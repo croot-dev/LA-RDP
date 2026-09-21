@@ -3,17 +3,22 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Body, Depends, Path, Query, Response, status
 
 from src.api.deps import get_connection_service, get_settings_dep
 from src.config import Settings
+from src.drivers.registry import get_driver
 from src.errors import InvalidQuery
 from src.schemas import (
     ConnectionCreate,
     ConnectionOut,
     ConnectionPage,
     ConnectionUpdate,
+    OptionList,
+    OptionOut,
+    OptionsIn,
     ProbeOut,
     ProbeRequest,
     SavedProbeRequest,
@@ -130,6 +135,125 @@ async def test_connection_config(
         checked_at=datetime.now(UTC),
         detail=result.detail,
         path_checked=result.path_checked,
+    )
+
+
+@router.post(
+    "/options/{connection_type}/{field_name}",
+    response_model=OptionList,
+    summary="유형별 선택 목록 조회",
+)
+async def list_options(
+    connection_type: Annotated[
+        str,
+        Path(
+            description=(
+                "커넥션 유형입니다. `GET /connection-types` 가 등록 가능한 유형을 알려줍니다."
+            ),
+            examples=["jira"],
+        ),
+    ],
+    field_name: Annotated[
+        str,
+        Path(
+            description=(
+                "선택지를 받을 필드의 이름입니다. 그 유형의 `config_schema.properties` 에 "
+                "있는 이름이어야 하며, 없는 이름이면 422 입니다. "
+                "JIRA 는 `project` 와 `statuses` 입니다."
+            ),
+            examples=["project"],
+        ),
+    ],
+    payload: Annotated[
+        OptionsIn,
+        Body(
+            openapi_examples={
+                "jira_project": {
+                    "summary": "JIRA 프로젝트 목록",
+                    "description": (
+                        "`field_name` 을 `project` 로 두고 접속 정보만 보냅니다. "
+                        "자격증명이 여기서 검증되므로, 비밀번호가 틀리면 422 입니다."
+                    ),
+                    "value": {
+                        "config": {
+                            "host": "jira.company.internal",
+                            "port": 443,
+                            "context_path": "/jira",
+                            "username": "docbot",
+                            "is_ssl": True,
+                            "verify_ssl": True,
+                        },
+                        "secret": "비밀번호",
+                    },
+                },
+                "jira_statuses": {
+                    "summary": "JIRA 상태 목록 (프로젝트 지정)",
+                    "description": (
+                        "`field_name` 을 `statuses` 로 바꾸고, 앞 단계에서 고른 값을 "
+                        "`config.project` 에 담습니다. 그 프로젝트에서 실제로 쓰이는 상태만 "
+                        "돌아옵니다. `project` 를 빼면 서버 전체의 상태가 돌아옵니다."
+                    ),
+                    "value": {
+                        "config": {
+                            "host": "jira.company.internal",
+                            "port": 443,
+                            "context_path": "/jira",
+                            "username": "docbot",
+                            "is_ssl": True,
+                            "verify_ssl": True,
+                            "project": "XM",
+                        },
+                        "secret": "비밀번호",
+                    },
+                },
+                "no_options": {
+                    "summary": "선택지가 없는 유형",
+                    "description": (
+                        "FTP 와 PostgreSQL 은 목록으로 고를 값이 없어 빈 목록을 반환합니다. "
+                        "그 칸은 직접 입력합니다."
+                    ),
+                    "value": {"config": {}, "secret": None},
+                },
+            }
+        ),
+    ],
+    settings: Settings = Depends(get_settings_dep),  # noqa: B008 (FastAPI 는 Depends 를 기본값에 둔다)
+) -> OptionList:
+    """등록 폼의 한 칸에 넣을 수 있는 값을 원천에 물어 반환합니다.
+
+    예를 들어 `connection_type=jira` 와 `field_name=project` 로 부르면 그 계정이 볼 수 있는
+    JIRA 프로젝트 목록이 돌아옵니다. `field_name=statuses` 로 바꾸면 상태 목록입니다.
+
+    아직 저장하지 않은 접속 정보로 호출합니다. 비밀번호를 본문으로 받기 위해
+    POST 입니다. URL 에 실으면 접근 로그에 남습니다.
+
+    `field_name` 은 `GET /connection-types` 의 `config_schema.properties` 에 있는
+    필드 이름입니다.
+
+    앞 단계에서 고른 값을 `config` 에 담아 보내면 그 값에 맞춘 목록이 돌아옵니다.
+    예를 들어 JIRA 의 상태 목록은 `config.project` 가 있으면 그 프로젝트에서
+    실제로 쓰이는 상태만 반환합니다. 없으면 서버 전체의 상태를 반환합니다.
+
+    목록으로 고를 값이 없는 유형은 빈 목록을 반환합니다. 그 칸은 직접 입력합니다.
+
+    거절하는 경우입니다.
+
+    - 모르는 커넥션 유형이면 422 이고 `code` 는 `unknown_type` 입니다.
+    - 그 유형에 없는 `field_name` 이면 422 이고 `code` 는 `unknown_field_name` 입니다.
+    - 접속 정보가 모자라거나 형식이 틀리면 422 이고 `code` 는 `invalid_config` 입니다.
+    - 원천이 거절하거나 닿지 않으면 422 이고 `code` 는 `option_lookup_failed` 입니다.
+      연결 시험과 달리 200 으로 끝나지 않습니다. 목록을 받지 못한 것은 결과가
+      아니라 실패이기 때문입니다.
+    """
+    driver = get_driver(connection_type)
+    found = await driver.options(
+        payload.config,
+        payload.secret,
+        field_name=field_name,
+        timeout_seconds=settings.source_timeout_seconds,
+    )
+    return OptionList(
+        options=[OptionOut(value=option.value, label=option.label) for option in found]
     )
 
 
