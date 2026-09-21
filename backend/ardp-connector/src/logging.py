@@ -4,6 +4,13 @@
 기록한다. 사람이 보기에는 답답하지만, 이 로그를 읽는 것은 대개 사람이 아니라
 수집기다.
 
+필드는 `time` · `level` · `logger` · `message` 넷이 언제나 있고, 요청 안에서 나온
+줄에는 `request_id` 가, 예외가 있으면 `exception` 이 더 붙는다. `time` 은 UTC 의
+ISO8601 이다.
+
+**이 형식은 이 컴포넌트의 것이다.** 리포 전체의 로그 형식은 아직 정해지지 않았고
+(루트 `CLAUDE.md` 0장), 컴포넌트마다 다르다. 정해지면 그때 맞춘다.
+
 **request id 를 인자로 들고 다니지 않는다.** 함수 서명마다 그것을 끼우면
 언젠가 한 곳에서 빠뜨리고, 빠뜨린 그 줄이 하필 우리가 찾는 줄이다.
 contextvar 는 같은 요청을 처리하는 동안 계속 따라다닌다.
@@ -15,6 +22,7 @@ import json
 import logging
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from starlette.requests import Request
@@ -43,6 +51,12 @@ class _JsonLines(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, object] = {
+            #: 수집기가 가장 먼저 찾는 값이다. 없으면 언제 일어난 일인지 답할 수 없다.
+            #: 도커가 앞에 붙여 주는 시각은 로그를 파일이나 수집기로 넘기면 사라진다.
+            #: UTC 로 적는다. 컨테이너의 지역 시간대는 환경마다 다르다.
+            "time": datetime.fromtimestamp(record.created, tz=UTC).isoformat(
+                timespec="milliseconds"
+            ),
             "level": record.levelname,
             "logger": record.name,
             "message": record.getMessage(),
