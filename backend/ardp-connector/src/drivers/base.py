@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import NamedTuple, Protocol, runtime_checkable
+from typing import Any, NamedTuple, Protocol, runtime_checkable
 
 from pydantic import BaseModel
 
@@ -34,6 +34,16 @@ class ConnectionInfo(NamedTuple):
 
     primary: str
     secondary: str
+
+
+class Option(NamedTuple):
+    """선택 목록의 한 칸이다. 등록 폼이 드롭다운을 그릴 때 쓴다.
+
+    `value` 는 `config` 에 저장될 값이고 `label` 은 화면에 표시할 글자다.
+    """
+
+    value: str
+    label: str
 
 
 @dataclass(frozen=True)
@@ -139,6 +149,23 @@ class Driver(Protocol):
         **경로를 어떻게 해석할지는 유형마다 다르므로 드라이버가 정한다.**
         FTP 는 커넥션의 `base_path` 아래로 합성하고, PostgreSQL 은 스키마
         이름을 그대로 쓴다. 서비스가 이 차이를 알면 유형별 분기가 거기 생긴다.
+        """
+        ...
+
+    async def options(
+        self,
+        config: dict[str, Any],
+        secret: str | None,
+        *,
+        field_name: str,
+        timeout_seconds: int = 10,
+    ) -> list[Option]:
+        """`field_name` 칸에 넣을 수 있는 값을 원천에 물어본다. 없으면 빈 목록이다.
+
+        검증된 모델이 아니라 원본 `dict` 를 받는다. 아직 저장하지 않은 부분 설정으로
+        호출하므로 `config_model` 의 필수 필드가 채워져 있지 않다.
+
+        앞 단계에서 고른 값이 `config` 에 들어 있어 단계 선택이 이어진다.
         """
         ...
 

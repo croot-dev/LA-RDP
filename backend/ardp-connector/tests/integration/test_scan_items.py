@@ -307,3 +307,52 @@ async def test_flipping_another_scans_item_id_does_nothing(
     )
 
     assert response.json()["changed"] == 0
+
+
+async def test_changing_the_selection_moves_updated_at(
+    client: AsyncClient, pool: asyncpg.Pool, scan_id: int
+):
+    """컬럼만 있고 갱신하지 않으면 그 값이 삽입 시각에 멈춰 거짓말을 한다.
+
+    is_selected 를 바꾼 시각은 다른 어디에서도 유도할 수 없다.
+    """
+    items = (await client.get(f"/scans/{scan_id}/items")).json()["items"]
+    target_id = items[0]["item_id"]
+
+    before = await pool.fetchrow(
+        "SELECT created_at, updated_at FROM ardp.con_scan_items WHERE item_id = $1", target_id
+    )
+    assert before["created_at"] is not None
+    assert before["updated_at"] == before["created_at"]
+
+    await client.patch(
+        f"/scans/{scan_id}/items", json={"is_selected": False, "item_ids": [target_id]}
+    )
+
+    after = await pool.fetchrow(
+        "SELECT created_at, updated_at FROM ardp.con_scan_items WHERE item_id = $1", target_id
+    )
+    assert after["updated_at"] > before["updated_at"]
+    #: 만든 시각은 움직이지 않는다.
+    assert after["created_at"] == before["created_at"]
+
+
+async def test_an_untouched_item_keeps_its_updated_at(
+    client: AsyncClient, pool: asyncpg.Pool, scan_id: int
+):
+    """지정한 것만 바꾼다. 이웃 항목의 시각까지 밀면 누가 무엇을 바꿨는지 알 수 없다."""
+    items = (await client.get(f"/scans/{scan_id}/items")).json()["items"]
+    target_id, neighbour_id = items[0]["item_id"], items[1]["item_id"]
+
+    before = await pool.fetchval(
+        "SELECT updated_at FROM ardp.con_scan_items WHERE item_id = $1", neighbour_id
+    )
+
+    await client.patch(
+        f"/scans/{scan_id}/items", json={"is_selected": False, "item_ids": [target_id]}
+    )
+
+    after = await pool.fetchval(
+        "SELECT updated_at FROM ardp.con_scan_items WHERE item_id = $1", neighbour_id
+    )
+    assert after == before

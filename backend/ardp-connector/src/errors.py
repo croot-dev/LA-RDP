@@ -78,6 +78,27 @@ class InvalidQuery(ConnectorError):
     status = 422
 
 
+class UnknownFieldName(ConnectorError):
+    """이 유형에 없는 필드 이름으로 선택 목록을 요청했다.
+
+    빈 목록으로 돌려주면 오타가 선택지 없음으로 보인다.
+    """
+
+    code = "unknown_field_name"
+    status = 422
+
+
+class OptionLookupFailed(ConnectorError):
+    """원천에서 선택 목록을 받지 못했다.
+
+    연결 시험과 달리 200 으로 끝나지 않는다. 여기는 목록을 달라는 요청이고,
+    받지 못한 것은 결과가 아니라 실패다.
+    """
+
+    code = "option_lookup_failed"
+    status = 422
+
+
 class InvalidExecuteRequest(ConnectorError):
     """수집 요청의 값이 계약을 벗어났다. `callback_url` 에 run_id 가 없거나
     `output_uri` 가 프리픽스가 아닌 경우다.

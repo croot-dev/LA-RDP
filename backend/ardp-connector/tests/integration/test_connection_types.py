@@ -67,3 +67,24 @@ def test_a_column_type_is_one_the_screen_knows_how_to_format(client: TestClient)
     for entry in client.get("/connection-types").json()["types"]:
         for column in entry["list_columns"]:
             assert column["type"] in known, f"{entry['connection_type']}: {column}"
+
+
+def test_the_jira_form_schema_carries_every_field_the_driver_declares(client: TestClient):
+    """등록 폼이 이 선언으로 그려진다. 필드가 빠지면 화면에 칸이 없다."""
+    entries = client.get("/connection-types").json()["types"]
+    types = {entry["connection_type"]: entry for entry in entries}
+
+    properties = types["jira"]["config_schema"]["properties"]
+    assert set(properties) == {
+        "host",
+        "port",
+        "context_path",
+        "username",
+        "is_ssl",
+        "verify_ssl",
+        "project",
+        "statuses",
+    }
+    assert properties["port"]["default"] == 443
+    assert properties["verify_ssl"]["default"] is True
+    assert "project" in types["jira"]["config_schema"]["required"]

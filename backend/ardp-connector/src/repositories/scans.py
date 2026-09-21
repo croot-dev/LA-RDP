@@ -93,7 +93,9 @@ _ITEM_COUNT = "SELECT count(*) AS total FROM ardp.con_scan_items"
 _SELECTED_COUNT = (
     "SELECT count(*) AS total FROM ardp.con_scan_items WHERE scan_id = $1 AND is_selected"
 )
-_SET_SELECTED = "UPDATE ardp.con_scan_items SET is_selected"
+#: `updated_at` 을 함께 민다. 이 표에 트리거가 없어서 갱신하는 쪽이 직접 적는다.
+#: 빠뜨리면 컬럼은 있는데 값이 삽입 시각에 멈춰 거짓말을 한다.
+_SET_SELECTED = "UPDATE ardp.con_scan_items SET updated_at = now(), is_selected"
 
 _SCAN_BASE = "SELECT * FROM ardp.con_scans"
 _SCAN_COUNT = "SELECT count(*) AS total FROM ardp.con_scans"

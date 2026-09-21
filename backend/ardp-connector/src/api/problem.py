@@ -24,6 +24,8 @@ _TITLES = {
     "invalid_config": "Invalid connection config",
     "not_found": "Not found",
     "invalid_query": "Invalid query parameter",
+    "unknown_field_name": "Unknown field name",
+    "option_lookup_failed": "Option lookup failed",
     "scan_already_running": "Scan already running",
     "scan_not_cancellable": "Scan is not cancellable",
     "scan_target_unreadable": "Scan target unreadable",

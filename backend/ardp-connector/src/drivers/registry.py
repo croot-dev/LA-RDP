@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from src.drivers.base import Driver
 from src.drivers.ftp import FtpDriver
+from src.drivers.jira import JiraDriver
 from src.drivers.postgres import PostgresDriver
 from src.errors import UnknownConnectionType
 
 REGISTRY: dict[str, Driver] = {
-    driver.connection_type: driver for driver in (FtpDriver(), PostgresDriver())
+    driver.connection_type: driver for driver in (FtpDriver(), JiraDriver(), PostgresDriver())
 }
 
 

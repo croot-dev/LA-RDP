@@ -544,7 +544,9 @@ CREATE TABLE ardp.con_scan_items (
     size_bytes   bigint,                 -- 모를 수 있다. 0 으로 채우지 않는다
     modified_at  timestamptz,            -- 모를 수 있다. DB 유형은 언제나 null
     is_archive   boolean     NOT NULL DEFAULT false,
-    is_selected  boolean     NOT NULL DEFAULT true
+    is_selected  boolean     NOT NULL DEFAULT true,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    updated_at   timestamptz NOT NULL DEFAULT now()   -- is_selected 를 바꾼 시각을 답한다
 );
 
 CREATE UNIQUE INDEX scan_items_source_path_key ON ardp.con_scan_items (scan_id, source_path);
@@ -725,6 +727,26 @@ class Driver(Protocol):
 여기서 따라 나오는 것이 하나 더 있다. `probe(path=None)` 은 **스키마를 보지
 않는다.** 대신 `public` 을 확인하면 public 이 없는 DB 가 접속 실패로 보고되고,
 화면은 그것을 접속 정보가 틀린 것으로 읽어 비밀번호를 다시 입력하게 한다.
+
+#### `jira` — `src/drivers/jira.py` 의 `JiraConfig`
+
+| 필드 | 타입 | 필수 | 기본값 | 설명 |
+|---|---|---|---|---|
+| `host` | string | O | | 예: jira.company.internal. 호스트명만 넣습니다 |
+| `port` | integer | X | `443` | |
+| `context_path` | string | X | `""` | 브라우저 주소가 …/jira/secure/Dashboard.jspa 면 `/jira` 입니다 |
+| `username` | string | O | | 예: docbot |
+| `is_ssl` | boolean | X | `true` | https 로 접속합니다 |
+| `verify_ssl` | boolean | X | `true` | 서버 인증서를 검증합니다. 체인이 불완전한 서버는 끕니다 |
+| `project` | string | O | | 예: XM. 등록할 때 읽기 권한을 이 프로젝트로 확인합니다 |
+| `statuses` | array | X | `[]` | 수집할 이슈 상태입니다. 비우면 모든 상태입니다 |
+
+**프로젝트가 여기 있다.** PostgreSQL 의 스키마와 다르다. 저쪽은 DB 하나에 스키마가
+여럿이라 커넥션이 늘어나는 것을 막으려고 뺐지만, 여기서는 프로젝트마다 커넥션을
+두는 것이 의도한 모델이다. 등록할 때 그 프로젝트를 읽을 수 있는지 확인한다.
+
+**비밀번호는 `secret` 으로 따로 간다.** 이 서버는 6.4.9 라 API 토큰이 없고 아이디와
+비밀번호를 쓴다.
 
 ### (b) `summarize()` 가 목록의 두 줄을 서버가 만든다
 

@@ -68,6 +68,8 @@
 | `direction_unverified` | 422 | 등록·수정하려는 방향으로 실제 접속·권한을 확인하지 못함 |
 | `invalid_config` | 422 | 접속 정보(`config`)가 해당 유형의 스키마와 맞지 않음 |
 | `invalid_query` | 422 | 쿼리 파라미터가 허용 범위를 벗어남 (예: `size` 가 상한 초과) |
+| `unknown_field_name` | 422 | 그 유형에 없는 `field_name` 으로 선택 목록을 요청함 |
+| `option_lookup_failed` | 422 | 원천이 거절했거나 닿지 않아 선택 목록을 받지 못함 |
 | `not_found` | 404 | 요청한 커넥션이나 스캔이 존재하지 않음. 존재하지 않는 경로를 부른 경우에도 같은 코드입니다 |
 | `scan_already_running` | 409 | 이미 `queued` 이거나 `running` 인 스캔을 다시 실행하려 함 |
 | `scan_not_cancellable` | 409 | 이미 끝난 스캔(`done` · `failed` · `interrupted`)을 취소하려 함 |
@@ -90,7 +92,7 @@
 ### 페이지네이션
 
 목록을 반환하는 API 는 모두 같은 방식의 오프셋 페이지네이션을 씁니다.
-**정본은 `contracts/interface.md` 의 「공통 페이지네이션」 절**이고, 아래는 그것을
+**정본은 `contracts/interface.md` 의 공통 페이지네이션 절**이고, 아래는 그것을
 이 컴포넌트에 옮겨 적은 것입니다. 둘이 어긋나면 정본이 옳습니다.
 
 | 파라미터 | 타입 | 기본값 | 설명 |
@@ -224,8 +226,6 @@
 `list_columns` 는 해당 유형의 스캔 결과에서 어떤 컬럼을 어떤 이름으로
 보여줄지 정의합니다. 자격증명(비밀번호 등)은 어느 유형의 스키마에도
 포함되지 않습니다.
-
----
 
 ## 커넥션
 
@@ -632,6 +632,65 @@ Content-Type: application/json
 |---|---|---|
 | 422 | `unknown_type` | `connection_type` 이 레지스트리에 없음 |
 | 422 | `invalid_config` | `config` 가 해당 유형의 스키마와 맞지 않음 |
+
+### POST /connections/options/{connection_type}/{field_name} — 유형별 선택 목록 조회
+
+등록 폼의 한 칸에 넣을 수 있는 값을 원천에 물어 반환합니다.
+
+아직 저장하지 않은 접속 정보로 호출합니다. 비밀번호를 본문으로 받기 위해
+POST 입니다. URL 에 실으면 접근 로그에 남습니다.
+
+`field_name` 은 `GET /connection-types` 의 `config_schema.properties` 에 있는
+필드 이름입니다.
+
+앞 단계에서 고른 값을 `config` 에 담아 보내면 그 값에 맞춘 목록이 돌아옵니다.
+예를 들어 JIRA 의 상태 목록은 `config.project` 가 있으면 그 프로젝트에서
+실제로 쓰이는 상태만 반환합니다. 없으면 서버 전체의 상태를 반환합니다.
+
+목록으로 고를 값이 없는 유형은 빈 목록을 반환합니다. 그 칸은 직접 입력합니다.
+
+**Request Body**
+
+| 필드 | 타입 | 필수 | 기본값 | 설명 |
+|---|---|---|---|---|
+| `config` | object | X | `{}` | 아직 저장하지 않은 접속 정보. 앞 단계에서 고른 값을 포함합니다 |
+| `secret` | string | X | `null` | 비밀번호 등 자격증명 |
+
+**요청 예시**
+
+```http
+POST /connections/options/jira/statuses
+Content-Type: application/json
+
+{
+  "config": {
+    "host": "jira.company.internal",
+    "username": "docbot",
+    "project": "XM"
+  },
+  "secret": "x"
+}
+```
+
+**응답 예시 · 200 OK**
+
+```json
+{
+  "options": [
+    { "value": "Open", "label": "Open" },
+    { "value": "Closed", "label": "Closed" }
+  ]
+}
+```
+
+**오류**
+
+| 상태 | code | 발생 조건 |
+|---|---|---|
+| 422 | `unknown_type` | `connection_type` 이 레지스트리에 없음 |
+| 422 | `unknown_field_name` | 그 유형에 없는 `field_name` 을 요청함 |
+| 422 | `invalid_config` | 접속 정보가 모자라거나 형식이 틀림 |
+| 422 | `option_lookup_failed` | 원천이 거절했거나 닿지 않아 목록을 받지 못함. 연결 시험과 달리 200 으로 끝나지 않습니다 |
 
 ### POST /connections/{connection_id}/test — 저장된 커넥션 테스트
 

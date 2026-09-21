@@ -209,6 +209,31 @@ class ConnectionTypeList(BaseModel):
     types: list[ConnectionTypeOut]
 
 
+class OptionsIn(BaseModel):
+    """선택 목록 요청입니다. 아직 저장하지 않은 접속 정보를 그대로 보냅니다.
+
+    앞 단계에서 고른 값을 `config` 에 담아 보내면 그 값에 맞춘 목록이 돌아옵니다.
+    """
+
+    config: dict[str, Any] = Field(default_factory=dict)
+    secret: str | None = None
+
+
+class OptionOut(BaseModel):
+    """선택 목록의 한 칸입니다."""
+
+    model_config = ConfigDict(
+        json_schema_extra={"examples": [{"value": "XM", "label": "XCAL Mobile"}]}
+    )
+
+    value: str = Field(description="커넥션의 config 에 저장할 값입니다")
+    label: str = Field(description="화면에 표시할 이름입니다")
+
+
+class OptionList(BaseModel):
+    options: list[OptionOut]
+
+
 class ScanCreate(BaseModel):
     connection_id: int
     #: 생략하면 드라이버의 기본 경로를 쓴다. FTP 는 커넥션의 base_path,

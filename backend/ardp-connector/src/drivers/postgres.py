@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import AsyncIterator
+from typing import Any
 
 import asyncpg
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.drivers.base import Column, ConnectionInfo, ProbeResult, ScannedItem, Session, Sink
+from src.drivers.base import Column, ConnectionInfo, Option, ProbeResult, ScannedItem, Session, Sink
 from src.enums import CollectErrorCode, ProbeCode
 from src.errors import CollectFailure, ScanSourceLost, ScanTargetUnreadable
 
@@ -175,6 +176,17 @@ class PostgresDriver:
     def resolve_path(self, config: BaseModel, path: str | None) -> str:
         assert isinstance(config, PostgresConfig)
         return path or config.schema_name
+
+    async def options(
+        self,
+        config: dict[str, Any],
+        secret: str | None,
+        *,
+        field_name: str,
+        timeout_seconds: int = 10,
+    ) -> list[Option]:
+        """목록에서 고를 값이 없다. 빈 목록은 직접 입력한다는 뜻이다."""
+        return []
 
     async def verify_direction(
         self,
