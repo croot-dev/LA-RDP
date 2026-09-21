@@ -155,3 +155,11 @@ def test_postgres_output_name_keeps_the_schema_and_adds_csv():
     from src.drivers.postgres import PostgresDriver
 
     assert PostgresDriver().output_name("ardp.con_scan_items") == "ardp.con_scan_items.csv"
+
+
+async def test_the_types_without_choices_return_an_empty_list():
+    """빈 목록은 이 칸을 직접 입력한다는 뜻이다. 두 유형의 동작이 지금과 같아야 한다."""
+    for connection_type in ("ftp", "postgres"):
+        driver = get_driver(connection_type)
+
+        assert await driver.options({}, None, field_name="project") == []
