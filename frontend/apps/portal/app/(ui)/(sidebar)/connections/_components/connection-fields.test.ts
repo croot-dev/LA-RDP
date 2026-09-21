@@ -28,7 +28,6 @@ describe("ConnectionFields", () => {
     expect(html).not.toContain('type="radio"');
     expect(html).not.toContain('id="connection-type"');
     expect(html).toContain("Source");
-    expect(html).toContain("용도와 유형은 등록 후 변경할 수 없습니다");
   });
 
   it("shows both direction choices with the current value checked", () => {

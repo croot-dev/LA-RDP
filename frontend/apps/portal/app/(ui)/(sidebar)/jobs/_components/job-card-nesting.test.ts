@@ -19,6 +19,8 @@ const running: JobRow = {
   created_at: "2026-08-31T08:10:00Z",
   progress: { percent: 58, at: "2026-08-31T09:38:00Z" },
   file_count: 120,
+  held: false,
+  priority: 0,
   stages: [
     { id: "ingest", status: "DONE", failed: 0 },
     { id: "semantic", status: "RUNNING", failed: 0 },

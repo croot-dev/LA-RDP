@@ -86,8 +86,9 @@ export interface paths {
          *     **그 run 들이 곧 대상 목록이다** — 별도 원장 테이블이 없다 (schema 참고).
          *     `REGISTERED` 는 대기열이 아니라서 저장만 하고 닫은 Job 이 밤사이 돌지 않는다.
          *
-         *     접속 정보는 이때 `ardp.orc_job_connection` 에 **사본으로 굳는다.** 사용자가
-         *     나중에 커넥션을 고치거나 지워도 이 Job 은 등록할 때 고른 그 정보로 끝까지 돈다.
+         *     접속 정보는 이때 `ardp.orc_job_connection` 에 **사본으로 굳는다.** 원천과
+         *     목적지 둘 다 등록된 Connection 을 참조하며, 사용자가 나중에 그 Connection 을
+         *     고치거나 지워도 이 Job 은 등록할 때의 그 정보로 끝까지 돈다.
          */
         post: operations["create_job_jobs_post"];
         delete?: never;
@@ -179,6 +180,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/definitions/jobs/{job_id}/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 보류
+         * @description Job 의 한 단계(또는 전체)를 보류합니다 — **더 보내지 않습니다.**
+         *
+         *     - 이미 컴포넌트에 보낸 것(`RUNNING`)은 세우지 않습니다. 끝나면 콜백이 오고 다음 단계
+         *       run 이 열리는데, 그 단계가 보류 대상이면 거기서 멈춥니다.
+         *     - Job `status` 는 `RUNNING` 그대로입니다. 보류는 상태가 아니라 표입니다.
+         *     - 같은 보류를 두 번 걸어도 오류가 아닙니다.
+         *     - `package` 는 봉인·발행 둘을 함께 보류합니다.
+         */
+        post: operations["hold_job_jobs__job_id__holds_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/jobs/{job_id}/holds/{stage_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 보류 해제
+         * @description 보류를 풉니다. 풀린 run 은 다음 센서 주기(약 30초)에 집힙니다.
+         *
+         *     여기서 바로 보내지 않습니다 — 보내는 자리는 하나입니다.
+         */
+        delete: operations["release_job_jobs__job_id__holds__stage_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/definitions/jobs/{job_id}/lineage": {
         parameters: {
             query?: never;
@@ -194,31 +243,6 @@ export interface paths {
          *     - 모르는 `job_id` 면 404 를 반환합니다.
          */
         get: operations["read_job_lineage_jobs__job_id__lineage_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/jobs/definitions/jobs/{job_id}/lineage/components/{component_nm}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Job 의 계보 — 컴포넌트 하나가 한 일
-         * @description 그 컴포넌트가 이 Job 에서 맡은 run 마다 「무엇을 먹고 무엇을 낳았나」를 답합니다.
-         *
-         *     - 1-file 컴포넌트(connector · extractor)는 run 이 문서 수만큼이라 페이지로 넘깁니다.
-         *       배리어 컴포넌트(domain-agent · packager)는 모듈당 run 하나라 한 쪽에 다 들어옵니다.
-         *     - `upstream_runs` · `downstream_runs` 는 간선(`orc_run_edge`) 기준입니다 —
-         *       추정하지 않습니다.
-         */
-        get: operations["read_job_lineage_component_jobs__job_id__lineage_components__component_nm__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -244,35 +268,14 @@ export interface paths {
          *       같은 `run_id` 가 나타나는 것이 정상입니다.
          *     - `source_hash` 는 커넥터 콜백이 실어 온 값입니다. 추출 산출물 `document.json` 의
          *       `source.sha256` 과 같아야 두 계보(잡 단위 · 컴포넌트 안)가 이어집니다.
-         *     - 페이지는 `run_id` 순 키셋입니다. `next_cursor` 를 그대로 돌려주면 다음 쪽입니다.
+         *     - `run_id` · `q` · `component` · `status` 는 **함께** 줄 수 있고, `total` 은 모두
+         *       적용한 뒤의 문서 수입니다.
+         *     - 이름으로 찾을 때는 `q` 로 «좁히기»만 합니다 — 여러 건이면 여러 건을 그대로 냅니다.
+         *       하나로 정하는 것은 화면이 그중 하나의 `source_id` 를 `run_id` 로 다시 주는 일입니다.
+         *     - 간선이 하나도 없는 run(배리어가 홀로 열린 경우 등)은 어느 문서의 사슬에도
+         *       없어 여기 나오지 않습니다. 단계별 run 전부는 `lineage/graph` 가 냅니다.
          */
         get: operations["read_job_lineage_documents_jobs__job_id__lineage_documents_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/jobs/definitions/jobs/{job_id}/lineage/documents/{document_nm}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Job 의 계보 — 원천 문서 하나 (이름으로)
-         * @description 문서 하나의 흐름만 답합니다 — `lineage/documents` 한 줄과 같은 모양입니다.
-         *
-         *     - 문서의 이름은 1단계(connector/main) run 의 `input_uri` = 스캔 항목의 `source_path` 입니다.
-         *     - 정확히 같은 것이 있으면 그것, 없으면 `…/이름` 으로 끝나는 것을 찾습니다.
-         *       끝부분이 같은 문서가 여럿이면 409 로 후보를 돌려줍니다 — 여기서 하나를 «고르지» 않습니다.
-         *     - 앞의 `/` 는 경로에서 접힐 수 있습니다(`documents//upload/a.docx`).
-         *       그래서 끝부분 일치가 있습니다.
-         */
-        get: operations["read_job_lineage_document_jobs__job_id__lineage_documents__document_nm__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -299,6 +302,30 @@ export interface paths {
          */
         get: operations["read_job_lineage_graph_jobs__job_id__lineage_graph_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/jobs/{job_id}/priority": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Job 우선순위
+         * @description Job 의 선점 순서를 바꿉니다. 클수록 먼저입니다.
+         *
+         *     - 다음 선점부터 반영됩니다. 이미 컴포넌트에 보낸 것(`RUNNING`)에는 영향이 없습니다.
+         *     - `DRAFT` 도 받습니다 — 시작 전에 정해 두는 것이 자연스럽습니다.
+         *     - 끝난 Job(`DONE` · `FAILED` · `CANCELED`)은 409 입니다.
+         */
+        put: operations["set_priority_jobs__job_id__priority_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -433,6 +460,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 단계 재실행
+         * @description 그 단계의 `FAILED` run 에 새 시도를 주고, 빠진 run 을 엽니다.
+         *
+         *     - 성공한 run 은 다시 계산하지 않습니다 — 재계산은 새 Job 입니다.
+         *     - `ABORTED`(접은 Job)는 되살리지 않습니다 — 409.
+         *     - 닫힌 Job(`DONE` · `FAILED`)은 재개한 run 이 있으면 다시 `RUNNING` 이 됩니다.
+         *     - 그 단계가 보류 중이면 열리되 집히지 않습니다 — 응답의 `held` 가 `true` 입니다.
+         *     - 재개된 run 은 엔진 백필이 아니라 이 API 가 연 것으로 기록됩니다 (`reopened_by`).
+         */
+        post: operations["retry_stage_jobs__job_id__steps__stage_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/definitions/jobs/{job_id}/versions": {
         parameters: {
             query?: never;
@@ -450,6 +503,31 @@ export interface paths {
          *     포인터 표가 없으므로 실제 발행 기록과 어긋날 수 없다.
          */
         get: operations["read_job_versions_jobs__job_id__versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/queues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 컴포넌트별 큐
+         * @description 파이프라인 여섯 단계의 큐를 컴포넌트 축으로 조회합니다.
+         *
+         *     - `waiting` 은 지금 집힐 수 있는 수입니다 — `claim()` 과 같은 조건입니다.
+         *     - `waiting + claimed + held` 가 그 모듈의 `REQUESTED` 수입니다.
+         *     - `next` 는 지금 순서대로 집힐 Job 상위 5개입니다. 우선순위가 보이는 자리입니다.
+         *     - `package` 칸은 합치지 않습니다 — 봉인과 발행은 다른 큐입니다.
+         */
+        get: operations["read_queues_queues_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -584,88 +662,6 @@ export interface components {
             [key: string]: unknown;
         };
         /**
-         * ComponentLineageOut
-         * @description `GET /jobs/{job_id}/lineage/components/{component_nm}` 의 응답.
-         */
-        ComponentLineageOut: {
-            /** Component Nm */
-            component_nm: string;
-            /** Edges Truncated */
-            edges_truncated: boolean;
-            /** Job Id */
-            job_id: number;
-            /**
-             * Modules
-             * @description 표에서 이 컴포넌트가 맡은 모듈들
-             */
-            modules: string[];
-            /**
-             * Next Cursor
-             * @description 다음 쪽의 `cursor`. 마지막 쪽이면 `null`
-             */
-            next_cursor: string | null;
-            /** Runs */
-            runs: components["schemas"]["ComponentLineageRunOut"][];
-        };
-        /**
-         * ComponentLineageRunOut
-         * @description 컴포넌트가 맡은 run 하나와 그 앞뒤 — 「무엇을 먹고 무엇을 낳았나」.
-         */
-        ComponentLineageRunOut: {
-            /**
-             * Downstream Runs
-             * @description 이 run 의 산출물을 먹은 run 들
-             */
-            downstream_runs: components["schemas"]["LineageRunOut"][];
-            /**
-             * Lineage Coverage
-             * @description `EXPLICIT` · `UNRECORDED` — `/runs/{run_id}/lineage` 와 같은 뜻
-             */
-            lineage_coverage: string;
-            run: components["schemas"]["LineageRunOut"];
-            /**
-             * Upstream Runs
-             * @description 이 run 에 산출물을 준 run 들 (간선 기준)
-             */
-            upstream_runs: components["schemas"]["LineageRunOut"][];
-        };
-        /**
-         * DestinationIn
-         * @description 팩을 보낼 곳. **등록 요청 본문이 곧 원본이다.**
-         *
-         *     목적지는 미리 등록해 두는 것이 아니라 Job 마다 정해진다. 그래서 커넥터의
-         *     `connections` 에 없고, 여기 온 값을 `ardp.orc_job_connection` 에 그대로 굳힌다.
-         *
-         *     `config` 의 모양은 유형이 정한다 — **우리는 검증하지 않는다.** 유형별 스키마를
-         *     아는 곳은 커넥터의 드라이버뿐이고, 여기서 흉내 내면 두 곳이 갈린다.
-         */
-        DestinationIn: {
-            /**
-             * Config
-             * @description 유형이 정하는 접속 정보. **오케스트레이터는 해석도 검증도 하지 않고** `ardp.orc_job_connection` 에 사본으로 굳힌다. 키의 목록을 아는 곳은 커넥터의 드라이버뿐이다
-             * @example {
-             *       "host": "10.240.1.20",
-             *       "path": "/upload",
-             *       "port": 21,
-             *       "user": "ardp"
-             *     }
-             */
-            config?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Connection Type
-             * @description 목적지 유형. 커넥터의 드라이버 이름이다 — `ftp` · `postgresql` 등
-             * @example ftp
-             */
-            connection_type: string;
-            /**
-             * Secret
-             * @description 비밀번호. **응답에는 절대 나오지 않는다** — `ardp.orc_job_connection` 에만 들어간다
-             */
-            secret?: string | null;
-        };
-        /**
          * DocumentLineageOut
          * @description 원천 문서 하나의 흐름 — 1단계 run(뿌리)에서 간선을 따라 내려간 run 전부.
          */
@@ -741,6 +737,49 @@ export interface components {
             /** Status */
             status: string;
         };
+        /**
+         * HoldIn
+         * @description `POST /jobs/{job_id}/holds` 본문.
+         */
+        HoldIn: {
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Stage Id
+             * @description 보류할 화면 칸. `null` 이면 Job 전체. `ingest` · `extract` · `semantic` · `relation` · `package` 중 하나
+             */
+            stage_id?: string | null;
+        };
+        /**
+         * HoldOut
+         * @description 보류 한 줄. `stage_id` 가 `null` 이면 Job 전체.
+         */
+        HoldOut: {
+            /** Held At */
+            held_at: string | null;
+            /**
+             * Held By
+             * @description 요청 헤더 `X-Ardp-User`. 없으면 `null`
+             */
+            held_by: string | null;
+            /** Reason */
+            reason: string | null;
+            /**
+             * Stage Id
+             * @description 화면 칸 이름. `null` 이면 Job 전체 보류. `package` 는 봉인·발행 둘을 접은 것
+             */
+            stage_id: string | null;
+        };
+        /**
+         * HoldsOut
+         * @description `POST` · `DELETE /jobs/{job_id}/holds…` 의 응답 — 남은 보류 전부.
+         */
+        HoldsOut: {
+            /** Holds */
+            holds: components["schemas"]["HoldOut"][];
+            /** Job Id */
+            job_id: number;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -767,7 +806,7 @@ export interface components {
             };
             /**
              * Connection Nm
-             * @description 표시용 이름. `host:port` 이거나 유형 이름이다
+             * @description 표시용 이름. 등록 시점 Connection 의 이름이다
              */
             connection_nm: string;
             /** Connection Type */
@@ -832,10 +871,19 @@ export interface components {
         /**
          * JobDocumentsLineageOut
          * @description `GET /jobs/{job_id}/lineage/documents` 의 응답.
+         *
+         *     쪽 형식은 다른 목록 조회와 같다 (`page` · `size` · `total` · `total_pages`) — 커넥터의
+         *     `ConnectionPage` · `OR-IF-013` 과 한 규칙이다. `total` 은 **거른 뒤**의 문서 수다.
          */
         JobDocumentsLineageOut: {
             /** Documents */
             documents: components["schemas"]["DocumentLineageOut"][];
+            /**
+             * Documents Truncated
+             * @description 문서가 상한(5000)을 넘어 `total` 이 그 상한까지만 센 것이면 `true`
+             * @default false
+             */
+            documents_truncated: boolean;
             /**
              * Edges Truncated
              * @description Job 의 간선이 상한(10000)을 넘어 일부 흐름이 짧게 보일 수 있으면 `true`
@@ -844,10 +892,25 @@ export interface components {
             /** Job Id */
             job_id: number;
             /**
-             * Next Cursor
-             * @description 다음 쪽의 `cursor`. 마지막 쪽이면 `null`
+             * Page
+             * @description 1부터
              */
-            next_cursor: string | null;
+            page: number;
+            /**
+             * Size
+             * @description 한 쪽에 담은 문서 수
+             */
+            size: number;
+            /**
+             * Total
+             * @description 거른 뒤의 문서 수. `total_pages` 의 분자
+             */
+            total: number;
+            /**
+             * Total Pages
+             * @description `total` 이 0 이면 0
+             */
+            total_pages: number;
         };
         /**
          * JobIn
@@ -860,7 +923,12 @@ export interface components {
          *       `domain_code` 같은 «남의» 어휘가 여기 담긴다
          */
         JobIn: {
-            destination: components["schemas"]["DestinationIn"];
+            /**
+             * Destination Connection Id
+             * @description 목적지로 쓸 Connection 의 번호. 커넥터 `ardp.con_connections.connection_id` 이고 `direction_type='destination'` 으로 등록된 것이어야 한다
+             * @example 7
+             */
+            destination_connection_id: number;
             /**
              * Job Name
              * @description 화면에 보이는 Job 이름
@@ -878,6 +946,12 @@ export interface components {
             parameters?: {
                 [key: string]: unknown;
             };
+            /**
+             * Priority
+             * @description 선점 순서. 클수록 먼저. 뒤에 `PUT /jobs/{job_id}/priority` 로 바꿀 수 있다
+             * @default 0
+             */
+            priority: number;
             /**
              * Scan Ids
              * @description 커넥터 `ardp.con_scans.scan_id` 목록. 훑기가 «끝난»(`done`) 스캔만 받는다 — 진행 중이면 400. 선택 항목이 0건이어도 400
@@ -955,8 +1029,20 @@ export interface components {
             created_at: string | null;
             /** File Count */
             file_count: number;
+            /**
+             * Held
+             * @description 보류 행이 하나라도 있으면 `true` (012)
+             * @default false
+             */
+            held: boolean;
             /** Job Id */
             job_id: number;
+            /**
+             * Priority
+             * @description 선점 순서. 클수록 먼저 (012)
+             * @default 0
+             */
+            priority: number;
             progress: components["schemas"]["JobProgressOut"];
             /** Stages */
             stages: components["schemas"]["JobStageSummaryOut"][];
@@ -979,6 +1065,11 @@ export interface components {
              * @description 1단계 run 의 수. 세면 나오는 값이라 저장하지 않는다
              */
             file_count: number;
+            /**
+             * Holds
+             * @description 걸려 있는 보류. 없으면 빈 목록 — 그것이 기본이다 (012)
+             */
+            holds?: components["schemas"]["HoldOut"][];
             /** Job Id */
             job_id: number;
             /**
@@ -997,6 +1088,12 @@ export interface components {
              * @description `PIPELINE` 표 그대로 6줄. 화면 칸 5개를 내는 `GET /jobs/{job_id}/details` 의 `stages` 와 다른 목록이다
              */
             pipeline: components["schemas"]["JobPipelineRowOut"][];
+            /**
+             * Priority
+             * @description 선점 순서. 클수록 먼저 (012)
+             * @default 0
+             */
+            priority: number;
             status: components["schemas"]["JobStatus"];
             /**
              * Status Msg
@@ -1011,13 +1108,41 @@ export interface components {
             /** Title */
             title: string;
         };
-        /** JobPageOut */
+        /**
+         * JobPageOut
+         * @description `GET /jobs` 의 응답.
+         *
+         *     쪽 형식(`page` · `size` · `total` · `total_pages`)은 커넥터 `ConnectionPage` ·
+         *     `OR-IF-013` · `OR-IF-014` 와 같다 — 목록마다 모양이 다르면 화면이 쪽 계산을 여러 벌 쓴다.
+         *     `counts` 는 이 조회에만 있다 (필터와 «무관한» 상태별 Job 수).
+         */
         JobPageOut: {
             counts: components["schemas"]["JobCountsOut"];
             /** Items */
             items: components["schemas"]["JobListRowOut"][];
-            /** Total */
+            /**
+             * Page
+             * @description 1부터
+             * @default 1
+             */
+            page: number;
+            /**
+             * Size
+             * @description 한 쪽에 담은 건수
+             * @default 10
+             */
+            size: number;
+            /**
+             * Total
+             * @description 필터를 적용한 건수. `counts` 와 달리 검색 · 상태에 따라 변한다
+             */
             total: number;
+            /**
+             * Total Pages
+             * @description `total` 이 0 이면 0
+             * @default 0
+             */
+            total_pages: number;
         };
         /**
          * JobPipelineRowOut
@@ -1125,6 +1250,12 @@ export interface components {
         /** JobStageDetailOut */
         JobStageDetailOut: {
             counts: components["schemas"]["StageCounts"];
+            /**
+             * Held
+             * @description 이 칸이 보류 중인가 — Job 전체 보류이거나 이 칸의 모듈에 보류가 있다 (012)
+             * @default false
+             */
+            held: boolean;
             /** Id */
             id: string;
             /** Percent */
@@ -1299,6 +1430,138 @@ export interface components {
             runs: components["schemas"]["LineageRunOut"][];
             /** Sequence No */
             sequence_no: number;
+            /** Stage Id */
+            stage_id: string;
+        };
+        /** PriorityIn */
+        PriorityIn: {
+            /**
+             * Priority
+             * @description 클수록 먼저
+             */
+            priority: number;
+        };
+        /** PriorityOut */
+        PriorityOut: {
+            /** Job Id */
+            job_id: number;
+            /** Previous */
+            previous: number;
+            /** Priority */
+            priority: number;
+        };
+        /** QueueCountsOut */
+        QueueCountsOut: {
+            /**
+             * Claimed
+             * @description `REQUESTED` · 선점됨(requested_at 최근) · 미전송
+             */
+            claimed: number;
+            /**
+             * Failed 1H
+             * @description 최근 1시간 `FAILED` 확정
+             */
+            failed_1h: number;
+            /**
+             * Held
+             * @description `REQUESTED` · 보류로 집히지 않는 것
+             */
+            held: number;
+            /**
+             * Running
+             * @description `RUNNING` — in-flight
+             */
+            running: number;
+            /**
+             * Waiting
+             * @description `REQUESTED` · 미선점 · 보류 아님 — 지금 집을 수 있는 것
+             */
+            waiting: number;
+        };
+        /** QueueNextOut */
+        QueueNextOut: {
+            /** Job Id */
+            job_id: number;
+            /** Priority */
+            priority: number;
+            /** Title */
+            title: string;
+            /** Waiting */
+            waiting: number;
+        };
+        /**
+         * QueueRowOut
+         * @description 모듈 하나의 큐 — 컴포넌트 축. `package` 칸은 여기서 합치지 않는다 (봉인·발행은 다른 큐).
+         */
+        QueueRowOut: {
+            /** Component Nm */
+            component_nm: string;
+            /**
+             * Component Version
+             * @description 카탈로그가 마지막으로 들은 판
+             */
+            component_version: string | null;
+            counts: components["schemas"]["QueueCountsOut"];
+            /**
+             * Limit
+             * @description in-flight 한도 (`settings.limit_for`)
+             */
+            limit: number;
+            /** Module Nm */
+            module_nm: string;
+            /**
+             * Next
+             * @description 지금 순서대로 집힐 Job — 우선순위가 보이는 자리
+             */
+            next: components["schemas"]["QueueNextOut"][];
+            /** Run Type */
+            run_type: string;
+            /** Sequence No */
+            sequence_no: number;
+            /** Stage Id */
+            stage_id: string;
+        };
+        /**
+         * QueuesOut
+         * @description `GET /queues` 의 응답.
+         */
+        QueuesOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Queues */
+            queues: components["schemas"]["QueueRowOut"][];
+        };
+        /**
+         * RetryOut
+         * @description `POST /jobs/{job_id}/steps/{stage_id}/retry` 의 응답 — 한 일의 수.
+         */
+        RetryOut: {
+            /**
+             * Held
+             * @description 재개한 run 이 보류에 걸려 있어 열렸어도 집히지 않는다
+             */
+            held: boolean;
+            /** Job Id */
+            job_id: number;
+            job_status: components["schemas"]["JobStatus"];
+            /**
+             * Opened
+             * @description 앞 단계는 끝났는데 자식이 없던 자리를 새로 열었다
+             */
+            opened: number;
+            /**
+             * Reopened
+             * @description `FAILED` → 새 시도 `REQUESTED`
+             */
+            reopened: number;
+            /**
+             * Skipped
+             * @description `COMPLETED` · 열린 시도가 있는 run — 손대지 않았다
+             */
+            skipped: number;
             /** Stage Id */
             stage_id: string;
         };
@@ -1546,6 +1809,12 @@ export interface components {
             size: number;
             /** Total */
             total: number;
+            /**
+             * Total Pages
+             * @description `total` 이 0 이면 0. 커넥터 `ConnectionPage` 와 같은 규칙
+             * @default 0
+             */
+            total_pages: number;
         };
         /**
          * StagePipelineOut
@@ -1555,6 +1824,12 @@ export interface components {
          */
         StagePipelineOut: {
             counts: components["schemas"]["StageCounts"];
+            /**
+             * Held
+             * @description 이 칸이 보류 중인가 (012)
+             * @default false
+             */
+            held: boolean;
             /** Job Id */
             job_id: number;
             /** Percent */
@@ -1719,7 +1994,7 @@ export interface operations {
                     "application/json": components["schemas"]["JobCreatedOut"];
                 };
             };
-            /** @description 아직 끝나지 않은 스캔이거나 선택 항목이 0건 */
+            /** @description `destination_connection_id` 가 destination 으로 등록된 커넥션이 아니다 */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1728,7 +2003,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"];
                 };
             };
-            /** @description 모르는 `scan_ids` 또는 모르는 `supersedes_job_id` */
+            /** @description 모르는 `scan_ids`, 모르는 `destination_connection_id`, 또는 모르는 `supersedes_job_id` */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1910,6 +2185,105 @@ export interface operations {
             };
         };
     };
+    hold_job_jobs__job_id__holds_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Ardp-User"?: string | null;
+            };
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HoldIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HoldsOut"];
+                };
+            };
+            /** @description 모르는 job 이거나 모르는 stage_id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description `RUNNING` 이 아니다 — 보류할 큐가 없다 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    release_job_jobs__job_id__holds__stage_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+                /** @description 풀 화면 칸. `all` 이면 Job 전체 보류 «만» 푼다 — 단계 보류는 남는다 */
+                stage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HoldsOut"];
+                };
+            };
+            /** @description 모르는 job 이거나 모르는 stage_id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_job_lineage_jobs__job_id__lineage_get: {
         parameters: {
             query?: {
@@ -1954,64 +2328,21 @@ export interface operations {
             };
         };
     };
-    read_job_lineage_component_jobs__job_id__lineage_components__component_nm__get: {
-        parameters: {
-            query?: {
-                /** @description 앞 응답의 `next_cursor` */
-                cursor?: string;
-                limit?: number;
-                /** @description 모듈로 좁힌다 (`semantic_analysis` 등). 없으면 전부 */
-                module?: string;
-                /** @description `orc_run.status` 로 좁힌다. 없으면 전부 */
-                status?: string;
-            };
-            header?: never;
-            path: {
-                /** @description `ardp-connector` · `ardp-extractor` · … (표의 이름) */
-                component_nm: string;
-                /** @description Job 번호 */
-                job_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ComponentLineageOut"];
-                };
-            };
-            /** @description 모르는 job 이거나 표에 없는 컴포넌트 */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     read_job_lineage_documents_jobs__job_id__lineage_documents_get: {
         parameters: {
             query?: {
-                /** @description 앞 응답의 `next_cursor`. 첫 쪽은 비운다 */
-                cursor?: string;
+                /** @description 그 컴포넌트의 run 이 사슬에 «있는» 문서만 (`ardp-extractor` 등). 사슬 자체는 자르지 않는다 — 앞뒤가 그 run 이 먹고 낳은 것이다 */
+                component?: string;
+                /** @description `component` 와 같이 쓴다 (`semantic_analysis` 등) */
+                module?: string;
+                /** @description 1부터 센다 */
+                page?: number;
+                /** @description `source_path` 부분일치. 대소문자를 안 가린다. **여러 건이면 여러 건을 그대로 낸다** — 여기서 하나를 «고르지» 않는다. 하나로 정하는 것은 `run_id` 다 */
+                q?: string;
+                /** @description 문서 하나로 좁힌다 — 목록의 `source_id`(뿌리 = 1단계 run 의 `run_id`)를 그대로 준다. 이 Job 의 1단계 run 이 아니면 404 */
+                run_id?: string;
                 /** @description 한 쪽의 문서 수 */
-                limit?: number;
+                size?: number;
                 /** @description 문서 흐름의 상태(`status`)로 좁힌다. 콤마로 여럿. 없으면 전체 */
                 status?: string;
             };
@@ -2033,60 +2364,8 @@ export interface operations {
                     "application/json": components["schemas"]["JobDocumentsLineageOut"];
                 };
             };
-            /** @description 모르는 job */
+            /** @description 모르는 job · 표에 없는 컴포넌트 · 모르는 run_id */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    read_job_lineage_document_jobs__job_id__lineage_documents__document_nm__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 스캔에서 사용자가 고른 문서 이름 — 원천 안의 경로 그대로(`/upload/a.docx` · `public.tbl_card`) 또는 파일 이름만(`a.docx`). `/` 가 들어가도 된다. 이름만 주면 `…/이름` 으로 끝나는 것을 찾는다 */
-                document_nm: string;
-                /** @description Job 번호 */
-                job_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocumentLineageOut"];
-                };
-            };
-            /** @description 모르는 job 이거나 그 이름의 문서가 없다 */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorOut"];
-                };
-            };
-            /** @description 그 이름으로 끝나는 문서가 여럿이다 — 전체 경로로 다시 */
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2128,6 +2407,60 @@ export interface operations {
             };
             /** @description 모르는 job */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_priority_jobs__job_id__priority_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PriorityIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriorityOut"];
+                };
+            };
+            /** @description 모르는 job */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description 끝난 Job — 바꿔도 아무 일도 안 일어난다 */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2396,6 +2729,60 @@ export interface operations {
             };
         };
     };
+    retry_stage_jobs__job_id__steps__stage_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Ardp-User"?: string | null;
+            };
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+                /** @description 화면 칸 이름 */
+                stage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetryOut"];
+                };
+            };
+            /** @description 모르는 job 이거나 모르는 stage_id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description `DRAFT` · `CANCELED` 이거나 `ABORTED` run 이 있다 — 접은 Job 은 새 Job 으로 돈다 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_job_versions_jobs__job_id__versions_get: {
         parameters: {
             query?: never;
@@ -2433,6 +2820,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_queues_queues_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueuesOut"];
                 };
             };
         };

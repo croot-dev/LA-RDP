@@ -15,6 +15,7 @@ const detail: JobPipelineStage = {
   id: "extract",
   status: "RUNNING",
   percent: 16,
+  held: false,
   counts: {
     total: 150,
     registered: 8,

@@ -19,6 +19,7 @@ const pipelineDetails: JobPipelineDetails = {
       id: "ingest",
       status: "DONE",
       percent: 100,
+      held: false,
       counts: {
         total: 120,
         registered: 0,
@@ -33,6 +34,7 @@ const pipelineDetails: JobPipelineDetails = {
       id: "extract",
       status: "RUNNING",
       percent: 69,
+      held: false,
       counts: {
         total: 120,
         registered: 0,
@@ -52,6 +54,8 @@ const runningJob: JobRow = {
   status: "RUNNING",
   created_at: "2026-08-28T01:00:00Z",
   file_count: 120,
+  held: false,
+  priority: 0,
   progress: { percent: 42, at: "2026-08-28T01:03:00Z" },
   stages: [
     { id: "ingest", status: "DONE", failed: 0 },

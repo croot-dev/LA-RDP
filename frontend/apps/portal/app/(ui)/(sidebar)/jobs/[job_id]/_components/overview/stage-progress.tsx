@@ -38,13 +38,13 @@ export function StageProgress({ stages, scenario, stateLabel }: StageProgressPro
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-semibold">단계별 처리 현황</h2>
       </div>
-      <div className="grid gap-4 2xl:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <DataTable
           rows={stages}
           empty="처리 단계 없음"
           rowKey={(stage) => stage.id}
           columnCount={8}
-          className="min-w-0 [&_table]:min-w-[680px] [&_table]:text-xs [&_table]:tabular-nums"
+          className="min-w-0 [&_table]:min-w-[480px] [&_table]:text-xs [&_table]:tabular-nums"
           rowProps={(stage) => ({
             className: cn(
               stage.status === "RUNNING" && "bg-status-running/5 hover:bg-status-running/10",
@@ -56,7 +56,7 @@ export function StageProgress({ stages, scenario, stateLabel }: StageProgressPro
               <TableHead scope="col">단계</TableHead>
               <TableHead scope="col">상태</TableHead>
               {["대상", "완료", "실패", "처리 중", "대기", "중단"].map((label) => (
-                <TableHead key={label} scope="col" className="text-right">
+                <TableHead key={label} scope="col" className="text-center">
                   {label}
                 </TableHead>
               ))}
@@ -75,10 +75,10 @@ export function StageProgress({ stages, scenario, stateLabel }: StageProgressPro
                   {stateLabel(stage.status)}
                 </StatusBadge>
               </TableCell>
-              <TableCell className="text-muted-foreground text-right">
+              <TableCell className="text-muted-foreground text-center">
                 {stage.counts.total === null ? "—" : format(stage.counts.total)}
               </TableCell>
-              <TableCell className="text-right font-semibold">
+              <TableCell className="text-center font-semibold">
                 {stage.counts.total === null ? "—" : format(stage.counts.completed)}
               </TableCell>
               {(
@@ -92,7 +92,7 @@ export function StageProgress({ stages, scenario, stateLabel }: StageProgressPro
                 <TableCell
                   key={key}
                   className={cn(
-                    "text-right",
+                    "text-center",
                     count === 0 && "text-muted-foreground",
                     key === "failed" && count > 0 && "text-status-error font-semibold",
                     key === "running" && count > 0 && "text-status-running font-semibold",

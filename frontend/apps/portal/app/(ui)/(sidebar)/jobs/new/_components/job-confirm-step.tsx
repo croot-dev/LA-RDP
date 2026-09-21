@@ -40,16 +40,11 @@ export function JobConfirmStep({
   const [leaving, setLeaving] = useState(false);
   const { submitting, error, handleSubmit } = useFormSubmit(async () => {
     if (leaving || createdId.current !== null) return;
-    // 계약이 아직 접속 정보를 통째로 받는다. connection_id 만 받도록 변경 예정이라
-    // 화면은 미리 그 값을 보내고, 계약이 바뀌면 나머지 두 필드를 제거한다.
     createdId.current = await create.mutateAsync({
       job_name: source.jobName,
       scan_ids: source.scanIds,
-      destination: {
-        connection_id: destination.connection_id,
-        connection_type: destination.connection_type,
-        config: destination.config,
-      } as never,
+      destination_connection_id: destination.connection_id,
+      priority: 0,
     });
     setLeaving(true);
     toast({
