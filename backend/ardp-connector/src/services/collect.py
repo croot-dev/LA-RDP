@@ -220,18 +220,14 @@ async def transfer_one(
                 await store.upload(tmp, uri)
             except Exception as exc:  # noqa: BLE001 (boto3 예외를 우리 분류로 감싼다)
                 raise CollectFailure(_of_upload_exception(exc), str(exc)) from exc
-            made.append(
-                Output(uri, name, sink.size, f"sha256:{sink.hexdigest()}", role)
-            )
+            made.append(Output(uri, name, sink.size, f"sha256:{sink.hexdigest()}", role))
         finally:
             tmp.unlink(missing_ok=True)
 
     await session.copy_all(run.source_path, open_sink)
     primary = next((o for o in made if o.role == "primary"), None)
     if primary is None:
-        raise CollectFailure(
-            CollectErrorCode.UNKNOWN, "드라이버가 primary 산출물을 내지 않았다"
-        )
+        raise CollectFailure(CollectErrorCode.UNKNOWN, "드라이버가 primary 산출물을 내지 않았다")
     return made, primary.sha256
 
 

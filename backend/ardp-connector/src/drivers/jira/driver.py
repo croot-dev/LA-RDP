@@ -30,9 +30,9 @@ from src.drivers.jira.config import (
     item_of,
     jql_of,
 )
-from src.enums import CollectErrorCode, ProbeCode
+from src.drivers.jira.session import JiraSession
+from src.enums import ProbeCode
 from src.errors import (
-    CollectFailure,
     ConnectorError,
     InvalidConfig,
     OptionLookupFailed,
@@ -252,8 +252,8 @@ class JiraDriver:
         )
 
     def output_name(self, source_path: str) -> str:
-        """산출물 형식이 정해지지 않았다. `open_session` 이 먼저 거절해서 도달하지 않는다."""
-        raise NotImplementedError("Jira 수집은 산출물 형식이 정해지지 않았다")
+        """대표 산출물이다. 실제 이름은 `JiraSession.copy_all` 이 정한다."""
+        return "issue.md"
 
     async def options(
         self,
@@ -422,10 +422,11 @@ class JiraDriver:
         *,
         timeout_seconds: int = 10,
     ) -> AsyncIterator[Session]:
-        """수집은 아직 구현하지 않았다. 분류를 붙여 거절한다.
+        """접속 하나를 열어 둔다. 이슈 여러 건을 같은 클라이언트로 받는다.
 
-        `NotImplementedError` 를 그대로 흘리면 워커가 분류하지 못한 예외로 끝나고
-        오케스트레이터는 이유를 받지 못한다.
+        오류 분류는 `JiraSession.copy_all` 이 한다. 여기서는 `httpx.AsyncClient`
+        를 만들기만 하고 실제 요청은 전부 `copy_all` 안에서 일어난다.
         """
-        raise CollectFailure(CollectErrorCode.UNKNOWN, "Jira 수집은 아직 구현되지 않았다")
-        yield  # pragma: no cover
+        assert isinstance(config, JiraConnectConfig)
+        async with self._client(config, timeout_seconds, secret) as client:
+            yield JiraSession(client, base_url_of(config))

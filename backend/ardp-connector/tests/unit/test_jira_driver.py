@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import httpx
-import pytest
 
 from src.drivers.jira import JiraConfig, JiraDriver, probe_code_of
-from src.enums import CollectErrorCode, ProbeCode
-from src.errors import CollectFailure
+from src.enums import ProbeCode
 
 _SERVER_INFO = {"version": "6.4.9", "versionNumbers": [6, 4, 9], "buildNumber": 64024}
 _MYSELF = {"name": "docbot", "displayName": "문서봇", "active": True}
@@ -223,14 +221,3 @@ def test_probe_code_of_reports_unknown_for_a_400():
         assert probe_code_of(exc) == ProbeCode.UNKNOWN
         return
     raise AssertionError("400 이 예외를 내지 않았다")
-
-
-async def test_open_session_refuses_with_a_classified_failure():
-    """`raise` 를 지워도 잡아낼 테스트가 없었다. 수집이 아직 없다는 사실 자체를 지킨다."""
-    driver = JiraDriver()
-
-    with pytest.raises(CollectFailure) as caught:
-        async with driver.open_session(_config(), "pw"):
-            pass
-
-    assert caught.value.code == CollectErrorCode.UNKNOWN

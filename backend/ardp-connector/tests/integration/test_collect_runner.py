@@ -17,12 +17,14 @@ from pathlib import Path
 from uuid import uuid4
 
 import boto3
+import httpx
 import pytest
 from moto import mock_aws
 from pydantic import BaseModel, ConfigDict
 
 from src.config import Settings
 from src.drivers.base import SinkFactory
+from src.drivers.jira.driver import JiraDriver
 from src.enums import CollectErrorCode, ItemStatus
 from src.errors import CollectFailure
 from src.repositories.collect_runs import CollectRunRepository
@@ -425,6 +427,52 @@ async def test_a_temporary_failure_is_retried_and_then_reported_as_failed(
         assert row["error_code"] == CollectErrorCode.TIMEOUT
         assert row["retry_count"] == 2
         assert driver.copies == 3, "최초 포함 3번을 시도했어야 한다"
+
+
+async def test_a_real_jira_driver_classifies_failures_through_drain(
+    pool, postgres_dsn, tmp_path, monkeypatch
+):
+    """가짜가 아니라 실제 `JiraDriver` 로 `_drain` 을 지나야 잡히는 결함이 있었다.
+
+    `JiraSession.copy_all` 이 자기 예외를 감싸지 않으면 `_drain` 의 `except Exception`
+    가지에서 전부 `UNKNOWN` 으로 정착하고, `UNKNOWN` 은 재시도 대상이 아니라 503 이
+    1회 만에 영구 실패가 된다. `_ScriptedDriver` 는 이미 분류된 `CollectFailure` 만
+    낼 수 있어 이 결함을 재현하지 못한다. 실제 드라이버를 꽂아야 한다.
+    """
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"errorMessages": ["과부하"]})
+
+    with mock_aws():
+        _make_bucket()
+        repository = CollectRunRepository(pool)
+        jc = await _register_connection(
+            pool,
+            connection_type="jira",
+            config={"host": "jira.test", "project": "XM", "username": "docbot"},
+            secret="pw",  # noqa: S106 (MockTransport 가 검증하는 실제 값이 아니다)
+        )
+        driver = JiraDriver(transport=httpx.MockTransport(handle))
+        monkeypatch.setattr(collect_service, "get_driver", lambda _type: driver)
+        await _accept(repository, jc, ["XM-1"])
+
+        runner = CollectRunner(
+            pool,
+            _settings(
+                postgres_dsn,
+                tmp_path,
+                collect_max_concurrent_transfers=1,
+                collect_max_transfers_per_connection=1,
+            ),
+        )
+
+        await runner.tick_once()
+        await runner.wait_idle()
+
+        (row,) = await _rows(pool)
+        assert row["status"] == ItemStatus.QUEUED, "SOURCE_BUSY 는 재시도 대상이다"
+        assert row["retry_count"] == 1
+        assert row["next_attempt_at"] > row["db_now"]
 
 
 async def test_a_source_that_is_down_does_not_burn_the_retry_budget(

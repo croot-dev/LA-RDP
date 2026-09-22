@@ -117,9 +117,7 @@ def issue_links(fields: dict[str, Any]) -> list[str]:
                 "{} {}".format(kind.get("outward", ""), link["outwardIssue"].get("key", ""))
             )
         elif link.get("inwardIssue"):
-            parts.append(
-                "{} {}".format(kind.get("inward", ""), link["inwardIssue"].get("key", ""))
-            )
+            parts.append("{} {}".format(kind.get("inward", ""), link["inwardIssue"].get("key", "")))
     return [part.strip() for part in parts]
 
 
@@ -129,9 +127,7 @@ def comment_pairs(issue: dict[str, Any]) -> list[tuple[int, dict[str, Any], str]
     렌더링본은 `id` 로 찾는다. 순서가 같다는 관찰에 기대지 않는다.
     """
     raw = ((issue.get("fields") or {}).get("comment") or {}).get("comments") or []
-    rendered = (
-        ((issue.get("renderedFields") or {}).get("comment") or {}).get("comments") or []
-    )
+    rendered = ((issue.get("renderedFields") or {}).get("comment") or {}).get("comments") or []
     by_id = {item.get("id"): item.get("body") or "" for item in rendered}
     return [
         (index, comment, by_id.get(comment.get("id"), comment.get("body") or ""))
@@ -227,9 +223,7 @@ def render_details_table(issue: dict[str, Any], base_url: str = "") -> str:
     """
     values = _fixed_values(issue, base_url)
     rows = [
-        (label, values[field_id])
-        for field_id, label in _FIXED_FIELDS
-        if label and values[field_id]
+        (label, values[field_id]) for field_id, label in _FIXED_FIELDS if label and values[field_id]
     ]
     lines = ["| Field | Value |", "| --- | --- |"]
     lines += [f"| {_escape_cell(label)} | {_escape_cell(value)} |" for label, value in rows]
