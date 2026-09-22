@@ -557,7 +557,7 @@ _SQL_SAFE_BY_REVIEW = {
         "f'SELECT * FROM {quoted_name}'",
     ): "테이블 이름은 값이 아니라 식별자라 $n 으로 넘길 수 없다. 그래서 모든 경로에서 "
     "pg_class 로 실제 있는 관계인지 먼저 확인하고, 카탈로그가 format('%I.%I') 로 "
-    "인용해 돌려준 이름만 넣는다 (PostgresSession.copy_to).",
+    "인용해 돌려준 이름만 넣는다 (PostgresSession._copy_one).",
     (
         "migrate.py",
         "sql",

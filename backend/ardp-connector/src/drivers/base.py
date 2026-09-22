@@ -86,6 +86,19 @@ class Sink(Protocol):
 
 
 @runtime_checkable
+class SinkFactory(Protocol):
+    """이름을 주면 그 이름으로 쓸 자리를 연다. 드라이버는 그 자리가 어디인지 모른다.
+
+    `role` 은 `primary` 아니면 `artifact` 다. 계약이 정한 대표 산출물 하나가
+    `primary` 이고 나머지가 `artifact` 다 (설계서 3절).
+    """
+
+    def __call__(
+        self, name: str, *, role: str = "artifact"
+    ) -> AbstractAsyncContextManager[Sink]: ...
+
+
+@runtime_checkable
 class Session(Protocol):
     """접속 하나. 열려 있는 동안 항목 여러 개를 옮긴다.
 
@@ -94,12 +107,14 @@ class Session(Protocol):
     그 시간이 전송 시간보다 커진다.
     """
 
-    async def copy_to(self, source_path: str, sink: Sink) -> None:
-        """항목 하나를 sink 에 밀어 넣는다. **스토리지를 모른다.**
+    async def copy_all(self, source_path: str, open_sink: SinkFactory) -> dict[str, object]:
+        """항목 하나를 파일 여럿으로 내보낸다. **스토리지를 모른다.**
 
-        `Sink` 가 요구하는 것은 `write` 하나뿐이라 드라이버가 받는 것은
-        임시 파일이지 스토리지가 아니다. 드라이버가 업로드까지 하면
-        유형이 늘 때마다 그 코드가 복제된다.
+        `name` 은 `output_uri` 프리픽스 밑의 상대 경로이고 슬래시를 포함할 수 있다.
+        대표 산출물 하나를 `role="primary"` 로 연다. 나머지는 기본값이다.
+
+        반환값은 컴포넌트 고유 부가 정보다. `status_msg` 최상위에 그대로 병합된다
+        (계약이 모르는 키를 보존한다, component-surface.md §4.1). 값이 없으면 빈 dict.
 
         **끌어오지 않고 밀어내는 이유는 설계문서 0002 7장에 있다.**
         `asyncpg` 의 COPY 가 밀어내는 API 라서, 반복자로 뒤집으면 큐와
@@ -233,7 +248,7 @@ class Driver(Protocol):
         가지면 `.env` 의 설정이 실제와 달라지기 때문이다. 다만 그 값이 어디까지
         적용되는지는 유형마다 다르다. FTP 는 소켓 연산 하나마다 적용하고,
         PostgreSQL 은 접속을 세우는 데까지만 적용한다 (`drivers/postgres.py` 의
-        `copy_to` 참고).
+        `copy_all` 참고).
 
         `async` 함수가 아니라 컨텍스트 매니저를 반환하는 이유는, 접속에 열고 닫는
         짝이 있고 그 짝을 호출하는 쪽이 직접 맞추면 언젠가 닫지 않게 되기 때문이다.

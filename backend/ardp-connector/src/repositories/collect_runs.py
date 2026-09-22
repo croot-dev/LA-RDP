@@ -115,6 +115,8 @@ UPDATE ardp.con_collect_runs
        output_uri = $2,
        size_bytes = $3,
        source_hash = $4,
+       outputs = $5::jsonb,
+       extra = $6::jsonb,
        finished_at = now()
  WHERE run_id = $1::uuid AND status = 'running'
 """
@@ -138,7 +140,8 @@ SELECT job_connection_id, count(*) AS waiting
 
 #: 보고 루프가 한 주기에 보는 것. 부분 인덱스 `collect_runs_unreported` 를 그대로 탄다.
 _UNREPORTED = """
-SELECT run_id, callback_url, status, output_uri, size_bytes, source_hash, error_code, error
+SELECT run_id, callback_url, status, output_uri, size_bytes, source_hash, error_code, error,
+       source_path, started_at, finished_at, outputs, extra
   FROM ardp.con_collect_runs
  WHERE reported_at IS NULL
    AND status IN ('succeeded', 'failed')
@@ -179,6 +182,11 @@ def _report_of(row: asyncpg.Record) -> RunReport:
         source_hash=row["source_hash"],
         error_code=row["error_code"],
         error=row["error"],
+        source_path=row["source_path"],
+        started_at=row["started_at"],
+        finished_at=row["finished_at"],
+        outputs=json.loads(row["outputs"]) if row["outputs"] else None,
+        extra=json.loads(row["extra"]) if row["extra"] else None,
     )
 
 
@@ -226,10 +234,25 @@ class CollectRunRepository:
         return _run_of(row) if row else None
 
     async def mark_succeeded(
-        self, run_id: str, *, output_uri: str, size_bytes: int, source_hash: str
+        self,
+        run_id: str,
+        *,
+        output_uri: str,
+        size_bytes: int,
+        source_hash: str,
+        outputs: list[dict[str, object]] | None = None,
+        extra: dict[str, object] | None = None,
     ) -> None:
         async with self._pool.acquire() as conn:
-            await conn.execute(_MARK_SUCCEEDED, run_id, output_uri, size_bytes, source_hash)
+            await conn.execute(
+                _MARK_SUCCEEDED,
+                run_id,
+                output_uri,
+                size_bytes,
+                source_hash,
+                json.dumps(outputs) if outputs is not None else None,
+                json.dumps(extra) if extra is not None else None,
+            )
 
     async def mark_failed(self, run_id: str, *, code: CollectErrorCode, message: str) -> None:
         async with self._pool.acquire() as conn:

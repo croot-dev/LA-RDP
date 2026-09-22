@@ -134,6 +134,141 @@ async def test_a_succeeded_run_only_resends_the_callback(pool):
     assert report.run_id == run_id
 
 
+async def test_mark_succeeded_stores_outputs_for_unreported(pool):
+    """outputs 를 저장하면 unreported 가 그 목록과 source_path·시각을 그대로 돌려준다."""
+    repo = CollectRunRepository(pool)
+    run_id, _ = await _accept(repo, job_connection_id=1)
+    claimed = await repo.claim_one(job_connection_id=1, worker_id="w")
+    assert claimed is not None
+    outputs = [
+        {
+            "uri": claimed.output_prefix + "a.csv",
+            "name": "a.csv",
+            "bytes": 3,
+            "sha256": "sha256:x",
+            "role": "primary",
+        }
+    ]
+    await repo.mark_succeeded(
+        run_id,
+        output_uri=claimed.output_prefix + "a.csv",
+        size_bytes=3,
+        source_hash="sha256:x",
+        outputs=outputs,
+    )
+
+    (report,) = await repo.unreported(limit=10)
+
+    assert report.outputs == outputs
+    assert report.source_path == claimed.source_path
+    assert report.started_at is not None
+    assert report.finished_at is not None
+
+
+async def test_mark_succeeded_stores_multiple_outputs_in_order(pool):
+    """outputs 3행도 jsonb 왕복에서 순서와 role 이 그대로 보존된다.
+
+    지금까지의 왕복 검사는 outputs 1행뿐이었다. Jira 처럼 이슈 하나가 파일
+    여럿이 되는 경로에서 `outputs = $5::jsonb` 가 실제로 여러 행을 실어 나르는지
+    아무도 확인한 적이 없었다.
+    """
+    repo = CollectRunRepository(pool)
+    run_id, _ = await _accept(repo, job_connection_id=1)
+    claimed = await repo.claim_one(job_connection_id=1, worker_id="w")
+    assert claimed is not None
+    outputs = [
+        {
+            "uri": claimed.output_prefix + "raw/x.json",
+            "name": "raw/x.json",
+            "bytes": 17,
+            "sha256": "sha256:a",
+            "role": "artifact",
+        },
+        {
+            "uri": claimed.output_prefix + "files/a.png",
+            "name": "files/a.png",
+            "bytes": 15,
+            "sha256": "sha256:b",
+            "role": "artifact",
+        },
+        {
+            "uri": claimed.output_prefix + "issue.md",
+            "name": "issue.md",
+            "bytes": 26,
+            "sha256": "sha256:c",
+            "role": "primary",
+        },
+    ]
+    await repo.mark_succeeded(
+        run_id,
+        output_uri=claimed.output_prefix + "issue.md",
+        size_bytes=sum(o["bytes"] for o in outputs),
+        source_hash="sha256:c",
+        outputs=outputs,
+    )
+
+    (report,) = await repo.unreported(limit=10)
+
+    assert report.outputs == outputs
+
+
+async def test_mark_succeeded_stores_extra_for_unreported(pool):
+    """extra 를 저장하면 unreported 가 jsonb 왕복 그대로 돌려준다 (schema/009)."""
+    repo = CollectRunRepository(pool)
+    run_id, _ = await _accept(repo, job_connection_id=1)
+    claimed = await repo.claim_one(job_connection_id=1, worker_id="w")
+    assert claimed is not None
+    extra = {
+        "jira": {
+            "skipped_attachments": [
+                {"name": "big.zip", "bytes": 20971520, "reason": "size", "url": "https://x/a"}
+            ],
+            "comments_truncated": True,
+        }
+    }
+    await repo.mark_succeeded(
+        run_id,
+        output_uri=claimed.output_prefix + "issue.md",
+        size_bytes=3,
+        source_hash="sha256:x",
+        extra=extra,
+    )
+
+    (report,) = await repo.unreported(limit=10)
+
+    assert report.extra == extra
+
+
+async def test_mark_succeeded_without_extra_leaves_it_none(pool):
+    """FTP·PostgreSQL 처럼 extra 를 안 주면 `None` 으로 남는다."""
+    repo = CollectRunRepository(pool)
+    run_id, _ = await _accept(repo, job_connection_id=1)
+    claimed = await repo.claim_one(job_connection_id=1, worker_id="w")
+    assert claimed is not None
+    await repo.mark_succeeded(
+        run_id, output_uri=claimed.output_prefix + "a.csv", size_bytes=3, source_hash="sha256:x"
+    )
+
+    (report,) = await repo.unreported(limit=10)
+
+    assert report.extra is None
+
+
+async def test_mark_succeeded_without_outputs_leaves_it_none(pool):
+    """008 이전 방식으로 끝난 run 은 outputs 가 None 으로 남는다."""
+    repo = CollectRunRepository(pool)
+    run_id, _ = await _accept(repo, job_connection_id=1)
+    claimed = await repo.claim_one(job_connection_id=1, worker_id="w")
+    assert claimed is not None
+    await repo.mark_succeeded(
+        run_id, output_uri=claimed.output_prefix + "a.csv", size_bytes=3, source_hash="sha256:x"
+    )
+
+    (report,) = await repo.unreported(limit=10)
+
+    assert report.outputs is None
+
+
 # ── 선점 ────────────────────────────────────────────────────────────
 async def test_two_workers_never_claim_the_same_run(pool):
     repo = CollectRunRepository(pool)

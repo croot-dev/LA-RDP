@@ -74,7 +74,7 @@
 
 ## 4. PostgreSQL 전송에는 제한 시간을 걸지 않는다
 
-`PostgresSession.copy_to` 는 카탈로그 조회에는 `timeout` 을 걸고 COPY 에는 걸지
+`PostgresSession._copy_one` 은 카탈로그 조회에는 `timeout` 을 걸고 COPY 에는 걸지
 않는다.
 
 `copy_from_query` 의 `timeout` 은 전송 **전체**에 걸리는 제한 시간이다. 실측으로 2초 설정에서

@@ -1,5 +1,6 @@
 """FTP 세션. 실제로 파일을 옮겨 오는지 봅니다."""
 
+import contextlib
 import io
 
 import pytest
@@ -9,6 +10,22 @@ from src.enums import CollectErrorCode
 from src.errors import CollectFailure
 
 pytestmark = pytest.mark.asyncio
+
+
+@contextlib.contextmanager
+def _collecting(made: list[tuple[str, str, bytes]]):
+    """검사용 팩토리. 드라이버가 연 이름과 role 과 쓴 바이트를 모은다."""
+
+    def open_sink(name: str, *, role: str = "artifact"):
+        @contextlib.asynccontextmanager
+        async def one():
+            buffer = io.BytesIO()
+            yield buffer
+            made.append((name, role, buffer.getvalue()))
+
+        return one()
+
+    yield open_sink
 
 
 class _FailAfterFirstWrite:
@@ -35,12 +52,13 @@ async def test_copying_a_file_through_a_session(ftp_server):
     config = FtpConfig(
         host="127.0.0.1", port=ftp_server.port, base_path="/", username=ftp_server.user
     )
-    sink = io.BytesIO()
+    made: list[tuple[str, str, bytes]] = []
 
-    async with driver.open_session(config, ftp_server.password) as session:
-        await session.copy_to("/a.csv", sink)
+    with _collecting(made) as open_sink:
+        async with driver.open_session(config, ftp_server.password) as session:
+            await session.copy_all("/a.csv", open_sink)
 
-    assert sink.getvalue() == b"id,name\n1,kim\n"
+    assert made == [("a.csv", "primary", b"id,name\n1,kim\n")]
 
 
 async def test_one_session_copies_several_files(ftp_server):
@@ -51,13 +69,14 @@ async def test_one_session_copies_several_files(ftp_server):
     config = FtpConfig(
         host="127.0.0.1", port=ftp_server.port, base_path="/", username=ftp_server.user
     )
-    sinks = [io.BytesIO() for _ in range(3)]
+    made: list[tuple[str, str, bytes]] = []
 
-    async with driver.open_session(config, ftp_server.password) as session:
-        for i, sink in enumerate(sinks):
-            await session.copy_to(f"/{i}.csv", sink)
+    with _collecting(made) as open_sink:
+        async with driver.open_session(config, ftp_server.password) as session:
+            for i in range(3):
+                await session.copy_all(f"/{i}.csv", open_sink)
 
-    assert [sink.getvalue() for sink in sinks] == [b"0", b"1", b"2"]
+    assert [bytes_ for _, _, bytes_ in made] == [b"0", b"1", b"2"]
 
 
 async def test_a_missing_file_fails_with_a_code(ftp_server):
@@ -67,9 +86,12 @@ async def test_a_missing_file_fails_with_a_code(ftp_server):
         host="127.0.0.1", port=ftp_server.port, base_path="/", username=ftp_server.user
     )
 
-    async with driver.open_session(config, ftp_server.password) as session:
-        with pytest.raises(CollectFailure) as caught:
-            await session.copy_to("/nope.csv", io.BytesIO())
+    made: list[tuple[str, str, bytes]] = []
+
+    with _collecting(made) as open_sink:
+        async with driver.open_session(config, ftp_server.password) as session:
+            with pytest.raises(CollectFailure) as caught:
+                await session.copy_all("/nope.csv", open_sink)
 
     assert caught.value.code is CollectErrorCode.SOURCE_NOT_FOUND
 
@@ -88,14 +110,15 @@ async def test_the_session_still_works_after_a_missing_file(ftp_server):
     config = FtpConfig(
         host="127.0.0.1", port=ftp_server.port, base_path="/", username=ftp_server.user
     )
-    sink = io.BytesIO()
+    made: list[tuple[str, str, bytes]] = []
 
-    async with driver.open_session(config, ftp_server.password) as session:
-        with pytest.raises(CollectFailure):
-            await session.copy_to("/nope.csv", io.BytesIO())
-        await session.copy_to("/b.csv", sink)
+    with _collecting(made) as open_sink:
+        async with driver.open_session(config, ftp_server.password) as session:
+            with pytest.raises(CollectFailure):
+                await session.copy_all("/nope.csv", open_sink)
+            await session.copy_all("/b.csv", open_sink)
 
-    assert sink.getvalue() == b"ok"
+    assert made[-1] == ("b.csv", "primary", b"ok")
 
 
 async def test_a_write_failure_after_transfer_started_fails_with_a_code(ftp_server):
@@ -110,9 +133,13 @@ async def test_a_write_failure_after_transfer_started_fails_with_a_code(ftp_serv
         host="127.0.0.1", port=ftp_server.port, base_path="/", username=ftp_server.user
     )
 
+    @contextlib.asynccontextmanager
+    async def failing_sink(name: str, *, role: str = "artifact"):
+        yield _FailAfterFirstWrite()
+
     async with driver.open_session(config, ftp_server.password) as session:
         with pytest.raises(CollectFailure) as caught:
-            await session.copy_to("/big.csv", _FailAfterFirstWrite())
+            await session.copy_all("/big.csv", failing_sink)
 
     assert caught.value.code is CollectErrorCode.DISK_FULL
 
@@ -120,7 +147,7 @@ async def test_a_write_failure_after_transfer_started_fails_with_a_code(ftp_serv
 async def test_the_session_still_works_after_a_write_failure_mid_transfer(ftp_server):
     """전송이 시작된 뒤에 실패해도 같은 접속으로 다음 항목을 옮깁니다.
 
-    `copy_to` 가 실패한 전송 뒤 `voidresp` 를 안 부르면, 서버가 보낸
+    `copy_all` 이 실패한 전송 뒤 `voidresp` 를 안 부르면, 서버가 보낸
     226/426 응답이 제어 채널에 남아 다음 `RETR` 의 응답으로 잘못 읽힙니다.
     550(파일 없음)은 데이터 커넥션을 아예 안 열어서 이 경로를 못 잡습니다
     여기서는 바이트가 실제로 오간 뒤에 sink 쪽에서 실패하도록 만듭니다.
@@ -131,14 +158,19 @@ async def test_the_session_still_works_after_a_write_failure_mid_transfer(ftp_se
     config = FtpConfig(
         host="127.0.0.1", port=ftp_server.port, base_path="/", username=ftp_server.user
     )
-    sink = io.BytesIO()
+    made: list[tuple[str, str, bytes]] = []
 
-    async with driver.open_session(config, ftp_server.password) as session:
-        with pytest.raises(CollectFailure):
-            await session.copy_to("/big.csv", _FailAfterFirstWrite())
-        await session.copy_to("/c.csv", sink)
+    @contextlib.asynccontextmanager
+    async def failing_sink(name: str, *, role: str = "artifact"):
+        yield _FailAfterFirstWrite()
 
-    assert sink.getvalue() == b"ok"
+    with _collecting(made) as open_sink:
+        async with driver.open_session(config, ftp_server.password) as session:
+            with pytest.raises(CollectFailure):
+                await session.copy_all("/big.csv", failing_sink)
+            await session.copy_all("/c.csv", open_sink)
+
+    assert made == [("c.csv", "primary", b"ok")]
 
 
 async def test_probing_composes_the_requested_path_under_base_path(ftp_server):
@@ -176,7 +208,8 @@ async def test_a_wrong_password_fails_without_leaking_the_connection(single_conn
     assert caught.value.code is CollectErrorCode.AUTH_FAILED
 
     (ftp_server.root / "after.csv").write_bytes(b"ok")
-    sink = io.BytesIO()
-    async with driver.open_session(config, ftp_server.password) as session:
-        await session.copy_to("/after.csv", sink)
-    assert sink.getvalue() == b"ok"
+    made: list[tuple[str, str, bytes]] = []
+    with _collecting(made) as open_sink:
+        async with driver.open_session(config, ftp_server.password) as session:
+            await session.copy_all("/after.csv", open_sink)
+    assert made == [("after.csv", "primary", b"ok")]

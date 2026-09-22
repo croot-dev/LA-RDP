@@ -13,6 +13,7 @@ dependencies = [
     "asyncpg>=0.30",
     "boto3>=1.35",
     "httpx>=0.27",
+    "markdownify>=0.13",
 ]
 
 [project.optional-dependencies]
@@ -93,5 +94,5 @@ mypy_path = "."
 # asyncpg 는 타입 스텁을 배포하지 않는다. 우리 코드의 타입은 계속 엄격하게 보되,
 # 남의 라이브러리가 스텁이 없다는 이유로 검사가 서지 못하게 두지 않는다.
 [[tool.mypy.overrides]]
-module = ["asyncpg.*", "pyftpdlib.*", "testcontainers.*", "boto3.*", "botocore.*"]
+module = ["asyncpg.*", "pyftpdlib.*", "testcontainers.*", "boto3.*", "botocore.*", "markdownify.*"]
 ignore_missing_imports = true

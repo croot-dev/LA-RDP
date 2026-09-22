@@ -133,6 +133,8 @@ CREATE TABLE ardp.con_collect_runs (
     reported_at        timestamptz,
     started_at         timestamptz,
     finished_at        timestamptz,
+    outputs            jsonb,
+    extra              jsonb,
     created_at         timestamptz NOT NULL DEFAULT now()
 );
 
@@ -161,6 +163,8 @@ CREATE INDEX collect_runs_unreported
 | `source_hash` | 옮기면서 같이 계산합니다. 올린 뒤에 다시 읽어 계산하면 그 사이에 원천이 바뀐 경우 해시가 실제로 올린 것을 가리키지 않게 됩니다 |
 | FK 를 걸지 않습니다 | 기존 테이블과 같은 방식입니다. `job_connection_id` 는 남의 DB 의 키라 걸 수도 없습니다 |
 | 부분 인덱스를 씁니다 | 완료된 행이 쌓여도 대기 중인 것을 찾는 조회가 느려지지 않습니다 |
+| `outputs` | run 하나가 놓은 파일 목록입니다. 계약의 LINEAGE_INFO 가 그 목록을 요구합니다. `NULL` 은 이 컬럼이 생기기 전에 끝난 run 입니다 (마이그레이션 008) |
+| `extra` | `Session.copy_all()` 이 돌려준 컴포넌트 고유 부가 정보입니다. Jira 는 건너뛴 첨부와 댓글 잘림 여부를 담습니다. FTP·PostgreSQL 은 항상 `NULL` 입니다 (마이그레이션 009) |
 
 **모르는 값을 채우지 않습니다.** `size_bytes` 와 `source_hash` 는 옮기기 전에는
 `NULL` 입니다. 0 으로 채우면 0 바이트 파일과 구분되지 않습니다.
@@ -354,13 +358,19 @@ class Sink(Protocol):
     def write(self, data: bytes) -> object: ...
 
 
+class SinkFactory(Protocol):
+    """이름을 주면 그 이름으로 쓸 자리를 여는 비동기 컨텍스트 매니저를 돌려줍니다."""
+
+    def __call__(self, name: str, *, role: str = "artifact") -> AbstractAsyncContextManager[Sink]: ...
+
+
 class Session(Protocol):
     """접속 하나입니다. 열려 있는 동안 항목 여러 개를 옮깁니다."""
 
-    async def copy_to(self, source_path: str, sink: Sink) -> None: ...
+    async def copy_all(self, source_path: str, open_sink: SinkFactory) -> None: ...
 ```
 
-| 유형 | 세션의 실체 | `copy_to()` 가 하는 일 |
+| 유형 | 세션의 실체 | `copy_all()` 이 하는 일 |
 |---|---|---|
 | FTP | `ftplib.FTP` 객체 | `RETR` 로 소켓을 열고 받은 청크마다 `sink.write` 를 부릅니다 |
 | PostgreSQL | `asyncpg.Connection` | `copy_from_query(..., output=sink)` 한 줄입니다 |

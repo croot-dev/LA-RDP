@@ -1,7 +1,7 @@
 """전송 한 건과, 그것을 실제로 실행하는 워커와 디스패처.
 
 전송 한 건(`transfer_one`)은 세션을 여기서 만들지 않고 인자로 받는다. 세션이
-죽었을 때 새로 여는 것은 워커의 일이다. 이 함수는 `Session.copy_to` 가
+죽었을 때 새로 여는 것은 워커의 일이다. 이 함수는 `Session.copy_all` 이
 낸 `CollectFailure` 를 그대로 올려 보내고 되살리지 않는다.
 
 워커와 디스패처(`CollectRunner`)가 그 위에 있다. 디스패처는 큐를 보고
@@ -18,12 +18,13 @@ import hashlib
 import json
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from datetime import datetime
 from functools import partial
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from tempfile import gettempdir
-from typing import IO
+from typing import IO, NamedTuple
 from uuid import uuid4
 
 import asyncpg
@@ -34,7 +35,7 @@ from pydantic import ValidationError
 
 from src.config import Settings
 from src.domain import CollectRun, RunReport
-from src.drivers.base import Driver, Session
+from src.drivers.base import Driver, Session, Sink
 from src.drivers.registry import get_driver
 from src.enums import RETRYABLE_ERROR_CODES, CollectErrorCode, ItemStatus
 from src.errors import CollectFailure, ConnectorError, JobConnectionUnavailable
@@ -113,16 +114,35 @@ def component_version() -> str:
 def callback_payload(report: RunReport, component_version: str) -> dict[str, object]:
     """콜백 본문이다. 모양은 계약 2.2절이 정한다.
 
-    `status_msg` 는 JSON 문자열이다. 성공이면 크기와 해시, 실패면 사유 코드와 메시지다.
-    `output_uri` 는 실제로 쓴 `s3://` 위치 그대로다.
+    성공이면 `status_msg` 가 LINEAGE_INFO JSON 이다. 최상위 `size_bytes` 는
+    규격에 없지만 남긴다. 오케스트레이터의 `size_of()` 가 그 키를 읽고, 빼면
+    기존 run 까지 화면의 크기 칸이 빈다 (설계서 5.3).
     """
     if report.state is ItemStatus.SUCCEEDED:
+        outputs = report.outputs or _one_output(report)
+        primary = next((o for o in outputs if o.get("role") == "primary"), outputs[0])
+        info: dict[str, object] = {
+            "outputs": outputs,
+            "inputs": [{"uri": report.source_path}],
+            "steps": [
+                {
+                    "name": "collect",
+                    "tool": f"ardp-connector/{component_version}",
+                    "started_at": _moment(report.started_at),
+                    "ended_at": _moment(report.finished_at),
+                    "inputs": [report.source_path],
+                    "outputs": [o["name"] for o in outputs],
+                }
+            ],
+            "source_hash": report.source_hash,
+            "size_bytes": report.size_bytes,
+        }
+        if report.extra:
+            info.update(report.extra)
         return {
             "status": CALLBACK_COMPLETED,
-            "status_msg": json.dumps(
-                {"size_bytes": report.size_bytes, "source_hash": report.source_hash}
-            ),
-            "output_uri": report.output_uri,
+            "status_msg": json.dumps(info, ensure_ascii=False),
+            "output_uri": primary["uri"],
             "component_version": component_version,
         }
     return {
@@ -133,37 +153,82 @@ def callback_payload(report: RunReport, component_version: str) -> dict[str, obj
     }
 
 
+def _one_output(report: RunReport) -> list[dict[str, object]]:
+    """008 이전에 끝난 run 을 한 줄짜리 목록으로 만든다. 값은 기존 세 컬럼에 있다."""
+    uri = report.output_uri or ""
+    return [
+        {
+            "uri": uri,
+            "name": uri.rsplit("/", 1)[-1],
+            "bytes": report.size_bytes,
+            "sha256": report.source_hash,
+            "role": "primary",
+        }
+    ]
+
+
+def _moment(value: datetime | None) -> str | None:
+    """JSON 에 실을 수 있는 모양으로 바꾼다. 모르는 것은 `null` 로 둔다."""
+    return value.isoformat() if value is not None else None
+
+
+class Output(NamedTuple):
+    """놓은 파일 하나. 계약 LINEAGE_INFO 의 `outputs[]` 한 줄이 이 모양이다."""
+
+    uri: str
+    name: str
+    bytes: int
+    sha256: str
+    role: str
+
+
 async def transfer_one(
     session: Session,
     store: ObjectStore,
     run: CollectRun,
     *,
-    output_uri: str,
+    output_prefix: str,
     temp_dir: Path,
     on_progress: Callable[[], None] | None = None,
-) -> tuple[int, str]:
-    """run 하나를 원천에서 스토리지로 옮긴다. 크기와 해시를 돌려준다.
+) -> tuple[list[Output], str, dict[str, object]]:
+    """run 하나를 원천에서 스토리지로 옮긴다. 놓은 파일 목록과 원본 해시, 부가 정보를 돌려준다.
 
-    해시는 올리기 전에 여기서 센다. 임시 파일을 거치는 이유는 어느 단계에서
-    실패했는지가 분명해지고 멀티파트 업로드를 라이브러리가 처리하기 때문이다 (설계문서 0002 7장).
+    드라이버가 이름을 주면서 팩토리를 부를 때마다 임시 파일이 하나 열린다.
+    해시와 크기는 쓰는 동안 센다. 임시 파일을 거치는 이유는 어느 단계에서
+    실패했는지가 분명해지고 멀티파트 업로드를 라이브러리가 처리하기 때문이다
+    (설계문서 0002 7장).
+
+    **원본 해시는 `primary` 의 해시다.** 커넥터가 원천에서 읽은 바이트를 그대로
+    옮기는 것이 그 파일이기 때문이다. Jira 는 `issue.md` 가 조립물이라 이 값이
+    원본 바이트의 해시가 아니지만, 계약이 요구하는 것은 1단계가 무엇을 냈는지의
+    지문이고 재현 비교의 기준도 그것이다.
     """
-    tmp = temp_dir / f"collect-{run.run_id}-{uuid4().hex[:8]}.tmp"
-    try:
+    made: list[Output] = []
+
+    @contextlib.asynccontextmanager
+    async def open_sink(name: str, *, role: str = "artifact") -> AsyncIterator[Sink]:
+        tmp = temp_dir / f"collect-{run.run_id}-{uuid4().hex[:8]}.tmp"
         try:
-            with tmp.open("wb") as fh:
-                sink = _Hashing(fh, on_progress)
-                await session.copy_to(run.source_path, sink)
-        except OSError as exc:
-            # 드라이버가 낸 것은 이미 `CollectFailure` 라 여기 안 걸린다. 여기 오는 것은
-            # `tmp.open` 과 블록을 나갈 때의 플러시와 close 뿐이다.
-            raise CollectFailure(_of_temp_file_exception(exc), str(exc)) from exc
-        try:
-            await store.upload(tmp, output_uri)
-        except Exception as exc:  # noqa: BLE001 (boto3 예외를 우리 분류로 감싼다)
-            raise CollectFailure(_of_upload_exception(exc), str(exc)) from exc
-    finally:
-        tmp.unlink(missing_ok=True)
-    return sink.size, f"sha256:{sink.hexdigest()}"
+            try:
+                with tmp.open("wb") as fh:
+                    sink = _Hashing(fh, on_progress)
+                    yield sink
+            except OSError as exc:
+                raise CollectFailure(_of_temp_file_exception(exc), str(exc)) from exc
+            uri = output_prefix + name
+            try:
+                await store.upload(tmp, uri)
+            except Exception as exc:  # noqa: BLE001 (boto3 예외를 우리 분류로 감싼다)
+                raise CollectFailure(_of_upload_exception(exc), str(exc)) from exc
+            made.append(Output(uri, name, sink.size, f"sha256:{sink.hexdigest()}", role))
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    extra = await session.copy_all(run.source_path, open_sink)
+    primary = next((o for o in made if o.role == "primary"), None)
+    if primary is None:
+        raise CollectFailure(CollectErrorCode.UNKNOWN, "드라이버가 primary 산출물을 내지 않았다")
+    return made, primary.sha256, extra
 
 
 class CollectRunner:
@@ -460,16 +525,16 @@ class CollectRunner:
             if run is None:
                 return
             # 산출물 이름은 드라이버가 정한다. 유형별 분기는 드라이버 안에서 끝난다.
-            output_uri = run.output_prefix + driver.output_name(run.source_path)
+            output_prefix = run.output_prefix
             # 첫 청크가 오기 전에도 살아 있는 것으로 봐야 한다. 큰 파일은 첫 바이트까지
             # 시간이 걸리고, 그 사이에 회수되면 두 번 옮긴다.
             self._progress[run.run_id] = time.monotonic()
             try:
-                size_bytes, source_hash = await transfer_one(
+                outputs, source_hash, extra = await transfer_one(
                     session,
                     self._store,
                     run,
-                    output_uri=output_uri,
+                    output_prefix=output_prefix,
                     temp_dir=self._temp_dir,
                     on_progress=partial(self._note_progress, run.run_id),
                 )
@@ -482,11 +547,14 @@ class CollectRunner:
                 _log.exception("분류하지 못한 실패다: run_id=%s", run.run_id)
                 await self._settle(run, CollectErrorCode.UNKNOWN, f"{type(exc).__name__}: {exc}")
             else:
+                primary = next(o for o in outputs if o.role == "primary")
                 await self._repository.mark_succeeded(
                     run.run_id,
-                    output_uri=output_uri,
-                    size_bytes=size_bytes,
+                    output_uri=primary.uri,
+                    size_bytes=sum(o.bytes for o in outputs),
                     source_hash=source_hash,
+                    outputs=[o._asdict() for o in outputs],
+                    extra=extra or None,
                 )
             finally:
                 self._progress.pop(run.run_id, None)

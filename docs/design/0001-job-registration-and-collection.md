@@ -243,12 +243,12 @@ POST http://connector:8110/main/execute
 커넥션당 2개입니다.
 
 ```
-FTP        copy_to("/upload/SFTP-SFTP.jpg", sink)
+FTP        copy_all("/upload/SFTP-SFTP.jpg", open_sink)
              원천 → 로컬 임시 파일 → 오브젝트 스토리지
              기록하면서 sha256 과 크기를 같은 바이트로 계산합니다
            → s3://ardp/job/42/3/8ba298ae-.../SFTP-SFTP.jpg
 
-PostgreSQL copy_to("ardp.con_scan_items", sink)
+PostgreSQL copy_all("ardp.con_scan_items", open_sink)
              COPY (SELECT * FROM "ardp"."scan_items") TO STDOUT (format csv, header)
            → s3://ardp/job/42/3/bd2274b4-.../ardp.con_scan_items.csv
 ```

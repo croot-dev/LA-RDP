@@ -5,6 +5,7 @@
 확정되지 않습니다.
 """
 
+import contextlib
 import io
 from urllib.parse import urlparse
 
@@ -16,6 +17,22 @@ from src.enums import RETRYABLE_ERROR_CODES, CollectErrorCode
 from src.errors import CollectFailure
 
 pytestmark = pytest.mark.asyncio
+
+
+@contextlib.contextmanager
+def _collecting(made: list[tuple[str, str, bytes]]):
+    """검사용 팩토리. 드라이버가 연 이름과 role 과 쓴 바이트를 모은다."""
+
+    def open_sink(name: str, *, role: str = "artifact"):
+        @contextlib.asynccontextmanager
+        async def one():
+            buffer = io.BytesIO()
+            yield buffer
+            made.append((name, role, buffer.getvalue()))
+
+        return one()
+
+    yield open_sink
 
 
 def _config_from(dsn: str) -> PostgresConfig:
@@ -46,12 +63,15 @@ async def test_exporting_a_table_as_csv_with_a_header(pool, postgres_dsn):
 
     driver = PostgresDriver()
     config = _config_from(postgres_dsn)
-    sink = io.BytesIO()
+    made: list[tuple[str, str, bytes]] = []
 
-    async with driver.open_session(config, _password_from(postgres_dsn)) as session:
-        await session.copy_to("ardp.people", sink)
+    with _collecting(made) as open_sink:
+        async with driver.open_session(config, _password_from(postgres_dsn)) as session:
+            await session.copy_all("ardp.people", open_sink)
 
-    got = sink.getvalue()
+    name, role, got = made[0]
+    assert name == "ardp.people.csv"
+    assert role == "primary"
     assert got.startswith(b"id,name\n")
     assert b"1,kim\n" in got
     assert b"2,lee\n" in got
@@ -60,10 +80,12 @@ async def test_exporting_a_table_as_csv_with_a_header(pool, postgres_dsn):
 async def test_a_missing_table_fails_with_a_code(pool, postgres_dsn):
     driver = PostgresDriver()
     config = _config_from(postgres_dsn)
+    made: list[tuple[str, str, bytes]] = []
 
-    async with driver.open_session(config, _password_from(postgres_dsn)) as session:
-        with pytest.raises(CollectFailure) as caught:
-            await session.copy_to("ardp.nope", io.BytesIO())
+    with _collecting(made) as open_sink:
+        async with driver.open_session(config, _password_from(postgres_dsn)) as session:
+            with pytest.raises(CollectFailure) as caught:
+                await session.copy_all("ardp.nope", open_sink)
 
     assert caught.value.code is CollectErrorCode.SOURCE_NOT_FOUND
 
@@ -82,12 +104,13 @@ async def test_a_materialized_view_can_be_collected(pool, postgres_dsn):
 
     driver = PostgresDriver()
     config = _config_from(postgres_dsn)
-    sink = io.BytesIO()
+    made: list[tuple[str, str, bytes]] = []
 
-    async with driver.open_session(config, _password_from(postgres_dsn)) as session:
-        await session.copy_to("ardp.people_mv", sink)
+    with _collecting(made) as open_sink:
+        async with driver.open_session(config, _password_from(postgres_dsn)) as session:
+            await session.copy_all("ardp.people_mv", open_sink)
 
-    assert sink.getvalue().startswith(b"id,name\n")
+    assert made[0][2].startswith(b"id,name\n")
 
 
 async def test_a_failing_sink_surfaces_as_a_collect_failure(pool, postgres_dsn):
@@ -107,9 +130,13 @@ async def test_a_failing_sink_surfaces_as_a_collect_failure(pool, postgres_dsn):
     driver = PostgresDriver()
     config = _config_from(postgres_dsn)
 
+    @contextlib.asynccontextmanager
+    async def failing_sink(name: str, *, role: str = "artifact"):
+        yield _Breaks()
+
     async with driver.open_session(config, _password_from(postgres_dsn)) as session:
         with pytest.raises(CollectFailure) as caught:
-            await session.copy_to("ardp.people", _Breaks())
+            await session.copy_all("ardp.people", failing_sink)
 
     assert caught.value.code is CollectErrorCode.DISK_FULL
 
@@ -124,14 +151,15 @@ async def test_the_session_still_works_after_a_failed_copy(pool, postgres_dsn):
 
     driver = PostgresDriver()
     config = _config_from(postgres_dsn)
-    sink = io.BytesIO()
+    made: list[tuple[str, str, bytes]] = []
 
-    async with driver.open_session(config, _password_from(postgres_dsn)) as session:
-        with pytest.raises(CollectFailure):
-            await session.copy_to("ardp.nope", io.BytesIO())
-        await session.copy_to("ardp.people", sink)
+    with _collecting(made) as open_sink:
+        async with driver.open_session(config, _password_from(postgres_dsn)) as session:
+            with pytest.raises(CollectFailure):
+                await session.copy_all("ardp.nope", open_sink)
+            await session.copy_all("ardp.people", open_sink)
 
-    assert sink.getvalue().startswith(b"id,name\n")
+    assert made[-1][2].startswith(b"id,name\n")
 
 
 async def test_the_session_refuses_the_next_item_after_the_sink_broke(pool, postgres_dsn):
@@ -158,12 +186,18 @@ async def test_the_session_refuses_the_next_item_after_the_sink_broke(pool, post
 
     driver = PostgresDriver()
     config = _config_from(postgres_dsn)
+    made: list[tuple[str, str, bytes]] = []
 
-    async with driver.open_session(config, _password_from(postgres_dsn)) as session:
-        with pytest.raises(CollectFailure) as broke:
-            await session.copy_to("ardp.people", _Breaks())
-        with pytest.raises(CollectFailure) as refused:
-            await session.copy_to("ardp.people", io.BytesIO())
+    @contextlib.asynccontextmanager
+    async def failing_sink(name: str, *, role: str = "artifact"):
+        yield _Breaks()
+
+    with _collecting(made) as open_sink:
+        async with driver.open_session(config, _password_from(postgres_dsn)) as session:
+            with pytest.raises(CollectFailure) as broke:
+                await session.copy_all("ardp.people", failing_sink)
+            with pytest.raises(CollectFailure) as refused:
+                await session.copy_all("ardp.people", open_sink)
 
     assert broke.value.code is CollectErrorCode.DISK_FULL
     # 이 항목 자체는 아무 문제가 없다. 새 세션에서는 그대로 동작한다.
@@ -175,7 +209,7 @@ async def test_the_session_refuses_the_next_item_after_the_sink_broke(pool, post
 async def test_a_hanging_catalog_lookup_is_a_failure_not_a_hang(pool, postgres_dsn, monkeypatch):
     """존재 확인은 짧은 질문이라 제한 시간을 겁니다. COPY 와 다른 점입니다.
 
-    락 뒤에 걸린 원천에서 이 조회에 timeout 을 안 주면 `copy_to` 가 안 끝나고,
+    락 뒤에 걸린 원천에서 이 조회에 timeout 을 안 주면 `copy_all` 이 안 끝나고,
     그러면 `async with` 본문이 끝나지 않아 접속을 닫는 finally 도 실행되지 않습니다.
     워커 태스크 하나가 통째로 멈춥니다. 클레임 만료는 DB 행을 회수하지 그
     프로세스의 태스크를 회수하지 않습니다.
@@ -194,10 +228,12 @@ async def test_a_hanging_catalog_lookup_is_a_failure_not_a_hang(pool, postgres_d
     driver = PostgresDriver()
     config = _config_from(postgres_dsn)
 
-    async with driver.open_session(
-        config, _password_from(postgres_dsn), timeout_seconds=1
-    ) as session:
-        with pytest.raises(CollectFailure) as caught:
-            await session.copy_to("ardp.people", io.BytesIO())
+    made: list[tuple[str, str, bytes]] = []
+    with _collecting(made) as open_sink:
+        async with driver.open_session(
+            config, _password_from(postgres_dsn), timeout_seconds=1
+        ) as session:
+            with pytest.raises(CollectFailure) as caught:
+                await session.copy_all("ardp.people", open_sink)
 
     assert caught.value.code is CollectErrorCode.TIMEOUT

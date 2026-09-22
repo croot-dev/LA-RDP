@@ -15,7 +15,7 @@ from src.domain import CollectRun
 from src.drivers.ftp import FtpConfig, FtpDriver
 from src.enums import RETRYABLE_ERROR_CODES, CollectErrorCode
 from src.errors import CollectFailure
-from src.services.collect import _Hashing, transfer_one
+from src.services.collect import Output, _Hashing, transfer_one
 from src.storage import ObjectStore
 
 #: moto 는 기본적으로 실제 AWS 엔드포인트 패턴만 가로챈다. 임의의 호스트를
@@ -38,12 +38,12 @@ def _store() -> ObjectStore:
 
 
 def _item(
-    output_uri: str = "s3://ardp/jobs/8/a.csv",
+    output_uri: str = "s3://ardp/jobs/8/",
     *,
     source_path: str = "/a.csv",
     ticket_id: int = 1,
 ) -> CollectRun:
-    """run 하나. 이 테스트군은 파일 이름 결정을 보지 않으므로 완전한 키를 프리픽스 자리에 둔다."""
+    """run 하나. 파일 이름은 드라이버가 정하므로 프리픽스 자리에는 슬래시로 끝나는 값을 둔다."""
     return CollectRun(
         run_id=str(ticket_id),
         job_connection_id=1,
@@ -86,12 +86,13 @@ async def test_a_transferred_file_lands_in_storage_with_its_hash(ftp_server, tmp
         work = _work_dir(tmp_path)
 
         async with driver.open_session(_ftp_config(ftp_server), ftp_server.password) as session:
-            size, digest = await transfer_one(
-                session, store, item, output_uri=item.output_prefix, temp_dir=work
+            outputs, source_hash, extra = await transfer_one(
+                session, store, item, output_prefix=item.output_prefix, temp_dir=work
             )
 
-        assert size == 14
-        assert digest == "sha256:" + hashlib.sha256(b"id,name\n1,kim\n").hexdigest()
+        assert extra == {}
+        assert outputs[0].bytes == 14
+        assert source_hash == "sha256:" + hashlib.sha256(b"id,name\n1,kim\n").hexdigest()
         body = (
             boto3.client("s3", region_name="us-east-1")
             .get_object(Bucket="ardp", Key="jobs/8/a.csv")["Body"]
@@ -112,7 +113,9 @@ async def test_the_temp_file_is_gone_afterwards(ftp_server, tmp_path: Path):
         work = _work_dir(tmp_path)
 
         async with driver.open_session(_ftp_config(ftp_server), ftp_server.password) as session:
-            await transfer_one(session, store, item, output_uri=item.output_prefix, temp_dir=work)
+            await transfer_one(
+                session, store, item, output_prefix=item.output_prefix, temp_dir=work
+            )
 
         assert list(work.iterdir()) == []
 
@@ -131,7 +134,7 @@ async def test_the_temp_file_is_gone_after_a_failure(ftp_server, tmp_path: Path)
         async with driver.open_session(_ftp_config(ftp_server), ftp_server.password) as session:
             with pytest.raises(CollectFailure) as caught:
                 await transfer_one(
-                    session, store, item, output_uri=item.output_prefix, temp_dir=work
+                    session, store, item, output_prefix=item.output_prefix, temp_dir=work
                 )
 
         # 세션이 낸 CollectFailure 가 그대로 올라온다. 여기서 되살리거나
@@ -154,7 +157,7 @@ async def test_the_temp_file_is_gone_after_an_upload_failure(ftp_server, tmp_pat
         async with driver.open_session(_ftp_config(ftp_server), ftp_server.password) as session:
             with pytest.raises(CollectFailure) as caught:
                 await transfer_one(
-                    session, store, item, output_uri=item.output_prefix, temp_dir=work
+                    session, store, item, output_prefix=item.output_prefix, temp_dir=work
                 )
 
         # 버킷이 없는 것은 연결은 됐는데 거절당한 경우다. 다시 보내도 결과가 같다.
@@ -194,7 +197,7 @@ async def test_a_transfer_that_fails_partway_does_not_upload(
         async with driver.open_session(_ftp_config(ftp_server), ftp_server.password) as session:
             with pytest.raises(CollectFailure):
                 await transfer_one(
-                    session, store, item, output_uri=item.output_prefix, temp_dir=work
+                    session, store, item, output_prefix=item.output_prefix, temp_dir=work
                 )
 
         listing = boto3.client("s3", region_name="us-east-1").list_objects_v2(
@@ -224,7 +227,7 @@ async def test_two_transfers_of_the_same_ticket_do_not_share_a_temp_file(
     객체의 바이트를 직접 비교한다.
 
     ── 두 전송을 실제로 겹치게 만드는 방법 ───────────────────────
-    `FtpDriver.copy_to` 는 `asyncio.to_thread` 안에서 돌고 청크는 1MB 다.
+    `FtpSession.copy_all` 은 `asyncio.to_thread` 안에서 돌고 청크는 1MB 다.
     수 MB 짜리 두 파일을 접속 둘로 동시에 받으면 청크가 실제로 번갈아 들어온다.
     내용을 서로 다르게 두는 것이 핵심이다. 같은 바이트면 섞여도 결과가
     같아서 아무것도 증명하지 못한다.
@@ -241,9 +244,9 @@ async def test_two_transfers_of_the_same_ticket_do_not_share_a_temp_file(
         work = _work_dir(tmp_path)
         seen: set[str] = set()
 
-        async def run(source: str, key: str) -> tuple[int, str]:
+        async def run(source: str) -> tuple[list[Output], str, dict[str, object]]:
             # 두 전송의 티켓 번호가 같다. 그것이 이 테스트의 전제다.
-            item = _item(f"s3://ardp/{key}", source_path=source, ticket_id=1)
+            item = _item(source_path=source, ticket_id=1)
             async with driver.open_session(_ftp_config(ftp_server), ftp_server.password) as session:
 
                 def note() -> None:
@@ -255,23 +258,23 @@ async def test_two_transfers_of_the_same_ticket_do_not_share_a_temp_file(
                     session,
                     store,
                     item,
-                    output_uri=item.output_prefix,
+                    output_prefix=item.output_prefix,
                     temp_dir=work,
                     on_progress=note,
                 )
 
-        (left_size, left_hash), (right_size, right_hash) = await asyncio.gather(
-            run("/left.csv", "jobs/8/left.csv"), run("/right.csv", "jobs/8/right.csv")
+        (left_outputs, left_hash, _), (right_outputs, right_hash, _) = await asyncio.gather(
+            run("/left.csv"), run("/right.csv")
         )
 
         assert len(seen) == 2, f"두 전송이 같은 임시 파일을 썼다: {seen}"
         assert all(name.startswith("collect-1-") for name in seen), seen
 
-        assert (left_size, left_hash) == (
+        assert (left_outputs[0].bytes, left_hash) == (
             len(left),
             "sha256:" + hashlib.sha256(left).hexdigest(),
         )
-        assert (right_size, right_hash) == (
+        assert (right_outputs[0].bytes, right_hash) == (
             len(right),
             "sha256:" + hashlib.sha256(right).hexdigest(),
         )
@@ -345,7 +348,7 @@ async def test_no_space_at_the_final_flush_is_a_retryable_disk_full(
         async with driver.open_session(_ftp_config(ftp_server), ftp_server.password) as session:
             with pytest.raises(CollectFailure) as caught:
                 await transfer_one(
-                    session, store, item, output_uri=item.output_prefix, temp_dir=work
+                    session, store, item, output_prefix=item.output_prefix, temp_dir=work
                 )
 
         assert caught.value.code is CollectErrorCode.DISK_FULL
@@ -381,8 +384,84 @@ async def test_an_errno_less_oserror_at_the_final_flush_stays_unknown(
         async with driver.open_session(_ftp_config(ftp_server), ftp_server.password) as session:
             with pytest.raises(CollectFailure) as caught:
                 await transfer_one(
-                    session, store, item, output_uri=item.output_prefix, temp_dir=work
+                    session, store, item, output_prefix=item.output_prefix, temp_dir=work
                 )
 
         assert caught.value.code is CollectErrorCode.UNKNOWN
         assert CollectErrorCode.UNKNOWN not in RETRYABLE_ERROR_CODES
+
+
+async def test_transfer_reports_one_primary_output(tmp_path: Path) -> None:
+    """파일 하나짜리 원천도 목록으로 답한다. 목록의 유일한 항목이 primary 다."""
+
+    class _OneFile:
+        async def copy_all(self, source_path, open_sink):
+            async with open_sink("a.pdf", role="primary") as sink:
+                sink.write(b"hello")
+
+    with mock_aws():
+        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ardp")
+
+        outputs, source_hash, _ = await transfer_one(
+            _OneFile(),
+            _store(),
+            _item("s3://ardp/jobs/8/"),
+            output_prefix="s3://ardp/jobs/8/",
+            temp_dir=_work_dir(tmp_path),
+        )
+
+    assert [(o.name, o.role, o.bytes) for o in outputs] == [("a.pdf", "primary", 5)]
+    assert outputs[0].uri == "s3://ardp/jobs/8/a.pdf"
+    assert source_hash == "sha256:" + hashlib.sha256(b"hello").hexdigest()
+
+
+async def test_multiple_outputs_all_reach_storage_in_order(tmp_path: Path) -> None:
+    """산출물 여럿을 내는 원천은 각각 실제 S3 키가 되고, 순서와 role 이 보존된다.
+
+    지금까지의 검사는 sink 팩토리가 가짜이거나(`test_jira_collect.py`) 산출물이
+    하나뿐이었다(`test_transfer_reports_one_primary_output`). `outputs` 가 둘
+    이상인 경로가 진짜 S3 를 지나는 곳이 없어, `services/collect.py` 의 primary
+    선택과 `size_bytes` 합산이 N>1 에서 실행된 적이 없었다.
+    """
+    raw = b'{"key": "value"}'
+    png = b"\x89PNG fake bytes"
+    issue = b"# issue title\n\nissue body"
+
+    class _ThreeFiles:
+        async def copy_all(self, source_path, open_sink):
+            async with open_sink("raw/x.json", role="artifact") as sink:
+                sink.write(raw)
+            async with open_sink("files/a.png", role="artifact") as sink:
+                sink.write(png)
+            async with open_sink("issue.md", role="primary") as sink:
+                sink.write(issue)
+
+    with mock_aws():
+        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ardp")
+
+        outputs, source_hash, _ = await transfer_one(
+            _ThreeFiles(),
+            _store(),
+            _item("s3://ardp/jobs/8/"),
+            output_prefix="s3://ardp/jobs/8/",
+            temp_dir=_work_dir(tmp_path),
+        )
+
+        assert [(o.name, o.role, o.bytes) for o in outputs] == [
+            ("raw/x.json", "artifact", len(raw)),
+            ("files/a.png", "artifact", len(png)),
+            ("issue.md", "primary", len(issue)),
+        ]
+
+        s3 = boto3.client("s3", region_name="us-east-1")
+        listing = s3.list_objects_v2(Bucket="ardp", Prefix="jobs/8/")
+        keys = sorted(entry["Key"] for entry in listing.get("Contents", []))
+        assert keys == ["jobs/8/files/a.png", "jobs/8/issue.md", "jobs/8/raw/x.json"]
+
+        assert s3.get_object(Bucket="ardp", Key="jobs/8/raw/x.json")["Body"].read() == raw
+        assert s3.get_object(Bucket="ardp", Key="jobs/8/files/a.png")["Body"].read() == png
+        assert s3.get_object(Bucket="ardp", Key="jobs/8/issue.md")["Body"].read() == issue
+
+    primary = next(o for o in outputs if o.role == "primary")
+    assert primary.name == "issue.md"
+    assert source_hash == primary.sha256 == "sha256:" + hashlib.sha256(issue).hexdigest()

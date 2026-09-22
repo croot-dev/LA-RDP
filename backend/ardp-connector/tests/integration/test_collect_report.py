@@ -4,18 +4,17 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 from importlib.metadata import version as pkg_version
 from uuid import uuid4
 
 import httpx
-import pytest
 
-from src.enums import CollectErrorCode
+from src.domain import RunReport
+from src.enums import CollectErrorCode, ItemStatus
 from src.repositories.collect_runs import CollectRunRepository
 from src.services import collect as collect_service
-from src.services.collect import CollectRunner
-
-pytestmark = pytest.mark.asyncio
+from src.services.collect import CollectRunner, callback_payload
 
 
 def _callback(run_id: str) -> str:
@@ -98,7 +97,19 @@ async def test_a_finished_run_is_sent_to_its_own_callback(pool, settings, monkey
     url, body = sent[0]
     assert url == _callback(run_id)
     assert body["status"] == "COMPLETED"
-    assert json.loads(body["status_msg"]) == {"size_bytes": 10, "source_hash": "sha256:x"}
+    info = json.loads(body["status_msg"])
+    assert info["outputs"] == [
+        {
+            "uri": f"s3://ardp/job/1/3/{run_id}/f-0.csv",
+            "name": "f-0.csv",
+            "bytes": 10,
+            "sha256": "sha256:x",
+            "role": "primary",
+        }
+    ]
+    assert info["inputs"] == [{"uri": "/f-0.csv"}]
+    assert info["source_hash"] == "sha256:x"
+    assert info["size_bytes"] == 10
     # 실제로 쓴 s3:// 위치 그대로다. 오케스트레이터가 자기가 준 프리픽스 하위인지 본다.
     assert body["output_uri"] == f"s3://ardp/job/1/3/{run_id}/f-0.csv"
     assert body["component_version"] == pkg_version("ardp-connector")
@@ -231,3 +242,119 @@ async def test_a_failed_run_reports_its_error(pool, settings, monkeypatch):
     }
     assert body["output_uri"] is None
     assert body["component_version"] == pkg_version("ardp-connector")
+
+
+# ── LINEAGE_INFO ────────────────────────────────────────────────────
+def test_the_callback_carries_lineage_info() -> None:
+    """성공 콜백의 status_msg 는 계약의 LINEAGE_INFO 다 (설계서 5.2)."""
+    report = RunReport(
+        run_id="r1",
+        callback_url="http://orchestrator.test:3071/callback/r1?t=x",
+        state=ItemStatus.SUCCEEDED,
+        output_uri="s3://ardp/job/7/ardp-connector/r1/issue.md",
+        size_bytes=226304,
+        source_hash="sha256:aa",
+        error_code=None,
+        error=None,
+        source_path="XM-1452",
+        started_at=datetime(2026, 9, 21, 14, 0, tzinfo=UTC),
+        finished_at=datetime(2026, 9, 21, 14, 2, tzinfo=UTC),
+        outputs=[
+            {
+                "uri": "s3://ardp/job/7/ardp-connector/r1/issue.md",
+                "name": "issue.md",
+                "bytes": 4812,
+                "sha256": "sha256:aa",
+                "role": "primary",
+            },
+            {
+                "uri": "s3://ardp/job/7/ardp-connector/r1/files/shot.png",
+                "name": "files/shot.png",
+                "bytes": 221492,
+                "sha256": "sha256:bb",
+                "role": "artifact",
+            },
+        ],
+    )
+
+    payload = callback_payload(report, "0.1.0")
+    info = json.loads(payload["status_msg"])
+
+    assert payload["output_uri"] == info["outputs"][0]["uri"], "최상위와 primary 가 다르다"
+    assert [o["role"] for o in info["outputs"]] == ["primary", "artifact"]
+    assert info["inputs"] == [{"uri": "XM-1452"}], "모르는 것을 채웠다"
+    assert [s["name"] for s in info["steps"]] == ["collect"]
+    assert info["steps"][0]["outputs"] == ["issue.md", "files/shot.png"]
+    assert info["source_hash"] == "sha256:aa"
+    assert info["size_bytes"] == 226304, "오케스트레이터의 size_of 가 읽는 키다 (설계서 5.3)"
+
+
+def test_the_callback_carries_jira_extra_at_the_top_level() -> None:
+    """report.extra 의 jira 키가 status_msg 최상위에 얹혀야 governance 가 읽는다."""
+    report = RunReport(
+        run_id="r3",
+        callback_url="http://orchestrator.test:3071/callback/r3?t=x",
+        state=ItemStatus.SUCCEEDED,
+        output_uri="s3://ardp/job/7/ardp-connector/r3/issue.md",
+        size_bytes=100,
+        source_hash="sha256:dd",
+        error_code=None,
+        error=None,
+        source_path="XM-9",
+        outputs=[
+            {
+                "uri": "s3://ardp/job/7/ardp-connector/r3/issue.md",
+                "name": "issue.md",
+                "bytes": 100,
+                "sha256": "sha256:dd",
+                "role": "primary",
+            }
+        ],
+        extra={
+            "jira": {
+                "skipped_attachments": [
+                    {"name": "big.zip", "bytes": 20971520, "reason": "size", "url": "https://x/a"}
+                ],
+                "comments_truncated": True,
+            }
+        },
+    )
+
+    info = json.loads(callback_payload(report, "0.1.0")["status_msg"])
+
+    assert info["jira"] == {
+        "skipped_attachments": [
+            {"name": "big.zip", "bytes": 20971520, "reason": "size", "url": "https://x/a"}
+        ],
+        "comments_truncated": True,
+    }
+    assert info["outputs"][0]["uri"] == report.output_uri, "기존 키가 밀려나지 않았다"
+
+
+def test_a_run_without_outputs_still_reports() -> None:
+    """008 이전에 끝난 run 이다. outputs 가 없어도 콜백이 나가야 한다."""
+    report = RunReport(
+        run_id="r2",
+        callback_url="http://orchestrator.test:3071/callback/r2?t=x",
+        state=ItemStatus.SUCCEEDED,
+        output_uri="s3://ardp/job/7/ardp-connector/r2/a.pdf",
+        size_bytes=10,
+        source_hash="sha256:cc",
+        error_code=None,
+        error=None,
+        source_path="/upload/a.pdf",
+        started_at=None,
+        finished_at=None,
+        outputs=None,
+    )
+
+    info = json.loads(callback_payload(report, "0.1.0")["status_msg"])
+    assert info["outputs"] == [
+        {
+            "uri": "s3://ardp/job/7/ardp-connector/r2/a.pdf",
+            "name": "a.pdf",
+            "bytes": 10,
+            "sha256": "sha256:cc",
+            "role": "primary",
+        }
+    ]

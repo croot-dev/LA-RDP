@@ -15,7 +15,16 @@ from typing import Any
 import asyncpg
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.drivers.base import Column, ConnectionInfo, Option, ProbeResult, ScannedItem, Session, Sink
+from src.drivers.base import (
+    Column,
+    ConnectionInfo,
+    Option,
+    ProbeResult,
+    ScannedItem,
+    Session,
+    Sink,
+    SinkFactory,
+)
 from src.enums import CollectErrorCode, ProbeCode
 from src.errors import CollectFailure, ScanSourceLost, ScanTargetUnreadable
 
@@ -435,7 +444,7 @@ class PostgresDriver:
         """접속 하나를 열어 두고 테이블 여러 개를 내보내게 한다.
 
         **`timeout_seconds` 는 여기서만 쓰며** 접속을 세우는 데까지만 적용된다.
-        전송에 제한 시간을 걸지 않는 이유는 `PostgresSession.copy_to` 에 적었다.
+        전송에 제한 시간을 걸지 않는 이유는 `PostgresSession.copy_all` 에 적었다.
         """
         assert isinstance(config, PostgresConfig)
 
@@ -469,7 +478,7 @@ class PostgresDriver:
 class PostgresSession:
     """접속 하나. `PostgresDriver.open_session` 이 만들고 테이블을 차례로 내보낸다.
 
-    **받는 쪽이 죽으면 이 세션도 끝난다.** 그 사정은 `copy_to` 와 `_MarkingSink` 에
+    **받는 쪽이 죽으면 이 세션도 끝난다.** 그 사정은 `_copy_one` 과 `_MarkingSink` 에
     적었다. 그 뒤의 호출은 이유를 붙인 실패로 거절한다. 끊긴 접속으로 다음 항목을
     시도해서 알 수 없는 이유로 실패했다는 결과를 만들지 않기 위해서다.
     """
@@ -481,7 +490,13 @@ class PostgresSession:
         #: 실패 메시지에 이 접속이 왜 없어졌는지가 들어 있어야 하기 때문이다.
         self._dead: str | None = None
 
-    async def copy_to(self, source_path: str, sink: Sink) -> None:
+    async def copy_all(self, source_path: str, open_sink: SinkFactory) -> dict[str, object]:
+        """테이블 하나를 CSV 로 낸다. 팩토리를 한 번만 부른다."""
+        async with open_sink(f"{source_path}.csv", role="primary") as sink:
+            await self._copy_one(source_path, sink)
+        return {}
+
+    async def _copy_one(self, source_path: str, sink: Sink) -> None:
         """테이블 하나를 CSV 로 sink 에 밀어 넣는다.
 
         테이블 이름은 식별자라 $1 로 넘길 수 없다. 카탈로그에서 존재를 확인하고
