@@ -133,6 +133,7 @@ CREATE TABLE ardp.con_collect_runs (
     reported_at        timestamptz,
     started_at         timestamptz,
     finished_at        timestamptz,
+    outputs            jsonb,
     created_at         timestamptz NOT NULL DEFAULT now()
 );
 
@@ -161,6 +162,7 @@ CREATE INDEX collect_runs_unreported
 | `source_hash` | 옮기면서 같이 계산합니다. 올린 뒤에 다시 읽어 계산하면 그 사이에 원천이 바뀐 경우 해시가 실제로 올린 것을 가리키지 않게 됩니다 |
 | FK 를 걸지 않습니다 | 기존 테이블과 같은 방식입니다. `job_connection_id` 는 남의 DB 의 키라 걸 수도 없습니다 |
 | 부분 인덱스를 씁니다 | 완료된 행이 쌓여도 대기 중인 것을 찾는 조회가 느려지지 않습니다 |
+| `outputs` | run 하나가 놓은 파일 목록입니다. 계약의 LINEAGE_INFO 가 그 목록을 요구합니다. `NULL` 은 이 컬럼이 생기기 전에 끝난 run 입니다 (마이그레이션 008) |
 
 **모르는 값을 채우지 않습니다.** `size_bytes` 와 `source_hash` 는 옮기기 전에는
 `NULL` 입니다. 0 으로 채우면 0 바이트 파일과 구분되지 않습니다.

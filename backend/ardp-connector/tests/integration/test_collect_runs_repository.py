@@ -134,6 +134,52 @@ async def test_a_succeeded_run_only_resends_the_callback(pool):
     assert report.run_id == run_id
 
 
+async def test_mark_succeeded_stores_outputs_for_unreported(pool):
+    """outputs 를 저장하면 unreported 가 그 목록과 source_path·시각을 그대로 돌려준다."""
+    repo = CollectRunRepository(pool)
+    run_id, _ = await _accept(repo, job_connection_id=1)
+    claimed = await repo.claim_one(job_connection_id=1, worker_id="w")
+    assert claimed is not None
+    outputs = [
+        {
+            "uri": claimed.output_prefix + "a.csv",
+            "name": "a.csv",
+            "bytes": 3,
+            "sha256": "sha256:x",
+            "role": "primary",
+        }
+    ]
+    await repo.mark_succeeded(
+        run_id,
+        output_uri=claimed.output_prefix + "a.csv",
+        size_bytes=3,
+        source_hash="sha256:x",
+        outputs=outputs,
+    )
+
+    (report,) = await repo.unreported(limit=10)
+
+    assert report.outputs == outputs
+    assert report.source_path == claimed.source_path
+    assert report.started_at is not None
+    assert report.finished_at is not None
+
+
+async def test_mark_succeeded_without_outputs_leaves_it_none(pool):
+    """008 이전 방식으로 끝난 run 은 outputs 가 None 으로 남는다."""
+    repo = CollectRunRepository(pool)
+    run_id, _ = await _accept(repo, job_connection_id=1)
+    claimed = await repo.claim_one(job_connection_id=1, worker_id="w")
+    assert claimed is not None
+    await repo.mark_succeeded(
+        run_id, output_uri=claimed.output_prefix + "a.csv", size_bytes=3, source_hash="sha256:x"
+    )
+
+    (report,) = await repo.unreported(limit=10)
+
+    assert report.outputs is None
+
+
 # ── 선점 ────────────────────────────────────────────────────────────
 async def test_two_workers_never_claim_the_same_run(pool):
     repo = CollectRunRepository(pool)

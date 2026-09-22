@@ -107,3 +107,10 @@ class RunReport:
     source_hash: str | None
     error_code: str | None
     error: str | None
+    #: 원천 안의 주소다. 계약 LINEAGE_INFO 의 `inputs[0].uri` 가 이 값이다.
+    source_path: str | None = None
+    #: 이 run 이 걸린 구간이다. `steps[0]` 의 두 시각이 된다.
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    #: run 이 놓은 파일 목록이다. `None` 은 008 이전에 끝난 run 이다 (schema/008).
+    outputs: list[dict[str, object]] | None = None

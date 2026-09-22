@@ -19,6 +19,7 @@ import json
 import logging
 import time
 from collections.abc import AsyncIterator, Callable
+from datetime import datetime
 from functools import partial
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -113,16 +114,35 @@ def component_version() -> str:
 def callback_payload(report: RunReport, component_version: str) -> dict[str, object]:
     """콜백 본문이다. 모양은 계약 2.2절이 정한다.
 
-    `status_msg` 는 JSON 문자열이다. 성공이면 크기와 해시, 실패면 사유 코드와 메시지다.
-    `output_uri` 는 실제로 쓴 `s3://` 위치 그대로다.
+    성공이면 `status_msg` 가 LINEAGE_INFO JSON 이다. 최상위 `size_bytes` 는
+    규격에 없지만 남긴다. 오케스트레이터의 `size_of()` 가 그 키를 읽고, 빼면
+    기존 run 까지 화면의 크기 칸이 빈다 (설계서 5.3).
     """
     if report.state is ItemStatus.SUCCEEDED:
+        outputs = report.outputs or _one_output(report)
+        primary = next((o for o in outputs if o.get("role") == "primary"), outputs[0])
         return {
             "status": CALLBACK_COMPLETED,
             "status_msg": json.dumps(
-                {"size_bytes": report.size_bytes, "source_hash": report.source_hash}
+                {
+                    "outputs": outputs,
+                    "inputs": [{"uri": report.source_path}],
+                    "steps": [
+                        {
+                            "name": "collect",
+                            "tool": f"ardp-connector/{component_version}",
+                            "started_at": _moment(report.started_at),
+                            "ended_at": _moment(report.finished_at),
+                            "inputs": [report.source_path],
+                            "outputs": [o["name"] for o in outputs],
+                        }
+                    ],
+                    "source_hash": report.source_hash,
+                    "size_bytes": report.size_bytes,
+                },
+                ensure_ascii=False,
             ),
-            "output_uri": report.output_uri,
+            "output_uri": primary["uri"],
             "component_version": component_version,
         }
     return {
@@ -131,6 +151,25 @@ def callback_payload(report: RunReport, component_version: str) -> dict[str, obj
         "output_uri": None,
         "component_version": component_version,
     }
+
+
+def _one_output(report: RunReport) -> list[dict[str, object]]:
+    """008 이전에 끝난 run 을 한 줄짜리 목록으로 만든다. 값은 기존 세 컬럼에 있다."""
+    uri = report.output_uri or ""
+    return [
+        {
+            "uri": uri,
+            "name": uri.rsplit("/", 1)[-1],
+            "bytes": report.size_bytes,
+            "sha256": report.source_hash,
+            "role": "primary",
+        }
+    ]
+
+
+def _moment(value: datetime | None) -> str | None:
+    """JSON 에 실을 수 있는 모양으로 바꾼다. 모르는 것은 `null` 로 둔다."""
+    return value.isoformat() if value is not None else None
 
 
 class Output(NamedTuple):
@@ -518,6 +557,7 @@ class CollectRunner:
                     output_uri=primary.uri,
                     size_bytes=sum(o.bytes for o in outputs),
                     source_hash=source_hash,
+                    outputs=[o._asdict() for o in outputs],
                 )
             finally:
                 self._progress.pop(run.run_id, None)
