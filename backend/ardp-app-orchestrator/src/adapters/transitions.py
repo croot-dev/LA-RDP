@@ -236,6 +236,7 @@ def to_run(row: dict[str, Any]) -> Run:
         status=RunStatus(row["status"]),
         run_type=row["run_type"],
         input_uri=row["input_uri"],
+        input_name=row.get("input_name"),
         output_uri=row.get("output_uri"),
         status_msg=row.get("status_msg"),
         job_connection_id=row.get("job_connection_id"),

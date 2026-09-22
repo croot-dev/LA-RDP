@@ -831,6 +831,11 @@ class DocumentLineageOut(BaseModel):
 
     source_id: str = Field(description="뿌리 run 의 `run_id`. 문서의 신원은 이것이다")
     source_path: str = Field(description="원천 안의 경로 — 뿌리 run 의 `input_uri`")
+    source_name: str | None = Field(
+        default=None,
+        description="화면에 표시하는 이름입니다. 뿌리 run 의 `input_name` 이고, "
+        "013 이전에 등록된 Job 은 `null` 이라 화면이 `source_path` 로 대체합니다",
+    )
     job_connection_id: int | None
     source_hash: str | None = Field(
         description="커넥터 콜백의 `source_hash`. 추출 산출물 `document.source.sha256` 과 "
@@ -2376,6 +2381,7 @@ def _document_lineage(
     return DocumentLineageOut(
         source_id=root.run_id,
         source_path=root.input_uri,
+        source_name=root.input_name,
         job_connection_id=root.job_connection_id,
         source_hash=digest if isinstance(digest, str) else None,
         byte_size=size if isinstance(size, int) and not isinstance(size, bool) else None,
