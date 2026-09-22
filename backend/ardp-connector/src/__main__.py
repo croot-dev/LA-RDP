@@ -264,16 +264,16 @@ async def _demo_transfer(
         output_prefix=f"s3://{settings.s3_bucket}/demo/{uuid4()}/",
         retry_count=0,
     )
-    output_uri = run.output_prefix + driver.output_name(source_path)
     temp_dir = Path(settings.collect_temp_dir) if settings.collect_temp_dir else Path(gettempdir())
     async with driver.open_session(
         config, secret, timeout_seconds=settings.source_timeout_seconds
     ) as session:
-        size_bytes, source_hash = await transfer_one(
-            session, store, run, output_uri=output_uri, temp_dir=temp_dir
+        outputs, source_hash = await transfer_one(
+            session, store, run, output_prefix=run.output_prefix, temp_dir=temp_dir
         )
-    print(f"  옮겼다  {output_uri}")
-    print(f"          {size_bytes}바이트 · {source_hash}")
+    primary = next(o for o in outputs if o.role == "primary")
+    print(f"  옮겼다  {primary.uri}")
+    print(f"          {primary.bytes}바이트 · {source_hash}")
 
 
 async def _demo() -> int:

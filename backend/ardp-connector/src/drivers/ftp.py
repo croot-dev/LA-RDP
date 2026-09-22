@@ -18,7 +18,16 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.drivers.base import Column, ConnectionInfo, Option, ProbeResult, ScannedItem, Session, Sink
+from src.drivers.base import (
+    Column,
+    ConnectionInfo,
+    Option,
+    ProbeResult,
+    ScannedItem,
+    Session,
+    Sink,
+    SinkFactory,
+)
 from src.enums import CollectErrorCode, ProbeCode
 from src.errors import CollectFailure, ScanSourceLost, ScanTargetUnreadable
 
@@ -406,18 +415,13 @@ class FtpSession:
     def __init__(self, ftp: ftplib.FTP) -> None:
         self._ftp = ftp
 
-    async def copy_to(self, source_path: str, sink: Sink) -> None:
-        """`transfercmd` 로 소켓을 얻어 청크 단위로 읽어 sink 에 쓴다.
-
-        `recv` 와 `sink.write` 가 둘 다 blocking 이라 스레드 하나에서 끝낸다.
-        실패하든 아니든 `voidresp` 로 전송 종료 응답을 받아야 한다. 받지 않으면
-        226/426 이 소켓에 남아 다음 명령의 응답으로 잘못 읽힌다. 그래야 실패한
-        전송 뒤에도 같은 세션으로 다음 항목을 시도할 수 있다.
-        """
-        try:
-            await asyncio.to_thread(self._copy_blocking, source_path, sink)
-        except Exception as exc:  # noqa: BLE001 (sink.write 가 ftplib 예외가 아닌 것도 낼 수 있다)
-            raise CollectFailure(collect_error_of(exc), str(exc)) from exc
+    async def copy_all(self, source_path: str, open_sink: SinkFactory) -> None:
+        """파일 하나를 원본 이름 그대로 낸다. 팩토리를 한 번만 부른다."""
+        async with open_sink(source_path.rstrip("/").rsplit("/", 1)[-1], role="primary") as sink:
+            try:
+                await asyncio.to_thread(self._copy_blocking, source_path, sink)
+            except Exception as exc:  # noqa: BLE001 (sink.write 가 ftplib 예외가 아닌 것도 낼 수 있다)
+                raise CollectFailure(collect_error_of(exc), str(exc)) from exc
 
     def _copy_blocking(self, source_path: str, sink: Sink) -> None:
         """스레드에서 도는 부분. `recv` 도 `sink.write` 도 여기서 끝난다.

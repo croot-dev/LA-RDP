@@ -22,7 +22,7 @@ from moto import mock_aws
 from pydantic import BaseModel, ConfigDict
 
 from src.config import Settings
-from src.drivers.base import Sink
+from src.drivers.base import SinkFactory
 from src.enums import CollectErrorCode, ItemStatus
 from src.errors import CollectFailure
 from src.repositories.collect_runs import CollectRunRepository
@@ -208,7 +208,7 @@ class _ScriptedDriver:
     config_model: type[BaseModel] = _AnyConfig
 
     def __init__(self, failures: list[CollectFailure | None]) -> None:
-        #: copy_to 호출 순서대로 무엇을 낼지 정한다. 목록을 넘어가면 성공한다.
+        #: copy_all 호출 순서대로 무엇을 낼지 정한다. 목록을 넘어가면 성공한다.
         self._failures = failures
         self.opens = 0
         self.copies = 0
@@ -226,16 +226,17 @@ class _ScriptedDriver:
         self.opens += 1
         yield self
 
-    async def copy_to(self, source_path: str, sink: Sink) -> None:
+    async def copy_all(self, source_path: str, open_sink: SinkFactory) -> None:
         index = self.copies
         self.copies += 1
         self.started.set()
         if self.release is not None:
             await self.release.wait()
-        failure = self._failures[index] if index < len(self._failures) else None
-        if failure is not None:
-            raise failure
-        sink.write(f"{source_path}\n".encode())
+        async with open_sink(self.output_name(source_path), role="primary") as sink:
+            failure = self._failures[index] if index < len(self._failures) else None
+            if failure is not None:
+                raise failure
+            sink.write(f"{source_path}\n".encode())
 
 
 # ── 상한 ────────────────────────────────────────────────────────────

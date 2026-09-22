@@ -84,17 +84,15 @@ class ObjectStore:
 
         return await asyncio.to_thread(_list)
 
-    async def upload(self, local_path: Path, output_uri: str) -> None:
-        """파일 하나를 올립니다.
+    def upload_sync(self, local_path: Path, output_uri: str) -> None:
+        """blocking 업로드입니다. sink 팩토리가 동기 컨텍스트에서 부릅니다.
 
         upload_fileobj 가 큰 파일을 알아서 멀티파트로 나눠 올립니다.
-        읽어서 put_object 로 넘기면 파일이 통째로 메모리에 올라갑니다.
         """
         bucket, key = parse_s3_uri(output_uri)
-        client = self._ensure_client()
+        with local_path.open("rb") as fh:
+            self._ensure_client().upload_fileobj(fh, bucket, key)
 
-        def _put() -> None:
-            with local_path.open("rb") as fh:
-                client.upload_fileobj(fh, bucket, key)
-
-        await asyncio.to_thread(_put)
+    async def upload(self, local_path: Path, output_uri: str) -> None:
+        """파일 하나를 올립니다. 이벤트 루프를 막지 않게 스레드로 보냅니다."""
+        await asyncio.to_thread(self.upload_sync, local_path, output_uri)

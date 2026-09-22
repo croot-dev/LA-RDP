@@ -117,7 +117,9 @@ class SinkFactory(Protocol):
     `primary` 이고 나머지가 `artifact` 다 (설계서 3절).
     """
 
-    def __call__(self, name: str, *, role: str = "artifact") -> AbstractContextManager[Sink]: ...
+    def __call__(
+        self, name: str, *, role: str = "artifact"
+    ) -> AbstractAsyncContextManager[Sink]: ...
 ```
 
 `Session` 의 `copy_to` 를 통째로 아래로 바꾼다.
@@ -145,7 +147,7 @@ import 에 `from contextlib import AbstractAsyncContextManager, AbstractContextM
 ```python
     async def copy_all(self, source_path: str, open_sink: SinkFactory) -> None:
         """파일 하나를 원본 이름 그대로 낸다. 팩토리를 한 번만 부른다."""
-        with open_sink(source_path.rstrip("/").rsplit("/", 1)[-1], role="primary") as sink:
+        async with open_sink(source_path.rstrip("/").rsplit("/", 1)[-1], role="primary") as sink:
             try:
                 await asyncio.to_thread(self._copy_blocking, source_path, sink)
             except Exception as exc:  # noqa: BLE001 (sink.write 가 ftplib 예외가 아닌 것도 낼 수 있다)
@@ -157,7 +159,7 @@ import 에 `from contextlib import AbstractAsyncContextManager, AbstractContextM
 ```python
     async def copy_all(self, source_path: str, open_sink: SinkFactory) -> None:
         """테이블 하나를 CSV 로 낸다. 팩토리를 한 번만 부른다."""
-        with open_sink(f"{source_path}.csv", role="primary") as sink:
+        async with open_sink(f"{source_path}.csv", role="primary") as sink:
             await self._copy_one(source_path, sink)
 ```
 
@@ -1261,7 +1263,7 @@ class JiraSession:
     async def copy_all(self, source_path: str, open_sink: SinkFactory) -> None:
         issue = await self._issue(source_path)
 
-        with open_sink("raw/issue.json") as sink:
+        async with open_sink("raw/issue.json") as sink:
             sink.write(json.dumps(issue, ensure_ascii=False, indent=2).encode() + b"\n")
 
         fields = issue.get("fields") or {}
@@ -1283,7 +1285,7 @@ class JiraSession:
         files = file_records(attachments, slots, local_paths, skipped_links)
         text = self._issue_md(issue, body_md, env_md, files, local_paths)
 
-        with open_sink("issue.md", role="primary") as sink:
+        async with open_sink("issue.md", role="primary") as sink:
             sink.write(text.encode())
 
     async def _issue(self, issue_key: str) -> dict:
@@ -1326,7 +1328,7 @@ class JiraSession:
         """받는 대로 흘려보낸다. 메모리에 모으지 않는다."""
         async with self._client.stream("GET", url) as response:
             response.raise_for_status()
-            with open_sink(name) as sink:
+            async with open_sink(name) as sink:
                 async for chunk in response.aiter_bytes(_CHUNK):
                     sink.write(chunk)
 
