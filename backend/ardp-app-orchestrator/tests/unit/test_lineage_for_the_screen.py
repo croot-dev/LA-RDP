@@ -39,7 +39,9 @@ MODULES = {
 }
 
 
-def _run(run_id, comp, mod, status, input_uri, output_uri=None, msg=None, version=None):
+def _run(
+    run_id, comp, mod, status, input_uri, output_uri=None, msg=None, version=None, input_name=None
+):
     return Run(
         run_id=run_id,
         job_id=JOB,
@@ -47,6 +49,7 @@ def _run(run_id, comp, mod, status, input_uri, output_uri=None, msg=None, versio
         status=status,
         run_type=RunType.ONE_FILE if MODULES[(comp, mod)] <= 2 else RunType.N_FILE,
         input_uri=input_uri,
+        input_name=input_name,
         output_uri=output_uri,
         status_msg=msg,
         component_id=MODULES[(comp, mod)],
@@ -66,6 +69,7 @@ RUNS = {
         "/in/a.docx",
         "s3://ardp/job/7/3/a/a.docx",
         json.dumps({"size_bytes": 10, "source_hash": "sha256:aa"}),
+        input_name="계약서 초안",
     ),
     B_IN: _run(
         B_IN,
@@ -238,6 +242,14 @@ def test_documents_follow_edges_from_the_root() -> None:
     #: 쪽 형식은 다른 목록과 같다 — 화면이 한 모양만 읽는다.
     assert (body["page"], body["size"], body["total"], body["total_pages"]) == (1, 20, 2, 1)
     assert body["documents_truncated"] is False
+
+
+def test_the_document_carries_the_display_name() -> None:
+    """Jira 는 input_uri 가 이슈 키라 이름이 따로 없으면 화면에서 읽히지 않는다."""
+    body = _client().get(f"/jobs/{JOB}/lineage/documents").json()
+    docs = {d["source_id"]: d for d in body["documents"]}
+    assert docs[A_IN]["source_name"] == "계약서 초안"
+    assert docs[B_IN]["source_name"] is None, "013 이전에 등록된 run 은 이름이 없다"
 
 
 def test_documents_page_by_number_and_filter_by_status() -> None:

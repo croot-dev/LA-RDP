@@ -221,6 +221,9 @@ class Run:
     #: URI(`s3://…`)다. 원천 경로를 URI 로 감싸지 않는 이유는 유형마다 모양이
     #: 달라서다 — FTP 는 경로, PostgreSQL 은 `schema.table` 이다.
     input_uri: str
+    #: 대상의 표시 이름. 등록 시점에 `con_scan_items.name` 을 복사한 값이다.
+    #: 1단계 run 만 값을 갖고 `None` 은 해당 없음을 뜻한다 (ddl/013).
+    input_name: str | None = None
     #: 컨테이너가 **실제로 쓴** 대표 산출물 주소. 콜백이 채움.
     #: 다음 단계 run 의 `input_uri` 가 됨. 우리가 «준» 프리픽스는 저장 안 함 —
     #: `run_id` 로부터 계산되므로 (`uri.run_prefix`).

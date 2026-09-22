@@ -72,6 +72,7 @@ RUN_FIELDS = (
     "module_id",
     "run_type",
     "input_uri",
+    "input_name",
     "output_uri",
     "status",
     "status_msg",
@@ -236,6 +237,7 @@ def to_run(row: dict[str, Any]) -> Run:
         status=RunStatus(row["status"]),
         run_type=row["run_type"],
         input_uri=row["input_uri"],
+        input_name=row.get("input_name"),
         output_uri=row.get("output_uri"),
         status_msg=row.get("status_msg"),
         job_connection_id=row.get("job_connection_id"),
@@ -537,8 +539,8 @@ class Transitions:
                SET status = %(failed)s, status_msg = %(msg)s, completed_at = now()
              WHERE run_id = %(run_id)s AND status = ANY(%(active)s)
                AND (%(seq)s::integer IS NULL OR attempt_seq = %(seq)s)
-         RETURNING attempt_seq, job_id, module_id, run_type, input_uri, job_connection_id,
-                   retry_limit, backfill_engine_run_id
+         RETURNING attempt_seq, job_id, module_id, run_type, input_uri, input_name,
+                   job_connection_id, retry_limit, backfill_engine_run_id
             """,
             {
                 "failed": RunStatus.FAILED.value,
@@ -561,11 +563,11 @@ class Transitions:
         self._conn.execute(
             """
             INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
-                                  run_type, status, input_uri, job_connection_id,
+                                  run_type, status, input_uri, input_name, job_connection_id,
                                   retry_limit, backfill_engine_run_id)
                  VALUES (%(run_id)s, %(seq)s, %(job_id)s, %(module_id)s,
-                         %(run_type)s, %(requested)s, %(input_uri)s, %(job_connection_id)s,
-                         %(retry_limit)s, %(backfill_engine_run_id)s)
+                         %(run_type)s, %(requested)s, %(input_uri)s, %(input_name)s,
+                         %(job_connection_id)s, %(retry_limit)s, %(backfill_engine_run_id)s)
             ON CONFLICT DO NOTHING
             """,
             {
@@ -576,6 +578,8 @@ class Transitions:
                 "run_type": row["run_type"],
                 "requested": RunStatus.REQUESTED.value,
                 "input_uri": row["input_uri"],
+                #: 이름도 접속 정보와 같은 이유로 옮긴다.
+                "input_name": row["input_name"],
                 #: **재시도 행이 접속 정보를 잃으면 안 된다.** 앞 시도의 값을
                 #: 그대로 옮긴다 — 사본은 Job 이 사는 동안 바뀌지 않으므로 같은 값이다.
                 "job_connection_id": row["job_connection_id"],
@@ -1458,8 +1462,10 @@ class Transitions:
 
         - `input_uri` 는 `scan_items.source_path` **그대로**다. FTP 는 경로,
           PostgreSQL 은 `schema.table` 이라 감쌌다 벗기면 유형별 변환이 하나 생긴다
-        - `DISTINCT` 는 두 스캔에 같은 파일이 겹치는 경우다. 같은 `run_id` 가 되므로
-          `ON CONFLICT` 도 접지만, 접힌다는 사실을 문장에 드러내 둔다
+        - `DISTINCT ON (run_id)` 은 두 스캔에 같은 대상이 겹치는 경우다. 이름이 서로
+          다를 수 있으므로 접는 기준을 명시하고, 나중 스캔의 이름을 남긴다
+        - `input_name` 은 `scan_items.name` 의 사본이다. 재스캔이 원본을 지우므로
+          읽는 시점에 조인할 수 없다 (설계서 2절)
         - `snapshot_sources()` 를 **먼저** 불러야 한다. 사본이 없으면 조인이 비어
           run 이 0건이 된다
         - **커밋 안 함.** 등록 한 트랜잭션에 같이 실린다
@@ -1467,20 +1473,26 @@ class Transitions:
         rows = self._conn.execute(
             """
             INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
-                                  run_type, status, input_uri, job_connection_id)
-            SELECT DISTINCT
-                   ardp.run_identity(%(ns)s::uuid, %(job_id)s, %(module_id)s,
-                                     jc.job_connection_id, i.source_path),
-                   1, %(job_id)s, %(module_id)s,
-                   %(run_type)s, %(registered)s, i.source_path, jc.job_connection_id
-              FROM ardp.con_scan_items i
-              JOIN ardp.con_scans s ON s.scan_id = i.scan_id
-              JOIN ardp.orc_job_connection jc
-                ON jc.job_id = %(job_id)s
-               AND jc.direction_type = 'source'
-               AND jc.origin_connection_id = s.connection_id
-             WHERE i.scan_id = ANY(%(scan_ids)s)
-               AND i.is_selected
+                                  run_type, status, input_uri, input_name,
+                                  job_connection_id)
+            SELECT DISTINCT ON (t.run_id)
+                   t.run_id, 1, %(job_id)s, %(module_id)s,
+                   %(run_type)s, %(registered)s, t.source_path, t.name,
+                   t.job_connection_id
+              FROM (
+                    SELECT ardp.run_identity(%(ns)s::uuid, %(job_id)s, %(module_id)s,
+                                             jc.job_connection_id, i.source_path) AS run_id,
+                           i.source_path, i.name, i.scan_id, jc.job_connection_id
+                      FROM ardp.con_scan_items i
+                      JOIN ardp.con_scans s ON s.scan_id = i.scan_id
+                      JOIN ardp.orc_job_connection jc
+                        ON jc.job_id = %(job_id)s
+                       AND jc.direction_type = 'source'
+                       AND jc.origin_connection_id = s.connection_id
+                     WHERE i.scan_id = ANY(%(scan_ids)s)
+                       AND i.is_selected
+                   ) t
+             ORDER BY t.run_id, t.scan_id DESC
             ON CONFLICT DO NOTHING
               RETURNING run_id
             """,
@@ -1880,11 +1892,12 @@ class Transitions:
         row = self._conn.execute(
             """
             INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
-                                  run_type, status, input_uri, job_connection_id,
+                                  run_type, status, input_uri, input_name, job_connection_id,
                                   retry_limit, backfill_engine_run_id, reopened_by)
                  VALUES (%(run_id)s, %(seq)s, %(job_id)s, %(module_id)s,
-                         %(run_type)s, %(requested)s, %(input_uri)s, %(job_connection_id)s,
-                         %(retry_limit)s, %(backfill_engine_run_id)s, %(reopened_by)s)
+                         %(run_type)s, %(requested)s, %(input_uri)s, %(input_name)s,
+                         %(job_connection_id)s, %(retry_limit)s, %(backfill_engine_run_id)s,
+                         %(reopened_by)s)
             ON CONFLICT DO NOTHING
               RETURNING attempt_seq
             """,
@@ -1896,6 +1909,8 @@ class Transitions:
                 "run_type": run.run_type,
                 "requested": RunStatus.REQUESTED.value,
                 "input_uri": run.input_uri,
+                #: 이름도 접속 정보와 같은 이유로 옮긴다.
+                "input_name": run.input_name,
                 "job_connection_id": run.job_connection_id,
                 "retry_limit": run.attempt_seq + retry_budget,
                 "backfill_engine_run_id": backfill_engine_run_id,

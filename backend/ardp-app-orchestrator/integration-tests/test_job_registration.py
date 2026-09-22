@@ -80,12 +80,21 @@ def _scan(db, connection_id: int, *, status: str = "done", source_path: str = "/
     return int(row["scan_id"])
 
 
-def _items(db, scan_id: int, paths: list[str], *, selected: bool = True) -> None:
-    for path in paths:
+def _items(
+    db,
+    scan_id: int,
+    paths: list[str],
+    *,
+    selected: bool = True,
+    names: list[str] | None = None,
+) -> None:
+    """`names` 를 안 주면 경로의 마지막 조각이 이름이다. FTP 와 PostgreSQL 이 그렇다."""
+    for index, path in enumerate(paths):
+        name = names[index] if names else path.rsplit("/", 1)[-1]
         db.execute(
             "INSERT INTO ardp.con_scan_items (scan_id, source_path, name, is_selected)"
             " VALUES (%s, %s, %s, %s)",
-            (scan_id, path, path.rsplit("/", 1)[-1], selected),
+            (scan_id, path, name, selected),
         )
 
 
@@ -124,7 +133,7 @@ def _register(
 
 def _runs(db, job_id: int) -> list[dict[str, Any]]:
     return db.execute(
-        "SELECT input_uri, job_connection_id, run_id, status, run_type"
+        "SELECT input_uri, input_name, job_connection_id, run_id, status, run_type"
         "  FROM ardp.orc_run WHERE job_id = %s ORDER BY input_uri",
         (job_id,),
     ).fetchall()
@@ -153,6 +162,43 @@ def test_unselected_items_do_not_become_runs(db) -> None:
 
     made = _runs(db, _register(db, [scan_id]))
     assert [r["input_uri"] for r in made] == ["/upload/keep.pdf"]
+
+
+def test_the_item_name_is_copied_into_the_run(db) -> None:
+    """화면이 표시할 이름을 등록 시점에 복사한다. 재스캔이 원본을 지우므로 조인할 수 없다."""
+    scan_id = _scan(db, _connection(db, "ftp-dev"))
+    _items(db, scan_id, ["/upload/2026/보고서.pdf"])
+
+    made = _runs(db, _register(db, [scan_id]))
+    assert [r["input_name"] for r in made] == ["보고서.pdf"]
+
+
+def test_a_name_the_path_does_not_contain_survives(db) -> None:
+    """Jira 는 source_path 가 이슈 키라 제목이 경로 어디에도 없다. 이 검사가 이번 변경의 이유다."""
+    scan_id = _scan(db, _connection(db, "jira-dev"), source_path="XM")
+    _items(db, scan_id, ["XM-1452"], names=["로그인 실패 시 재시도 정책"])
+
+    made = _runs(db, _register(db, [scan_id]))
+    assert [(r["input_uri"], r["input_name"]) for r in made] == [
+        ("XM-1452", "로그인 실패 시 재시도 정책")
+    ]
+
+
+def test_two_scans_with_different_names_stay_one_run(db) -> None:
+    """두 스캔 사이에 원천에서 제목이 바뀐 경우다. run 은 1건이고 나중 스캔의 이름이 남는다.
+
+    이름을 SELECT 목록에 넣으면 DISTINCT 가 안 접어 행이 2개가 되고, 어느 쪽이
+    남는지가 실행마다 달라진다. DISTINCT ON 이 그것을 막는다 (설계서 4.1).
+    """
+    connection_id = _connection(db, "jira-dev")
+    first = _scan(db, connection_id, source_path="XM")
+    second = _scan(db, connection_id, source_path="XM")
+    _items(db, first, ["XM-1452"], names=["옛 제목"])
+    _items(db, second, ["XM-1452"], names=["새 제목"])
+
+    made = _runs(db, _register(db, [first, second]))
+    assert len(made) == 1, "같은 커넥션의 같은 대상이 두 run 으로 갈라졌다"
+    assert made[0]["input_name"] == "새 제목"
 
 
 def test_a_file_in_two_scans_of_one_connection_becomes_one_run(db) -> None:
