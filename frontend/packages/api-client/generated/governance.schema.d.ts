@@ -179,6 +179,178 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/governance/rule-policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 규칙 정책 분류 목록
+         * @description 목록의 정책 분류 필터가 조회하는 코드표입니다.
+         */
+        get: operations["list_rule_policies_rule_policies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/rule-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 규칙 유형 목록
+         * @description 목록의 유형 필터가 조회하는 코드표입니다.
+         *
+         *     `pattern` 을 읽는 법을 이 값이 정합니다.
+         */
+        get: operations["list_rule_types_rule_types_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 규칙 목록 조회
+         * @description 규칙 목록을 페이지 단위로 조회합니다.
+         *
+         *     - `q` 는 규칙명·설명과 대상 용어명을 함께 검색합니다.
+         *     - `status` 는 반복해서 줄 수 있습니다. 검토 대기 목록은 `status=CANDIDATE` 입니다.
+         *       생략하면 상태를 거르지 않습니다.
+         *     - 정렬은 최근 수정순으로 고정이며 바꿀 수 없습니다.
+         *     - 대상 용어의 이름과 상태가 각 행에 함께 담깁니다.
+         */
+        get: operations["list_rules_rules_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/rules/{rule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 규칙 상세 조회
+         * @description 규칙 하나와 대상 용어 정보를 조회합니다.
+         *
+         *     발견 근거와 변경 이력은 담기지 않습니다. 각각 `/rules/{rule_id}/evidences` 와
+         *     `/rules/{rule_id}/history` 로 조회합니다. 없는 규칙이면 404를 반환합니다.
+         */
+        get: operations["get_rule_rules__rule_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * 규칙 삭제
+         * @description 규칙과 연결된 발견 근거를 함께 삭제합니다.
+         *
+         *     `ACTIVE` 규칙은 삭제할 수 없습니다. 먼저 비활성화해야 하며, 직접 요청하면 409를
+         *     반환합니다. 다른 기록이 참조하는 경우도 409입니다. 없는 규칙이면 404입니다.
+         */
+        delete: operations["delete_rule_rules__rule_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/rules/{rule_id}/evidences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 규칙 발견 근거 조회
+         * @description 왜 이 규칙이 제안됐는지의 근거를 조회합니다.
+         *
+         *     `AGENT` 출처 규칙에는 근거가 붙습니다. 사람이 등록한 규칙은 빈 목록입니다.
+         */
+        get: operations["rule_evidences_rules__rule_id__evidences_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/rules/{rule_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 규칙 변경 이력
+         * @description 규칙의 변경 이력을 최신순으로 조회합니다.
+         *
+         *     규칙 마스터의 변경만 담습니다. 발견 근거의 변경은 합치지 않습니다.
+         */
+        get: operations["rule_history_rules__rule_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/rules/{rule_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 규칙 상태 전환
+         * @description 상태를 전환하고 검토 의견을 저장합니다.
+         *
+         *     허용되는 전환은 승인(`CANDIDATE`→`ACTIVE`), 반려(`CANDIDATE`→`REJECTED`),
+         *     비활성화(`ACTIVE`→`INACTIVE`), 활성화(`INACTIVE`→`ACTIVE`),
+         *     재승인(`REJECTED`→`ACTIVE`) 입니다. `CANDIDATE` 로는 되돌릴 수 없습니다.
+         *
+         *     반려와 비활성화는 `review_comment` 가 필수이며 공백만 있는 값은 400을
+         *     반환합니다. 그 밖의 허용되지 않는 전환도 400입니다.
+         *
+         *     이미 그 상태면 아무것도 바꾸지 않고 현재 값을 반환합니다. 검토자와 검토 시각은
+         *     서버가 기록합니다. 없는 규칙이면 404를 반환합니다.
+         */
+        post: operations["change_rule_status_rules__rule_id__status_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/governance/terms": {
         parameters: {
             query?: never;
@@ -256,6 +428,26 @@ export interface paths {
          *     같은 용어에 같은 표현이 있으면 409를 반환합니다.
          */
         post: operations["add_expression_terms__term_id__expressions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/terms/{term_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 용어 변경 이력
+         * @description 용어와 소속 표현의 이력을 최신순으로 조회한다. 삭제된 표현도 포함한다.
+         */
+        get: operations["term_history_terms__term_id__history_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -455,6 +647,234 @@ export interface components {
             detail?: components["schemas"]["ValidationError"][];
         };
         /**
+         * RuleChangeOut
+         * @description 규칙의 변경 이력 한 건입니다. DB 트리거가 남긴 기록입니다.
+         */
+        RuleChangeOut: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "INSERT" | "UPDATE" | "DELETE";
+            /** After */
+            after?: {
+                [key: string]: unknown;
+            } | null;
+            /** Before */
+            before?: {
+                [key: string]: unknown;
+            } | null;
+            /** Change Id */
+            change_id: number;
+            /**
+             * Changed At
+             * Format: date-time
+             */
+            changed_at: string;
+            /** Changed By */
+            changed_by: string;
+            /** Changed Columns */
+            changed_columns?: string[] | null;
+            /** Row Pk */
+            row_pk: string;
+            /** Table Nm */
+            table_nm: string;
+        };
+        /**
+         * RuleDetail
+         * @description 상세입니다. 목록 필드에 출처 지목과 검토 정보가 추가됩니다.
+         */
+        RuleDetail: {
+            /** Description */
+            description: string;
+            /** Domain Cd */
+            domain_cd: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "AGENT" | "EXPERT" | "LEGACY";
+            /** Pattern */
+            pattern?: string | null;
+            /** Review Comment */
+            review_comment?: string | null;
+            /** Reviewed At */
+            reviewed_at?: string | null;
+            /** Reviewed By */
+            reviewed_by?: string | null;
+            /** Rule Id */
+            rule_id: number;
+            /** Rule Nm */
+            rule_nm: string;
+            /** Rule Policy */
+            rule_policy: string;
+            /** Rule Type */
+            rule_type: string;
+            /** Source Ref */
+            source_ref?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "CANDIDATE" | "ACTIVE" | "INACTIVE" | "REJECTED";
+            /** Term Id */
+            term_id: number;
+            /** Term Nm */
+            term_nm: string;
+            /**
+             * Term Status
+             * @enum {string}
+             */
+            term_status: "CANDIDATE" | "ACTIVE" | "INACTIVE" | "REJECTED";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Updated By */
+            updated_by: string;
+        };
+        /**
+         * RuleEvidenceOut
+         * @description 발견 근거 한 건입니다. 왜 이 규칙이 제안됐는지의 답입니다.
+         */
+        RuleEvidenceOut: {
+            /** Evidence Id */
+            evidence_id: number;
+            /** Ref Confidence */
+            ref_confidence?: number | null;
+            /** Ref Id */
+            ref_id: string;
+            /** Ref Reason */
+            ref_reason?: string | null;
+            /** Ref Type */
+            ref_type: string;
+            /** Rule Id */
+            rule_id: number;
+            /** Run Id */
+            run_id?: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Updated By */
+            updated_by: string;
+        };
+        /**
+         * RuleEvidencePage
+         * @description 발견 근거 한 페이지입니다.
+         */
+        RuleEvidencePage: {
+            /** Items */
+            items?: components["schemas"]["RuleEvidenceOut"][];
+            /** Page */
+            page: number;
+            /** Size */
+            size: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
+        /**
+         * RuleHistoryPage
+         * @description 변경 이력 한 페이지입니다.
+         */
+        RuleHistoryPage: {
+            /** Items */
+            items?: components["schemas"]["RuleChangeOut"][];
+            /** Page */
+            page: number;
+            /** Size */
+            size: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
+        /**
+         * RuleOut
+         * @description 목록 한 줄입니다.
+         *
+         *     대상 용어의 이름과 상태를 함께 담습니다. 행마다 용어를 다시 조회하지 않기
+         *     위해서입니다.
+         */
+        RuleOut: {
+            /** Description */
+            description: string;
+            /** Domain Cd */
+            domain_cd: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "AGENT" | "EXPERT" | "LEGACY";
+            /** Pattern */
+            pattern?: string | null;
+            /** Rule Id */
+            rule_id: number;
+            /** Rule Nm */
+            rule_nm: string;
+            /** Rule Policy */
+            rule_policy: string;
+            /** Rule Type */
+            rule_type: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "CANDIDATE" | "ACTIVE" | "INACTIVE" | "REJECTED";
+            /** Term Id */
+            term_id: number;
+            /** Term Nm */
+            term_nm: string;
+            /**
+             * Term Status
+             * @enum {string}
+             */
+            term_status: "CANDIDATE" | "ACTIVE" | "INACTIVE" | "REJECTED";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Updated By */
+            updated_by: string;
+        };
+        /**
+         * RulePage
+         * @description 목록 한 페이지입니다.
+         */
+        RulePage: {
+            /** Items */
+            items?: components["schemas"]["RuleOut"][];
+            /** Page */
+            page: number;
+            /** Size */
+            size: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
+        /**
+         * RuleStatusChange
+         * @description 상태 전환 요청입니다.
+         *
+         *     `REJECTED` 와 `INACTIVE` 로 바꿀 때는 `review_comment` 가 필수이며 공백만 있는
+         *     값은 거부됩니다. 전환 가능 여부는 서버가 읽은 현재 상태로 판정합니다.
+         */
+        RuleStatusChange: {
+            /** Review Comment */
+            review_comment?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "CANDIDATE" | "ACTIVE" | "INACTIVE" | "REJECTED";
+        };
+        /**
          * StatusChange
          * @description 상태 전환 요청입니다.
          */
@@ -466,6 +886,40 @@ export interface components {
              * @enum {string}
              */
             status: "CANDIDATE" | "ACTIVE" | "INACTIVE" | "REJECTED";
+        };
+        /**
+         * TermChangeOut
+         * @description 용어 또는 표현의 변경 이력 한 건이다.
+         */
+        TermChangeOut: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "INSERT" | "UPDATE" | "DELETE";
+            /** After */
+            after?: {
+                [key: string]: unknown;
+            } | null;
+            /** Before */
+            before?: {
+                [key: string]: unknown;
+            } | null;
+            /** Change Id */
+            change_id: number;
+            /**
+             * Changed At
+             * Format: date-time
+             */
+            changed_at: string;
+            /** Changed By */
+            changed_by: string;
+            /** Changed Columns */
+            changed_columns?: string[] | null;
+            /** Row Pk */
+            row_pk: string;
+            /** Table Nm */
+            table_nm: string;
         };
         /**
          * TermCreate
@@ -524,6 +978,22 @@ export interface components {
             updated_at: string;
             /** Updated By */
             updated_by: string;
+        };
+        /**
+         * TermHistoryPage
+         * @description 삭제된 표현을 포함하는 용어 변경 이력 페이지다.
+         */
+        TermHistoryPage: {
+            /** Items */
+            items: components["schemas"]["TermChangeOut"][];
+            /** Page */
+            page: number;
+            /** Size */
+            size: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
         };
         /**
          * TermOut
@@ -856,6 +1326,247 @@ export interface operations {
             };
         };
     };
+    list_rule_policies_rule_policies_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeOut"][];
+                };
+            };
+        };
+    };
+    list_rule_types_rule_types_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeOut"][];
+                };
+            };
+        };
+    };
+    list_rules_rules_get: {
+        parameters: {
+            query?: {
+                domain_cd?: string;
+                page?: number;
+                q?: string;
+                rule_policy?: string;
+                rule_type?: string;
+                size?: number;
+                status?: string[];
+                term_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_rule_rules__rule_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_rule_rules__rule_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rule_evidences_rules__rule_id__evidences_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                rule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleEvidencePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rule_history_rules__rule_id__history_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                rule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleHistoryPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_rule_status_rules__rule_id__status_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleStatusChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_terms_terms_get: {
         parameters: {
             query?: {
@@ -1043,6 +1754,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExpressionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    term_history_terms__term_id__history_get: {
+        parameters: {
+            query?: {
+                expression_id?: number | null;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                term_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TermHistoryPage"];
                 };
             };
             /** @description Validation Error */
