@@ -289,6 +289,48 @@ def test_the_callback_carries_lineage_info() -> None:
     assert info["size_bytes"] == 226304, "오케스트레이터의 size_of 가 읽는 키다 (설계서 5.3)"
 
 
+def test_the_callback_carries_jira_extra_at_the_top_level() -> None:
+    """report.extra 의 jira 키가 status_msg 최상위에 얹혀야 governance 가 읽는다."""
+    report = RunReport(
+        run_id="r3",
+        callback_url="http://orchestrator.test:3071/callback/r3?t=x",
+        state=ItemStatus.SUCCEEDED,
+        output_uri="s3://ardp/job/7/ardp-connector/r3/issue.md",
+        size_bytes=100,
+        source_hash="sha256:dd",
+        error_code=None,
+        error=None,
+        source_path="XM-9",
+        outputs=[
+            {
+                "uri": "s3://ardp/job/7/ardp-connector/r3/issue.md",
+                "name": "issue.md",
+                "bytes": 100,
+                "sha256": "sha256:dd",
+                "role": "primary",
+            }
+        ],
+        extra={
+            "jira": {
+                "skipped_attachments": [
+                    {"name": "big.zip", "bytes": 20971520, "reason": "size", "url": "https://x/a"}
+                ],
+                "comments_truncated": True,
+            }
+        },
+    )
+
+    info = json.loads(callback_payload(report, "0.1.0")["status_msg"])
+
+    assert info["jira"] == {
+        "skipped_attachments": [
+            {"name": "big.zip", "bytes": 20971520, "reason": "size", "url": "https://x/a"}
+        ],
+        "comments_truncated": True,
+    }
+    assert info["outputs"][0]["uri"] == report.output_uri, "기존 키가 밀려나지 않았다"
+
+
 def test_a_run_without_outputs_still_reports() -> None:
     """008 이전에 끝난 run 이다. outputs 가 없어도 콜백이 나가야 한다."""
     report = RunReport(

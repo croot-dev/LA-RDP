@@ -144,6 +144,52 @@ async def test_status_codes_are_classified(status: int, code: CollectErrorCode) 
     assert caught.value.code is code
 
 
+@pytest.mark.asyncio
+async def test_copy_all_reports_the_skipped_attachment() -> None:
+    """건너뛴 20MB zip 이 이름·크기·이유·원본 주소와 함께 status_msg 부가 정보로 나가야 한다."""
+    from src.drivers.jira.driver import JiraDriver
+
+    driver = JiraDriver(transport=_transport())
+    async with driver.open_session(_config(), "pw") as session:
+        with _collecting([]) as open_sink:
+            extra = await session.copy_all("XM-1452", open_sink)
+
+    assert extra["jira"]["skipped_attachments"] == [
+        {"name": "big.zip", "bytes": 20 * 1024 * 1024, "reason": "size", "url": "/a/10002"}
+    ]
+    assert extra["jira"]["comments_truncated"] is False
+
+
+@pytest.mark.asyncio
+async def test_copy_all_reports_no_skips_and_no_truncation() -> None:
+    """건너뛴 첨부도 잘림도 없으면 빈 dict 가 아니라 빈 목록과 False 로 나가야 한다."""
+    from src.drivers.jira.driver import JiraDriver
+
+    issue = {
+        "key": "XM-2000",
+        "fields": {
+            "summary": "정상 이슈",
+            "attachment": [{"id": "1", "filename": "shot.png", "size": 5, "content": "/a/1"}],
+            "comment": {"total": 1, "comments": [{}]},
+        },
+        "renderedFields": {"description": ""},
+    }
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if "/rest/api/2/issue/" in request.url.path:
+            return httpx.Response(200, json=issue)
+        if request.url.path == "/a/1":
+            return httpx.Response(200, content=b"png!!")
+        return httpx.Response(404)
+
+    driver = JiraDriver(transport=httpx.MockTransport(handle))
+    async with driver.open_session(_config(), "pw") as session:
+        with _collecting([]) as open_sink:
+            extra = await session.copy_all("XM-2000", open_sink)
+
+    assert extra == {"jira": {"skipped_attachments": [], "comments_truncated": False}}
+
+
 def test_a_truncated_comment_list_is_recorded() -> None:
     """페이징하지 않는 대신 잘렸다는 사실을 issue.md 에 남긴다 (설계서 9절)."""
     from src.drivers.jira.session import _truncations

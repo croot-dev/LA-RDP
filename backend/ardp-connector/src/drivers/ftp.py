@@ -415,13 +415,14 @@ class FtpSession:
     def __init__(self, ftp: ftplib.FTP) -> None:
         self._ftp = ftp
 
-    async def copy_all(self, source_path: str, open_sink: SinkFactory) -> None:
+    async def copy_all(self, source_path: str, open_sink: SinkFactory) -> dict[str, object]:
         """파일 하나를 원본 이름 그대로 낸다. 팩토리를 한 번만 부른다."""
         async with open_sink(source_path.rstrip("/").rsplit("/", 1)[-1], role="primary") as sink:
             try:
                 await asyncio.to_thread(self._copy_blocking, source_path, sink)
             except Exception as exc:  # noqa: BLE001 (sink.write 가 ftplib 예외가 아닌 것도 낼 수 있다)
                 raise CollectFailure(collect_error_of(exc), str(exc)) from exc
+        return {}
 
     def _copy_blocking(self, source_path: str, sink: Sink) -> None:
         """스레드에서 도는 부분. `recv` 도 `sink.write` 도 여기서 끝난다.

@@ -121,27 +121,27 @@ def callback_payload(report: RunReport, component_version: str) -> dict[str, obj
     if report.state is ItemStatus.SUCCEEDED:
         outputs = report.outputs or _one_output(report)
         primary = next((o for o in outputs if o.get("role") == "primary"), outputs[0])
+        info: dict[str, object] = {
+            "outputs": outputs,
+            "inputs": [{"uri": report.source_path}],
+            "steps": [
+                {
+                    "name": "collect",
+                    "tool": f"ardp-connector/{component_version}",
+                    "started_at": _moment(report.started_at),
+                    "ended_at": _moment(report.finished_at),
+                    "inputs": [report.source_path],
+                    "outputs": [o["name"] for o in outputs],
+                }
+            ],
+            "source_hash": report.source_hash,
+            "size_bytes": report.size_bytes,
+        }
+        if report.extra:
+            info.update(report.extra)
         return {
             "status": CALLBACK_COMPLETED,
-            "status_msg": json.dumps(
-                {
-                    "outputs": outputs,
-                    "inputs": [{"uri": report.source_path}],
-                    "steps": [
-                        {
-                            "name": "collect",
-                            "tool": f"ardp-connector/{component_version}",
-                            "started_at": _moment(report.started_at),
-                            "ended_at": _moment(report.finished_at),
-                            "inputs": [report.source_path],
-                            "outputs": [o["name"] for o in outputs],
-                        }
-                    ],
-                    "source_hash": report.source_hash,
-                    "size_bytes": report.size_bytes,
-                },
-                ensure_ascii=False,
-            ),
+            "status_msg": json.dumps(info, ensure_ascii=False),
             "output_uri": primary["uri"],
             "component_version": component_version,
         }
@@ -190,8 +190,8 @@ async def transfer_one(
     output_prefix: str,
     temp_dir: Path,
     on_progress: Callable[[], None] | None = None,
-) -> tuple[list[Output], str]:
-    """run 하나를 원천에서 스토리지로 옮긴다. 놓은 파일 목록과 원본 해시를 돌려준다.
+) -> tuple[list[Output], str, dict[str, object]]:
+    """run 하나를 원천에서 스토리지로 옮긴다. 놓은 파일 목록과 원본 해시, 부가 정보를 돌려준다.
 
     드라이버가 이름을 주면서 팩토리를 부를 때마다 임시 파일이 하나 열린다.
     해시와 크기는 쓰는 동안 센다. 임시 파일을 거치는 이유는 어느 단계에서
@@ -224,11 +224,11 @@ async def transfer_one(
         finally:
             tmp.unlink(missing_ok=True)
 
-    await session.copy_all(run.source_path, open_sink)
+    extra = await session.copy_all(run.source_path, open_sink)
     primary = next((o for o in made if o.role == "primary"), None)
     if primary is None:
         raise CollectFailure(CollectErrorCode.UNKNOWN, "드라이버가 primary 산출물을 내지 않았다")
-    return made, primary.sha256
+    return made, primary.sha256, extra
 
 
 class CollectRunner:
@@ -530,7 +530,7 @@ class CollectRunner:
             # 시간이 걸리고, 그 사이에 회수되면 두 번 옮긴다.
             self._progress[run.run_id] = time.monotonic()
             try:
-                outputs, source_hash = await transfer_one(
+                outputs, source_hash, extra = await transfer_one(
                     session,
                     self._store,
                     run,
@@ -554,6 +554,7 @@ class CollectRunner:
                     size_bytes=sum(o.bytes for o in outputs),
                     source_hash=source_hash,
                     outputs=[o._asdict() for o in outputs],
+                    extra=extra or None,
                 )
             finally:
                 self._progress.pop(run.run_id, None)

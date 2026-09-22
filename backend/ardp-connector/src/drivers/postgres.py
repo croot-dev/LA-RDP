@@ -490,10 +490,11 @@ class PostgresSession:
         #: 실패 메시지에 이 접속이 왜 없어졌는지가 들어 있어야 하기 때문이다.
         self._dead: str | None = None
 
-    async def copy_all(self, source_path: str, open_sink: SinkFactory) -> None:
+    async def copy_all(self, source_path: str, open_sink: SinkFactory) -> dict[str, object]:
         """테이블 하나를 CSV 로 낸다. 팩토리를 한 번만 부른다."""
         async with open_sink(f"{source_path}.csv", role="primary") as sink:
             await self._copy_one(source_path, sink)
+        return {}
 
     async def _copy_one(self, source_path: str, sink: Sink) -> None:
         """테이블 하나를 CSV 로 sink 에 밀어 넣는다.

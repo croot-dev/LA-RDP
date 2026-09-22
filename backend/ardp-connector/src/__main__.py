@@ -268,7 +268,7 @@ async def _demo_transfer(
     async with driver.open_session(
         config, secret, timeout_seconds=settings.source_timeout_seconds
     ) as session:
-        outputs, source_hash = await transfer_one(
+        outputs, source_hash, _ = await transfer_one(
             session, store, run, output_prefix=run.output_prefix, temp_dir=temp_dir
         )
     primary = next(o for o in outputs if o.role == "primary")

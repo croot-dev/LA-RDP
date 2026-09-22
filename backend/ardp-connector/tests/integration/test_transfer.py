@@ -86,10 +86,11 @@ async def test_a_transferred_file_lands_in_storage_with_its_hash(ftp_server, tmp
         work = _work_dir(tmp_path)
 
         async with driver.open_session(_ftp_config(ftp_server), ftp_server.password) as session:
-            outputs, source_hash = await transfer_one(
+            outputs, source_hash, extra = await transfer_one(
                 session, store, item, output_prefix=item.output_prefix, temp_dir=work
             )
 
+        assert extra == {}
         assert outputs[0].bytes == 14
         assert source_hash == "sha256:" + hashlib.sha256(b"id,name\n1,kim\n").hexdigest()
         body = (
@@ -243,7 +244,7 @@ async def test_two_transfers_of_the_same_ticket_do_not_share_a_temp_file(
         work = _work_dir(tmp_path)
         seen: set[str] = set()
 
-        async def run(source: str) -> tuple[list[Output], str]:
+        async def run(source: str) -> tuple[list[Output], str, dict[str, object]]:
             # 두 전송의 티켓 번호가 같다. 그것이 이 테스트의 전제다.
             item = _item(source_path=source, ticket_id=1)
             async with driver.open_session(_ftp_config(ftp_server), ftp_server.password) as session:
@@ -262,7 +263,7 @@ async def test_two_transfers_of_the_same_ticket_do_not_share_a_temp_file(
                     on_progress=note,
                 )
 
-        (left_outputs, left_hash), (right_outputs, right_hash) = await asyncio.gather(
+        (left_outputs, left_hash, _), (right_outputs, right_hash, _) = await asyncio.gather(
             run("/left.csv"), run("/right.csv")
         )
 
@@ -401,7 +402,7 @@ async def test_transfer_reports_one_primary_output(tmp_path: Path) -> None:
     with mock_aws():
         boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ardp")
 
-        outputs, source_hash = await transfer_one(
+        outputs, source_hash, _ = await transfer_one(
             _OneFile(),
             _store(),
             _item("s3://ardp/jobs/8/"),
@@ -438,7 +439,7 @@ async def test_multiple_outputs_all_reach_storage_in_order(tmp_path: Path) -> No
     with mock_aws():
         boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ardp")
 
-        outputs, source_hash = await transfer_one(
+        outputs, source_hash, _ = await transfer_one(
             _ThreeFiles(),
             _store(),
             _item("s3://ardp/jobs/8/"),

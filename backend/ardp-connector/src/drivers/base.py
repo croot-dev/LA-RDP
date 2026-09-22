@@ -107,11 +107,14 @@ class Session(Protocol):
     그 시간이 전송 시간보다 커진다.
     """
 
-    async def copy_all(self, source_path: str, open_sink: SinkFactory) -> None:
+    async def copy_all(self, source_path: str, open_sink: SinkFactory) -> dict[str, object]:
         """항목 하나를 파일 여럿으로 내보낸다. **스토리지를 모른다.**
 
         `name` 은 `output_uri` 프리픽스 밑의 상대 경로이고 슬래시를 포함할 수 있다.
         대표 산출물 하나를 `role="primary"` 로 연다. 나머지는 기본값이다.
+
+        반환값은 컴포넌트 고유 부가 정보다. `status_msg` 최상위에 그대로 병합된다
+        (계약이 모르는 키를 보존한다, component-surface.md §4.1). 값이 없으면 빈 dict.
 
         **끌어오지 않고 밀어내는 이유는 설계문서 0002 7장에 있다.**
         `asyncpg` 의 COPY 가 밀어내는 API 라서, 반복자로 뒤집으면 큐와

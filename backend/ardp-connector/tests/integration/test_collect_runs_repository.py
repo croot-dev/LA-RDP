@@ -212,6 +212,48 @@ async def test_mark_succeeded_stores_multiple_outputs_in_order(pool):
     assert report.outputs == outputs
 
 
+async def test_mark_succeeded_stores_extra_for_unreported(pool):
+    """extra 를 저장하면 unreported 가 jsonb 왕복 그대로 돌려준다 (schema/009)."""
+    repo = CollectRunRepository(pool)
+    run_id, _ = await _accept(repo, job_connection_id=1)
+    claimed = await repo.claim_one(job_connection_id=1, worker_id="w")
+    assert claimed is not None
+    extra = {
+        "jira": {
+            "skipped_attachments": [
+                {"name": "big.zip", "bytes": 20971520, "reason": "size", "url": "https://x/a"}
+            ],
+            "comments_truncated": True,
+        }
+    }
+    await repo.mark_succeeded(
+        run_id,
+        output_uri=claimed.output_prefix + "issue.md",
+        size_bytes=3,
+        source_hash="sha256:x",
+        extra=extra,
+    )
+
+    (report,) = await repo.unreported(limit=10)
+
+    assert report.extra == extra
+
+
+async def test_mark_succeeded_without_extra_leaves_it_none(pool):
+    """FTP·PostgreSQL 처럼 extra 를 안 주면 `None` 으로 남는다."""
+    repo = CollectRunRepository(pool)
+    run_id, _ = await _accept(repo, job_connection_id=1)
+    claimed = await repo.claim_one(job_connection_id=1, worker_id="w")
+    assert claimed is not None
+    await repo.mark_succeeded(
+        run_id, output_uri=claimed.output_prefix + "a.csv", size_bytes=3, source_hash="sha256:x"
+    )
+
+    (report,) = await repo.unreported(limit=10)
+
+    assert report.extra is None
+
+
 async def test_mark_succeeded_without_outputs_leaves_it_none(pool):
     """008 이전 방식으로 끝난 run 은 outputs 가 None 으로 남는다."""
     repo = CollectRunRepository(pool)

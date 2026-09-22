@@ -10,6 +10,7 @@ import httpx
 from src.drivers.base import SinkFactory
 from src.drivers.jira.files import (
     CATEGORY_ATTACHMENT,
+    SKIP_LARGER_THAN,
     Slot,
     classify_attachments,
     file_records,
@@ -61,16 +62,16 @@ class JiraSession:
         self._client = client
         self._base_url = base_url
 
-    async def copy_all(self, source_path: str, open_sink: SinkFactory) -> None:
+    async def copy_all(self, source_path: str, open_sink: SinkFactory) -> dict[str, object]:
         """이슈 하나를 파일 여럿으로 낸다. 실패는 분류를 붙여 낸다."""
         try:
-            await self._collect(source_path, open_sink)
+            return await self._collect(source_path, open_sink)
         except httpx.HTTPError as exc:
             raise CollectFailure(collect_error_of(exc), str(exc)) from exc
         except ValueError as exc:
             raise CollectFailure(CollectErrorCode.UNKNOWN, f"응답이 JSON 이 아니다: {exc}") from exc
 
-    async def _collect(self, source_path: str, open_sink: SinkFactory) -> None:
+    async def _collect(self, source_path: str, open_sink: SinkFactory) -> dict[str, object]:
         issue = await self._issue(source_path)
 
         async with open_sink("raw/issue.json") as sink:
@@ -95,6 +96,13 @@ class JiraSession:
 
         async with open_sink("issue.md", role="primary") as sink:
             sink.write(text.encode())
+
+        return {
+            "jira": {
+                "skipped_attachments": _skipped_attachments(attachments, skipped_links),
+                "comments_truncated": bool(_truncations(issue)),
+            }
+        }
 
     async def _issue(self, issue_key: str) -> dict[str, Any]:
         """이슈 하나를 통째로 받는다. 무손실 보존을 위해 응답을 그대로 쓴다."""
@@ -180,6 +188,34 @@ class JiraSession:
             tail = body if body.endswith("\n") else body + "\n"
             text += f"\n---\n\n## {heading}\n\n" + tail
         return text
+
+
+def _skipped_attachments(
+    attachments: list[dict[str, Any]], skipped_links: dict[str, str]
+) -> list[dict[str, object]]:
+    """건너뛴 첨부를 이름·크기·이유·원본 주소로 담는다. status_msg 의 `jira` 키로 나간다."""
+    result: list[dict[str, object]] = []
+    for attachment in attachments:
+        attachment_id = str(attachment.get("id"))
+        if attachment_id not in skipped_links:
+            continue
+        result.append(
+            {
+                "name": attachment.get("filename") or "",
+                "bytes": attachment.get("size"),
+                "reason": _skip_reason(attachment),
+                "url": skipped_links[attachment_id],
+            }
+        )
+    return result
+
+
+def _skip_reason(attachment: dict[str, Any]) -> str:
+    """크기 초과와 확장자 차단 중 먼저 걸리는 쪽을 고른다. `should_skip` 과 판정 순서를 맞춘다."""
+    size = attachment.get("size")
+    if isinstance(size, int) and size > SKIP_LARGER_THAN:
+        return "size"
+    return "extension"
 
 
 def _truncations(issue: dict[str, Any]) -> list[str]:
