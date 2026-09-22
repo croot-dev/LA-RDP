@@ -89,6 +89,26 @@ class TermService:
             term["expressions"] = repo.expressions_of(conn, term_id)
         return term
 
+    def term_history(
+        self, term_id: int, *, page: int = 1, size: int = 20, expression_id: int | None = None
+    ) -> dict[str, Any]:
+        """용어와 소속 표현의 변경 이력을 페이지 단위로 반환한다."""
+        if page < 1 or not 1 <= size <= MAX_PAGE_SIZE:
+            raise InvalidQuery(f"page는 1 이상, size는 1~{MAX_PAGE_SIZE}여야 합니다.")
+        with reading(self._pool) as conn:
+            if repo.get_term(conn, term_id) is None:
+                raise NotFound(f"용어 {term_id} 이 없다")
+            rows, total = repo.term_history(
+                conn, term_id, limit=size, offset=(page - 1) * size, expression_id=expression_id
+            )
+        return {
+            "items": rows,
+            "total": total,
+            "page": page,
+            "size": size,
+            "total_pages": max(1, (total + size - 1) // size),
+        }
+
     def domains(self) -> list[dict[str, Any]]:
         with reading(self._pool) as conn:
             return repo.domains(conn)

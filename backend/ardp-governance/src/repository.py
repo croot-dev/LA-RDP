@@ -334,3 +334,37 @@ def code_exists(conn: psycopg.Connection, table: str, column: str, value: str) -
         conn.execute(f"SELECT 1 FROM ardp.{table} WHERE {column} = %s", (value,)).fetchone()
         is not None
     )
+
+
+def term_history(
+    conn: psycopg.Connection,
+    term_id: int,
+    *,
+    limit: int,
+    offset: int,
+    expression_id: int | None = None,
+) -> tuple[list[dict[str, Any]], int]:
+    """용어와 소속 표현의 이력을 조회한다. 삭제된 표현은 로그의 이전 값으로 연결한다."""
+    clause = """(
+        (table_nm = 'gov_term' AND row_pk = %(term_id)s AND %(expression_id)s IS NULL)
+        OR (table_nm = 'gov_term_expression'
+            AND (before ->> 'term_id' = %(term_id)s OR after ->> 'term_id' = %(term_id)s)
+            AND (%(expression_id)s IS NULL OR row_pk = %(expression_id)s))
+    )"""
+    args = {
+        "term_id": str(term_id),
+        "expression_id": str(expression_id) if expression_id is not None else None,
+    }
+    # NULL 파라미터도 PostgreSQL이 text로 추론할 수 있도록 명시한다.
+    clause = clause.replace("%(expression_id)s", "%(expression_id)s::text")
+    total = conn.execute(
+        f"SELECT count(*) AS n FROM ardp.gov_change_log WHERE {clause}", args
+    ).fetchone()["n"]
+    rows = conn.execute(
+        "SELECT change_id, table_nm, row_pk, action, changed_columns, "
+        "before, after, changed_by, changed_at FROM ardp.gov_change_log "
+        f"WHERE {clause} ORDER BY changed_at DESC, change_id DESC "
+        "LIMIT %(limit)s OFFSET %(offset)s",
+        {**args, "limit": limit, "offset": offset},
+    ).fetchall()
+    return rows, total

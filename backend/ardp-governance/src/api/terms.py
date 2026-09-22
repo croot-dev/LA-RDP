@@ -14,6 +14,7 @@ from .terms_schemas import (
     StatusChange,
     TermCreate,
     TermDetail,
+    TermHistoryPage,
     TermPage,
     TermUpdate,
 )
@@ -214,3 +215,22 @@ def list_origins(
 ) -> list[CodeOut]:
     """목록의 출처 필터가 조회하는 코드표입니다."""
     return [CodeOut(**row) for row in service.origins()]
+
+
+@router.get("/terms/{term_id}/history", response_model=TermHistoryPage, summary="용어 변경 이력")
+def term_history(
+    term_id: int,
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=20, ge=1, le=200),
+    expression_id: int | None = Query(default=None, ge=1),
+    service: TermService = Depends(get_service),  # noqa: B008
+) -> TermHistoryPage:
+    """용어와 소속 표현의 이력을 최신순으로 조회한다. 삭제된 표현도 포함한다."""
+    return TermHistoryPage(
+        **service.term_history(
+            term_id,
+            page=page,
+            size=size,
+            expression_id=expression_id,
+        )
+    )
