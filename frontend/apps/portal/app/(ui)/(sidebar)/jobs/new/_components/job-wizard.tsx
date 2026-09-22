@@ -41,7 +41,7 @@ export function JobWizard() {
       label: "Destination 설정",
       state: step === "destination" ? "current" : step === "confirm" ? "completed" : "waiting",
     },
-    { id: "confirm", label: "등록 확인", state: step === "confirm" ? "current" : "waiting" },
+    { id: "confirm", label: "생성 확인", state: step === "confirm" ? "current" : "waiting" },
   ];
 
   return (

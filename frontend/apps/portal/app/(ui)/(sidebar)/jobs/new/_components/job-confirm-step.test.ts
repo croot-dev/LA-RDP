@@ -90,7 +90,7 @@ describe("Job registration confirmation", () => {
       "130",
       "분석 DB",
       "db.internal:5432",
-      "등록",
+      "Job 생성",
     ])
       expect(html).toContain(value);
     expect(mocks.create).not.toHaveBeenCalled();

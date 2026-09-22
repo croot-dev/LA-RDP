@@ -209,7 +209,7 @@ export function ConnectionAddDialog({
                   {connections.length > 0 ? <SelectSeparator /> : null}
                   <SelectItem value={REGISTER_OPTION}>
                     <span className="flex items-center gap-2">
-                      <Plus className="size-4" />새 Connection 등록
+                      <Plus className="size-4" />새 Connection 생성
                     </span>
                   </SelectItem>
                 </SelectContent>

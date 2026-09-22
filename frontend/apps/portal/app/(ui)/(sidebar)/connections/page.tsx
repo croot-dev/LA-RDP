@@ -8,8 +8,8 @@ export default function ConnectionsPage() {
   return (
     <ListPageContainer
       title="Connection 목록"
-      description="고객 원천을 등록하고 관리한다. 수집할 파일을 고르는 것은 Job 생성에서 한다."
-      path={[{ label: "Connection" }, { label: "Connection 목록" }]}
+      description="Source와 Destination에 사용할 연결을 관리합니다."
+      path={[{ label: "Connection 관리" }, { label: "Connection 목록" }]}
     >
       <ConnectionTable />
     </ListPageContainer>
