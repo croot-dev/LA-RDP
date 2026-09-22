@@ -264,3 +264,55 @@ INSERT 는 컬럼 이름을 적으므로, 코드가 먼저 뜨면 Job 등록이 
   늘어나는 것까지가 이 설계의 범위다. `source_name ?? source_path` 로 표시하는 것은
   그 화면을 만드는 쪽의 일이다.
 - **후손 run 에 상속시키지 않는다** (3.3).
+
+## 10. 최종 리뷰에서 드러난 것 (2026-09-22)
+
+### 10.1 §1 의 전제가 틀렸다 — 화면은 `lineage/documents` 를 안 읽는다
+
+§1 은 「화면은 지금 원천 문서의 이름을 1단계 run 의 `input_uri` 로 표시한다
+(`DocumentLineageOut.source_path`)」고 적었다. 실제로 프론트가 부르는 것은
+`GET /jobs/{job_id}/steps/{stage_id}/outputs`(`stage_outputs()`, OR-IF-013)이고,
+`lineage/documents` 는 `frontend/apps/portal` 안에 사용처가 0건이다 (§9 의 서술은
+「아직 없다」가 아니라 「다른 문을 쓴다」가 맞다).
+
+`stage_outputs()` 의 `name` 은 `regexp_replace(input_uri, '^.*/', '')` 로 만든다.
+Jira 는 `input_uri = "XM-1452"` 라 이 값이 그대로 `XM-1452` 다. **이 설계가 고친
+`lineage/documents` 는 사용자가 실제로 보는 화면이 아니다.**
+
+`stage_outputs()` 를 이 설계에 포함시킬지는 사용자 판단으로 **별건으로 뺀다.**
+근거: 이번 설계는 배선까지만 하고, `stage_outputs()` 는 `q` 검색 대상 확장(계약
+`OR-IF-013` 의 `q` 는 지금 `input_uri` 부분일치다)까지 같이 봐야 해서 범위가 다르다.
+후속 설계서에서 다룬다.
+
+### 10.2 `RUN_FIELDS` 에 `input_name` 이 빠졌다 — 실제 결함이었다
+
+`adapters/transitions.py` 의 `RUN_FIELDS` 는 `_RUN_COLUMNS`(SELECT 목록)의 원천이고
+`_RUN_VIEW`·`_LATEST`·`claim()` 이 전부 그것을 쓴다. `input_name` 이 그 목록에 없어서
+`to_run()` 의 `row.get("input_name")` 이 **항상 `None`** 을 받았다. DB 는 맞게
+채워지는데 읽는 쪽이 그 컬럼을 SELECT 조차 안 한 것이다.
+
+**검사 7건이 왜 이것을 못 잡았는지** — 등록 검사(`test_job_registration.py`)는
+`_runs()` 라는 별도의 생 SQL로 직접 읽어 `_RUN_VIEW` 를 안 지나고, 단위 검사
+(`test_run_input_name.py`)는 행 dict 를 손으로 만들어 SELECT 자체가 없고,
+`test_lineage_for_the_screen.py` 도 `Run` 객체를 스텁으로 만든다. DB → SELECT →
+`Run` → JSON 을 한 번에 지나는 검사가 계획의 세 Task 어디에도 속하지 않았다.
+
+고친다: `RUN_FIELDS` 에 `input_name` 추가.
+
+### 10.3 재시도가 이름을 잃는다 — 실제 결함이었다
+
+`fail()` 의 다음 시도 INSERT 가 컬럼을 손으로 나열하는데 `input_name` 이 빠졌다.
+같은 함수에 「재시도 행이 접속 정보를 잃으면 안 된다」는 주석과 함께
+`job_connection_id` 를 옮기는 처리가 바로 위에 있는데, 같은 판단을 이름에는
+안 붙였다. `_LATEST` 가 `attempt_seq DESC` 로 최신 시도만 보여주므로, 1단계
+run 이 한 번이라도 재시도되면 그 순간부터 이름이 영구히 사라진다. Jira 는
+429·타임아웃 재시도가 흔해서 드문 경로가 아니다.
+
+고친다: `fail()`(그리고 같은 모양이면 `retry_failed()`)의 INSERT 에 `input_name`
+을 옮기는 한 줄을 더한다.
+
+### 10.4 검사를 보강한다
+
+`integration-tests/test_run_lineage.py`(실제 DB로 `/jobs/{job_id}/lineage/documents`
+를 부르는 자리)에 `source_name` 단언을 더한다. 이것이 §8 의 빈틈을 메운다 —
+DB에 쓰고 화면 JSON 으로 나오는 것까지 한 번에 지나는 검사가 이제 생긴다.

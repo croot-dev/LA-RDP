@@ -72,6 +72,7 @@ RUN_FIELDS = (
     "module_id",
     "run_type",
     "input_uri",
+    "input_name",
     "output_uri",
     "status",
     "status_msg",
@@ -538,8 +539,8 @@ class Transitions:
                SET status = %(failed)s, status_msg = %(msg)s, completed_at = now()
              WHERE run_id = %(run_id)s AND status = ANY(%(active)s)
                AND (%(seq)s::integer IS NULL OR attempt_seq = %(seq)s)
-         RETURNING attempt_seq, job_id, module_id, run_type, input_uri, job_connection_id,
-                   retry_limit, backfill_engine_run_id
+         RETURNING attempt_seq, job_id, module_id, run_type, input_uri, input_name,
+                   job_connection_id, retry_limit, backfill_engine_run_id
             """,
             {
                 "failed": RunStatus.FAILED.value,
@@ -562,11 +563,11 @@ class Transitions:
         self._conn.execute(
             """
             INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
-                                  run_type, status, input_uri, job_connection_id,
+                                  run_type, status, input_uri, input_name, job_connection_id,
                                   retry_limit, backfill_engine_run_id)
                  VALUES (%(run_id)s, %(seq)s, %(job_id)s, %(module_id)s,
-                         %(run_type)s, %(requested)s, %(input_uri)s, %(job_connection_id)s,
-                         %(retry_limit)s, %(backfill_engine_run_id)s)
+                         %(run_type)s, %(requested)s, %(input_uri)s, %(input_name)s,
+                         %(job_connection_id)s, %(retry_limit)s, %(backfill_engine_run_id)s)
             ON CONFLICT DO NOTHING
             """,
             {
@@ -577,6 +578,8 @@ class Transitions:
                 "run_type": row["run_type"],
                 "requested": RunStatus.REQUESTED.value,
                 "input_uri": row["input_uri"],
+                #: 이름도 접속 정보와 같은 이유로 옮긴다.
+                "input_name": row["input_name"],
                 #: **재시도 행이 접속 정보를 잃으면 안 된다.** 앞 시도의 값을
                 #: 그대로 옮긴다 — 사본은 Job 이 사는 동안 바뀌지 않으므로 같은 값이다.
                 "job_connection_id": row["job_connection_id"],
@@ -1889,11 +1892,12 @@ class Transitions:
         row = self._conn.execute(
             """
             INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
-                                  run_type, status, input_uri, job_connection_id,
+                                  run_type, status, input_uri, input_name, job_connection_id,
                                   retry_limit, backfill_engine_run_id, reopened_by)
                  VALUES (%(run_id)s, %(seq)s, %(job_id)s, %(module_id)s,
-                         %(run_type)s, %(requested)s, %(input_uri)s, %(job_connection_id)s,
-                         %(retry_limit)s, %(backfill_engine_run_id)s, %(reopened_by)s)
+                         %(run_type)s, %(requested)s, %(input_uri)s, %(input_name)s,
+                         %(job_connection_id)s, %(retry_limit)s, %(backfill_engine_run_id)s,
+                         %(reopened_by)s)
             ON CONFLICT DO NOTHING
               RETURNING attempt_seq
             """,
@@ -1905,6 +1909,8 @@ class Transitions:
                 "run_type": run.run_type,
                 "requested": RunStatus.REQUESTED.value,
                 "input_uri": run.input_uri,
+                #: 이름도 접속 정보와 같은 이유로 옮긴다.
+                "input_name": run.input_name,
                 "job_connection_id": run.job_connection_id,
                 "retry_limit": run.attempt_seq + retry_budget,
                 "backfill_engine_run_id": backfill_engine_run_id,

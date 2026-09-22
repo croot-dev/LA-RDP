@@ -20,6 +20,7 @@ from ardp_app_orchestrator.adapters.transitions import Transitions
 from ardp_app_orchestrator.api import _postgres_repo, create_app
 from ardp_app_orchestrator.settings import OrchestratorSettings
 from ardp_app_orchestrator.stages import assets, external
+from ardp_app_orchestrator.stages.table import first_stage
 from ardp_app_orchestrator.state import JobStatus, RunStatus, RunType
 from fastapi.testclient import TestClient
 
@@ -376,3 +377,76 @@ def test_the_document_lineage_api_pages_and_filters_on_real_sql(db, postgres_dsn
     #: 필터끼리 겹친다 — 수집에서 실패한 문서는 b 뿐이다.
     failed = client.get(path, params={"status": "FAILED"}).json()
     assert [d["source_id"] for d in failed["documents"]] == [b] and failed["total"] == 1
+
+
+# ── 등록 이름이 API 까지 살아남는다 ──────────────────────────────────
+
+
+def _register_named_run(repo: Transitions, db, *, name: str, source_path: str = "XM-1452") -> int:
+    """con_scan_items.name 을 등록 시점에 굳혀 1단계 run 을 연다. job_id 반환."""
+    connection_id = db.execute(
+        "INSERT INTO ardp.con_connections (name, connection_type) VALUES (%s, %s)"
+        " RETURNING connection_id",
+        ("jira-lineage", "jira"),
+    ).fetchone()["connection_id"]
+    scan_id = db.execute(
+        "INSERT INTO ardp.con_scans (connection_id, source_path) VALUES (%s, %s) RETURNING scan_id",
+        (connection_id, "XM"),
+    ).fetchone()["scan_id"]
+    db.execute(
+        "INSERT INTO ardp.con_scan_items (scan_id, source_path, name, is_selected)"
+        " VALUES (%s, %s, %s, %s)",
+        (scan_id, source_path, name, True),
+    )
+
+    job_id = repo.create_job(title="계보 이름", parameters={})
+    repo.snapshot_sources(job_id, [scan_id])
+    stage = first_stage()
+    module = repo.module(stage.component_nm, stage.module_nm)
+    assert module is not None
+    repo.register_targets(
+        job_id=job_id,
+        module_id=module.module_id,
+        run_type=stage.run_type,
+        scan_ids=[scan_id],
+        namespace=str(identity.NAMESPACE),
+    )
+    return job_id
+
+
+def test_the_document_lineage_api_carries_the_registered_name(db, postgres_dsn) -> None:
+    """RUN_FIELDS 가 input_name 을 안 실으면 DB 는 값을 갖고도 API 는 None 을 낸다."""
+    repo = Transitions(db)
+    job_id = _register_named_run(repo, db, name="실제 제목")
+    db.commit()
+
+    client = TestClient(
+        create_app(_settings(postgres_dsn), repo_factory=_postgres_repo(postgres_dsn))
+    )
+    body = client.get(f"/jobs/{job_id}/lineage/documents").json()
+
+    assert [d["source_name"] for d in body["documents"]] == ["실제 제목"]
+
+
+def test_a_retry_attempt_keeps_the_registered_name(db, postgres_dsn) -> None:
+    """재시도 행도 이름을 잃지 않는다 — fail() 이 새 시도로 옮기는 값 중 하나다."""
+    repo = Transitions(db)
+    job_id = _register_named_run(repo, db, name="재시도 제목")
+    repo.activate(job_id)
+    root = next(
+        iter(
+            repo.root_runs(
+                job_id, repo.module("ardp-connector", "main").module_id, after_run_id=None, limit=1
+            )
+        )
+    )
+    repo.mark_running(root.run_id, attempt_seq=1)
+    assert repo.fail(root.run_id, status_msg="EOF", max_attempt=3, attempt_seq=1) is False
+    db.commit()
+
+    client = TestClient(
+        create_app(_settings(postgres_dsn), repo_factory=_postgres_repo(postgres_dsn))
+    )
+    body = client.get(f"/jobs/{job_id}/lineage/documents").json()
+
+    assert [d["source_name"] for d in body["documents"]] == ["재시도 제목"]
