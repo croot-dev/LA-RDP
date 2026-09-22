@@ -5,7 +5,13 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from src.drivers.jira import JiraConfig, JiraConnectConfig, JiraDriver, base_url_of
+from src.drivers.jira import (
+    JiraConfig,
+    JiraConnectConfig,
+    JiraDriver,
+    JiraProbeConfig,
+    base_url_of,
+)
 
 #: scan_items 가 실제로 갖는 컬럼이다. 컬럼 선언이 이 밖을 가리키면 화면이 빈 칸을 그린다.
 ITEM_FIELDS = {"source_path", "name", "item_type", "size_bytes", "modified_at", "is_archive"}
@@ -105,3 +111,24 @@ def test_the_path_falls_back_to_the_connection_project():
 def test_this_type_is_read_only():
     """이슈를 수집해 오기만 한다. 목적지가 될 수 없다."""
     assert JiraDriver().supported_directions == frozenset({"source"})
+
+
+def test_the_probe_config_does_not_need_a_project():
+    """등록 전 연결 테스트는 로그인만 확인할 수 있어야 한다."""
+    probe = JiraProbeConfig.model_validate({"host": "jira.company.internal", "username": "docbot"})
+
+    assert probe.project is None
+
+
+def test_the_probe_config_still_checks_a_given_project():
+    with pytest.raises(ValidationError):
+        JiraProbeConfig.model_validate(
+            {"host": "jira.company.internal", "username": "docbot", "project": 'XM"'}
+        )
+
+
+def test_the_probe_config_refuses_an_unknown_field():
+    with pytest.raises(ValidationError):
+        JiraProbeConfig.model_validate(
+            {"host": "jira.company.internal", "username": "docbot", "api_token": "x"}
+        )

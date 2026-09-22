@@ -134,6 +134,9 @@ class Driver(Protocol):
     connection_type: str
     label: str
     config_model: type[BaseModel]
+    #: 등록 전 연결 테스트가 쓰는 설정 모델이다. 대부분 `config_model` 과 같다.
+    #: 등록에만 필요한 필드를 비워 두고 접속만 확인하게 할 때 다르게 둔다.
+    probe_config_model: type[BaseModel]
     #: 이 유형을 어느 방향으로 쓸 수 있는가. 파일을 받을 수 없는 유형은
     #: destination 을 뺀다. 방향 검사가 이 값 하나만 보므로 서비스 계층에
     #: 유형별 분기가 생기지 않는다.

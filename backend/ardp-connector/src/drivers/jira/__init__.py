@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.drivers.jira.config import JiraConfig, JiraConnectConfig, base_url_of
+from src.drivers.jira.config import JiraConfig, JiraConnectConfig, JiraProbeConfig, base_url_of
 from src.drivers.jira.driver import PAGE_SIZE, JiraDriver, probe_code_of
 
 __all__ = [
@@ -10,6 +10,7 @@ __all__ = [
     "JiraConfig",
     "JiraConnectConfig",
     "JiraDriver",
+    "JiraProbeConfig",
     "base_url_of",
     "probe_code_of",
 ]

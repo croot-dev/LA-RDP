@@ -159,6 +159,7 @@ class PostgresDriver:
     connection_type: str = "postgres"
     label: str = "PostgreSQL"
     config_model: type[BaseModel] = PostgresConfig
+    probe_config_model: type[BaseModel] = PostgresConfig
     supported_directions: frozenset[str] = frozenset({"source"})
 
     def list_columns(self) -> list[Column]:
