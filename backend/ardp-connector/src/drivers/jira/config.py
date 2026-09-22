@@ -88,18 +88,15 @@ class JiraConnectConfig(BaseModel):
         return "/" + value.strip("/")
 
 
-class JiraConfig(JiraConnectConfig):
-    """JIRA 원천에 붙는 데 필요한 접속 정보입니다.
+class JiraProbeConfig(JiraConnectConfig):
+    """등록 전 연결 테스트가 받는 설정이다. 프로젝트가 없으면 로그인까지만 확인한다.
 
-    비밀번호는 이 안에 넣지 않습니다. 요청 본문의 `secret` 으로 따로 보내세요.
-    이 서버는 6.4.9 라 API 토큰이 없고 아이디와 비밀번호를 씁니다.
+    프로젝트를 주면 등록과 같은 검사를 한다. 필드 모양은 `JiraConfig` 와 같다.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    #: 필수다. 커넥션 하나가 프로젝트 하나를 본다. 비울 수 있게 두면 등록 시점에
-    #: 검증할 대상이 없어지고, 접속은 되는데 스캔하면 아무것도 나오지 않는다.
-    project: str = Field(min_length=1, description="예: XM")
+    project: str | None = Field(default=None, min_length=1, description="예: XM")
     statuses: list[str] = Field(
         default_factory=list,
         description="수집할 이슈 상태입니다. 비우면 모든 상태입니다",
@@ -107,9 +104,9 @@ class JiraConfig(JiraConnectConfig):
 
     @field_validator("project")
     @classmethod
-    def _project_is_a_key(cls, value: str) -> str:
+    def _project_is_a_key(cls, value: str | None) -> str | None:
         """JQL 에 따옴표 없이 들어가므로 키 문자만 받는다."""
-        if not PROJECT_KEY.fullmatch(value):
+        if value is not None and not PROJECT_KEY.fullmatch(value):
             raise ValueError("프로젝트 키는 영문자로 시작하는 영숫자와 밑줄이다")
         return value
 
@@ -121,6 +118,18 @@ class JiraConfig(JiraConnectConfig):
         if bad:
             raise ValueError(f"상태 이름에 큰따옴표나 빈 값을 넣을 수 없다: {bad}")
         return value
+
+
+class JiraConfig(JiraProbeConfig):
+    """JIRA 원천에 붙는 데 필요한 접속 정보입니다.
+
+    비밀번호는 이 안에 넣지 않습니다. 요청 본문의 `secret` 으로 따로 보내세요.
+    이 서버는 6.4.9 라 API 토큰이 없고 아이디와 비밀번호를 씁니다.
+    """
+
+    #: 필수다. 커넥션 하나가 프로젝트 하나를 본다. 비울 수 있게 두면 등록 시점에
+    #: 검증할 대상이 없어지고, 접속은 되는데 스캔하면 아무것도 나오지 않는다.
+    project: str = Field(min_length=1, description="예: XM")
 
 
 def base_url_of(config: JiraConnectConfig) -> str:

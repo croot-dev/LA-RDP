@@ -100,6 +100,7 @@ class FtpDriver:
     connection_type: str = "ftp"
     label: str = "FTP"
     config_model: type[BaseModel] = FtpConfig
+    probe_config_model: type[BaseModel] = FtpConfig
     supported_directions: frozenset[str] = frozenset({"source", "destination"})
 
     def list_columns(self) -> list[Column]:

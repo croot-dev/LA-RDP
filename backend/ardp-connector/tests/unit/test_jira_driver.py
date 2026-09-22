@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 
-from src.drivers.jira import JiraConfig, JiraDriver, probe_code_of
+from src.drivers.jira import JiraConfig, JiraDriver, JiraProbeConfig, probe_code_of
 from src.enums import ProbeCode
 
 _SERVER_INFO = {"version": "6.4.9", "versionNumbers": [6, 4, 9], "buildNumber": 64024}
@@ -221,3 +222,54 @@ def test_probe_code_of_reports_unknown_for_a_400():
         assert probe_code_of(exc) == ProbeCode.UNKNOWN
         return
     raise AssertionError("400 이 예외를 내지 않았다")
+
+
+async def test_verify_direction_without_a_project_checks_the_login_only():
+    """프로젝트를 고르기 전에도 계정과 비밀번호가 맞는지 확인할 수 있어야 한다."""
+    driver = _driver(_routes(serverInfo=_ok(_SERVER_INFO), myself=_ok(_MYSELF)))
+    config = JiraProbeConfig.model_validate(
+        {"host": "jira.company.internal", "context_path": "/jira", "username": "docbot"}
+    )
+
+    result = await driver.verify_direction(config, "pw", direction_type="source")
+
+    assert result.connected is True
+    assert result.code == ProbeCode.OK
+    assert result.path_checked is False
+    assert "docbot" in result.detail
+
+
+async def test_verify_direction_without_a_project_reports_a_rejected_password():
+    driver = _driver(_routes(serverInfo=httpx.Response(401, json={})))
+    config = JiraProbeConfig.model_validate({"host": "jira.company.internal", "username": "docbot"})
+
+    result = await driver.verify_direction(config, "pw", direction_type="source")
+
+    assert result.connected is False
+
+
+async def test_the_unsaved_connection_test_accepts_a_jira_config_without_a_project(monkeypatch):
+    """`POST /connections/test` 가 쓰는 경로다. 등록은 여전히 프로젝트를 요구한다."""
+    from src.errors import InvalidConfig
+    from src.services import connections
+
+    driver = _driver(_routes(serverInfo=_ok(_SERVER_INFO), myself=_ok(_MYSELF)))
+    monkeypatch.setattr(connections, "get_driver", lambda _: driver)
+    service = connections.ConnectionService(repository=None)  # type: ignore[arg-type]
+    config = {"host": "jira.company.internal", "username": "docbot"}
+    password = "pw"  # noqa: S105 (테스트용 가짜 값이다)
+
+    result, _ = await service.probe_config(
+        connection_type="jira", direction_type="source", config=config, secret=password, path=None
+    )
+
+    assert result.connected is True
+    with pytest.raises(InvalidConfig):
+        await service.create(
+            name="j",
+            connection_type="jira",
+            direction_type="source",
+            config=config,
+            secret=password,
+            description="",
+        )

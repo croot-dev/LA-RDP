@@ -26,6 +26,7 @@ from src.drivers.jira.config import (
     PROJECT_KEY,
     JiraConfig,
     JiraConnectConfig,
+    JiraProbeConfig,
     base_url_of,
     item_of,
     jql_of,
@@ -80,6 +81,7 @@ class JiraDriver:
     connection_type: str = "jira"
     label: str = "JIRA"
     config_model: type[BaseModel] = JiraConfig
+    probe_config_model: type[BaseModel] = JiraProbeConfig
     #: 이슈를 수집해 오기만 한다. 파일을 받을 수 없으므로 목적지가 될 수 없다.
     supported_directions: frozenset[str] = frozenset({"source"})
 
@@ -202,9 +204,12 @@ class JiraDriver:
         건수를 셀 때 `statuses` 를 JQL 에 함께 넣는다. 상태 이름이 전역에 없으면
         여기서 400 이 나므로 추가 요청 없이 잡힌다.
         """
-        assert isinstance(config, JiraConfig)
+        assert isinstance(config, JiraProbeConfig)
         assert direction_type == "source"
         target = path or config.project
+        #: 등록 전 연결 테스트에서 프로젝트를 아직 고르지 않았다. 로그인까지만 확인한다.
+        if target is None:
+            return await self.probe(config, secret, timeout_seconds=timeout_seconds)
         #: URL 경로와 JQL 에 그대로 들어간다. walk 와 같은 검사다.
         if not PROJECT_KEY.fullmatch(target):
             return ProbeResult(
@@ -388,7 +393,7 @@ class JiraDriver:
     async def _explain(
         self,
         client: httpx.AsyncClient,
-        config: JiraConfig,
+        config: JiraProbeConfig,
         target: str,
         exc: httpx.HTTPStatusError,
     ) -> ConnectorError:

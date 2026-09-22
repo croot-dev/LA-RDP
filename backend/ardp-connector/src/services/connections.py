@@ -198,10 +198,11 @@ class ConnectionService:
 
         등록과 **같은 검사**를 부른다. 둘이 갈리면 테스트를 통과한 값이
         등록에서 거절되고, 사용자는 어느 쪽을 믿어야 할지 모르게 된다.
+        설정 모델만 `probe_config_model` 을 쓴다. Jira 는 프로젝트 없이 로그인만 확인할 수 있다.
         """
         driver = get_driver(connection_type)
         self._check_direction(driver, connection_type, direction_type)
-        validated = self._validate(driver, config)
+        validated = self._validate(driver, config, driver.probe_config_model)
         return await self._timed(driver, validated, secret, direction_type, path)
 
     async def probe_saved(
@@ -254,10 +255,12 @@ class ConnectionService:
             )
 
     @staticmethod
-    def _validate(driver: Driver, config: dict[str, Any]) -> BaseModel:
+    def _validate(
+        driver: Driver, config: dict[str, Any], model: type[BaseModel] | None = None
+    ) -> BaseModel:
         """접속정보의 모양은 **드라이버가** 정한다."""
         try:
-            return driver.config_model.model_validate(config)
+            return (model or driver.config_model).model_validate(config)
         except ValidationError as exc:
             fields = ", ".join(str(error["loc"][0]) for error in exc.errors() if error["loc"])
             raise InvalidConfig(f"접속 정보가 올바르지 않다: {fields}") from exc
