@@ -245,8 +245,8 @@ async def transfer_one(
     """
     made: list[Output] = []
 
-    @contextlib.contextmanager
-    def open_sink(name: str, *, role: str = "artifact") -> Iterator[Sink]:
+    @contextlib.asynccontextmanager
+    async def open_sink(name: str, *, role: str = "artifact") -> AsyncIterator[Sink]:
         tmp = temp_dir / f"collect-{run.run_id}-{uuid4().hex[:8]}.tmp"
         try:
             try:
@@ -257,7 +257,7 @@ async def transfer_one(
                 raise CollectFailure(_of_temp_file_exception(exc), str(exc)) from exc
             uri = output_prefix + name
             try:
-                store.upload_sync(tmp, uri)
+                await store.upload(tmp, uri)
             except Exception as exc:  # noqa: BLE001 (boto3 예외를 우리 분류로 감싼다)
                 raise CollectFailure(_of_upload_exception(exc), str(exc)) from exc
             made.append(
@@ -351,8 +351,8 @@ def _collecting(made: list[tuple[str, str, bytes]]):
     """검사용 팩토리. 드라이버가 연 이름과 role 과 쓴 바이트를 모은다."""
 
     def open_sink(name: str, *, role: str = "artifact"):
-        @contextlib.contextmanager
-        def one():
+        @contextlib.asynccontextmanager
+        async def one():
             buffer = io.BytesIO()
             yield buffer
             made.append((name, role, buffer.getvalue()))
@@ -1105,8 +1105,8 @@ def _transport(*, fail_attachment: bool = False, issue_status: int = 200):
 @contextlib.contextmanager
 def _collecting(made: list[tuple[str, str, bytes]]):
     def open_sink(name: str, *, role: str = "artifact"):
-        @contextlib.contextmanager
-        def one():
+        @contextlib.asynccontextmanager
+        async def one():
             buffer = io.BytesIO()
             yield buffer
             made.append((name, role, buffer.getvalue()))
