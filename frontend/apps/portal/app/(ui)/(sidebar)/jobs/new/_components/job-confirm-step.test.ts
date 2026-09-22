@@ -77,7 +77,7 @@ beforeEach(() => {
 });
 
 describe("Job registration confirmation", () => {
-  // Host 는 펴서 보이고 나머지 config 는 Popover 로 넘긴다.
+  // Source 는 Host 를 펴서 보이고 나머지 config 는 Popover 로 넘긴다.
   it("summarizes each Source with its host and the selected total", () => {
     const html = render();
     for (const value of [
@@ -88,13 +88,19 @@ describe("Job registration confirmation", () => {
       "reports.internal:21",
       "123",
       "130",
-      "분석 DB",
-      "db.internal:5432",
       "Job 생성",
     ])
       expect(html).toContain(value);
     expect(mocks.create).not.toHaveBeenCalled();
     expect(mocks.start).not.toHaveBeenCalled();
+  });
+
+  // Destination 은 접속 정보를 JSON 으로 펴서 보인다.
+  it("shows the Destination config as JSON", () => {
+    const html = render();
+
+    expect(html).toContain("db.internal");
+    expect(html).toContain("analytics");
   });
   it("registers without starting and returns to the list", async () => {
     const onRegistered = vi.fn();

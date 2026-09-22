@@ -47,7 +47,7 @@ type JobViewMode = "list" | "expanded";
  */
 export function JobList() {
   const alert = useAlert();
-  const [viewMode, setViewMode] = useState<JobViewMode>("expanded");
+  const [viewMode, setViewMode] = useState<JobViewMode>("list");
 
   const [filter, setFilter] = useState<JobFilterState>({
     keyword: "",

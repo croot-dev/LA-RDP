@@ -11,6 +11,8 @@ export interface FieldErrorsApi<T> {
   errors: FieldErrors<T>;
   /** 검증 실행. 통과 시 입력값, 실패 시 `null`. 오류는 내부 상태에 반영. */
   validate: (draft: T) => T | null;
+  /** 검증 결과를 직접 반영. 기본 검증기와 다른 규칙을 적용할 때 사용. */
+  setErrors: (found: FieldErrors<T>) => void;
   /** 해당 필드의 오류만 제거. 입력 변경 시 호출. */
   clearField: (key: keyof T) => void;
   /** 전체 오류 제거. 폼 재진입 시 호출. */
@@ -57,5 +59,5 @@ export function useFieldErrors<T>(validator: (draft: T) => FieldErrors<T>): Fiel
     setErrors((current) => ({ ...current, [key]: message }));
   }, []);
 
-  return { errors, validate, clearField, clearAll, setFieldError };
+  return { errors, validate, setErrors, clearField, clearAll, setFieldError };
 }

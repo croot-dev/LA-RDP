@@ -142,6 +142,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/data-connector/connections/options/{connection_type}/{field_name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 유형별 선택 목록 조회
+         * @description 등록 폼의 한 칸에 넣을 수 있는 값을 원천에 물어 반환합니다.
+         *
+         *     예를 들어 `connection_type=jira` 와 `field_name=project` 로 부르면 그 계정이 볼 수 있는
+         *     JIRA 프로젝트 목록이 돌아옵니다. `field_name=statuses` 로 바꾸면 상태 목록입니다.
+         *
+         *     아직 저장하지 않은 접속 정보로 호출합니다. 비밀번호를 본문으로 받기 위해
+         *     POST 입니다. URL 에 실으면 접근 로그에 남습니다.
+         *
+         *     `field_name` 은 `GET /connection-types` 의 `config_schema.properties` 에 있는
+         *     필드 이름입니다.
+         *
+         *     앞 단계에서 고른 값을 `config` 에 담아 보내면 그 값에 맞춘 목록이 돌아옵니다.
+         *     예를 들어 JIRA 의 상태 목록은 `config.project` 가 있으면 그 프로젝트에서
+         *     실제로 쓰이는 상태만 반환합니다. 없으면 서버 전체의 상태를 반환합니다.
+         *
+         *     목록으로 고를 값이 없는 유형은 빈 목록을 반환합니다. 그 칸은 직접 입력합니다.
+         *
+         *     거절하는 경우입니다.
+         *
+         *     - 모르는 커넥션 유형이면 422 이고 `code` 는 `unknown_type` 입니다.
+         *     - 그 유형에 없는 `field_name` 이면 422 이고 `code` 는 `unknown_field_name` 입니다.
+         *     - 접속 정보가 모자라거나 형식이 틀리면 422 이고 `code` 는 `invalid_config` 입니다.
+         *     - 원천이 거절하거나 닿지 않으면 422 이고 `code` 는 `option_lookup_failed` 입니다.
+         *       연결 시험과 달리 200 으로 끝나지 않습니다. 목록을 받지 못한 것은 결과가
+         *       아니라 실패이기 때문입니다.
+         */
+        post: operations["list_options_connections_options__connection_type___field_name__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/data-connector/connections/test": {
         parameters: {
             query?: never;
@@ -662,6 +706,45 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** OptionList */
+        OptionList: {
+            /** Options */
+            options: components["schemas"]["OptionOut"][];
+        };
+        /**
+         * OptionOut
+         * @description 선택 목록의 한 칸입니다.
+         * @example {
+         *       "label": "XCAL Mobile",
+         *       "value": "XM"
+         *     }
+         */
+        OptionOut: {
+            /**
+             * Label
+             * @description 화면에 표시할 이름입니다
+             */
+            label: string;
+            /**
+             * Value
+             * @description 커넥션의 config 에 저장할 값입니다
+             */
+            value: string;
+        };
+        /**
+         * OptionsIn
+         * @description 선택 목록 요청입니다. 아직 저장하지 않은 접속 정보를 그대로 보냅니다.
+         *
+         *     앞 단계에서 고른 값을 `config` 에 담아 보내면 그 값에 맞춘 목록이 돌아옵니다.
+         */
+        OptionsIn: {
+            /** Config */
+            config?: {
+                [key: string]: unknown;
+            };
+            /** Secret */
+            secret?: string | null;
+        };
         /**
          * ProbeOut
          * @description 연결 테스트 결과입니다.
@@ -1104,6 +1187,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProbeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_options_connections_options__connection_type___field_name__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 커넥션 유형입니다. `GET /connection-types` 가 등록 가능한 유형을 알려줍니다. */
+                connection_type: string;
+                /** @description 선택지를 받을 필드의 이름입니다. 그 유형의 `config_schema.properties` 에 있는 이름이어야 하며, 없는 이름이면 422 입니다. JIRA 는 `project` 와 `statuses` 입니다. */
+                field_name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OptionsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OptionList"];
                 };
             };
             /** @description Validation Error */

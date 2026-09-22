@@ -34,10 +34,10 @@ import {
 import { connectionsQueryOptions, useDeleteConnection } from "@/lib/queries/connections";
 import { cn } from "@/lib/utils";
 
+import { ConnectionDetailSheet } from "./connection-detail-sheet";
 import { ConnectionDirectionLabel } from "./connection-direction";
-import { ConnectionSheet } from "./connection-sheet";
-
 import { badgeOf } from "./connection-ui";
+import { ConnectionCreateSheet } from "./create/create-sheet";
 
 /** 유형 필터의 `전체`. Radix Select 는 빈 문자열을 값으로 쓰지 못한다. */
 const ALL_TYPES = "all";
@@ -56,8 +56,10 @@ export function ConnectionTable() {
   const [direction, setDirection] = useState(ALL_TYPES);
   const { data: types = [] } = useQuery(connectionTypesQueryOptions);
   const labelOfType = useConnectionTypeLabel();
-  const [editing, setEditing] = useState<ConnectionRow | null>(null);
   const [creating, setCreating] = useState(false);
+  // 행 자체가 아니라 번호를 들고 목록에서 찾는다. 상세가 연결을 다시 확인하면 목록이
+  // 새로 오는데, 클릭 시점의 행을 쥐고 있으면 그 결과가 화면에 반영되지 않는다.
+  const [viewingId, setViewingId] = useState<number | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
@@ -172,9 +174,13 @@ export function ConnectionTable() {
               </SelectContent>
             </Select>
 
-            <Button type="button" className="ml-auto" onClick={() => setCreating(true)}>
+            <Button
+              type="button"
+              className="ml-auto"
+              onClick={() => setCreating(true)}
+            >
               <Plus />
-              Connection 등록
+              Connection 생성
             </Button>
           </div>
 
@@ -186,7 +192,7 @@ export function ConnectionTable() {
             empty={
               filtered
                 ? "조건에 맞는 Connection 이 없습니다."
-                : "등록된 Connection 이 없습니다. 우측 상단에서 등록해 주세요."
+                : "등록된 Connection 이 없습니다. Connection을 생성해 주세요."
             }
             head={
               <>
@@ -202,12 +208,12 @@ export function ConnectionTable() {
               <>
                 <TableCell className="max-w-0 font-medium">
                   {/* 상세로 가는 곳은 이름 하나. 행 전체를 눌리게 두면 삭제 버튼을
-                            노리다 빗나간 클릭이 상세를 연다 */}
+                      노리다 빗나간 클릭이 상세를 연다 */}
                   <button
                     type="button"
                     title={row.name}
                     className="hover:text-primary focus-visible:ring-ring/50 block max-w-full truncate rounded-sm text-left underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px]"
-                    onClick={() => setEditing(row)}
+                    onClick={() => setViewingId(row.connection_id)}
                   >
                     {row.name}
                   </button>
@@ -291,12 +297,20 @@ export function ConnectionTable() {
         </CardContent>
       </Card>
 
-      <ConnectionSheet
-        open={creating || editing !== null}
-        row={editing}
-        onClose={() => {
-          setCreating(false);
-          setEditing(null);
+      <ConnectionDetailSheet
+        row={rows.find((row) => row.connection_id === viewingId) ?? null}
+        onClose={() => setViewingId(null)}
+      />
+
+      <ConnectionCreateSheet
+        open={creating}
+        onClose={() => setCreating(false)}
+        onSaved={(connection) => {
+          toast({
+            type: "success",
+            title: "Connection을 생성했습니다.",
+            description: connection.name,
+          });
         }}
       />
     </TooltipProvider>

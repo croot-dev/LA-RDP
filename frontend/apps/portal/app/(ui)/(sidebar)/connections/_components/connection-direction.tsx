@@ -48,7 +48,7 @@ export function ConnectionDirectionField({
       <legend className="text-sm font-medium">
         용도 <span className="text-status-error">*</span>
         <span className="text-muted-foreground ml-2 text-xs font-normal">
-          등록 후에는 변경할 수 없습니다
+          생성 후에는 변경할 수 없습니다
         </span>
       </legend>
       <div className="grid w-full grid-cols-2 gap-2">

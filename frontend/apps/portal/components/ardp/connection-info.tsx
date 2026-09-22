@@ -43,27 +43,14 @@ export function ConnectionInfo({
 
   return (
     <section
-      className={cn("min-w-0 space-y-3 overflow-hidden rounded-lg border p-4", className)}
+      className={cn("min-w-0 space-y-3 overflow-hidden rounded-lg border", className)}
       aria-label="Connection 접속 정보"
     >
-      <header className="min-w-0 space-y-1.5">
-        <h3 className="break-words text-sm font-medium">{connection.name}</h3>
-        {badge}
-      </header>
-
-      <dl className={cn(detailGrid, "border-t pt-3")}>
-        <DetailRow label="유형" value={labelOfType(connection.connection_type)} />
-        <DetailRow label="Host" value={hostPort || "—"} copyable={Boolean(hostPort)} />
-      </dl>
-
-      <div className="space-y-1.5 border-t pt-3">
-        <h4 className={groupLabel}>상세 설정</h4>
-        <JsonBlock
-          label={`${connection.name} 상세 설정`}
-          value={connection.config}
-          className={jsonClassName}
-        />
-      </div>
+      <JsonBlock
+        label={`${connection.name} 상세 설정`}
+        value={connection.config}
+        className={jsonClassName}
+      />
     </section>
   );
 }

@@ -9,26 +9,10 @@ export type NavItem = {
 
 export const navigation: readonly NavItem[] = [
   { label: "대시보드", href: "/", icon: Gauge },
+  { label: "Job", href: "/jobs", icon: Database },
+  { label: "Connection", href: "/connections", icon: FilePlus2 },
   {
-    label: "Job",
-    href: "/jobs",
-    icon: Database,
-    items: [
-      { label: "Job 목록", href: "/jobs" },
-      { label: "Job 생성", href: "/jobs/new" },
-    ],
-  },
-  {
-    label: "Connection",
-    href: "/connections",
-    icon: FilePlus2,
-    items: [
-      { label: "Connection 목록", href: "/connections" },
-      { label: "Connection 생성", href: "/connections/new" },
-    ],
-  },
-  {
-    label: "거버넌스",
+    label: "Governance",
     href: "/governance/terms",
     icon: Package,
     items: [

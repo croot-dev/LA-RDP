@@ -2,13 +2,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { ConnectionFields } from "./connection-fields";
-import { emptyConnectionDraft, resetDraftForType } from "./connection-form";
+import { ConnectionFields } from "./fields";
+import { emptyConnectionDraft, resetDraftForType } from "./form";
 
 const commonProps = {
   errors: {},
-  editing: false,
   showPassword: false,
+  collectionUnlocked: true,
   types: [],
   onFieldChange: () => undefined,
   onTypeChange: () => undefined,
@@ -16,20 +16,6 @@ const commonProps = {
 };
 
 describe("ConnectionFields", () => {
-  it("locks direction and type when editing an existing Connection", () => {
-    const html = renderToStaticMarkup(
-      createElement(ConnectionFields, {
-        ...commonProps,
-        editing: true,
-        draft: emptyConnectionDraft(),
-      }),
-    );
-    // 잠긴 값은 입력이 아니라 읽기 전용 표시로 나온다.
-    expect(html).not.toContain('type="radio"');
-    expect(html).not.toContain('id="connection-type"');
-    expect(html).toContain("Source");
-  });
-
   it("shows both direction choices with the current value checked", () => {
     const html = renderToStaticMarkup(
       createElement(ConnectionFields, {
@@ -72,5 +58,47 @@ describe("ConnectionFields", () => {
     expect(postgres).toContain("SSL 연결 사용");
     expect(ftp).toContain("시작 경로");
     expect(ftp).toContain("Passive 모드 사용");
+  });
+
+  // 어디를 수집할지는 연결된 뒤에 정한다. 붙지도 않는 서버의 스키마를 먼저 받지 않는다.
+  it("hides the collection section until the connection is verified", () => {
+    const locked = renderToStaticMarkup(
+      createElement(ConnectionFields, {
+        ...commonProps,
+        collectionUnlocked: false,
+        draft: emptyConnectionDraft(),
+      }),
+    );
+
+    expect(locked).not.toContain("수집 정보");
+    expect(locked).not.toContain('id="connection-schema-name"');
+    // 접속 대상 자체인 데이터베이스명은 그대로 남는다.
+    expect(locked).toContain('id="connection-path"');
+  });
+
+  // 서버가 화면보다 먼저 유형을 늘릴 수 있다. 그때도 기본 정보는 그린다.
+  it("still renders the basics for a type it has no form for", () => {
+    const html = renderToStaticMarkup(
+      createElement(ConnectionFields, {
+        ...commonProps,
+        draft: { ...emptyConnectionDraft(), connection_type: "mysql" },
+      }),
+    );
+
+    expect(html).toContain('id="connection-name"');
+    expect(html).not.toContain("접속 정보");
+  });
+
+  // FTP 는 시작 경로가 접속 정보라 따로 받을 수집 범위가 없다.
+  it("gives FTP no collection section", () => {
+    const html = renderToStaticMarkup(
+      createElement(ConnectionFields, {
+        ...commonProps,
+        draft: resetDraftForType(emptyConnectionDraft(), "ftp"),
+      }),
+    );
+
+    expect(html).not.toContain("수집 정보");
+    expect(html).toContain("시작 경로");
   });
 });

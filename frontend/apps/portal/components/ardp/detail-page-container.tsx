@@ -105,7 +105,7 @@ export function DetailPageContainer({
             className={
               footerStart
                 ? "flex min-w-0 flex-wrap items-center justify-between gap-3"
-                : "grid grid-cols-2 gap-2"
+                : "flex flex-wrap items-center justify-end gap-2"
             }
           >
             {footerStart ? (

@@ -75,7 +75,7 @@ export function JobDetailView({ jobId }: { jobId: string }) {
       <PageHeader
         title="Job 상세"
         description={job.title}
-        path={[{ label: "Job 관리" }, { label: "Job 목록", href: "/jobs" }, { label: "Job 상세" }]}
+        path={[{ label: "Job" }, { label: "Job 목록", href: "/jobs" }, { label: "Job 상세" }]}
         actions={
           <StatusBadge tone={jobState?.tone ?? "waiting"} className="h-7 px-3 text-[13px]">
             {jobState?.label ?? job.status}
