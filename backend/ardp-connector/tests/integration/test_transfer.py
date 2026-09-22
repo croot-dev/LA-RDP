@@ -412,3 +412,55 @@ async def test_transfer_reports_one_primary_output(tmp_path: Path) -> None:
     assert [(o.name, o.role, o.bytes) for o in outputs] == [("a.pdf", "primary", 5)]
     assert outputs[0].uri == "s3://ardp/jobs/8/a.pdf"
     assert source_hash == "sha256:" + hashlib.sha256(b"hello").hexdigest()
+
+
+async def test_multiple_outputs_all_reach_storage_in_order(tmp_path: Path) -> None:
+    """산출물 여럿을 내는 원천은 각각 실제 S3 키가 되고, 순서와 role 이 보존된다.
+
+    지금까지의 검사는 sink 팩토리가 가짜이거나(`test_jira_collect.py`) 산출물이
+    하나뿐이었다(`test_transfer_reports_one_primary_output`). `outputs` 가 둘
+    이상인 경로가 진짜 S3 를 지나는 곳이 없어, `services/collect.py` 의 primary
+    선택과 `size_bytes` 합산이 N>1 에서 실행된 적이 없었다.
+    """
+    raw = b'{"key": "value"}'
+    png = b"\x89PNG fake bytes"
+    issue = b"# issue title\n\nissue body"
+
+    class _ThreeFiles:
+        async def copy_all(self, source_path, open_sink):
+            async with open_sink("raw/x.json", role="artifact") as sink:
+                sink.write(raw)
+            async with open_sink("files/a.png", role="artifact") as sink:
+                sink.write(png)
+            async with open_sink("issue.md", role="primary") as sink:
+                sink.write(issue)
+
+    with mock_aws():
+        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="ardp")
+
+        outputs, source_hash = await transfer_one(
+            _ThreeFiles(),
+            _store(),
+            _item("s3://ardp/jobs/8/"),
+            output_prefix="s3://ardp/jobs/8/",
+            temp_dir=_work_dir(tmp_path),
+        )
+
+        assert [(o.name, o.role, o.bytes) for o in outputs] == [
+            ("raw/x.json", "artifact", len(raw)),
+            ("files/a.png", "artifact", len(png)),
+            ("issue.md", "primary", len(issue)),
+        ]
+
+        s3 = boto3.client("s3", region_name="us-east-1")
+        listing = s3.list_objects_v2(Bucket="ardp", Prefix="jobs/8/")
+        keys = sorted(entry["Key"] for entry in listing.get("Contents", []))
+        assert keys == ["jobs/8/files/a.png", "jobs/8/issue.md", "jobs/8/raw/x.json"]
+
+        assert s3.get_object(Bucket="ardp", Key="jobs/8/raw/x.json")["Body"].read() == raw
+        assert s3.get_object(Bucket="ardp", Key="jobs/8/files/a.png")["Body"].read() == png
+        assert s3.get_object(Bucket="ardp", Key="jobs/8/issue.md")["Body"].read() == issue
+
+    primary = next(o for o in outputs if o.role == "primary")
+    assert primary.name == "issue.md"
+    assert source_hash == primary.sha256 == "sha256:" + hashlib.sha256(issue).hexdigest()

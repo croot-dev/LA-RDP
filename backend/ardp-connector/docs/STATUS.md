@@ -151,7 +151,8 @@ from src.repositories.scans import ...   ← 패키지
 | 실행 단위 | 파일 하나 = run 하나 | `con_collect_runs` 행 하나가 run 이고 키는 오케스트레이터가 계산한 `run_id` 입니다 (5장). 처음의 티켓 모델은 2026-09-03 에 걷어냈습니다 |
 | 접수와 전송 | 나눕니다 | `POST /main/execute` 는 접수만 하고 202 로 즉시 응답합니다. 전송은 백그라운드 워커가 합니다. 같은 `run_id` 는 상태에 따라 4갈래로 처리합니다 (8장) |
 | 산출물 위치 | **부르는 쪽이 `output_uri` 프리픽스로 정해 넘기고 파일 이름은 드라이버가 정합니다** | 중복 제출이 나도 같은 자리에 같은 결과가 쓰입니다. FTP 는 원본 이름, PostgreSQL 은 `schema.table.csv` 입니다 |
-| 드라이버 계약 | `copy_to(source_path, sink)` 로 **밀어냅니다** | 처음에는 `read() -> AsyncIterator[bytes]` 로 끌어오는 계약이었습니다. `asyncpg` 의 COPY 가 밀어내는 API 라 반복자로 뒤집는 순간 큐·생산자 태스크·예외 전달이 붙었습니다 (7장) |
+| 드라이버 계약 | `copy_all(source_path, open_sink)` 로 **밀어냅니다** | 처음에는 `read() -> AsyncIterator[bytes]` 로 끌어오는 계약이었습니다. `asyncpg` 의 COPY 가 밀어내는 API 라 반복자로 뒤집는 순간 큐·생산자 태스크·예외 전달이 붙었습니다 (7장) |
+| JIRA 유형의 수집 | **됩니다.** 이슈 하나를 `issue.md`(primary) · 첨부 · 원본 JSON 등 파일 여럿으로 냅니다 | `open_session` 이 `JiraSession` 을 돌려주고, `copy_all` 이 `open_sink` 를 파일마다 부릅니다. `role` 이 `primary` 하나와 `artifact` 여럿으로 갈립니다 |
 | 바이트가 가는 길 | 원천 → 로컬 임시 파일 → 스토리지 | 해시는 임시 파일에 쓰면서 같은 바이트로 계산합니다. 올린 뒤 다시 읽으면 그 사이에 바뀐 원천을 가리킵니다 |
 | 동시 전송 제한 | 전역 8, 커넥션당 2 | 앞엣것은 우리 프로세스를, 뒤엣것은 고객 원천을 보호합니다 |
 | 재시도 | 일시적 오류만 2회 더 | 연결 거부와 타임아웃은 실패가 아니라 아직입니다 |
@@ -184,7 +185,6 @@ from src.repositories.scans import ...   ← 패키지
 | `POST /deliver/execute` | 쓰기 방향(`copy_from`) 드라이버가 필요합니다. 루트 설계문서 0001 8장 |
 | `job_connection` 계약 테스트 | 실제 DB 에 그 표와 커넥터가 읽는 3개 컬럼이 있는지 확인하는 검사입니다. 지금은 테스트 픽스처가 그 표를 흉내 냅니다 |
 | 원천 미도달의 종착 | 커넥션 층 실패는 재시도 예산을 쓰지 않아 영원히 `queued` 로 남을 수 있습니다. 지금 종착은 오케스트레이터의 120분 타임아웃입니다 |
-| JIRA 유형의 수집(`copy_to`) | `open_session` 이 `CollectFailure` 로 거절합니다. 연결 시험 · 선택 목록 · 스캔은 됩니다 |
 
 ### 3. 미정 — 설계문서 0002 15장
 

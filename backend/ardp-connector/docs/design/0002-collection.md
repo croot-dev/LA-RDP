@@ -356,13 +356,19 @@ class Sink(Protocol):
     def write(self, data: bytes) -> object: ...
 
 
+class SinkFactory(Protocol):
+    """이름을 주면 그 이름으로 쓸 자리를 여는 비동기 컨텍스트 매니저를 돌려줍니다."""
+
+    def __call__(self, name: str, *, role: str = "artifact") -> AbstractAsyncContextManager[Sink]: ...
+
+
 class Session(Protocol):
     """접속 하나입니다. 열려 있는 동안 항목 여러 개를 옮깁니다."""
 
-    async def copy_to(self, source_path: str, sink: Sink) -> None: ...
+    async def copy_all(self, source_path: str, open_sink: SinkFactory) -> None: ...
 ```
 
-| 유형 | 세션의 실체 | `copy_to()` 가 하는 일 |
+| 유형 | 세션의 실체 | `copy_all()` 이 하는 일 |
 |---|---|---|
 | FTP | `ftplib.FTP` 객체 | `RETR` 로 소켓을 열고 받은 청크마다 `sink.write` 를 부릅니다 |
 | PostgreSQL | `asyncpg.Connection` | `copy_from_query(..., output=sink)` 한 줄입니다 |

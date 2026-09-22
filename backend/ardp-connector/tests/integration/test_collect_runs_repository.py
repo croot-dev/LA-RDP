@@ -165,6 +165,53 @@ async def test_mark_succeeded_stores_outputs_for_unreported(pool):
     assert report.finished_at is not None
 
 
+async def test_mark_succeeded_stores_multiple_outputs_in_order(pool):
+    """outputs 3행도 jsonb 왕복에서 순서와 role 이 그대로 보존된다.
+
+    지금까지의 왕복 검사는 outputs 1행뿐이었다. Jira 처럼 이슈 하나가 파일
+    여럿이 되는 경로에서 `outputs = $5::jsonb` 가 실제로 여러 행을 실어 나르는지
+    아무도 확인한 적이 없었다.
+    """
+    repo = CollectRunRepository(pool)
+    run_id, _ = await _accept(repo, job_connection_id=1)
+    claimed = await repo.claim_one(job_connection_id=1, worker_id="w")
+    assert claimed is not None
+    outputs = [
+        {
+            "uri": claimed.output_prefix + "raw/x.json",
+            "name": "raw/x.json",
+            "bytes": 17,
+            "sha256": "sha256:a",
+            "role": "artifact",
+        },
+        {
+            "uri": claimed.output_prefix + "files/a.png",
+            "name": "files/a.png",
+            "bytes": 15,
+            "sha256": "sha256:b",
+            "role": "artifact",
+        },
+        {
+            "uri": claimed.output_prefix + "issue.md",
+            "name": "issue.md",
+            "bytes": 26,
+            "sha256": "sha256:c",
+            "role": "primary",
+        },
+    ]
+    await repo.mark_succeeded(
+        run_id,
+        output_uri=claimed.output_prefix + "issue.md",
+        size_bytes=sum(o["bytes"] for o in outputs),
+        source_hash="sha256:c",
+        outputs=outputs,
+    )
+
+    (report,) = await repo.unreported(limit=10)
+
+    assert report.outputs == outputs
+
+
 async def test_mark_succeeded_without_outputs_leaves_it_none(pool):
     """008 이전 방식으로 끝난 run 은 outputs 가 None 으로 남는다."""
     repo = CollectRunRepository(pool)

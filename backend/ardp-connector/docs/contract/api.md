@@ -1349,14 +1349,17 @@ Content-Type: application/json
 ```json
 {
   "status": "COMPLETED",
-  "status_msg": "{\"size_bytes\": 284719, \"source_hash\": \"sha256:…\"}",
+  "status_msg": "{\"outputs\": [{\"uri\": \"s3://ardp/job/42/3/8ba298ae-…/SFTP-SFTP.jpg\", \"name\": \"SFTP-SFTP.jpg\", \"bytes\": 284719, \"sha256\": \"sha256:…\", \"role\": \"primary\"}], \"inputs\": [{\"uri\": \"/incoming/SFTP-SFTP.jpg\"}], \"steps\": [{\"name\": \"collect\", \"tool\": \"ardp-connector/0.1.0\", \"started_at\": \"2026-09-21T10:00:00+00:00\", \"ended_at\": \"2026-09-21T10:00:05+00:00\", \"inputs\": [\"/incoming/SFTP-SFTP.jpg\"], \"outputs\": [\"SFTP-SFTP.jpg\"]}], \"source_hash\": \"sha256:…\", \"size_bytes\": 284719}",
   "output_uri": "s3://ardp/job/42/3/8ba298ae-…/SFTP-SFTP.jpg",
   "component_version": "0.1.0"
 }
 ```
 
-`output_uri` 는 접수할 때 받은 프리픽스 아래의 파일 하나이고, 실제로 쓴 `s3://`
-위치 그대로입니다. 오케스트레이터가 자기가 준 자리 아래인지 확인합니다.
+`status_msg` 는 계약 2.2절의 LINEAGE_INFO 를 JSON 문자열로 실은 것입니다. `outputs` 는
+이 run 이 놓은 파일마다 하나씩이고, Jira 처럼 이슈 하나가 파일 여럿이 되는 원천은
+이 목록이 여러 줄입니다. `output_uri` 와 최상위 `size_bytes`·`source_hash` 는
+`outputs` 중 `role` 이 `primary` 인 항목의 값입니다. 오케스트레이터가 `output_uri` 가
+접수할 때 준 프리픽스 아래인지 확인합니다.
 
 **실패**
 

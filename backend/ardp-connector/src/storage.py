@@ -85,7 +85,7 @@ class ObjectStore:
         return await asyncio.to_thread(_list)
 
     def upload_sync(self, local_path: Path, output_uri: str) -> None:
-        """blocking 업로드입니다. sink 팩토리가 동기 컨텍스트에서 부릅니다.
+        """blocking 업로드입니다. `upload` 가 `asyncio.to_thread` 로 감싸 부릅니다.
 
         upload_fileobj 가 큰 파일을 알아서 멀티파트로 나눠 올립니다.
         """

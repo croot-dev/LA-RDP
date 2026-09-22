@@ -143,10 +143,14 @@ async def _rows(pool) -> list[dict]:
     async with pool.acquire() as conn:
         found = await conn.fetch(
             "SELECT run_id::text AS run_id, status, retry_count, error_code, claimed_by, "
-            "claimed_at, next_attempt_at, output_uri, now() AS db_now "
+            "claimed_at, next_attempt_at, output_uri, size_bytes, outputs, now() AS db_now "
             "FROM ardp.con_collect_runs ORDER BY created_at, run_id"
         )
-    return [dict(row) for row in found]
+    rows = [dict(row) for row in found]
+    for row in rows:
+        # jsonb 는 asyncpg 가 문자열로 돌려준다. 파이썬 값으로 바꿔야 단언이 쉽다.
+        row["outputs"] = json.loads(row["outputs"]) if row["outputs"] else None
+    return rows
 
 
 async def _make_claimable_now(pool) -> None:
@@ -239,6 +243,36 @@ class _ScriptedDriver:
             if failure is not None:
                 raise failure
             sink.write(f"{source_path}\n".encode())
+
+
+class _MultiOutputDriver:
+    """run 하나에 산출물 3개를 내는 가짜 드라이버다. `_ScriptedDriver` 는 항상 1개뿐이다.
+
+    `primary` 를 마지막에 열어 둔다. `_drain` 이 목록의 첫 항목이 아니라 실제로
+    `role == "primary"` 인 항목을 고르는지가 이 배치에서만 드러난다.
+    """
+
+    connection_type = "ftp"
+    label = "가짜-다중산출물"
+    config_model: type[BaseModel] = _AnyConfig
+
+    RAW = b"{}"
+    ARTIFACT = b"PNGDATA"
+    PRIMARY = b"# title"
+
+    @contextlib.asynccontextmanager
+    async def open_session(
+        self, config: BaseModel, secret: str | None, *, timeout_seconds: int = 10
+    ) -> AsyncIterator["_MultiOutputDriver"]:
+        yield self
+
+    async def copy_all(self, source_path: str, open_sink: SinkFactory) -> None:
+        async with open_sink("raw/issue.json") as sink:
+            sink.write(self.RAW)
+        async with open_sink("files/a.png") as sink:
+            sink.write(self.ARTIFACT)
+        async with open_sink("issue.md", role="primary") as sink:
+            sink.write(self.PRIMARY)
 
 
 # ── 상한 ────────────────────────────────────────────────────────────
@@ -380,6 +414,49 @@ async def test_the_output_lands_under_the_prefix_with_the_drivers_name(
         assert _keys() == [f"job/1/3/{run_id}/report-0.csv"]
 
 
+async def test_drain_picks_the_primary_output_and_sums_every_outputs_size(
+    pool, postgres_dsn, tmp_path, monkeypatch
+):
+    """run 하나가 산출물 3개를 내면 대표는 `role="primary"` 인 것이고 크기는 합이다.
+
+    `_ScriptedDriver` 는 언제나 산출물 1개만 내서 `_drain` 의 `next(...)` 선택과
+    `sum(...)` 합산이 N 이 2 이상인 경우로 지나간 적이 없었다.
+    """
+    with mock_aws():
+        _make_bucket()
+        repository = CollectRunRepository(pool)
+        jc = await _register_connection(pool, config={}, secret=None)
+        driver = _MultiOutputDriver()
+        monkeypatch.setattr(collect_service, "get_driver", lambda _type: driver)
+        await _accept(repository, jc, ["/issue.json"])
+
+        runner = CollectRunner(
+            pool,
+            _settings(
+                postgres_dsn,
+                tmp_path,
+                collect_max_concurrent_transfers=1,
+                collect_max_transfers_per_connection=1,
+            ),
+        )
+        await runner.tick_once()
+        await runner.wait_idle()
+
+        (row,) = await _rows(pool)
+        assert row["status"] == ItemStatus.SUCCEEDED
+        assert row["output_uri"].endswith("issue.md"), "raw/issue.json 이 대표로 뽑혔다"
+        expected_size = (
+            len(_MultiOutputDriver.RAW)
+            + len(_MultiOutputDriver.ARTIFACT)
+            + len(_MultiOutputDriver.PRIMARY)
+        )
+        assert row["size_bytes"] == expected_size, "합이 아니라 파일 하나의 크기만 적혔다"
+
+        outputs = row["outputs"]
+        assert [o["name"] for o in outputs] == ["raw/issue.json", "files/a.png", "issue.md"]
+        assert [o["role"] for o in outputs] == ["artifact", "artifact", "primary"]
+
+
 # ── 실패 ────────────────────────────────────────────────────────────
 async def test_a_temporary_failure_is_retried_and_then_reported_as_failed(
     pool, postgres_dsn, tmp_path, monkeypatch
@@ -473,6 +550,81 @@ async def test_a_real_jira_driver_classifies_failures_through_drain(
         assert row["status"] == ItemStatus.QUEUED, "SOURCE_BUSY 는 재시도 대상이다"
         assert row["retry_count"] == 1
         assert row["next_attempt_at"] > row["db_now"]
+
+
+async def test_a_real_jira_driver_places_three_outputs_in_real_storage(
+    pool, postgres_dsn, tmp_path, monkeypatch
+):
+    """진짜 `JiraDriver` 가 진짜 S3 에 산출물 여러 개를 놓는 경로는 한 번도 지난 적이 없다.
+
+    `_drain` 의 대표 선정은 가짜 드라이버로, 진짜 드라이버는 503 분류로만 각각
+    검증됐다. 여기서는 둘을 합쳐 이슈 하나가 실제로 3개의 객체로 놓이고,
+    `issue.md` 의 이미지 링크가 실제로 놓은 `files/` 이름을 가리키는지까지 본다.
+    """
+    issue = {
+        "key": "XM-7",
+        "fields": {
+            "summary": "로그인 실패 시 재시도 정책",
+            "attachment": [
+                {"id": "10001", "filename": "shot.png", "size": 5, "content": "/a/10001"},
+            ],
+        },
+        "renderedFields": {"description": '<img src="/secure/attachment/10001/shot.png">'},
+    }
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if "/rest/api/2/issue/" in request.url.path:
+            return httpx.Response(200, json=issue)
+        if request.url.path == "/a/10001":
+            return httpx.Response(200, content=b"png!!")
+        return httpx.Response(404)
+
+    with mock_aws():
+        _make_bucket()
+        repository = CollectRunRepository(pool)
+        jc = await _register_connection(
+            pool,
+            connection_type="jira",
+            config={"host": "jira.test", "project": "XM", "username": "docbot"},
+            secret="pw",  # noqa: S106 (MockTransport 가 검증하는 실제 값이 아니다)
+        )
+        driver = JiraDriver(transport=httpx.MockTransport(handle))
+        monkeypatch.setattr(collect_service, "get_driver", lambda _type: driver)
+        (run_id,) = await _accept(repository, jc, ["XM-7"])
+
+        runner = CollectRunner(
+            pool,
+            _settings(
+                postgres_dsn,
+                tmp_path,
+                collect_max_concurrent_transfers=1,
+                collect_max_transfers_per_connection=1,
+            ),
+        )
+        await runner.tick_once()
+        await runner.wait_idle()
+
+        (row,) = await _rows(pool)
+        assert row["status"] == ItemStatus.SUCCEEDED
+        assert row["output_uri"].endswith("issue.md")
+        assert len(row["outputs"]) == 3
+
+        prefix = f"job/1/3/{run_id}/"
+        keys = sorted(key for key in _keys() if key.startswith(prefix))
+        assert len(keys) == 3, f"객체 3개가 실제로 놓였는지 본다: {keys}"
+        assert any(key.endswith("raw/issue.json") for key in keys)
+        assert any(key.endswith("files/shot.png") for key in keys)
+        assert any(key.endswith("issue.md") for key in keys)
+
+        body = (
+            boto3.client("s3", region_name="us-east-1")
+            .get_object(Bucket=_BUCKET, Key=f"{prefix}issue.md")["Body"]
+            .read()
+            .decode()
+        )
+        assert "XM-7" in body
+        assert "로그인 실패 시 재시도 정책" in body
+        assert "files/shot.png" in body, "본문 이미지 링크가 실제로 놓은 파일 이름을 가리켜야 한다"
 
 
 async def test_a_source_that_is_down_does_not_burn_the_retry_budget(
