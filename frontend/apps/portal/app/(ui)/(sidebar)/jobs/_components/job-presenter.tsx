@@ -250,8 +250,8 @@ export function JobProgress({ percent, status, compact = false }: JobProgressPro
     <div className={cn("flex items-center", compact ? "gap-3" : "gap-5")}>
       <span
         className={cn(
-          "shrink-0 font-semibold tabular-nums",
-          compact ? "w-10 text-sm" : "w-12 text-xl tracking-tight",
+          "shrink-0 font-normal tabular-nums",
+          compact ? "w-10 text-sm" : "w-12 text-lg tracking-tight",
         )}
       >
         {percent}%

@@ -5,11 +5,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { detailGrid, DetailRow } from "@/components/ardp/connection-detail";
-import { CopyButton } from "@/components/ardp/copy-button";
+import { CopyablePath } from "@/components/ardp/copyable-path";
 import { DataTable } from "@/components/ardp/data-table";
 import { ErrorRetry } from "@/components/ardp/error-retry";
 import { Pagination } from "@/components/ardp/pagination";
 import { StatusBadge } from "@/components/ardp/status-badge";
+import { TruncatedFilename } from "@/components/ardp/truncated-filename";
 import {
   Dialog,
   DialogContent,
@@ -125,7 +126,7 @@ export function OutputBrowser({ jobId, stages, scenario }: OutputBrowserProps) {
           isPending={query.isPending}
           rowKey={(item) => `${item.run_id}:${item.attempt_seq}`}
           columnCount={5}
-          className="[&_table]:min-w-[760px] [&_table]:text-xs"
+          className="[&_table]:min-w-[760px] [&_table]:table-fixed [&_table]:text-xs"
           empty={
             query.isError
               ? "조회 실패"
@@ -137,31 +138,36 @@ export function OutputBrowser({ jobId, stages, scenario }: OutputBrowserProps) {
           }
           head={
             <>
-              {["산출물 이름", "Source 이름", "저장 경로", "상태", "상세"].map((label) => (
-                <TableHead key={label} scope="col">
-                  {label}
-                </TableHead>
-              ))}
+              <TableHead scope="col" className="w-[30%]">
+                산출물 이름
+              </TableHead>
+              <TableHead scope="col" className="w-[18%]">
+                Source 이름
+              </TableHead>
+              <TableHead scope="col">저장 경로</TableHead>
+              <TableHead scope="col" className="w-24">
+                상태
+              </TableHead>
+              <TableHead scope="col" className="w-14">
+                상세
+              </TableHead>
             </>
           }
           renderRow={(item) => (
             <>
-              <TableCell className="font-medium">{item.name}</TableCell>
-              <TableCell className="text-muted-foreground">{item.source_name ?? "—"}</TableCell>
-              {item.output_uri == null ? (
-                <TableCell className="text-muted-foreground">—</TableCell>
-              ) : (
-                <TableCell>
-                  <span className="group/copy flex items-center gap-1">
-                    <span className="min-w-0 break-all">{item.output_uri}</span>
-                    <CopyButton value={item.output_uri} label="저장 경로" />
-                  </span>
-                </TableCell>
-              )}
+              <TableCell className="font-medium">
+                <TruncatedFilename name={item.name ?? "—"} />
+              </TableCell>
+              <TableCell className="text-muted-foreground">
+                <span className="block truncate" title={item.source_name}>
+                  {item.source_name ?? "—"}
+                </span>
+              </TableCell>
               <TableCell>
-                <StatusBadge tone={statusTone(item.status)}>
-                  {statusLabel(item.status)}
-                </StatusBadge>
+                <CopyablePath value={item.output_uri} />
+              </TableCell>
+              <TableCell>
+                <StatusBadge tone={statusTone(item.status)}>{statusLabel(item.status)}</StatusBadge>
               </TableCell>
               <TableCell>
                 <button

@@ -83,6 +83,9 @@ describe("toJobListQuery", () => {
 
 const serverPage: components["schemas"]["Orchestrator_JobPageOut"] = {
   total: 1,
+  page: 1,
+  size: 10,
+  total_pages: 1,
   counts: { total: 5, draft: 1, running: 1, done: 2, failed: 1 },
   items: [
     {
@@ -91,6 +94,8 @@ const serverPage: components["schemas"]["Orchestrator_JobPageOut"] = {
       status: "RUNNING",
       created_at: null,
       file_count: 150,
+      held: false,
+      priority: 0,
       progress: { percent: 16, at: null },
       stages: [{ id: "extract", status: "RUNNING", failed: 3 }],
     },
@@ -103,6 +108,7 @@ const serverDetails: components["schemas"]["Orchestrator_JobDetailsOut"] = {
       id: "extract",
       status: "FAILED",
       percent: 16,
+      held: false,
       counts: {
         total: 150,
         registered: 8,

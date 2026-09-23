@@ -1,9 +1,9 @@
 "use client";
 
-import type { LucideIcon } from "lucide-react";
-import { Database, FilePlus2, Gauge, Package } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useId, useState } from "react";
 import {
   Sidebar,
   SidebarContent,
@@ -17,43 +17,78 @@ import {
   SidebarMenuSubButton,
   SidebarMenuSubItem,
   SidebarRail,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { BrandLogo } from "./logo";
 
-// href 가 없는 항목은 갈 곳이 없는 묶음이다 — 링크를 걸지 않고 하위만 펼친다.
-type NavItem = {
-  label: string;
-  href?: string;
-  icon: LucideIcon;
-  items?: readonly { label: string; href: string }[];
-};
-
-const navigation: readonly NavItem[] = [
-  { label: "Dashboard", href: "/", icon: Gauge },
-  { label: "Job", href: "/jobs", icon: Database },
-  { label: "Connections", href: "/connections", icon: FilePlus2 },
-  {
-    // 첫 하위로 바로 보낸다. `/governance` 로 보내면 서버 redirect 를 한 번 더 타고
-    // 그동안 빈 화면이 보인다.
-    label: "Governance",
-    href: "/governance/terms",
-    icon: Package,
-    items: [
-      { label: "용어 관리", href: "/governance/terms" },
-      { label: "데이터 정책", href: "/governance/policies" },
-    ],
-  },
-];
-
-function isActive(pathname: string, href: string) {
-  return href === "/" ? pathname === "/" : pathname.startsWith(href);
-}
-
-// 하위 중 하나가 열려 있으면 자기도 열린 것으로 본다. 자기 주소가 첫 하위를 가리키는
-// 항목도 있어(Governance) `href` 만 보면 다른 하위에 있을 때 닫힌 것으로 읽힌다.
-function isItemActive(pathname: string, item: NavItem) {
-  if (item.href && isActive(pathname, item.href)) return true;
-  return item.items?.some((sub) => isActive(pathname, sub.href)) ?? false;
+import { activeChild, matchesPath, navigation, type NavItem } from "./navigation";
+function NavigationGroup({ item, current }: { item: NavItem; current: string }) {
+  const selected = activeChild(current, item);
+  const active = Boolean(selected) || matchesPath(current, item.href);
+  const [expanded, setExpanded] = useState(active);
+  const { state, setOpen, isMobile, setOpenMobile } = useSidebar();
+  const id = useId();
+  const label = (
+    <>
+      <item.icon className="size-4" />
+      <span>{item.label}</span>
+    </>
+  );
+  const closeMobile = () => {
+    if (isMobile) setOpenMobile(false);
+  };
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        asChild={!item.items}
+        isActive={active}
+        tooltip={item.label}
+        className="data-[active=true]:bg-sidebar-primary data-[active=true]:text-sidebar-primary-foreground h-10"
+        {...(item.items
+          ? {
+              "aria-expanded": expanded,
+              "aria-controls": id,
+              onClick: () => {
+                if (state === "collapsed" && !isMobile) {
+                  setOpen(true);
+                  setExpanded(true);
+                } else setExpanded(!expanded);
+              },
+            }
+          : {})}
+      >
+        {item.items ? (
+          <>
+            {label}
+            <ChevronDown
+              className={`ml-auto transition-transform ${expanded ? "rotate-180" : ""}`}
+            />
+          </>
+        ) : (
+          <Link href={item.href} onClick={closeMobile}>
+            {label}
+          </Link>
+        )}
+      </SidebarMenuButton>
+      {item.items ? (
+        <SidebarMenuSub id={id} className={expanded ? undefined : "hidden"}>
+          {item.items.map((sub) => (
+            <SidebarMenuSubItem key={sub.href}>
+              <SidebarMenuSubButton asChild isActive={selected === sub.href}>
+                <Link
+                  href={sub.href}
+                  aria-current={selected === sub.href ? "page" : undefined}
+                  onClick={closeMobile}
+                >
+                  <span>{sub.label}</span>
+                </Link>
+              </SidebarMenuSubButton>
+            </SidebarMenuSubItem>
+          ))}
+        </SidebarMenuSub>
+      ) : null}
+    </SidebarMenuItem>
+  );
 }
 
 export function LayoutSidebar({ activePath }: { activePath?: string }) {
@@ -72,43 +107,9 @@ export function LayoutSidebar({ activePath }: { activePath?: string }) {
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {navigation.map((item) => {
-                const active = isItemActive(current, item);
-                const label = (
-                  <>
-                    <item.icon className="size-4" />
-                    <span>{item.label}</span>
-                  </>
-                );
-
-                return (
-                  <SidebarMenuItem key={item.label}>
-                    <SidebarMenuButton
-                      asChild={item.href !== undefined}
-                      isActive={active}
-                      tooltip={item.label}
-                      className="data-[active=true]:bg-sidebar-primary data-[active=true]:text-sidebar-primary-foreground h-10"
-                    >
-                      {item.href ? <Link href={item.href}>{label}</Link> : label}
-                    </SidebarMenuButton>
-
-                    {/* 갈 곳이 있는 항목은 그 섹션에 들어왔을 때만, 묶음은 클릭으로 열 방법이 없으니 항상 펼친다. */}
-                    {item.items && (active || !item.href) ? (
-                      <SidebarMenuSub>
-                        {item.items.map((sub) => (
-                          <SidebarMenuSubItem key={sub.href}>
-                            <SidebarMenuSubButton asChild isActive={current === sub.href}>
-                              <Link href={sub.href}>
-                                <span>{sub.label}</span>
-                              </Link>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
-                        ))}
-                      </SidebarMenuSub>
-                    ) : null}
-                  </SidebarMenuItem>
-                );
-              })}
+              {navigation.map((item) => (
+                <NavigationGroup key={`${item.label}-${current}`} item={item} current={current} />
+              ))}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

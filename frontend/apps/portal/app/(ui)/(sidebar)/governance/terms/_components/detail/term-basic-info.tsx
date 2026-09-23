@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { Field } from "@/components/ardp/field";
@@ -19,12 +20,12 @@ import { useFormSubmit } from "@/hooks/use-form-submit";
 import type { TermDetail, TermUpdate } from "@/lib/api/terms";
 import { typography } from "@/lib/ui-presets";
 
+import { domainsQueryOptions, getDomainLabel } from "../../../_lib/domains";
 import { TermNameField, TermDescriptionField } from "../term-fields";
 import { validateTermUpdate, updateFromTermDraft } from "../term-form";
 import {
   EDITABLE_STATUS_OPTIONS,
   type EditableTermStatus,
-  getDomainLabel,
   getStatusLabel,
   originTone,
   statusTone,
@@ -88,10 +89,11 @@ export function TermBasicInfo({
 
 /** 읽기 상태의 메타 표. */
 function TermMetaList({ term: data }: { term: TermDetail }) {
+  const domains = useQuery(domainsQueryOptions);
   return (
     <dl className="bg-muted/40 grid gap-x-8 gap-y-3 rounded-lg border p-4 sm:grid-cols-[auto_1fr_auto_1fr]">
       <dt className={typography.dataLabel}>Domain</dt>
-      <dd className={typography.body}>{getDomainLabel(data.domain_cd)}</dd>
+      <dd className={typography.body}>{getDomainLabel(domains.data, data.domain_cd)}</dd>
       <dt className={typography.dataLabel}>상태</dt>
       <dd>
         <StatusBadge tone={statusTone(data.status)}>{getStatusLabel(data.status)}</StatusBadge>

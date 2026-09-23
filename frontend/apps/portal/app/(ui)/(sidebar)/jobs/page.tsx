@@ -15,7 +15,7 @@ export default function JobsPage() {
       path={[{ label: "Job" }, { label: "Job 목록" }]}
       actions={
         <Button asChild>
-          <Link href="/jobs/new">+ Job 등록</Link>
+          <Link href="/jobs/new">+ Job 생성</Link>
         </Button>
       }
     >

@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { DataTable } from "@/components/ardp/data-table";
 import { ErrorRetry } from "@/components/ardp/error-retry";
 import { Pagination } from "@/components/ardp/pagination";
+import { TruncatedFilename } from "@/components/ardp/truncated-filename";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -70,17 +71,6 @@ export function JobStepOutputs({ jobId, stepId }: { jobId: string; stepId: strin
 
       <CardContent className="flex min-h-0 flex-1 flex-col gap-3 pt-4">
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <div className="relative min-w-0 flex-1 sm:max-w-sm">
-            <Search className="text-muted-foreground pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2" />
-            <Input
-              value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
-              placeholder="산출물 이름 검색"
-              aria-label="STEP 산출물 검색"
-              className="pl-9"
-            />
-          </div>
-
           <Select
             value={status}
             onValueChange={(next) => {
@@ -100,6 +90,16 @@ export function JobStepOutputs({ jobId, stepId }: { jobId: string; stepId: strin
               ))}
             </SelectContent>
           </Select>
+          <div className="relative min-w-0 flex-1 sm:max-w-sm">
+            <Search className="text-muted-foreground pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2" />
+            <Input
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+              placeholder="산출물 이름 검색"
+              aria-label="STEP 산출물 검색"
+              className="pl-9"
+            />
+          </div>
         </div>
 
         {outputsQuery.isError ? (
@@ -128,9 +128,9 @@ export function JobStepOutputs({ jobId, stepId }: { jobId: string; stepId: strin
               return (
                 <>
                   <TableCell className="min-w-56 max-w-0 py-2">
-                    <p className="truncate font-medium" title={output.name}>
-                      {output.name}
-                    </p>
+                    <div className="font-medium">
+                      <TruncatedFilename name={output.name} />
+                    </div>
                     <p
                       className="text-muted-foreground mt-0.5 truncate font-mono text-xs"
                       title={output.input_uri}

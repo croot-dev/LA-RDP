@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Search, Trash2 } from "lucide-react";
+import { Search, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { DataTable } from "@/components/ardp/data-table";
@@ -34,9 +34,8 @@ import {
 import { connectionsQueryOptions, useDeleteConnection } from "@/lib/queries/connections";
 import { cn } from "@/lib/utils";
 
+import { ConnectionDetailSheet } from "./connection-detail-sheet";
 import { ConnectionDirectionLabel } from "./connection-direction";
-import { ConnectionSheet } from "./connection-sheet";
-
 import { badgeOf } from "./connection-ui";
 
 /** 유형 필터의 `전체`. Radix Select 는 빈 문자열을 값으로 쓰지 못한다. */
@@ -56,8 +55,9 @@ export function ConnectionTable() {
   const [direction, setDirection] = useState(ALL_TYPES);
   const { data: types = [] } = useQuery(connectionTypesQueryOptions);
   const labelOfType = useConnectionTypeLabel();
-  const [editing, setEditing] = useState<ConnectionRow | null>(null);
-  const [creating, setCreating] = useState(false);
+  // 행 자체가 아니라 번호를 들고 목록에서 찾는다. 상세가 연결을 다시 확인하면 목록이
+  // 새로 오는데, 클릭 시점의 행을 쥐고 있으면 그 결과가 화면에 반영되지 않는다.
+  const [viewingId, setViewingId] = useState<number | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
@@ -121,20 +121,6 @@ export function ConnectionTable() {
       <Card>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-72">
-              <Search className="text-muted-foreground pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2" />
-              <Input
-                value={keyword}
-                onChange={(event) => {
-                  setKeyword(event.target.value);
-                  setPage(1);
-                }}
-                placeholder="Connection 명 또는 서버 정보"
-                aria-label="Connection 검색"
-                className="pl-9"
-              />
-            </div>
-
             <Select
               value={direction}
               onValueChange={(next) => {
@@ -172,10 +158,19 @@ export function ConnectionTable() {
               </SelectContent>
             </Select>
 
-            <Button type="button" className="ml-auto" onClick={() => setCreating(true)}>
-              <Plus />
-              Connection 등록
-            </Button>
+            <div className="relative w-72">
+              <Search className="text-muted-foreground pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2" />
+              <Input
+                value={keyword}
+                onChange={(event) => {
+                  setKeyword(event.target.value);
+                  setPage(1);
+                }}
+                placeholder="Connection 명 또는 서버 정보"
+                aria-label="Connection 검색"
+                className="pl-9"
+              />
+            </div>
           </div>
 
           <DataTable
@@ -186,7 +181,7 @@ export function ConnectionTable() {
             empty={
               filtered
                 ? "조건에 맞는 Connection 이 없습니다."
-                : "등록된 Connection 이 없습니다. 우측 상단에서 등록해 주세요."
+                : "등록된 Connection 이 없습니다. Connection을 생성해 주세요."
             }
             head={
               <>
@@ -202,12 +197,12 @@ export function ConnectionTable() {
               <>
                 <TableCell className="max-w-0 font-medium">
                   {/* 상세로 가는 곳은 이름 하나. 행 전체를 눌리게 두면 삭제 버튼을
-                            노리다 빗나간 클릭이 상세를 연다 */}
+                      노리다 빗나간 클릭이 상세를 연다 */}
                   <button
                     type="button"
                     title={row.name}
                     className="hover:text-primary focus-visible:ring-ring/50 block max-w-full truncate rounded-sm text-left underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px]"
-                    onClick={() => setEditing(row)}
+                    onClick={() => setViewingId(row.connection_id)}
                   >
                     {row.name}
                   </button>
@@ -291,13 +286,9 @@ export function ConnectionTable() {
         </CardContent>
       </Card>
 
-      <ConnectionSheet
-        open={creating || editing !== null}
-        row={editing}
-        onClose={() => {
-          setCreating(false);
-          setEditing(null);
-        }}
+      <ConnectionDetailSheet
+        row={rows.find((row) => row.connection_id === viewingId) ?? null}
+        onClose={() => setViewingId(null)}
       />
     </TooltipProvider>
   );

@@ -27,7 +27,7 @@ import { useFormSubmit } from "@/hooks/use-form-submit";
 import { testSavedConnection, type ConnectionRow } from "@/lib/api/connections";
 import { connectionsQueryOptions } from "@/lib/queries/connections";
 
-import { ConnectionSheet } from "../../../connections/_components/connection-sheet";
+import { ConnectionCreateSheet } from "../../../connections/_components/create/create-sheet";
 
 /** 마지막 연결 테스트 실패 여부. 현재 연결 가능 여부와 상이. */
 function lastAttemptFailed(connection: ConnectionRow) {
@@ -209,21 +209,12 @@ export function ConnectionAddDialog({
                   {connections.length > 0 ? <SelectSeparator /> : null}
                   <SelectItem value={REGISTER_OPTION}>
                     <span className="flex items-center gap-2">
-                      <Plus className="size-4" />새 Connection 등록
+                      <Plus className="size-4" />새 Connection 생성
                     </span>
                   </SelectItem>
                 </SelectContent>
               </Select>
             </div>
-
-            {lastFailed ? (
-              <div role="status" className="flex items-start gap-3 rounded-md border p-3 text-sm">
-                <TriangleAlert className="text-status-review mt-0.5 size-5 shrink-0" />
-                <span>
-                  마지막 연결이 실패한 Connection 입니다. 추가를 누르면 지금 상태로 다시 확인합니다.
-                </span>
-              </div>
-            ) : null}
 
             {picked ? <ConnectionInfo connection={picked} /> : null}
 
@@ -262,11 +253,10 @@ export function ConnectionAddDialog({
         </DialogContent>
       </Dialog>
 
-      {/* Connection 목록 화면과 동일한 등록 폼. 닫으면 선택으로 복귀. */}
-      <ConnectionSheet
+      {/* Connection 목록 화면과 동일한 생성 폼. 닫으면 선택으로 복귀. */}
+      <ConnectionCreateSheet
         fixedDirection={direction}
         open={registering}
-        row={null}
         onClose={() => setRegistering(false)}
         onSaved={afterRegister}
       />

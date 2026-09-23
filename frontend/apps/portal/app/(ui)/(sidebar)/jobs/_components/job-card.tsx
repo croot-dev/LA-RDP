@@ -4,9 +4,8 @@ import { StatusBadge } from "@/components/ardp/status-badge";
 import { Card, CardContent } from "@/components/ui/card";
 import type { JobRow } from "@/lib/api/jobs";
 import { formatWhen } from "@/lib/format";
-import { cn } from "@/lib/utils";
 
-import { ACCENT, JobProgress, useJobPresenter } from "./job-presenter";
+import { JobProgress, useJobPresenter } from "./job-presenter";
 import { focusLabel, type JobAction, type JobPresentation } from "./job-ui";
 
 /** {@link JobCard} 의 props. */
@@ -41,11 +40,7 @@ export function JobCard({ job, presentation, onAction }: JobCardProps) {
   } = useJobPresenter({ job, presentation, compact: false, onAction });
 
   return (
-    <Card className="relative overflow-hidden py-0 shadow-none">
-      <span
-        aria-hidden="true"
-        className={cn("absolute inset-y-0 left-0 w-1", ACCENT[job.status])}
-      />
+    <Card className="overflow-hidden py-0 shadow-none">
       <CardContent className="space-y-2 px-5 py-3">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0 space-y-1">
@@ -72,7 +67,7 @@ export function JobCard({ job, presentation, onAction }: JobCardProps) {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-1">
-          <span className="text-xs font-medium">전체 진행률</span>
+          <span className="text-muted-foreground text-xs font-normal">전체 진행률</span>
           <div className="min-w-40 flex-1">
             <JobProgress percent={progress} status={job.status} />
           </div>

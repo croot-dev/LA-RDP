@@ -18,3 +18,32 @@ const FALLBACK_BADGE = "border-status-waiting-border bg-status-waiting-subtle te
 export function badgeOf(type: ConnectionType): string {
   return TYPE_BADGE[type] ?? FALLBACK_BADGE;
 }
+
+/** {@link StatusBadge} 가 받는 톤 중 Connection 이 쓰는 것. */
+type StatusTone = "success" | "error" | "review" | "waiting";
+
+export interface StatusView {
+  label: string;
+  tone: StatusTone;
+}
+
+const UNVERIFIED: StatusView = { label: "미확인", tone: "waiting" };
+
+/**
+ * 마지막 연결 시험 결과의 문구와 색.
+ *
+ * @remarks
+ * 커넥터의 `ConnectionStatus` 를 그대로 옮긴다. `warning` 은 붙기는 하는데 느린 것이라
+ * 오류와 구분한다.
+ */
+const STATUS_VIEW: Readonly<Record<string, StatusView>> = {
+  unverified: UNVERIFIED,
+  ok: { label: "정상", tone: "success" },
+  warning: { label: "확인 필요", tone: "review" },
+  error: { label: "오류", tone: "error" },
+};
+
+/** 상태 코드의 표시 문구와 배지 톤. 값이 늘 수 있어 모르는 것은 미확인으로 떨어뜨린다. */
+export function statusView(status: string): StatusView {
+  return STATUS_VIEW[status] ?? UNVERIFIED;
+}

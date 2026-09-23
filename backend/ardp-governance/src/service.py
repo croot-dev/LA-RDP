@@ -34,10 +34,24 @@ class TermService:
         self._pool = pool
 
     def delete_term(self, term_id: int) -> None:
+        """용어와 소속 표현을 함께 지운다.
+
+        `ACTIVE` 는 지울 수 없다. 쓰이고 있는 용어가 사라지면 그 용어로 판정된 과거
+        기록과 그 용어를 가리키던 규칙이 가리킬 곳을 잃기 때문. 비활성화는 별도
+        작업이라 여기서 자동으로 수행하지 않는다.
+
+        Raises:
+            NotFound: 용어가 없을 때.
+            DeletionConflict: `ACTIVE` 이거나 다른 용어·규칙이 참조할 때.
+        """
         try:
             with writing(self._pool) as conn:
-                if not repo.delete_term(conn, term_id):
+                if repo.delete_term(conn, term_id):
+                    return
+                # 지우지 못한 이유가 부재인지 활성인지는 여기서만 갈린다.
+                if repo.get_term(conn, term_id) is None:
                     raise NotFound(f"용어 {term_id} 이 없다")
+                raise DeletionConflict("활성 용어는 삭제할 수 없습니다. 먼저 비활성화해 주세요.")
         except ForeignKeyViolation as exc:
             raise DeletionConflict(
                 "다른 용어나 규칙에서 참조하는 용어는 삭제할 수 없습니다."
@@ -88,6 +102,26 @@ class TermService:
                 raise NotFound(f"용어 {term_id} 이 없다")
             term["expressions"] = repo.expressions_of(conn, term_id)
         return term
+
+    def term_history(
+        self, term_id: int, *, page: int = 1, size: int = 20, expression_id: int | None = None
+    ) -> dict[str, Any]:
+        """용어와 소속 표현의 변경 이력을 페이지 단위로 반환한다."""
+        if page < 1 or not 1 <= size <= MAX_PAGE_SIZE:
+            raise InvalidQuery(f"page는 1 이상, size는 1~{MAX_PAGE_SIZE}여야 합니다.")
+        with reading(self._pool) as conn:
+            if repo.get_term(conn, term_id) is None:
+                raise NotFound(f"용어 {term_id} 이 없다")
+            rows, total = repo.term_history(
+                conn, term_id, limit=size, offset=(page - 1) * size, expression_id=expression_id
+            )
+        return {
+            "items": rows,
+            "total": total,
+            "page": page,
+            "size": size,
+            "total_pages": max(1, (total + size - 1) // size),
+        }
 
     def domains(self) -> list[dict[str, Any]]:
         with reading(self._pool) as conn:

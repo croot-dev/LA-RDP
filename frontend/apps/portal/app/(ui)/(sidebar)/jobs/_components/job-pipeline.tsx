@@ -14,8 +14,8 @@ import { cn } from "@/lib/utils";
 import { connectorKind, stageBadge, STAGE_LABEL, type JobTone } from "./job-ui";
 
 const TONE: Record<JobTone, string> = {
-  running: "bg-status-running/10 text-status-running",
-  success: "bg-status-success/10 text-status-success",
+  running: "bg-status-running-subtle text-status-running",
+  success: "bg-status-success-subtle text-status-success",
   error: "bg-status-error-subtle text-status-error",
   waiting: "bg-muted text-muted-foreground",
   review: "bg-status-review-subtle text-status-review",
@@ -135,7 +135,7 @@ export function JobPipeline({
                           {detail ? (
                             <p
                               className={cn(
-                                "text-base font-semibold tabular-nums leading-6",
+                                "text-base tabular-nums leading-6",
                                 status === "FAILED" && "text-status-error",
                               )}
                             >

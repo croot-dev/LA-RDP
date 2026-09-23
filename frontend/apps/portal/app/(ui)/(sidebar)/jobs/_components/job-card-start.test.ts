@@ -31,6 +31,8 @@ const job: JobRow = {
   status: "DRAFT",
   file_count: 1,
   created_at: null,
+  held: false,
+  priority: 0,
   progress: { percent: 0, at: null },
   stages: [],
 };

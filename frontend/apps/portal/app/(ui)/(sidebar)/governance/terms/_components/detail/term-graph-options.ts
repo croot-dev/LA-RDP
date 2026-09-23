@@ -2,7 +2,7 @@ import type { EChartsOption, GraphSeriesOption, TooltipComponentOption } from "e
 
 import type { Expression, TermDetail } from "@/lib/api/terms";
 
-import { getDomainLabel, getExpressionTypeLabel, getStatusLabel, STATUS_STYLE } from "../term-ui";
+import { getExpressionTypeLabel, getStatusLabel, STATUS_STYLE } from "../term-ui";
 
 /** 표현이 적어도 hub 가 답답하지 않을 최소 높이. */
 const MIN_HEIGHT = 200;
@@ -163,8 +163,13 @@ function createAnchors(layout: TermGraphLayout): GraphNode[] {
   }));
 }
 
-/** 중심 표준용어의 노드. */
-function createHubNode(term: TermDetail): GraphNode {
+/**
+ * 중심 표준용어의 노드.
+ *
+ * @param term - 중심 용어
+ * @param domainLabel - 도메인 코드의 표시명. 코드표가 호출부에 있어 함수로 받는다
+ */
+function createHubNode(term: TermDetail, domainLabel: string): GraphNode {
   return {
     id: "hub",
     value: 1,
@@ -199,7 +204,7 @@ function createHubNode(term: TermDetail): GraphNode {
         detailTooltip(term.term_nm, [
           ["구분", "표준용어"],
           ["설명", term.description],
-          ["Domain", getDomainLabel(term.domain_cd)],
+          ["Domain", domainLabel],
           ["상태", getStatusLabel(term.status)],
           ["출처", term.origin],
         ]),
@@ -297,11 +302,11 @@ function createExpressionLink(term: TermDetail, expression: Expression, index: n
 }
 
 /** 노드 순서는 앵커 → 중심 용어 → 표현으로 유지한다. */
-function createTermGraphData(term: TermDetail, layout: TermGraphLayout) {
+function createTermGraphData(term: TermDetail, layout: TermGraphLayout, domainLabel: string) {
   return {
     nodes: [
       ...createAnchors(layout),
-      createHubNode(term),
+      createHubNode(term, domainLabel),
       ...term.expressions.map((expression, index) =>
         createExpressionNode(term, expression, layout.positions[index]),
       ),
@@ -343,11 +348,13 @@ const EDGE_LABEL_MAX_COUNT = 8;
 export function createTermGraphOption(
   term: TermDetail,
   viewport?: GraphViewport,
+  /** 도메인 표시명. 코드표가 호출부에 있어 받는다. 미지정 시 코드 그대로 */
+  domainLabel: string = term.domain_cd,
 ): EChartsOption & { series: [GraphSeriesOption] } {
   const count = term.expressions.length;
   const layout = getTermGraphLayout(count);
   const { plotHeight, nodeFit, positionFit } = getTermGraphSizing(count, layout, viewport);
-  const { nodes, links } = createTermGraphData(term, layout);
+  const { nodes, links } = createTermGraphData(term, layout, domainLabel);
   const showEdgeLabel = count <= EDGE_LABEL_MAX_COUNT;
 
   return {

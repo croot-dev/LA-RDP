@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import type { EChartsOption } from "echarts";
 import { GraphChart } from "echarts/charts";
 import { MaximizeIcon, MinusIcon, PlusIcon } from "lucide-react";
@@ -12,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import type { TermDetail } from "@/lib/api/terms";
 import { echarts } from "@/lib/charts/echarts";
 
+import { domainsQueryOptions, getDomainLabel } from "../../../_lib/domains";
 import { getExpressionTypeLabel, STATUS_OPTIONS, STATUS_STYLE } from "../term-ui";
 import {
   createTermGraphOption,
@@ -133,6 +135,8 @@ export interface TermGraphProps {
  */
 export function TermGraph({ term, onExpressionSelect }: TermGraphProps) {
   const hasExpressions = term.expressions.length > 0;
+  // 툴팁의 Domain 표시명.
+  const domains = useQuery(domainsQueryOptions);
   const { ref: viewportRef, width: viewportWidth } = useGraphViewport(hasExpressions);
   const reduceMotion = useReducedMotion();
   const [zoom, setZoom] = useState(INITIAL_ZOOM);
@@ -160,9 +164,10 @@ export function TermGraph({ term, onExpressionSelect }: TermGraphProps) {
   const expressionCount = filteredTerm.expressions.length;
   const filterKey = `${query}:${statuses.join(",")}`;
   const height = Math.min(MAX_HEIGHT, getTermGraphHeight(expressionCount));
+  const domainLabel = getDomainLabel(domains.data, term.domain_cd);
   const baseOption = useMemo(
-    () => createTermGraphOption(filteredTerm, { width: viewportWidth, height }),
-    [filteredTerm, viewportWidth, height],
+    () => createTermGraphOption(filteredTerm, { width: viewportWidth, height }, domainLabel),
+    [filteredTerm, viewportWidth, height, domainLabel],
   );
   const option = useMemo<EChartsOption>(
     () => ({

@@ -2,16 +2,31 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiClientModule from "@/lib/api/client";
 
-import { createExpression, updateTerm } from "./terms";
+import { createExpression, updateTerm, getTermHistory } from "./terms";
 
-const { post, patch } = vi.hoisted(() => ({ post: vi.fn(), patch: vi.fn() }));
+const { post, patch, get } = vi.hoisted(() => ({ post: vi.fn(), patch: vi.fn(), get: vi.fn() }));
 vi.mock("@/lib/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof ApiClientModule>()),
-  apiClient: { POST: post, PATCH: patch },
+  apiClient: { POST: post, PATCH: patch, GET: get },
 }));
 beforeEach(() => {
   post.mockReset();
   patch.mockReset();
+  get.mockReset();
+});
+
+it("변경 이력 페이지와 표현 필터를 전달한다", async () => {
+  const data = { items: [], total: 0, page: 2, size: 20, total_pages: 1 };
+  get.mockResolvedValue({ response: { ok: true }, data });
+  await expect(getTermHistory(7, 2, 3)).resolves.toEqual(data);
+  expect(get).toHaveBeenCalledWith("/api/v1/governance/terms/7/history", {
+    params: { query: { page: 2, size: 20, expression_id: 3 } },
+  });
+});
+
+it("이력 조회 실패를 빈 이력으로 숨기지 않는다", async () => {
+  get.mockResolvedValue({ response: { ok: false }, error: { detail: "unavailable" } });
+  await expect(getTermHistory(7)).rejects.toThrow("변경 이력 조회 실패");
 });
 
 describe("updateTerm", () => {

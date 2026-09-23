@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -123,3 +123,27 @@ class DomainOut(CodeOut):
     """도메인입니다. 표시용 이름을 별도로 갖습니다."""
 
     name: str
+
+
+class TermChangeOut(BaseModel):
+    """용어 또는 표현의 변경 이력 한 건이다."""
+
+    change_id: int
+    table_nm: str
+    row_pk: str
+    action: Literal["INSERT", "UPDATE", "DELETE"]
+    changed_columns: list[str] | None = None
+    before: dict[str, Any] | None = None
+    after: dict[str, Any] | None = None
+    changed_by: str
+    changed_at: datetime
+
+
+class TermHistoryPage(BaseModel):
+    """삭제된 표현을 포함하는 용어 변경 이력 페이지다."""
+
+    items: list[TermChangeOut]
+    total: int
+    page: int
+    size: int
+    total_pages: int

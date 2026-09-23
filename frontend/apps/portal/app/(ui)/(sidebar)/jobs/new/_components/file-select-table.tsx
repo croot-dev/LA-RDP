@@ -68,7 +68,7 @@ export function FileSelectTable({
     <section className="space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-baseline gap-3">
-          <h2 className="text-sm font-semibold">File 선택</h2>
+          <h2 className="text-sm font-semibold">대상 선택</h2>
           <span className="text-muted-foreground truncate text-sm">{sourceName}</span>
           <span className="text-muted-foreground shrink-0 text-sm">
             선택 <strong className="text-primary">{selectedCount}개</strong>
@@ -131,8 +131,8 @@ export function FileSelectTable({
             </TableHead>
             <TableHead>이름</TableHead>
             <TableHead>경로</TableHead>
-            <TableHead className="w-20">형식</TableHead>
-            <TableHead className="w-24">크기</TableHead>
+            <TableHead className="w-20">유형</TableHead>
+            <TableHead className="w-24">예상크기</TableHead>
             <TableHead className="w-40">수정일</TableHead>
           </>
         }

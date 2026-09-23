@@ -17,6 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useAlert, useConfirm } from "@/hooks/use-confirm";
 import type { Expression } from "@/lib/api/terms";
 import {
@@ -35,6 +36,7 @@ import { getExpressionTypeLabel, getStatusLabel, originTone, statusTone } from "
 import { ExpressionCreateRow } from "./expression-create-row";
 import { TermBasicInfo } from "./term-basic-info";
 import { TermGraph } from "./term-graph";
+import { TermHistory } from "./term-history";
 import { TermReviewInfo } from "./term-review-info";
 
 /** {@link TermDetailSheet} 의 props. */
@@ -163,19 +165,25 @@ function TermDetailContent({ termId, onClose }: TermDetailSheetProps) {
       onClose={() => void closeWithGuard()}
       title="용어 상세"
       busy={busy}
-      size="wide"
       footerStart={
         data ? (
-          <Button
-            type="button"
-            variant="ghost"
-            className="text-destructive hover:text-destructive"
-            disabled={deleting || changeStatus.isPending}
-            onClick={() => void remove()}
-          >
-            <Trash2Icon className="size-4" />
-            삭제
-          </Button>
+          <div>
+            <Button
+              type="button"
+              variant="ghost"
+              className="text-destructive hover:text-destructive"
+              disabled={deleting || changeStatus.isPending || data.status === "ACTIVE"}
+              onClick={() => void remove()}
+            >
+              <Trash2Icon className="size-4" />
+              삭제
+            </Button>
+            {data.status === "ACTIVE" && (
+              <p className="text-muted-foreground text-xs">
+                활성 용어는 비활성화 후 삭제할 수 있습니다.
+              </p>
+            )}
+          </div>
         ) : null
       }
       footer={
@@ -192,148 +200,160 @@ function TermDetailContent({ termId, onClose }: TermDetailSheetProps) {
           <Skeleton className="h-40 w-full" />
         </div>
       ) : (
-        <div className="space-y-6">
-          <TermBasicInfo
-            term={data}
-            onEditingChange={setEditingTerm}
-            onSave={async (input) => {
-              await updateTerm.mutateAsync({ termId: data.term_id, input });
-            }}
-            onChangeStatus={async (status) => {
-              await changeStatus.mutateAsync({ termId: data.term_id, status });
-            }}
-          />
-          <TermReviewInfo term={data} />
+        <Tabs defaultValue="details" className="gap-5">
+          <TabsList aria-label="용어 상세 탭">
+            <TabsTrigger value="details">상세 정보</TabsTrigger>
+            <TabsTrigger value="history" disabled={dirty || busy}>
+              변경 이력
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="details" className="space-y-6">
+            <TermBasicInfo
+              term={data}
+              onEditingChange={setEditingTerm}
+              onSave={async (input) => {
+                await updateTerm.mutateAsync({ termId: data.term_id, input });
+              }}
+              onChangeStatus={async (status) => {
+                await changeStatus.mutateAsync({ termId: data.term_id, status });
+              }}
+            />
+            <TermReviewInfo term={data} />
 
-          {data.expressions.length > 0 && (
+            {data.expressions.length > 0 && (
+              <section className="space-y-2">
+                <h3 className={typography.cardTitle}>
+                  표현 관계{" "}
+                  <span className={typography.meta}>{data.expressions.length}개 표현</span>
+                </h3>
+                <div className="rounded-lg border p-2">
+                  <TermGraph term={data} onExpressionSelect={selectExpression} />
+                </div>
+              </section>
+            )}
+
             <section className="space-y-2">
-              <h3 className={typography.cardTitle}>
-                표현 관계 <span className={typography.meta}>{data.expressions.length}개 표현</span>
-              </h3>
-              <div className="rounded-lg border p-2">
-                <TermGraph term={data} onExpressionSelect={selectExpression} />
+              <div className="flex items-center justify-between">
+                <h3 className={typography.cardTitle}>
+                  Expressions{" "}
+                  <span className={typography.meta}>{data.expressions.length}개 표현</span>
+                </h3>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-expanded={addingExpression}
+                  aria-controls={`expression-create-${data.term_id}`}
+                  onClick={() => {
+                    setAddingExpression(true);
+                    requestAnimationFrame(() => {
+                      document.getElementById(`expression-input-${data.term_id}`)?.focus();
+                    });
+                  }}
+                >
+                  + 표현 추가
+                </Button>
               </div>
-            </section>
-          )}
-
-          <section className="space-y-2">
-            <div className="flex items-center justify-between">
-              <h3 className={typography.cardTitle}>
-                Expressions{" "}
-                <span className={typography.meta}>{data.expressions.length}개 표현</span>
-              </h3>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                aria-expanded={addingExpression}
-                aria-controls={`expression-create-${data.term_id}`}
-                onClick={() => {
-                  setAddingExpression(true);
-                  requestAnimationFrame(() => {
-                    document.getElementById(`expression-input-${data.term_id}`)?.focus();
-                  });
-                }}
-              >
-                + 표현 추가
-              </Button>
-            </div>
-            <div className="overflow-hidden rounded-lg border">
-              <Table>
-                <TableHeader>
-                  <TableRow className="bg-muted/70 hover:bg-muted/70">
-                    <TableHead>표현</TableHead>
-                    <TableHead>유형</TableHead>
-                    <TableHead>상태</TableHead>
-                    <TableHead>출처</TableHead>
-                    <TableHead className="text-right">사용</TableHead>
-                    <TableHead className="w-10">
-                      <span className="sr-only">삭제</span>
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {addingExpression ? (
-                    <ExpressionCreateRow
-                      term={data}
-                      onClose={() => {
-                        setAddingExpression(false);
-                        requestAnimationFrame(() => {
-                          document
-                            .querySelector<HTMLButtonElement>(
-                              `[aria-controls="expression-create-${data.term_id}"]`,
-                            )
-                            ?.focus();
-                        });
-                      }}
-                      onSave={async (input) => {
-                        const saved = await createExpression.mutateAsync({
-                          termId: data.term_id,
-                          input,
-                        });
-                        setSelectedExpressionId(saved.expression_id);
-                      }}
-                    />
-                  ) : null}
-
-                  {data.expressions.length === 0 && !addingExpression ? (
-                    <TableRow>
-                      <TableCell colSpan={6} className="text-muted-foreground py-8 text-center">
-                        등록된 표현이 없습니다.
-                      </TableCell>
+              <div className="overflow-hidden rounded-lg border">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-muted/70 hover:bg-muted/70">
+                      <TableHead>표현</TableHead>
+                      <TableHead>유형</TableHead>
+                      <TableHead>상태</TableHead>
+                      <TableHead>출처</TableHead>
+                      <TableHead className="text-right">사용</TableHead>
+                      <TableHead className="w-10">
+                        <span className="sr-only">삭제</span>
+                      </TableHead>
                     </TableRow>
-                  ) : (
-                    data.expressions.map((expression) => (
-                      <TableRow
-                        key={expression.expression_id}
-                        id={`expression-${expression.expression_id}`}
-                        tabIndex={-1}
-                        className={cn(
-                          "focus-visible:ring-ring/50 outline-none focus-visible:ring-2",
-                          selectedExpressionId === expression.expression_id && "bg-primary/5",
-                        )}
-                      >
-                        <TableCell className="font-medium">{expression.expression}</TableCell>
-                        <TableCell>
-                          <StatusBadge tone="waiting" dot={false}>
-                            {getExpressionTypeLabel(expression.expression_type)}
-                          </StatusBadge>
-                        </TableCell>
-                        <TableCell>
-                          <StatusBadge tone={statusTone(expression.status)}>
-                            {getStatusLabel(expression.status)}
-                          </StatusBadge>
-                        </TableCell>
-                        <TableCell>
-                          <StatusBadge tone={originTone(expression.origin)} dot={false}>
-                            {expression.origin}
-                          </StatusBadge>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <ExpressionToggle expression={expression} />
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            className="text-destructive hover:text-destructive"
-                            disabled={deleting}
-                            aria-label={`${expression.expression} 삭제`}
-                            title="표현 삭제"
-                            onClick={() => void remove(expression)}
-                          >
-                            <Trash2Icon className="size-4" />
-                          </Button>
+                  </TableHeader>
+                  <TableBody>
+                    {addingExpression ? (
+                      <ExpressionCreateRow
+                        term={data}
+                        onClose={() => {
+                          setAddingExpression(false);
+                          requestAnimationFrame(() => {
+                            document
+                              .querySelector<HTMLButtonElement>(
+                                `[aria-controls="expression-create-${data.term_id}"]`,
+                              )
+                              ?.focus();
+                          });
+                        }}
+                        onSave={async (input) => {
+                          const saved = await createExpression.mutateAsync({
+                            termId: data.term_id,
+                            input,
+                          });
+                          setSelectedExpressionId(saved.expression_id);
+                        }}
+                      />
+                    ) : null}
+
+                    {data.expressions.length === 0 && !addingExpression ? (
+                      <TableRow>
+                        <TableCell colSpan={6} className="text-muted-foreground py-8 text-center">
+                          등록된 표현이 없습니다.
                         </TableCell>
                       </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </section>
-        </div>
+                    ) : (
+                      data.expressions.map((expression) => (
+                        <TableRow
+                          key={expression.expression_id}
+                          id={`expression-${expression.expression_id}`}
+                          tabIndex={-1}
+                          className={cn(
+                            "focus-visible:ring-ring/50 outline-none focus-visible:ring-2",
+                            selectedExpressionId === expression.expression_id && "bg-primary/5",
+                          )}
+                        >
+                          <TableCell className="font-medium">{expression.expression}</TableCell>
+                          <TableCell>
+                            <StatusBadge tone="waiting" dot={false}>
+                              {getExpressionTypeLabel(expression.expression_type)}
+                            </StatusBadge>
+                          </TableCell>
+                          <TableCell>
+                            <StatusBadge tone={statusTone(expression.status)}>
+                              {getStatusLabel(expression.status)}
+                            </StatusBadge>
+                          </TableCell>
+                          <TableCell>
+                            <StatusBadge tone={originTone(expression.origin)} dot={false}>
+                              {expression.origin}
+                            </StatusBadge>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <ExpressionToggle expression={expression} />
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              className="text-destructive hover:text-destructive"
+                              disabled={deleting}
+                              aria-label={`${expression.expression} 삭제`}
+                              title="표현 삭제"
+                              onClick={() => void remove(expression)}
+                            >
+                              <Trash2Icon className="size-4" />
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            </section>
+          </TabsContent>
+          <TabsContent value="history">
+            <TermHistory termId={data.term_id} />
+          </TabsContent>
+        </Tabs>
       )}
     </DetailPageContainer>
   );

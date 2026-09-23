@@ -61,9 +61,7 @@ export function JobDetailView({ jobId }: { jobId: string }) {
       </div>
     );
   if (query.isError)
-    return (
-      <ErrorRetry message={query.error.message} onRetry={() => void query.refetch()} />
-    );
+    return <ErrorRetry message={query.error.message} onRetry={() => void query.refetch()} />;
 
   const job = query.data;
   const jobState = STATE_VIEW[job.status as keyof typeof STATE_VIEW];
@@ -77,7 +75,7 @@ export function JobDetailView({ jobId }: { jobId: string }) {
       <PageHeader
         title="Job 상세"
         description={job.title}
-        path={[{ label: "Job", href: "/jobs" }, { label: "Job 상세" }]}
+        path={[{ label: "Job" }, { label: "Job 목록", href: "/jobs" }, { label: "Job 상세" }]}
         actions={
           <StatusBadge tone={jobState?.tone ?? "waiting"} className="h-7 px-3 text-[13px]">
             {jobState?.label ?? job.status}

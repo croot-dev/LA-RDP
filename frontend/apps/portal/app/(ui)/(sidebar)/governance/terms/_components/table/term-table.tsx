@@ -8,7 +8,7 @@ import { DataTable } from "@/components/ardp/data-table";
 import { MultiSelect } from "@/components/ardp/multi-select";
 import { Pagination } from "@/components/ardp/pagination";
 import { StatusBadge } from "@/components/ardp/status-badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -22,15 +22,9 @@ import type { TermStatus } from "@/lib/api/terms";
 import { termsQueryOptions } from "@/lib/queries/terms";
 import { typography } from "@/lib/ui-presets";
 
+import { domainsQueryOptions, getDomainLabel } from "../../../_lib/domains";
 import { TermDetailSheet } from "../detail/term-detail-sheet";
-import {
-  DOMAIN_OPTIONS,
-  STATUS_OPTIONS,
-  getDomainLabel,
-  getStatusLabel,
-  originTone,
-  statusTone,
-} from "../term-ui";
+import { STATUS_OPTIONS, getStatusLabel, originTone, statusTone } from "../term-ui";
 
 const ALL_DOMAINS = "__all__";
 
@@ -46,6 +40,8 @@ export function TermTable() {
   // 백엔드가 status 를 하나만 받는다. 여러 개를 고르면 필터를 걸지 않고 받아서
   // 화면에서 좁힌다. 계약이 배열을 받게 되면 이 분기는 사라진다.
   const singleStatus = statuses.length === 1 ? statuses[0] : "";
+
+  const domains = useQuery(domainsQueryOptions);
 
   const { data, isPending } = useQuery(
     termsQueryOptions({
@@ -69,20 +65,8 @@ export function TermTable() {
   return (
     <>
       <Card>
-        <CardHeader className="gap-4">
+        <CardHeader>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-full max-w-72">
-              <SearchIcon className="text-muted-foreground pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2" />
-              <Input
-                value={keyword}
-                onChange={(event) => setKeyword(event.target.value)}
-                onKeyDown={(event) => event.key === "Enter" && search()}
-                onBlur={search}
-                placeholder="용어명 또는 표현 검색"
-                className="pl-8"
-              />
-            </div>
-
             <Select
               value={domain}
               onValueChange={(next) => {
@@ -95,9 +79,9 @@ export function TermTable() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={ALL_DOMAINS}>Domain 전체</SelectItem>
-                {DOMAIN_OPTIONS.map((item) => (
+                {domains.data?.map((item) => (
                   <SelectItem key={item.code} value={item.code}>
-                    {getDomainLabel(item.code)}
+                    {item.name}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -119,9 +103,18 @@ export function TermTable() {
                 maxVisibleTags={2}
               />
             </div>
+            <div className="relative w-full max-w-72">
+              <SearchIcon className="text-muted-foreground pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2" />
+              <Input
+                value={keyword}
+                onChange={(event) => setKeyword(event.target.value)}
+                onKeyDown={(event) => event.key === "Enter" && search()}
+                onBlur={search}
+                placeholder="용어명 또는 표현 검색"
+                className="pl-8"
+              />
+            </div>
           </div>
-
-          <CardTitle>표준용어 목록</CardTitle>
         </CardHeader>
 
         <CardContent className="space-y-4">
@@ -157,7 +150,7 @@ export function TermTable() {
                   )}
                 </TableCell>
                 <TableCell className="max-w-72 truncate">{term.description}</TableCell>
-                <TableCell>{getDomainLabel(term.domain_cd)}</TableCell>
+                <TableCell>{getDomainLabel(domains.data, term.domain_cd)}</TableCell>
                 <TableCell>
                   <StatusBadge tone={statusTone(term.status)}>
                     {getStatusLabel(term.status)}

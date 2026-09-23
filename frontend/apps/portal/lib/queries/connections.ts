@@ -4,9 +4,8 @@ import {
   createConnection,
   deleteConnection,
   listConnections,
-  updateConnection,
+  testSavedConnection,
   type ConnectionFilter,
-  type ConnectionUpdate,
 } from "@/lib/api/connections";
 
 /**
@@ -49,19 +48,25 @@ export function useCreateConnection() {
   });
 }
 
-export function useUpdateConnection() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, input }: { id: number; input: ConnectionUpdate }) =>
-      updateConnection(id, input),
-    onSuccess: () => client.invalidateQueries({ queryKey: [CONNECTIONS] }),
-  });
-}
-
 export function useDeleteConnection() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: deleteConnection,
+    onSuccess: () => client.invalidateQueries({ queryKey: [CONNECTIONS] }),
+  });
+}
+
+/**
+ * 저장된 Connection 의 연결 재확인.
+ *
+ * @remarks
+ * 서버가 결과를 커넥션에 기록하므로 목록도 다시 읽는다. 연결에 실패해도 요청 자체는
+ * 성공이라 `onSuccess` 로 온다 — 성패는 결과의 `connected` 로 가른다.
+ */
+export function useRetestConnection() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => testSavedConnection(id),
     onSuccess: () => client.invalidateQueries({ queryKey: [CONNECTIONS] }),
   });
 }

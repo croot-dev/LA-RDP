@@ -4,7 +4,12 @@ import { ArrowRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
-import { detailGrid, DetailRow, hostPortOf, JsonPopover } from "@/components/ardp/connection-detail";
+import {
+  detailGrid,
+  DetailRow,
+  hostPortOf,
+  JsonPopover,
+} from "@/components/ardp/connection-detail";
 import { ConnectionInfo } from "@/components/ardp/connection-info";
 import { StatusBadge } from "@/components/ardp/status-badge";
 import { useToast } from "@/components/ardp/toast-provider";
@@ -40,21 +45,16 @@ export function JobConfirmStep({
   const [leaving, setLeaving] = useState(false);
   const { submitting, error, handleSubmit } = useFormSubmit(async () => {
     if (leaving || createdId.current !== null) return;
-    // 계약이 아직 접속 정보를 통째로 받는다. connection_id 만 받도록 변경 예정이라
-    // 화면은 미리 그 값을 보내고, 계약이 바뀌면 나머지 두 필드를 제거한다.
     createdId.current = await create.mutateAsync({
       job_name: source.jobName,
       scan_ids: source.scanIds,
-      destination: {
-        connection_id: destination.connection_id,
-        connection_type: destination.connection_type,
-        config: destination.config,
-      } as never,
+      destination_connection_id: destination.connection_id,
+      priority: 0,
     });
     setLeaving(true);
     toast({
       type: "success",
-      title: "Job을 등록했습니다.",
+      title: "Job을 생성했습니다.",
       description: `Job #${createdId.current}`,
     });
     onRegistered();
@@ -64,12 +64,12 @@ export function JobConfirmStep({
   const total = source.sources.reduce((sum, item) => sum + item.selectedCount, 0);
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6" aria-label="Job 등록 확인">
+    <form onSubmit={handleSubmit} className="space-y-6" aria-label="Job 생성 확인">
       <Card>
         <CardContent className="divide-y p-0">
           <section className="space-y-4 p-6">
             <p className="text-muted-foreground text-sm">
-              수집 대상과 저장 위치를 확인한 뒤 등록해 주세요.
+              수집 대상과 저장 위치를 확인한 뒤 생성해 주세요.
             </p>
             <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0 space-y-1.5">
@@ -172,7 +172,7 @@ export function JobConfirmStep({
           role="alert"
           className="border-status-error-border bg-status-error-subtle text-status-error rounded-lg border p-4 text-sm"
         >
-          <p className="font-medium">Job 등록에 실패했습니다.</p>
+          <p className="font-medium">Job 생성에 실패했습니다.</p>
           <p className="mt-1">{error}</p>
         </div>
       ) : null}
@@ -181,7 +181,7 @@ export function JobConfirmStep({
           이전
         </Button>
         <Button type="submit" disabled={locked}>
-          {locked ? "등록 중…" : "등록"}
+          {locked ? "생성 중…" : "Job 생성"}
         </Button>
       </div>
     </form>

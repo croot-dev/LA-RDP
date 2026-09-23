@@ -80,6 +80,39 @@ export interface TermListParams {
 /** 게이트웨이의 governance 중계 접두사. */
 const GOVERNANCE = "/api/v1/governance";
 
+export interface TermChange {
+  change_id: number;
+  table_nm: string;
+  row_pk: string;
+  action: "INSERT" | "UPDATE" | "DELETE";
+  changed_columns: string[] | null;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  changed_by: string;
+  changed_at: string;
+}
+
+export interface TermHistoryPage {
+  items: TermChange[];
+  total: number;
+  page: number;
+  size: number;
+  total_pages: number;
+}
+
+export async function getTermHistory(
+  termId: number,
+  page = 1,
+  expressionId?: number,
+): Promise<TermHistoryPage> {
+  const { data, error, response } = await apiClient.GET(
+    `${GOVERNANCE}/terms/${termId}/history` as any,
+    { params: { query: { page, size: 20, expression_id: expressionId } } } as any,
+  );
+  if (!response.ok || !data) throw new Error(`변경 이력 조회 실패: ${detailOf(error)}`);
+  return data as TermHistoryPage;
+}
+
 export interface TermCreate {
   domain_cd: string;
   term_nm: string;

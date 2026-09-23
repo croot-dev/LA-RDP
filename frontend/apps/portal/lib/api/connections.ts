@@ -53,6 +53,9 @@ export type ConnectionProbe = Schemas["DataConnector_ProbeRequest"];
 /** 목록 한 페이지. `page` 는 1부터 시작. 커넥터 계약. */
 export type ConnectionPage = Schemas["DataConnector_ConnectionPage"];
 
+/** 유형별 선택 목록의 한 칸. `value` 를 `config` 에 저장한다. */
+export type ConnectionOption = Schemas["DataConnector_OptionOut"];
+
 const EMPTY_PAGE: ConnectionPage = { items: [], page: 1, size: 0, total: 0, total_pages: 1 };
 
 /**
@@ -139,6 +142,37 @@ export async function testConnection(input: ConnectionProbe): Promise<ProbeResul
   });
   if (error || !data) throw new Error(`연결 테스트 실패: ${detailOf(error)}`);
   return data;
+}
+
+/**
+ * 유형별 선택 목록.
+ *
+ * @remarks
+ * 아직 저장하지 않은 접속 정보를 그대로 보내 원천에 직접 묻는다. 비밀번호를 본문으로
+ * 받아야 하므로 POST. 앞 단계에서 고른 값을 `config` 에 담으면 그 값에 맞춘 목록이
+ * 돌아온다 — Jira 의 상태 목록은 `config.project` 가 있으면 그 프로젝트의 상태만 반환.
+ *
+ * 연결 테스트와 달리 실패는 200 이 아니라 422 다. 목록을 받지 못한 것은 결과가 아니라
+ * 실패이기 때문.
+ *
+ * @param connectionType - 커넥션 유형. `/connection-types` 가 알려 주는 값
+ * @param fieldName - 선택지를 받을 필드. 그 유형의 `config_schema.properties` 에 있는 이름
+ * @param input - 원천에 물을 접속 정보와 앞 단계에서 고른 값
+ */
+export async function listConnectionOptions(
+  connectionType: string,
+  fieldName: string,
+  input: { config?: Record<string, unknown>; secret?: string },
+): Promise<ConnectionOption[]> {
+  const { data, error } = await apiClient.POST(
+    "/api/v1/data-connector/connections/options/{connection_type}/{field_name}",
+    {
+      params: { path: { connection_type: connectionType, field_name: fieldName } },
+      body: input,
+    },
+  );
+  if (error || !data) throw new Error(`선택 목록 조회 실패: ${detailOf(error)}`);
+  return data.options;
 }
 
 /**

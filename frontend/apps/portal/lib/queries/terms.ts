@@ -11,6 +11,7 @@ import {
   deleteTerm,
   deleteExpression,
   getTerm,
+  getTermHistory,
   listDomains,
   listExpressionTypes,
   listTerms,
@@ -37,6 +38,7 @@ export function useUpdateTerm() {
     onSuccess: async (term) => {
       client.setQueryData([TERMS, "detail", term.term_id], term);
       await client.invalidateQueries({ queryKey: [TERMS, "list"] });
+      await client.invalidateQueries({ queryKey: [TERMS, "history", term.term_id] });
     },
   });
 }
@@ -92,6 +94,13 @@ export function termQueryOptions(termId: number | null) {
     queryKey: [TERMS, "detail", termId],
     queryFn: () => getTerm(termId as number),
     enabled: termId !== null,
+  });
+}
+
+export function termHistoryQueryOptions(termId: number, page: number, expressionId?: number) {
+  return queryOptions({
+    queryKey: [TERMS, "history", termId, { page, expressionId }],
+    queryFn: () => getTermHistory(termId, page, expressionId),
   });
 }
 

@@ -93,42 +93,39 @@ describe("createTermGraphOption", () => {
     expect(series.edgeLabel?.show).toBe(false);
   });
 
-  it.each([1, 2, 5, 8, 23, 50])(
-    "표현 %i개의 초기 박스는 읽기 크기와 간격을 유지한다",
-    (count) => {
-      const height = Math.min(440, getTermGraphHeight(count));
-      const width = 560;
-      const chart = init(null, undefined, { renderer: "svg", ssr: true, width, height });
-      try {
-        const option = createTermGraphOption(makeTerm(count), { width, height });
-        option.animation = false;
-        option.series[0].force = { ...option.series[0].force, layoutAnimation: false };
-        chart.setOption(option);
-        chart.renderToSVGString();
-        const bounds = chart
-          .getZr()
-          .storage.getDisplayList(true)
-          .filter((element) => element.type === "path" && element.getTextContent())
-          .map((element) => {
-            const rect = element.getBoundingRect().clone();
-            rect.applyTransform(element.getComputedTransform()!);
-            return rect;
-          });
-        expect(bounds).toHaveLength(count + 1);
-        bounds.forEach((box, index) => {
-          expect(box.height).toBeGreaterThanOrEqual(40);
-          // 소수 표현은 한 화면에 표시하고, 밀집 그래프는 글씨 크기를 유지하며 pan으로 탐색한다.
-          if (count <= 8) {
-            expect(box.x).toBeGreaterThanOrEqual(0);
-            expect(box.y).toBeGreaterThanOrEqual(0);
-            expect(box.x + box.width).toBeLessThanOrEqual(width);
-            expect(box.y + box.height).toBeLessThanOrEqual(height);
-          }
-          for (const other of bounds.slice(index + 1)) expect(box.intersect(other)).toBe(false);
+  it.each([1, 2, 5, 8, 23, 50])("표현 %i개의 초기 박스는 읽기 크기와 간격을 유지한다", (count) => {
+    const height = Math.min(440, getTermGraphHeight(count));
+    const width = 560;
+    const chart = init(null, undefined, { renderer: "svg", ssr: true, width, height });
+    try {
+      const option = createTermGraphOption(makeTerm(count), { width, height });
+      option.animation = false;
+      option.series[0].force = { ...option.series[0].force, layoutAnimation: false };
+      chart.setOption(option);
+      chart.renderToSVGString();
+      const bounds = chart
+        .getZr()
+        .storage.getDisplayList(true)
+        .filter((element) => element.type === "path" && element.getTextContent())
+        .map((element) => {
+          const rect = element.getBoundingRect().clone();
+          rect.applyTransform(element.getComputedTransform()!);
+          return rect;
         });
-      } finally {
-        chart.dispose();
-      }
-    },
-  );
+      expect(bounds).toHaveLength(count + 1);
+      bounds.forEach((box, index) => {
+        expect(box.height).toBeGreaterThanOrEqual(40);
+        // 소수 표현은 한 화면에 표시하고, 밀집 그래프는 글씨 크기를 유지하며 pan으로 탐색한다.
+        if (count <= 8) {
+          expect(box.x).toBeGreaterThanOrEqual(0);
+          expect(box.y).toBeGreaterThanOrEqual(0);
+          expect(box.x + box.width).toBeLessThanOrEqual(width);
+          expect(box.y + box.height).toBeLessThanOrEqual(height);
+        }
+        for (const other of bounds.slice(index + 1)) expect(box.intersect(other)).toBe(false);
+      });
+    } finally {
+      chart.dispose();
+    }
+  });
 });

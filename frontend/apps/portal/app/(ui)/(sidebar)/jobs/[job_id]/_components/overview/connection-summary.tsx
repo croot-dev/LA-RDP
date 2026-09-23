@@ -116,19 +116,19 @@ export function ConnectionSummary({
             </div>
             <div className="min-w-0 space-y-2.5 border-t pt-4 2xl:border-l 2xl:border-t-0 2xl:pl-4 2xl:pt-0">
               <h3 className={groupLabel}>Destination</h3>
-              <dl className={detailGrid}>
+              <dl className={cn(detailGrid, "sm:grid-cols-[84px_minmax(0,1fr)_84px_minmax(0,1fr)]")}>
                 <DetailRow label="유형" value={typeLabel} />
+                <DetailRow label="Port" value={display(config.port)} />
                 <DetailRow
                   label="Host"
                   value={display(config.host)}
                   copyable={config.host != null}
                 />
-                <DetailRow label="Port" value={display(config.port)} />
+                <DetailRow label="사용자 ID" value={display(config.username)} />
                 <DetailRow
                   label={type === "postgres" ? "데이터베이스" : "저장 경로"}
                   value={display(config.database ?? config.base_path ?? config.path)}
                 />
-                <DetailRow label="사용자 ID" value={display(config.username)} />
                 <DetailRow
                   label={type === "ftp" ? "Passive 모드" : "SSL"}
                   value={toggle(
