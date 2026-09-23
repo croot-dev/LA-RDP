@@ -180,6 +180,11 @@ def delete_term(
     term_id: int,
     service: TermService = Depends(get_service),  # noqa: B008
 ) -> Response:
+    """표준용어와 소속 변형표현을 함께 삭제합니다.
+
+    `ACTIVE` 용어는 삭제할 수 없습니다. 먼저 비활성화해야 하며, 직접 요청하면 409를
+    반환합니다. 다른 용어나 규칙이 참조하는 경우도 409입니다. 없는 용어면 404입니다.
+    """
     service.delete_term(term_id)
     return Response(status_code=204)
 

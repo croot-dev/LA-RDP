@@ -286,9 +286,18 @@ def set_expression_status(
 
 
 def delete_term(conn: psycopg.Connection, term_id: int) -> bool:
+    """`ACTIVE` 가 아닌 용어 한 줄을 지운다.
+
+    `status <> 'ACTIVE'` 를 DELETE 문 자체에 둔다. 조회 후 판정하고 지우면 그 사이에
+    활성화된 용어가 지워질 수 있기 때문. 소속 표현은 FK 의 CASCADE 로 함께 사라진다.
+
+    Returns:
+        지웠으면 True. 용어가 없거나 `ACTIVE` 면 False.
+    """
     return (
         conn.execute(
-            "DELETE FROM ardp.gov_term WHERE term_id = %s RETURNING term_id", (term_id,)
+            "DELETE FROM ardp.gov_term WHERE term_id = %s AND status <> 'ACTIVE' RETURNING term_id",
+            (term_id,),
         ).fetchone()
         is not None
     )

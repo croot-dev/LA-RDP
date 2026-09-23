@@ -143,10 +143,13 @@ def test_deferred_failure_on_transaction_exit(monkeypatch, evidence_failure):
     class TriggerFailure(RaiseException):
         @property
         def diag(self):
-            return Mock(context=(
-                "PL/pgSQL function ardp.agent_needs_evidence() line 15 at RAISE"
-                if evidence_failure else "PL/pgSQL function unrelated() at RAISE"
-            ))
+            return Mock(
+                context=(
+                    "PL/pgSQL function ardp.agent_needs_evidence() line 15 at RAISE"
+                    if evidence_failure
+                    else "PL/pgSQL function unrelated() at RAISE"
+                )
+            )
 
     subject, setter = _service(monkeypatch, "CANDIDATE")
 
