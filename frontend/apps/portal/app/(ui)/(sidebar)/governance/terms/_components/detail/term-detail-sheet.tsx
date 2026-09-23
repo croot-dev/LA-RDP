@@ -165,19 +165,25 @@ function TermDetailContent({ termId, onClose }: TermDetailSheetProps) {
       onClose={() => void closeWithGuard()}
       title="용어 상세"
       busy={busy}
-      size="wide"
       footerStart={
         data ? (
-          <Button
-            type="button"
-            variant="ghost"
-            className="text-destructive hover:text-destructive"
-            disabled={deleting || changeStatus.isPending}
-            onClick={() => void remove()}
-          >
-            <Trash2Icon className="size-4" />
-            삭제
-          </Button>
+          <div>
+            <Button
+              type="button"
+              variant="ghost"
+              className="text-destructive hover:text-destructive"
+              disabled={deleting || changeStatus.isPending || data.status === "ACTIVE"}
+              onClick={() => void remove()}
+            >
+              <Trash2Icon className="size-4" />
+              삭제
+            </Button>
+            {data.status === "ACTIVE" && (
+              <p className="text-muted-foreground text-xs">
+                활성 용어는 비활성화 후 삭제할 수 있습니다.
+              </p>
+            )}
+          </div>
         ) : null
       }
       footer={

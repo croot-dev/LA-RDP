@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Search, Trash2 } from "lucide-react";
+import { Search, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { DataTable } from "@/components/ardp/data-table";
@@ -37,7 +37,6 @@ import { cn } from "@/lib/utils";
 import { ConnectionDetailSheet } from "./connection-detail-sheet";
 import { ConnectionDirectionLabel } from "./connection-direction";
 import { badgeOf } from "./connection-ui";
-import { ConnectionCreateSheet } from "./create/create-sheet";
 
 /** 유형 필터의 `전체`. Radix Select 는 빈 문자열을 값으로 쓰지 못한다. */
 const ALL_TYPES = "all";
@@ -56,7 +55,6 @@ export function ConnectionTable() {
   const [direction, setDirection] = useState(ALL_TYPES);
   const { data: types = [] } = useQuery(connectionTypesQueryOptions);
   const labelOfType = useConnectionTypeLabel();
-  const [creating, setCreating] = useState(false);
   // 행 자체가 아니라 번호를 들고 목록에서 찾는다. 상세가 연결을 다시 확인하면 목록이
   // 새로 오는데, 클릭 시점의 행을 쥐고 있으면 그 결과가 화면에 반영되지 않는다.
   const [viewingId, setViewingId] = useState<number | null>(null);
@@ -123,20 +121,6 @@ export function ConnectionTable() {
       <Card>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-72">
-              <Search className="text-muted-foreground pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2" />
-              <Input
-                value={keyword}
-                onChange={(event) => {
-                  setKeyword(event.target.value);
-                  setPage(1);
-                }}
-                placeholder="Connection 명 또는 서버 정보"
-                aria-label="Connection 검색"
-                className="pl-9"
-              />
-            </div>
-
             <Select
               value={direction}
               onValueChange={(next) => {
@@ -174,14 +158,19 @@ export function ConnectionTable() {
               </SelectContent>
             </Select>
 
-            <Button
-              type="button"
-              className="ml-auto"
-              onClick={() => setCreating(true)}
-            >
-              <Plus />
-              Connection 생성
-            </Button>
+            <div className="relative w-72">
+              <Search className="text-muted-foreground pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2" />
+              <Input
+                value={keyword}
+                onChange={(event) => {
+                  setKeyword(event.target.value);
+                  setPage(1);
+                }}
+                placeholder="Connection 명 또는 서버 정보"
+                aria-label="Connection 검색"
+                className="pl-9"
+              />
+            </div>
           </div>
 
           <DataTable
@@ -300,18 +289,6 @@ export function ConnectionTable() {
       <ConnectionDetailSheet
         row={rows.find((row) => row.connection_id === viewingId) ?? null}
         onClose={() => setViewingId(null)}
-      />
-
-      <ConnectionCreateSheet
-        open={creating}
-        onClose={() => setCreating(false)}
-        onSaved={(connection) => {
-          toast({
-            type: "success",
-            title: "Connection을 생성했습니다.",
-            description: connection.name,
-          });
-        }}
       />
     </TooltipProvider>
   );

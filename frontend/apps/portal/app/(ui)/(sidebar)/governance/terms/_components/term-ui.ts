@@ -69,18 +69,6 @@ export const EDITABLE_STATUS_OPTIONS = STATUS_OPTIONS.filter(
   (option): option is { code: EditableTermStatus; name: string } => option.code !== "CANDIDATE",
 );
 
-/** 표준용어에서 사용하는 Domain 코드와 화면 표시명. */
-export const DOMAIN_OPTIONS = [
-  { code: "COMMON", name: "공통" },
-  { code: "DEFENSE", name: "국방" },
-] as const;
-
-/** Domain을 `이름(코드)` 형식으로 표시한다. */
-export function getDomainLabel(code: string) {
-  const domain = DOMAIN_OPTIONS.find((option) => option.code === code);
-  return domain ? `${domain.name}(${domain.code})` : code;
-}
-
 /**
  * 표현 유형의 화면 표시명.
  *

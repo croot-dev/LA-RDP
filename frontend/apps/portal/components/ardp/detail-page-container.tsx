@@ -32,17 +32,9 @@ export interface DetailPageContainerProps {
   footer?: ReactNode;
   /** 왼쪽 보조 작업. 지정하면 footer 버튼은 오른쪽에 묶어 배치. */
   footerStart?: ReactNode;
-  /** 드로어 폭. 표나 그래프를 담으면 `wide`. 기본값은 `default`. */
-  size?: "default" | "wide";
   /** 스크롤 본문 영역. */
   children: ReactNode;
 }
-
-/** 폭 단계별 클래스. `SheetContent` 기본값이 `sm:max-w-sm` 이라 항상 덮어쓴다. */
-const SIZE_CLASS = {
-  default: "w-full sm:max-w-lg",
-  wide: "w-full sm:max-w-3xl",
-} as const;
 
 /**
  * 상세·등록·수정 화면 공통 레이아웃. 현재 드로어(Sheet)로 렌더링.
@@ -83,7 +75,6 @@ export function DetailPageContainer({
   onSubmit,
   footer,
   footerStart,
-  size = "default",
   children,
 }: DetailPageContainerProps) {
   const body = (
@@ -134,7 +125,7 @@ export function DetailPageContainer({
       }}
     >
       <SheetContent
-        className={SIZE_CLASS[size]}
+        className="w-full sm:max-w-xl"
         showCloseButton={!busy}
         onPointerDownOutside={(event) => {
           if (!closeOnBackdropClick || busy) event.preventDefault();

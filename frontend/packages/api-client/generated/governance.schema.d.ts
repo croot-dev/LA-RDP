@@ -398,7 +398,13 @@ export interface paths {
         get: operations["get_term_terms__term_id__get"];
         put?: never;
         post?: never;
-        /** 표준용어 삭제 */
+        /**
+         * 표준용어 삭제
+         * @description 표준용어와 소속 변형표현을 함께 삭제합니다.
+         *
+         *     `ACTIVE` 용어는 삭제할 수 없습니다. 먼저 비활성화해야 하며, 직접 요청하면 409를
+         *     반환합니다. 다른 용어나 규칙이 참조하는 경우도 409입니다. 없는 용어면 404입니다.
+         */
         delete: operations["delete_term_terms__term_id__delete"];
         options?: never;
         head?: never;

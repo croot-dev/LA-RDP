@@ -170,8 +170,6 @@ export function ConnectionCreateSheet({
       busy={busy}
       closeOnBackdropClick={false}
       onSubmit={handleSubmit}
-      // 접속·수집 입력이 함께 들어와 기본 폭에서는 한 칸이 눌린다.
-      size="wide"
       title="Connection 생성"
       description="Connection 용도와 접속 정보를 입력해 주세요."
       footer={

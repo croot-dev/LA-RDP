@@ -17,7 +17,8 @@ export const navigation: readonly NavItem[] = [
     icon: Package,
     items: [
       { label: "용어 관리", href: "/governance/terms" },
-      { label: "데이터 정책", href: "/governance/policies" },
+      { label: "규칙 관리", href: "/governance/rules" },
+      // { label: "데이터 정책", href: "/governance/policies" },
     ],
   },
 ];
