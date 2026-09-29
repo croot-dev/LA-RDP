@@ -114,7 +114,7 @@ llm-ps:      ## 받은 모델 · 지금 메모리에 올라온 모델
 	$(COMPOSE) --profile llm exec ollama ollama ps
 
 # ── 검사 — 커밋 전에 이것부터 ────────────────────────────────────
-check: lint arch-model test-architecture test-unit test-orchestrator test-contract test-e2e  ## 구조·계약 전체 검사
+check: lint arch-model test-architecture test-orchestrator test-contract test-e2e  ## 구조·계약 전체 검사
 
 # ── 아키텍처 모델 (LikeC4) ──────────────────────────────────────
 # 그림은 손으로 그리지 않는다 — docs/architecture/*.c4 가 모델이고 그림은 거기서 나온다.
@@ -148,9 +148,6 @@ arch-dev:  ## 실시간 미리보기 (:5173). VS Code 확장(likec4.likec4-vscod
 test-architecture:  ## 규칙 1~9 (경계 · .env 단일 소스 · ardp-app-api · 프론트)
 	uv run pytest tests/architecture -q
 
-test-unit:
-	uv run pytest tests/unit -q
-
 test-contract:  ## 포트 구현이 «실제» 인프라에서 약속을 지키는가 (없으면 건너뛴다)
 	uv run pytest tests/contract -q
 
@@ -168,8 +165,15 @@ test-packager:  ## 계보 → 팩 봉인 · 서비스 표면 (DB · S3 · HTTP �
 	UV_PROJECT_ENVIRONMENT="backend/ardp-packager/.venv" \
 	  uv run --package ardp-packager --with pytest pytest backend/ardp-packager/tests -q
 
+test-governance:  ## 규칙 · 용어 관리 서비스 — 자기 환경에서
+	UV_PROJECT_ENVIRONMENT="backend/ardp-governance/.venv" \
+	  uv run --package ardp-governance --with pytest --with httpx2 pytest backend/ardp-governance/tests -q
+
 test-extractor:  ## 추출 본체 · 서비스 표면 (S3 · LLM 없이) — 자기 환경(워크스페이스 밖, 자기 락)에서
 	cd backend/ardp-extractor && uv run --frozen --extra dev pytest -q
+
+test-connector:  ## 수집 드라이버 · 서비스 표면 — 자기 환경(워크스페이스 밖, 자기 락)에서
+	cd backend/ardp-connector && uv run --frozen --extra dev pytest -q
 
 lint:
 	uv run ruff check backend tools && uv run ruff format --check backend tools

@@ -9,9 +9,9 @@ from uuid import uuid4
 
 import psycopg
 import pytest
+from ardp_governance.errors import DeletionConflict, InvalidStatus
+from ardp_governance.rules_service import RuleService
 from psycopg.rows import dict_row
-from src.errors import DeletionConflict, InvalidStatus
-from src.rules_service import RuleService
 
 
 @pytest.fixture

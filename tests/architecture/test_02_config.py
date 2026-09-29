@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -103,37 +104,69 @@ def test_nothing_calls_the_old_autoconfigure() -> None:
     )
 
 
+ENV_PREFIX = re.compile(r"""env_prefix\s*=\s*["']([A-Z0-9_]*)["']""")
+
+
+def example_keys(path: Path) -> set[str]:
+    """`.env.example` 에 주석 처리 없이 적힌 키."""
+    if not path.is_file():
+        return set()
+    return {
+        line.split("=", 1)[0].strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if "=" in line and not line.lstrip().startswith("#")
+    }
+
+
+def settings_keys(path: Path) -> set[str]:
+    """`BaseSettings` 하위 클래스의 필드가 읽는 환경변수 키.
+
+    키는 `validation_alias` 문자열이 있으면 그 값, 없으면 파일의 `env_prefix`(미지정 시
+    `ARDP_`) + 필드명. 같은 파일의 dataclass 필드는 설정이 아니므로 제외.
+    """
+    body = path.read_text(encoding="utf-8")
+    match = ENV_PREFIX.search(body)
+    prefix = match.group(1) if match else "ARDP_"
+    keys: set[str] = set()
+    for node in ast.walk(ast.parse(body)):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        if not any(isinstance(b, ast.Name) and b.id == "BaseSettings" for b in node.bases):
+            continue
+        for stmt in node.body:
+            if not (isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)):
+                continue
+            if stmt.target.id == "model_config":
+                continue
+            alias = None
+            if isinstance(stmt.value, ast.Call):
+                for kw in stmt.value.keywords:
+                    if kw.arg == "validation_alias" and isinstance(kw.value, ast.Constant):
+                        alias = kw.value.value
+            keys.add(alias or f"{prefix}{stmt.target.id.upper()}")
+    return keys
+
+
 def test_every_key_the_code_reads_is_documented_in_the_example() -> None:
     """**`.env.example` 이 설정의 목차다.**
 
     키가 늘었는데 예시가 안 늘면, 새로 받은 사람의 `.env` 에는 그 키가 없다.
     기본값이 있으면 조용히 틀린 값으로 돌고, 없으면 부팅이 깨진다. 둘 다
     「내 환경만 안 된다」로 나타나서 원인을 찾는 데 하루가 든다.
+
+    목차는 루트 `.env.example` 과, 컴포넌트가 따로 두면 `backend/<이름>/.env.example`.
+    워크스페이스 밖 커넥터가 고유 키(`CONNECTOR_*`)를 자기 예시 파일에 두기 때문.
     """
-    example = (REPO / ".env.example").read_text(encoding="utf-8")
-    documented = {
-        line.split("=", 1)[0].strip()
-        for line in example.splitlines()
-        if "=" in line and not line.lstrip().startswith("#")
-    }
-
-    #: pydantic-settings 는 `env_prefix="ARDP_"` + 필드명으로 키를 만든다.
-    #: 코드에 나타나는 것은 필드명이므로 예시 쪽을 필드명으로 접어서 맞춘다.
-    prefixed = {k[len("ARDP_") :].lower() for k in documented if k.startswith("ARDP_")}
-
-    settings_fields = set()
-    #: `    name: type = default` — 클래스 본문 한 줄짜리 필드 선언만 본다.
-    #: 줄을 넘지 못하게 `[ \t]` 와 `[^=\n]` 만 쓴다. `\s` 는 개행을 먹어서
-    #: `try:` 다음 줄의 대입까지 «필드 선언»으로 읽어 버린다.
-    field = re.compile(r"^    ([a-z][a-z0-9_]*)[ \t]*:[ \t]*[^=\n]+=", re.MULTILINE)
-    for path in python_sources(BACKEND):
-        body = path.read_text(encoding="utf-8")
-        if "BaseSettings" not in body:
+    root = example_keys(REPO / ".env.example")
+    undocumented: set[str] = set()
+    for path in sources():
+        if "BaseSettings" not in path.read_text(encoding="utf-8"):
             continue
-        settings_fields |= set(field.findall(body))
+        component = BACKEND / path.relative_to(BACKEND).parts[0]
+        documented = root | example_keys(component / ".env.example")
+        undocumented |= {f"{key} ({component.name})" for key in settings_keys(path) - documented}
 
-    undocumented = sorted(settings_fields - prefixed)
     assert not undocumented, (
-        f"코드가 읽는데 `.env.example` 에 없는 키: {undocumented} — "
+        f"코드가 읽는데 `.env.example` 에 없는 키: {sorted(undocumented)} — "
         "예시 파일이 설정의 목차다 (ADR 0004)"
     )

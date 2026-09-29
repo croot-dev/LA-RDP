@@ -73,7 +73,7 @@ model {
         source 'backend/ardp-connector'
         url_key 'ARDP_CONNECTOR_URL'
         port '8110'
-        routes '15'
+        routes '16'
         compose 'connector'
       }
     }
@@ -109,7 +109,7 @@ model {
         source 'backend/ardp-governance'
         url_key 'ARDP_GOVERNANCE_URL'
         port '8103'
-        routes '16'
+        routes '25'
         compose 'governance'
       }
     }

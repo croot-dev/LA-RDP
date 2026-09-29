@@ -4,12 +4,12 @@ from contextlib import contextmanager
 from unittest.mock import Mock
 
 import pytest
+from ardp_governance import rules_repository as repo
+from ardp_governance import rules_service
+from ardp_governance.api.rules import get_service, router
+from ardp_governance.errors import NotFound
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from src import rules_repository as repo
-from src import rules_service
-from src.api.rules import get_service, router
-from src.errors import NotFound
 
 _RULE = {
     "rule_id": 1,
