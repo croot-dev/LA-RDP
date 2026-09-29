@@ -32,6 +32,7 @@ REPO = Path(__file__).resolve().parents[2]
 FAKE = REPO / "tools" / "fake_processor.py"
 
 psycopg = pytest.importorskip("psycopg", reason="psycopg 가 없다 — make install")
+from psycopg.types.json import Json  # noqa: E402
 
 #: 오케스트레이터의 내부를 «경로로» 연다 — 소스 루트가 전원 `src` 라 이름으로는
 #: 못 부른다. 지목은 «배포 이름»으로 한다.
@@ -236,13 +237,14 @@ def job(settings: OrchestratorSettings):
         job_id = repo.create_job(title=title, parameters={"domain_code": "contract"})
         #: 목적지는 `parameters` 가 아니라 **접속 정보 사본**이다 (schema/ddl/003) —
         #: 없으면 packager 완료 시점에 `open_next` 가 Job 을 ABORT 한다 (OR-203).
-        repo.snapshot_destination(
-            job_id,
-            connection_nm="contract-dest",
-            connection_type="ftp",
-            config={"host": "127.0.0.1", "port": 21},
-            secret=None,
-        )
+        #: 사본은 `con_connections` 의 destination 행에서 복사하므로 그 행부터 놓는다.
+        destination_id = conn.execute(
+            "INSERT INTO ardp.con_connections"
+            " (name, connection_type, direction_type, config, secret)"
+            " VALUES (%s, 'ftp', 'destination', %s, NULL) RETURNING connection_id",
+            (f"{title}-dest", Json({"host": "127.0.0.1", "port": 21})),
+        ).fetchone()["connection_id"]
+        repo.snapshot_destination(job_id, destination_id)
         for i in range(3):
             source = f"s3://ardp/source/{title}/{i}.pdf"
             repo.open_run(
@@ -260,6 +262,7 @@ def job(settings: OrchestratorSettings):
     yield job_id
     with connect(settings.pg_dsn) as conn:
         conn.execute("DELETE FROM ardp.orc_job WHERE job_id = %s", (job_id,))
+        conn.execute("DELETE FROM ardp.con_connections WHERE connection_id = %s", (destination_id,))
         conn.commit()
 
 

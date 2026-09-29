@@ -4,12 +4,12 @@ from contextlib import contextmanager
 from unittest.mock import Mock
 
 import pytest
+from ardp_governance import repository, service
+from ardp_governance.api.terms import get_service, router
+from ardp_governance.api.terms_schemas import TermHistoryPage
+from ardp_governance.errors import InvalidQuery, NotFound
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from src import repository, service
-from src.api.terms import get_service, router
-from src.api.terms_schemas import TermHistoryPage
-from src.errors import InvalidQuery, NotFound
 
 
 def test_route_returns_deleted_expression_snapshot():

@@ -424,7 +424,7 @@ services:
     command:
       - sh
       - -c
-      - corepack enable && pnpm install --frozen-lockfile && pnpm --filter portal dev
+      - corepack enable && pnpm install --frozen-lockfile && pnpm serve
     ports:
       - "${ARDP_PORTAL_PORT:-3000}:3000"
     volumes:

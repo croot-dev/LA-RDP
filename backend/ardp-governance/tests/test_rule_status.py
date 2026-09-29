@@ -4,8 +4,8 @@ from contextlib import contextmanager
 from unittest.mock import Mock
 
 import pytest
-from src import rules_service
-from src.errors import InvalidStatus, NotFound
+from ardp_governance import rules_service
+from ardp_governance.errors import InvalidStatus, NotFound
 
 
 def _service(monkeypatch, current_status, *, missing=False):

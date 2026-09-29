@@ -50,6 +50,7 @@
 | 메서드 | 경로 |
 |---|---|
 | `GET` | `/connection-types` |
+| `POST` | `/connections/options/{connection_type}/{field_name}` |
 | `POST` | `/connections/test` |
 | `DELETE` | `/connections/{connection_id}` |
 | `GET` | `/connections/{connection_id}` |
@@ -85,12 +86,21 @@
 | `POST` | `/expressions/{expression_id}/status` |
 | `GET` | `/health` |
 | `GET` | `/origins` |
+| `GET` | `/rule-policies` |
+| `GET` | `/rule-types` |
+| `GET` | `/rules` |
+| `DELETE` | `/rules/{rule_id}` |
+| `GET` | `/rules/{rule_id}` |
+| `GET` | `/rules/{rule_id}/evidences` |
+| `GET` | `/rules/{rule_id}/history` |
+| `POST` | `/rules/{rule_id}/status` |
 | `GET` | `/terms` |
 | `POST` | `/terms` |
 | `DELETE` | `/terms/{term_id}` |
 | `GET` | `/terms/{term_id}` |
 | `PATCH` | `/terms/{term_id}` |
 | `POST` | `/terms/{term_id}/expressions` |
+| `GET` | `/terms/{term_id}/history` |
 | `POST` | `/terms/{term_id}/status` |
 
 ## ardp-packager — `ARDP_PACKAGER_URL` (:8104)

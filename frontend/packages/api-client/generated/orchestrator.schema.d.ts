@@ -696,6 +696,11 @@ export interface components {
              */
             source_id: string;
             /**
+             * Source Name
+             * @description 화면에 표시하는 이름입니다. 뿌리 run 의 `input_name` 이고, 013 이전에 등록된 Job 은 `null` 이라 화면이 `source_path` 로 대체합니다
+             */
+            source_name?: string | null;
+            /**
              * Source Path
              * @description 원천 안의 경로 — 뿌리 run 의 `input_uri`
              */

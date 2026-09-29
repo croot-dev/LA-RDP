@@ -4,10 +4,10 @@ from contextlib import contextmanager
 from unittest.mock import Mock
 
 import pytest
+from ardp_governance import rules_repository as repo
+from ardp_governance import rules_service
+from ardp_governance.errors import DeletionConflict, NotFound
 from psycopg.errors import ForeignKeyViolation
-from src import rules_repository as repo
-from src import rules_service
-from src.errors import DeletionConflict, NotFound
 
 
 def _service(monkeypatch, *, deleted, current):

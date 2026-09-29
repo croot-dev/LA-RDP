@@ -1,96 +1,148 @@
-# ARDP CI — 네 갈래가 «따로» 돈다. 경계가 분리되어 있다는 증거다.
-#
-# ── 이 파일이 지켜야 하는 것 ─────────────────────────────────────────
-# CI 는 «리포지토리와 동기화되어 있어야» 한다. 존재하지 않는 파일을 가정하거나
-# 커밋되지 않는 생성물과 대조하면, 그 검사는 실패하는 것이 정상이 되고
-# 실패하는 것이 정상인 검사는 곧 무시된다.
-#
-#   uv.lock                존재한다 (uv lock 으로 생성, 커밋)
-#   frontend/pnpm-lock.yaml 존재한다 (pnpm install 로 생성, 커밋)
-#   _aot_registry.py        커밋하지 «않는다» — 그래서 aot-check 는
-#                           «entry point ↔ 모듈 기술서» 일치를 본다
 name: ci
-on: [push, pull_request]
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  # ── 구조 검사 — 인프라도 컴파일도 없이 30초 ─────────────────────────
-  architecture:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      tests: ${{ steps.diff.outputs.tests }}
+      web: ${{ steps.diff.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = pull_request ]; then
+            files=$(git diff --name-only "origin/$BASE_REF...HEAD")
+          elif [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            files=$(git diff --name-only "$BEFORE" HEAD)
+          else
+            files=ALL
+          fi
+          echo "$files"
+
+          has() { grep -qE "$1" <<<"$files"; }
+          all=false
+          if [ "$files" = ALL ] || has '^(uv\.lock|pyproject\.toml|Makefile|\.env\.example|tests/|tools/|\.gitea/)'; then
+            all=true
+          fi
+          changed() { $all || has "$1"; }
+          backend='^backend/(ardp-app-api|ardp-app-orchestrator|ardp-connector|ardp-governance|ardp-packager)/'
+
+          tests=""
+          add() { tests="${tests:+$tests,}\"$1\""; }
+          changed "$backend" && { add test-contract; add test-e2e; }
+          changed '^backend/ardp-app-orchestrator/' && add test-orchestrator
+          changed '^backend/ardp-packager/' && add test-packager
+          changed '^backend/ardp-governance/' && add test-governance
+          changed '^backend/ardp-connector/' && add test-connector
+
+          {
+            echo "tests=[$tests]"
+            echo "web=$(changed '^frontend/' && echo true || echo false)"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v4
-      # local 조합 + 오케스트레이터. 여기서 --all-extras 를 쓰지 않는 이유:
-      # 구조 검사는 «인프라 라이브러리 없이도» 성립해야 한다. 성립하지 않으면
-      # 그것 자체가 경계가 새고 있다는 신호다.
-      - run: uv sync --frozen --extra local --extra dev --extra orchestrator --extra otel --extra s3
-      - run: uv run pytest tests/architecture -q
-      - run: uv run ruff check backend tools && uv run ruff format --check backend tools
-      - name: AOT 레지스트리 — entry point 와 모듈 기술서가 일치하는가
-        run: uv run python tools/aot_registry.py --check
-             --out backend/ardp-autoconfigure/src/ardp/autoconfigure
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: make env
+      - run: uv sync --frozen --extra dev
+      - run: make install-modules
+      - run: uv sync --frozen
+        working-directory: backend/ardp-connector
+      - run: pnpm install --frozen-lockfile
+        working-directory: frontend
+      - run: make lint
+      - run: make test-architecture
+      - run: pnpm codegen:check
+        working-directory: frontend
 
-  # ── 계약 · 단위 · 수직 슬라이스 — 인프라 없이 끝까지 돈다 ────────────
-  engine-tests:
+  test:
     runs-on: ubuntu-latest
-    needs: architecture
+    needs: [changes, lint]
+    if: needs.changes.outputs.tests != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - test-contract
+          - test-e2e
+          - test-orchestrator
+          - test-packager
+          - test-governance
+          - test-connector
+    env:
+      RUN: ${{ contains(needs.changes.outputs.tests, format('"{0}"', matrix.target)) }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v4
-      - run: uv sync --frozen --extra local --extra dev --extra orchestrator --extra otel --extra s3
-      - run: uv run pytest tests/unit tests/contract tests/e2e -q
-      - run: uv run pytest backend/ardp-app-orchestrator/tests -q
-      - name: 스모크 — 계측이 «실제로» 스팬을 내는가
-        run: |
-          uv run python tools/trace_smoke.py
-      - name: 스모크 — 파이프라인이 실제로 팩을 만드는가
-        run: |
-          uv run ardp-engine doctor
-          uv run ardp-engine run --partition "2026-08-01|handbook"
-          uv run ardp-engine lineage --partition "2026-08-01|handbook" \
-            --run-id "$(ls .ardp/objects/ardp/runs | head -1)"
+      - if: env.RUN == 'true'
+        uses: actions/checkout@v4
+      - if: env.RUN == 'true'
+        uses: astral-sh/setup-uv@v6
+      - if: env.RUN == 'true'
+        run: make env
+      - if: env.RUN == 'true'
+        run: uv sync --frozen --extra dev
+      - if: env.RUN == 'true'
+        run: make ${{ matrix.target }}
 
-  # ── Frontend / BFF ──────────────────────────────────────────────────
   web:
     runs-on: ubuntu-latest
+    needs: [changes, lint]
+    if: needs.changes.outputs.web == 'true'
+    defaults:
+      run:
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: corepack enable && pnpm install --frozen-lockfile
-        working-directory: frontend
-      - run: pnpm codegen && git diff --exit-code   # 계약 드리프트
-        working-directory: frontend
-      - run: pnpm lint && pnpm typecheck && pnpm test
-        working-directory: frontend
-      - run: pnpm --filter portal build
-        working-directory: frontend
-      - run: docker build -f build/Dockerfile.web -t ardp-web .
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm build
 
-  # ── Python Application → Native Executable ──────────────────────────
-  engine:
-    runs-on: ubuntu-latest
-    needs: engine-tests
-    strategy:
-      matrix:
-        arch: [amd64, arm64]      # Nuitka 는 크로스 컴파일러가 아니다 — 각각에서 빌드한다
+  deploy:
+    runs-on: dev-server
+    needs: [lint, test, web]
+    if: >-
+      always()
+      && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.lint.result == 'success'
+      && needs.test.result != 'failure' && needs.test.result != 'cancelled'
+      && needs.web.result != 'failure' && needs.web.result != 'cancelled'
+    concurrency:
+      group: deploy-dev
+      cancel-in-progress: false
+    env:
+      DEPLOY_DIR: /home/inno/app/AIRDP
     steps:
-      - uses: actions/checkout@v4
-      - name: 빌드 (AOT → Nuitka)
-        run: docker build -f build/Dockerfile.engine
-             --platform linux/${{ matrix.arch }}
-             --build-arg EXTRAS=local
-             -t ardp-engine:${{ matrix.arch }} .
-
-      - name: 스모크 — 컴파일 성공은 «검증이 아니다»
-        run: docker run --rm
-             -v $PWD/config:/app/config:ro
-             -v $PWD/product:/app/product:ro
-             -v $PWD/customer:/app/customer:ro
-             -e ARDP_PROFILE=local ardp-engine:${{ matrix.arch }} doctor
-
-  orchestrator:
-    runs-on: ubuntu-latest
-    needs: architecture
-    steps:
-      - uses: actions/checkout@v4
-      - run: docker build -f build/Dockerfile.orchestrator -t ardp-orchestrator .
+      - run: git -C "$DEPLOY_DIR" pull --ff-only origin main
+      - run: docker compose up -d --build --wait --wait-timeout 600
+        working-directory: ${{ env.DEPLOY_DIR }}
+      - if: failure()
+        working-directory: ${{ env.DEPLOY_DIR }}
+        run: |
+          docker compose ps -a
+          docker compose logs --tail=200

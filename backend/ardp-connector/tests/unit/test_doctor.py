@@ -60,7 +60,15 @@ async def test_storage_we_cannot_reach_says_so():
     """**미설정과는 다른 내용을 말해야 한다.** 고칠 곳이 다르기 때문이다.
     앞엣것은 `.env` 에 값을 넣는 일이고 이것은 주소가 틀렸거나 서버가 죽은 것이다.
     """
-    check = await _check_storage(_settings(s3_endpoint=f"http://{_NOBODY_LISTENS}"))
+    # 더미 키 필요. 키가 비면 boto 가 연결 전에 NoCredentialsError 를 내
+    # `거절했다` 갈래로 분류되기 때문.
+    check = await _check_storage(
+        _settings(
+            s3_endpoint=f"http://{_NOBODY_LISTENS}",
+            s3_access_key="k",
+            s3_secret_key="v",  # noqa: S106 (연결 전 단계를 넘기기 위한 자리 채움용이다)
+        )
+    )
 
     assert check.state == _FAILED
     assert "연결하지 못했다" in check.detail
