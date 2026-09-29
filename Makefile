@@ -172,8 +172,11 @@ test-governance:  ## 규칙 · 용어 관리 서비스 — 자기 환경에서
 test-extractor:  ## 추출 본체 · 서비스 표면 (S3 · LLM 없이) — 자기 환경(워크스페이스 밖, 자기 락)에서
 	cd backend/ardp-extractor && uv run --frozen --extra dev pytest -q
 
-test-connector:  ## 수집 드라이버 · 서비스 표면 — 자기 환경(워크스페이스 밖, 자기 락)에서
-	cd backend/ardp-connector && uv run --frozen --extra dev pytest -q
+test-connector:  ## 수집 드라이버 · 설정 · 구조 (DB 없이) — 자기 환경(워크스페이스 밖, 자기 락)에서
+	cd backend/ardp-connector && uv run --frozen --extra dev pytest tests/unit tests/architecture -q
+
+test-connector-integration:  ## 저장소 · API · 수집 경로 (실제 Postgres :55433 — backend/ardp-connector 의 compose)
+	cd backend/ardp-connector && uv run --frozen --extra dev pytest tests/integration -q
 
 lint:
 	uv run ruff check backend tools && uv run ruff format --check backend tools
