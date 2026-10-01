@@ -33,6 +33,7 @@
 | `GET` | `/jobs/{job_id}/lineage` |
 | `GET` | `/jobs/{job_id}/lineage/documents` |
 | `GET` | `/jobs/{job_id}/lineage/graph` |
+| `GET` | `/jobs/{job_id}/outputs` |
 | `PUT` | `/jobs/{job_id}/priority` |
 | `POST` | `/jobs/{job_id}/publish` |
 | `GET` | `/jobs/{job_id}/runs` |

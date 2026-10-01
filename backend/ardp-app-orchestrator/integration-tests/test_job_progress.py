@@ -49,8 +49,13 @@ def progress_of(db, job_id: int):
     return Transitions(db).job_progress([job_id])[job_id]
 
 
+#: 단계 시간은 `test_job_detail_screen.py` 가 검사한다. 여기서는 집계만 비교한다.
+_TIMES = {"started_at", "finished_at", "elapsed_seconds"}
+
+
 def cell(view, stage_id: str) -> dict:
-    return next(s for s in view.stages if s["id"] == stage_id)
+    found = next(s for s in view.stages if s["id"] == stage_id)
+    return {k: v for k, v in found.items() if k not in _TIMES}
 
 
 # ── ① 최신 시도만 센다 ──────────────────────────────────────────────
@@ -306,7 +311,7 @@ def test_every_status_is_a_key_even_at_zero(db, make_job, make_runs) -> None:
     make_runs(job_id, *CONNECTOR, status="COMPLETED", count=3)
 
     for stage in progress_of(db, job_id).stages:
-        assert set(stage) == {"id", "status", "percent", "counts"}
+        assert set(stage) == {"id", "status", "percent", "counts", *_TIMES}
         assert set(stage["counts"]) == {
             "total",
             "registered",

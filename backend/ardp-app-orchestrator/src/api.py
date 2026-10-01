@@ -35,11 +35,11 @@ from .adapters.protocol import (
     CALLBACK_FAILED,
     CallbackResult,
 )
-from .adapters.transitions import JobProgress, Transitions, connect
+from .adapters.transitions import JobProgress, Transitions, connect, elapsed_seconds
 from .settings import OrchestratorSettings
 from .stages import external
 from .stages.table import PIPELINE, SCREEN_STAGES, first_stage, next_stage, stage_of, stages_of
-from .state import Hold, Job, JobStatus, Run, RunEdge, RunStatus, RunType
+from .state import RUN_OPEN, Hold, Job, JobStatus, Run, RunEdge, RunStatus, RunType
 from .uri import MalformedUri, under
 
 COMPONENT = "ardp-app-orchestrator"
@@ -332,6 +332,18 @@ class JobStageDetailOut(BaseModel):
         default=False,
         description="이 칸이 보류 중인가 — Job 전체 보류이거나 이 칸의 모듈에 보류가 있다 (012)",
     )
+    started_at: datetime | None = Field(
+        default=None,
+        description="이 칸의 run 을 처음 보낸 시각입니다. 보낸 run 이 없으면 `null` 입니다",
+    )
+    finished_at: datetime | None = Field(
+        default=None,
+        description="열린 run 이 있으면 조회 시각, 없으면 마지막 run 이 끝난 시각입니다. "
+        "`started_at` 이 `null` 이면 `null` 입니다",
+    )
+    elapsed_seconds: int | None = Field(
+        default=None, description="`finished_at` 과 `started_at` 의 차이입니다. 초 단위로 버립니다"
+    )
 
 
 class JobDetailsOut(BaseModel):
@@ -409,6 +421,44 @@ class StageOutputRow(BaseModel):
         description="산출물 크기입니다. 컴포넌트가 알려 준 값이 없거나 읽을 수 없으면 `null` 입니다"
     )
     completed_at: datetime | None
+
+
+class JobOutputStageOut(BaseModel):
+    """파일 한 건의 단계 한 칸. 그 파일이 도달하지 않은 단계는 모든 값이 `null` 입니다."""
+
+    id: str = Field(description="화면 칸 이름")
+    status: str | None = Field(description="`ardp.orc_run.status` 그대로입니다")
+    run_id: str | None = Field(
+        description="이 칸의 run 입니다. `package` 는 발행 run 이 있으면 발행 run 입니다. "
+        "n-file 단계는 같은 run 을 여러 파일이 공유합니다"
+    )
+    started_at: datetime | None = Field(description="run 을 보낸 시각입니다. 보내기 전이면 `null`")
+    finished_at: datetime | None = Field(
+        description="run 이 끝난 시각입니다. 진행 중이면 조회 시각입니다"
+    )
+    elapsed_seconds: int | None = Field(description="초 단위로 버립니다")
+
+
+class JobOutputRow(BaseModel):
+    """수집 run 한 건과 그 파일이 거친 단계."""
+
+    run_id: str = Field(description="수집 run 입니다. 이 줄의 대표 식별자입니다")
+    input_name: str = Field(
+        description="`orc_run.input_name` 입니다. 없으면 `input_uri` 의 마지막 조각입니다"
+    )
+    connection_nm: str | None
+    stages: list[JobOutputStageOut] = Field(description="다섯 칸이 화면 순서로 항상 옵니다")
+
+
+class JobOutputsOut(BaseModel):
+    """`GET /jobs/{job_id}/outputs` 의 응답."""
+
+    job_id: int
+    items: list[JobOutputRow]
+    total: int = Field(description="검색 뒤의 수집 run 수입니다")
+    page: int
+    size: int
+    total_pages: int
 
 
 class StageOutputsOut(BaseModel):
@@ -592,6 +642,17 @@ class JobPipelineRowOut(BaseModel):
     failed: int
 
 
+class JobDestinationOut(BaseModel):
+    """Job 의 목적지 사본. `secret` 은 평문이라 내보내지 않습니다."""
+
+    job_connection_id: int
+    connection_nm: str
+    connection_type: str
+    config: dict[str, Any] = Field(
+        description="등록 때 굳힌 접속 정보 사본입니다. 유형이 모양을 정합니다"
+    )
+
+
 class JobOut(BaseModel):
     """`GET /jobs/{job_id}` 의 응답."""
 
@@ -617,6 +678,18 @@ class JobOut(BaseModel):
     priority: int = Field(default=0, description="선점 순서. 클수록 먼저 (012)")
     holds: list[HoldOut] = Field(
         default_factory=list, description="걸려 있는 보류. 없으면 빈 목록 — 그것이 기본이다 (012)"
+    )
+    created_at: datetime | None = Field(default=None, description="Job 을 등록한 시각입니다")
+    started_at: datetime | None = Field(
+        default=None,
+        description="1단계 run 을 처음 보낸 시각입니다. 보낸 run 이 없으면 `null` 입니다",
+    )
+    finished_at: datetime | None = Field(
+        default=None,
+        description="Job 이 닫힌 시각입니다. 진행 중이거나 재실행 중이면 `null` 입니다",
+    )
+    destination: JobDestinationOut | None = Field(
+        default=None, description="목적지 사본입니다. 없으면 `null` 입니다"
     )
 
 
@@ -1243,6 +1316,8 @@ def create_app(
                 repo.stage_output(job_id, deliver.module_id) if deliver is not None else None
             )
             holds = _holds_out(repo, repo.holds(job_id))
+            times = repo.job_times(job_id)
+            destination = repo.destination_of(job_id)
         return JobOut(
             job_id=job.job_id,
             title=job.title,
@@ -1255,6 +1330,19 @@ def create_app(
             pipeline=[JobPipelineRowOut(**row) for row in _progress(counts)],
             priority=job.priority,
             holds=holds,
+            created_at=job.created_at,
+            started_at=times["started_at"],
+            finished_at=times["finished_at"],
+            destination=(
+                JobDestinationOut(
+                    job_connection_id=destination.job_connection_id,
+                    connection_nm=destination.connection_nm,
+                    connection_type=destination.connection_type,
+                    config=destination.config,
+                )
+                if destination is not None
+                else None
+            ),
         )
 
     # ── 배치 제어 (ddl/012 · docs/design/0003) ────────────────────────────
@@ -1765,6 +1853,41 @@ def create_app(
                 )
                 for row in rows
             ],
+            total=total,
+            page=page,
+            size=size,
+            total_pages=_total_pages(total, size),
+        )
+
+    @app.get(
+        "/jobs/{job_id}/outputs",
+        tags=["job"],
+        summary="파일별 단계 진행",
+        response_model=JobOutputsOut,
+        responses=_errors((404, "모르는 job")),
+    )
+    def read_job_outputs(
+        job_id: int = Path(description="Job 번호"),
+        q: str = Query(
+            default="", description="`input_name` 부분일치. 대소문자를 구분하지 않습니다"
+        ),
+        page: int = Query(default=1, ge=1, description="1부터 셉니다"),
+        size: int = Query(default=10, ge=1, le=100, description="한 쪽에 담을 건수"),
+    ) -> JobOutputsOut | JSONResponse:
+        """수집 run 한 건을 한 줄로, 그 파일이 거친 다섯 단계의 상태와 시간을 조회합니다.
+
+        - 단계별 run 은 `orc_run_edge` 를 따라 찾습니다. 간선이 없는 단계는 `null` 입니다.
+        - 상태와 시간은 각 run 의 최신 시도 기준입니다. 시도 이력은 `GET /runs/{run_id}` 가 냅니다.
+        - 정렬은 수집 run 의 `run_id` 순입니다.
+        - 모르는 `job_id` 면 404 를 반환합니다.
+        """
+        with open_repo() as repo:
+            if repo.job(job_id) is None:
+                return _refuse(404, "모르는 job")
+            rows, total = repo.job_outputs(job_id, q=q, page=page, size=size)
+        return JobOutputsOut(
+            job_id=job_id,
+            items=_output_rows(rows),
             total=total,
             page=page,
             size=size,
@@ -2455,6 +2578,55 @@ def _held_stage_ids(repo: Any, holds: list[Hold]) -> set[str]:
         return set(SCREEN_STAGES)
     by_module = _stage_id_by_module(repo)
     return {by_module[h.module_id] for h in holds if h.module_id in by_module}
+
+
+def _output_rows(rows: list[dict[str, Any]]) -> list[JobOutputRow]:
+    """`job_outputs` 의 (수집 run, 도달한 run) 행을 파일 한 줄과 다섯 칸으로 묶음."""
+    by_root: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        by_root.setdefault(row["root_id"], []).append(row)
+    return [
+        JobOutputRow(
+            run_id=root_id,
+            input_name=runs[0]["name"],
+            connection_nm=runs[0]["connection_nm"],
+            stages=[
+                _output_stage(stage_id, [r for r in runs if r["stage_id"] == stage_id])
+                for stage_id in SCREEN_STAGES
+            ],
+        )
+        for root_id, runs in by_root.items()
+    ]
+
+
+def _output_stage(stage_id: str, runs: list[dict[str, Any]]) -> JobOutputStageOut:
+    """칸 하나. 상태와 `run_id` 는 칸의 마지막 단계 run, 시간은 칸의 run 전체 범위."""
+    if not runs:
+        return JobOutputStageOut(
+            id=stage_id,
+            status=None,
+            run_id=None,
+            started_at=None,
+            finished_at=None,
+            elapsed_seconds=None,
+        )
+    last = max(runs, key=lambda r: r["seq"])
+    sent = [r["requested_at"] for r in runs if r["requested_at"] is not None]
+    started = min(sent) if sent else None
+    if started is None:
+        finished = None
+    elif any(RunStatus(r["status"]) in RUN_OPEN for r in runs):
+        finished = runs[0]["as_of"]
+    else:
+        finished = max((r["completed_at"] for r in runs if r["completed_at"]), default=None)
+    return JobOutputStageOut(
+        id=stage_id,
+        status=last["status"],
+        run_id=last["run_id"],
+        started_at=started,
+        finished_at=finished,
+        elapsed_seconds=elapsed_seconds(started, finished),
+    )
 
 
 def _with_holds(stages: list[dict], held: set[str]) -> list[dict]:

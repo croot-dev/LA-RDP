@@ -222,6 +222,13 @@ def connect(dsn: str) -> Iterator[psycopg.Connection]:
         conn.close()
 
 
+def elapsed_seconds(started_at: datetime | None, finished_at: datetime | None) -> int | None:
+    """두 시각의 차이를 초 단위로 버림. 어느 한쪽이 없으면 `None`."""
+    if started_at is None or finished_at is None:
+        return None
+    return int((finished_at - started_at).total_seconds())
+
+
 def to_run(row: dict[str, Any]) -> Run:
     """DB 행 → `Run`.
 
@@ -915,7 +922,9 @@ class Transitions:
                        count(*) FILTER (
                            WHERE l.status IN ('COMPLETED', 'FAILED', 'ABORTED')
                        ) AS settled,
-                       count(*) FILTER (WHERE l.status IN ('FAILED', 'ABORTED')) AS dead
+                       count(*) FILTER (WHERE l.status IN ('FAILED', 'ABORTED')) AS dead,
+                       min(l.requested_at) AS started_at,
+                       max(l.completed_at) AS last_completed_at
                   FROM unnest(%(job_ids)s::bigint[]) AS j(job_id)
                  CROSS JOIN stage_table s
                   LEFT JOIN latest l ON l.job_id = j.job_id
@@ -960,7 +969,9 @@ class Transitions:
                        max(file_count)  AS file_count,
                        --  단계 구분 없이 실패한 run 을 전부 센다. 각 항목
                        --  `counts.failed` 의 합과 맞아야 두 수를 대조할 수 있다.
-                       sum(failed)      AS failed_here
+                       sum(failed)      AS failed_here,
+                       min(started_at)        AS started_at,
+                       max(last_completed_at) AS last_completed_at
                   FROM sized
                  GROUP BY job_id, stage_id
             ),
@@ -1029,7 +1040,12 @@ class Transitions:
                    round(avg(s.percent) OVER (PARTITION BY s.job_id))::int AS job_percent,
                    coalesce(sum(s.failed_here) OVER (PARTITION BY s.job_id), 0)::int
                        AS failed_files,
-                   cur.stage_id AS current_stage
+                   cur.stage_id AS current_stage,
+                   s.started_at,
+                   --  열린 run 이 있으면 조회 시각까지를 경과 시간으로 본다.
+                   CASE WHEN s.started_at IS NULL THEN NULL
+                        WHEN s.registered + s.requested + s.running > 0 THEN now()
+                        ELSE s.last_completed_at END AS finished_at
               FROM staged s
               LEFT JOIN current cur ON cur.job_id = s.job_id
              ORDER BY s.job_id, s.seq
@@ -1055,6 +1071,9 @@ class Transitions:
                         "failed": int(row["failed"]),
                         "aborted": int(row["aborted"]),
                     },
+                    "started_at": row["started_at"],
+                    "finished_at": row["finished_at"],
+                    "elapsed_seconds": elapsed_seconds(row["started_at"], row["finished_at"]),
                 }
             )
             out[job_id] = JobProgress(
@@ -1201,6 +1220,131 @@ class Transitions:
             }
             for row in rows
         ], total
+
+    def job_times(self, job_id: int) -> dict[str, datetime | None]:
+        """Job 의 실행 시각과 종료 시각.
+
+        실행 시각은 1단계 run 을 처음 보낸 시각이다. 종료 시각은 Job 이 닫힌 상태일 때만
+        `status_changed_at` 이고, 재실행하면 Job 이 다시 열리므로 `None` 으로 돌아간다.
+        """
+        first = first_stage()
+        row = self._conn.execute(
+            """
+            SELECT (SELECT min(r.requested_at)
+                      FROM ardp.orc_run r
+                      JOIN ardp.orc_component_module m ON m.module_id = r.module_id
+                      JOIN ardp.orc_component c ON c.component_id = m.component_id
+                     WHERE r.job_id = j.job_id
+                       AND c.component_nm = %(component_nm)s
+                       AND m.module_nm = %(module_nm)s) AS started_at,
+                   CASE WHEN j.status = ANY(%(closed)s) THEN j.status_changed_at END AS finished_at
+              FROM ardp.orc_job j
+             WHERE j.job_id = %(job_id)s
+            """,
+            {
+                "job_id": job_id,
+                "component_nm": first.component_nm,
+                "module_nm": first.module_nm,
+                "closed": [JobStatus.DONE.value, JobStatus.FAILED.value, JobStatus.CANCELED.value],
+            },
+        ).fetchone()
+        if row is None:
+            return {"started_at": None, "finished_at": None}
+        return {"started_at": row["started_at"], "finished_at": row["finished_at"]}
+
+    def job_outputs(
+        self, job_id: int, *, q: str, page: int, size: int
+    ) -> tuple[list[dict[str, Any]], int]:
+        """수집 run 한 쪽과 각 run 에서 간선으로 도달한 run 의 최신 시도. 검색 뒤 건수를 함께 반환.
+
+        페이지를 먼저 자른 뒤 그 수집 run 만 간선을 따라 내려가므로 비용이 Job 크기와
+        무관하다. 반환 행은 (수집 run, 도달한 run) 쌍이고 수집 run 자신도 포함한다.
+        """
+        first = first_stage()
+        params = {
+            "job_id": job_id,
+            "root_component": first.component_nm,
+            "root_module": first.module_nm,
+            "q": q,
+            "size": size,
+            "offset": (page - 1) * size,
+            **as_arrays(),
+        }
+        hit = """
+            root AS (
+                SELECT DISTINCT ON (r.run_id)
+                       r.run_id, r.job_connection_id,
+                       coalesce(r.input_name, regexp_replace(r.input_uri, '^.*/', '')) AS name
+                  FROM ardp.orc_run r
+                  JOIN ardp.orc_component_module m ON m.module_id = r.module_id
+                  JOIN ardp.orc_component c ON c.component_id = m.component_id
+                 WHERE r.job_id = %(job_id)s
+                   AND c.component_nm = %(root_component)s
+                   AND m.module_nm = %(root_module)s
+                 ORDER BY r.run_id, r.attempt_seq DESC
+            ),
+            hit AS (
+                SELECT * FROM root
+                 WHERE %(q)s = '' OR name ILIKE '%%' || %(q)s || '%%'
+            )
+        """
+        total = self._conn.execute(f"WITH {hit} SELECT count(*) AS n FROM hit", params).fetchone()[
+            "n"
+        ]
+        rows = self._conn.execute(
+            f"""
+            WITH RECURSIVE {hit},
+            page AS (
+                SELECT * FROM hit ORDER BY run_id LIMIT %(size)s OFFSET %(offset)s
+            ),
+            reach AS (
+                SELECT run_id AS root_id, run_id FROM page
+                UNION
+                SELECT x.root_id, e.child_run_id
+                  FROM reach x
+                  JOIN ardp.orc_run_edge e ON e.parent_run_id = x.run_id
+            ),
+            stage_table AS (
+                SELECT * FROM unnest(
+                    %(seqs)s::int[], %(components)s::text[], %(modules)s::text[],
+                    %(stage_ids)s::text[]
+                ) AS t(seq, component_nm, module_nm, stage_id)
+            )
+            SELECT p.run_id AS root_id, p.name, jc.connection_nm,
+                   l.run_id, l.status, l.requested_at, l.completed_at,
+                   s.stage_id, s.seq, now() AS as_of
+              FROM page p
+              JOIN reach x ON x.root_id = p.run_id
+              CROSS JOIN LATERAL (
+                  SELECT r.run_id, r.status, r.requested_at, r.completed_at, r.module_id
+                    FROM ardp.orc_run r
+                   WHERE r.run_id = x.run_id
+                   ORDER BY r.attempt_seq DESC
+                   LIMIT 1
+              ) l
+              JOIN ardp.orc_component_module m ON m.module_id = l.module_id
+              JOIN ardp.orc_component c ON c.component_id = m.component_id
+              JOIN stage_table s ON s.component_nm = c.component_nm AND s.module_nm = m.module_nm
+              LEFT JOIN ardp.orc_job_connection jc ON jc.job_connection_id = p.job_connection_id
+             ORDER BY p.run_id, s.seq
+            """,
+            params,
+        ).fetchall()
+        return [
+            {
+                "root_id": str(row["root_id"]),
+                "name": row["name"],
+                "connection_nm": row["connection_nm"],
+                "run_id": str(row["run_id"]),
+                "status": row["status"],
+                "requested_at": row["requested_at"],
+                "completed_at": row["completed_at"],
+                "stage_id": row["stage_id"],
+                "seq": int(row["seq"]),
+                "as_of": row["as_of"],
+            }
+            for row in rows
+        ], int(total)
 
     def list_jobs(
         self,
