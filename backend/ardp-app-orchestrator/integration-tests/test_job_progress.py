@@ -256,7 +256,7 @@ def test_package_merges_bundling_and_publishing(db, make_job, make_runs) -> None
 
 
 def test_package_sums_the_counts_of_both_modules(db, make_job, make_runs) -> None:
-    """봉인이 실패해도 그 항목이 빨개져야 한다 — 상태 수는 둘을 더한다."""
+    """패키징 칸은 봉인과 발행의 상태 수를 더한다."""
     job_id = make_job("봉인 실패", status="FAILED")
     make_runs(job_id, *CONNECTOR, status="COMPLETED", count=10)
     make_runs(job_id, *EXTRACTOR, status="COMPLETED", count=10)
@@ -266,10 +266,11 @@ def test_package_sums_the_counts_of_both_modules(db, make_job, make_runs) -> Non
 
     view = progress_of(db, job_id)
 
-    #: 봉인이 실패했으므로 퍼센트가 50 이어도 `FAILED` 다 — 실패가 우선한다.
+    #: 봉인 실패로 발행 run 이 생기지 않아 끝난 행이 1/2 이므로 `RUNNING` 이다.
+    #: `FAILED` 는 끝난 뒤 성공이 0건일 때만이고, 실패 수는 `counts.failed` 가 낸다 (2d3b93c).
     assert cell(view, PACKAGE) == {
         "id": PACKAGE,
-        "status": "FAILED",
+        "status": "RUNNING",
         "percent": 50,
         "counts": counts(2, failed=1),
     }
@@ -401,10 +402,10 @@ def test_an_n_file_cell_stays_low_until_its_row_finishes(db, make_job, make_runs
 
 
 def test_the_stage_status_comes_from_the_rows(db, make_job, make_runs) -> None:
-    """상태 넷이 행에서 나온다. 실패가 다른 셋을 제치고 앞선다.
+    """상태 넷이 행에서 나온다. 일부 실패는 단계 실패가 아니다.
 
-        FAILED    failed > 0
-        DONE      끝난 행 = 모수
+        FAILED    끝난 행 = 모수, 성공 0건
+        DONE      끝난 행 = 모수, 성공 1건 이상
         RUNNING   열린 행이 있거나 끝난 행이 있다
         DRAFT     행이 없다
 
@@ -430,9 +431,9 @@ def test_the_stage_status_comes_from_the_rows(db, make_job, make_runs) -> None:
 
     assert cell(views[done], INGEST)["status"] == "DONE"
     assert cell(views[running], INGEST)["status"] == "RUNNING"
-    #: 3 완료 + 1 실패 = 4/4 라 퍼센트는 100 인데, 실패가 있으므로 `FAILED` 다.
+    #: 3 완료 + 1 실패 = 4/4 이고 성공이 있으므로 `DONE` 이다.
     assert cell(views[failed], INGEST)["percent"] == 100
-    assert cell(views[failed], INGEST)["status"] == "FAILED"
+    assert cell(views[failed], INGEST)["status"] == "DONE"
 
 
 def test_a_queued_stage_is_running(db, make_job, make_runs) -> None:

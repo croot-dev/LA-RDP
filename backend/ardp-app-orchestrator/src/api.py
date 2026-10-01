@@ -423,7 +423,7 @@ class StageOutputsOut(BaseModel):
     page: int
     size: int
     total_pages: int = Field(
-        default=0, description="`total` 이 0 이면 0. 커넥터 `ConnectionPage` 와 같은 규칙"
+        default=1, description="`total` 이 0 이어도 1. 커넥터 `ConnectionPage` 와 같은 규칙"
     )
 
 
@@ -2261,11 +2261,6 @@ def _brief(stages: list[dict]) -> list[dict]:
         {"id": stage["id"], "status": stage["status"], "failed": stage["counts"]["failed"]}
         for stage in stages
     ]
-
-
-def _total_pages(total: int, size: int) -> int:
-    """쪽 수. 0건이면 0 — 「1쪽인데 비었다」와 「쪽이 없다」는 다른 말이다."""
-    return (total + size - 1) // size if size > 0 else 0
 
 
 def _counts(by_status: dict[str, int]) -> dict[str, int]:

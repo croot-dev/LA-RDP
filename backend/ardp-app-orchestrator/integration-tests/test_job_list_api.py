@@ -50,10 +50,10 @@ def test_a_row_carries_five_cells(db, client, make_job, make_runs) -> None:
     #: 1단계 run 수 = 대상 파일 수다.
     assert item["file_count"] == 10
     assert [s["id"] for s in item["stages"]] == STAGE_IDS
-    #: 8 완료 + 2 실패 = 10/10 이라 퍼센트는 100 인데, 실패가 그것보다 앞선다.
+    #: 8 완료 + 2 실패 = 10/10 이고 성공이 있으므로 `DONE` 이다. 실패 수는 `failed` 가 낸다.
     assert item["stages"][1] == {
         "id": "extract",
-        "status": "FAILED",
+        "status": "DONE",
         "failed": 2,
     }
     assert "counts" not in item["stages"][0], "목록에 상세 카운트가 실렸다"

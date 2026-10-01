@@ -39,8 +39,8 @@ def test_the_pipeline_of_one_stage_is_the_details_cell(db, client, make_job, mak
 
     assert body["job_id"] == job_id
     assert body["stage_id"] == "ingest"
-    #: 8 완료 + 2 실패 = 10/10 이라 퍼센트는 100 인데 실패가 그것보다 앞선다.
-    assert body["status"] == "FAILED"
+    #: 8 완료 + 2 실패 = 10/10 이고 성공이 있으므로 `DONE` 이다. 실패 수는 `counts` 가 낸다.
+    assert body["status"] == "DONE"
     assert body["percent"] == 100
     assert body["counts"] == {
         "total": 10,
@@ -233,29 +233,28 @@ def test_a_plain_status_msg_leaves_the_size_null(db, client, make_job, make_runs
     assert [i["size_text"] for i in items] == [None, None]
 
 
-def test_outputs_carry_only_the_completed(db, client, make_job, make_runs) -> None:
-    """실패·중단 행은 목록에 없다. `total` 도 그 수를 뺀다.
-
-    이 판은 «만들어진 것»의 목록이다 — 실패·중단 run 은 `output_uri` 가 없어
-    실을 것이 없다. 그 건수는 `/steps/{stage_id}/pipeline` 과 `/connections` 가 낸다.
-    """
+def test_outputs_carry_every_status_unless_narrowed(db, client, make_job, make_runs) -> None:
+    """기본은 전체 상태다. `status` 를 주면 그 상태만 내고 `total` 도 그 수다."""
     job_id = make_job("고객 상담 데이터 분석")
     make_runs(job_id, *CONNECTOR, status="COMPLETED", count=3)
     make_runs(job_id, *CONNECTOR, status="FAILED", count=1)
     make_runs(job_id, *CONNECTOR, status="ABORTED", count=2)
     db.commit()
 
-    body = client.get(f"/jobs/{job_id}/steps/ingest/outputs").json()
+    every = client.get(f"/jobs/{job_id}/steps/ingest/outputs").json()
+    done = client.get(f"/jobs/{job_id}/steps/ingest/outputs?status=COMPLETED").json()
 
-    assert body["total"] == 3
-    assert [i["status"] for i in body["items"]] == ["COMPLETED", "COMPLETED", "COMPLETED"]
+    assert every["total"] == 6
+    assert done["total"] == 3
+    assert [i["status"] for i in done["items"]] == ["COMPLETED", "COMPLETED", "COMPLETED"]
 
 
 def test_outputs_filter_after_picking_the_latest_attempt(db, client, make_job, make_runs) -> None:
     """거르는 자리는 `DISTINCT ON` «뒤»다.
 
     시도 1 이 `COMPLETED` 로 끝나고 시도 2 가 지금 `RUNNING` 이면(재발행 직후 실제로
-    일어나는 모양), 그 run 의 «최신 시도»는 `RUNNING` 이라 목록에 없어야 한다.
+    일어나는 모양), 그 run 의 «최신 시도»는 `RUNNING` 이라 `status=COMPLETED` 로 거르면
+    목록에 없어야 한다.
     `latest` CTE «안»에서 걸렀다면 「COMPLETED 한 시도 중 가장 늦은 것」이 되어
     시도 1 이 다시 보인다.
     """
@@ -264,7 +263,7 @@ def test_outputs_filter_after_picking_the_latest_attempt(db, client, make_job, m
     make_runs(job_id, *CONNECTOR, status="RUNNING", attempt_seq=2, run_id=rid)
     db.commit()
 
-    body = client.get(f"/jobs/{job_id}/steps/ingest/outputs").json()
+    body = client.get(f"/jobs/{job_id}/steps/ingest/outputs?status=COMPLETED").json()
 
     assert body["total"] == 0
     assert body["items"] == []
