@@ -325,7 +325,8 @@ def test_a_name_search_narrows_and_never_picks_for_you() -> None:
         assert [d["source_path"] for d in narrowed] == ["/other/a.docx"]
         #: 없는 이름은 «빈 목록»이지 404 가 아니다 — 검색의 결과가 0건인 것이다.
         empty = _documents(client, q="없는이름")
-        assert empty["documents"] == [] and (empty["total"], empty["total_pages"]) == (0, 0)
+        #: 빈 목록도 1쪽이다 (contracts/interface.md 공통 페이지네이션).
+        assert empty["documents"] == [] and (empty["total"], empty["total_pages"]) == (0, 1)
     finally:
         del RUNS[twin.run_id]
 

@@ -204,6 +204,8 @@ def make_runs(db):
         output_uri: str | None = None,
         status_msg: str | None = None,
         completed_at: str | None = None,
+        requested_at: str | None = None,
+        input_name: str | None = None,
     ) -> str:
         row = db.execute(
             "SELECT m.module_id FROM ardp.orc_component_module m"
@@ -221,8 +223,9 @@ def make_runs(db):
             db.execute(
                 "INSERT INTO ardp.orc_run"
                 " (run_id, attempt_seq, job_id, module_id, run_type, input_uri, status,"
-                "  job_connection_id, output_uri, status_msg, completed_at)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                "  job_connection_id, output_uri, status_msg, completed_at, requested_at,"
+                "  input_name)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     last,
                     attempt_seq,
@@ -235,6 +238,8 @@ def make_runs(db):
                     output_uri,
                     status_msg,
                     completed_at,
+                    requested_at,
+                    input_name,
                 ),
             )
         return last
