@@ -61,6 +61,24 @@ async def test_copying_a_file_through_a_session(ftp_server):
     assert made == [("a.csv", "primary", b"id,name\n1,kim\n")]
 
 
+async def test_a_binary_file_arrives_byte_for_byte(ascii_converting_ftp_server):
+    """ASCII 모드에서 줄바꿈을 변환하는 서버에서도 바이너리가 그대로 옮겨진다."""
+    ftp_server = ascii_converting_ftp_server
+    original = b"%PDF-1.7\n\x00\xff\n%%EOF\n"
+    (ftp_server.root / "a.pdf").write_bytes(original)
+    driver = FtpDriver()
+    config = FtpConfig(
+        host="127.0.0.1", port=ftp_server.port, base_path="/", username=ftp_server.user
+    )
+    made: list[tuple[str, str, bytes]] = []
+
+    with _collecting(made) as open_sink:
+        async with driver.open_session(config, ftp_server.password) as session:
+            await session.copy_all("/a.pdf", open_sink)
+
+    assert made == [("a.pdf", "primary", original)]
+
+
 async def test_one_session_copies_several_files(ftp_server):
     """접속을 유지한 채 여러 개를 옮깁니다. 이것이 세션을 둔 이유입니다."""
     for i in range(3):

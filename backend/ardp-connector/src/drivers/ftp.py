@@ -434,6 +434,9 @@ class FtpSession:
         예외를 덮지 않고 그대로 올린다. 원인은 그 예외이지 제어 채널
         응답이 아니다.
         """
+        # 기본값인 ASCII 모드면 서버가 줄바꿈을 바꿔 보낸다 (pure-ftpd).
+        # retrbinary 처럼 전송할 때마다 보낸다. 목록 조회가 모드를 ASCII 로 되돌린다.
+        self._ftp.voidcmd("TYPE I")
         sock = self._ftp.transfercmd(f"RETR {source_path}")
         try:
             while True:

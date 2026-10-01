@@ -15,6 +15,8 @@ from pathlib import Path
 import pytest
 from pyftpdlib.authorizers import DummyAuthorizer
 from pyftpdlib.handlers import FTPHandler
+from pyftpdlib.handlers.ftp import control
+from pyftpdlib.handlers.ftp.producers import FileProducer
 from pyftpdlib.servers import FTPServer
 
 FTP_USER = "data_user"
@@ -55,6 +57,27 @@ def ftp_server(tmp_path: Path) -> Iterator[FtpFixture]:
     finally:
         server.close_all()
         thread.join(timeout=5)
+
+
+class _AsciiConvertingProducer(FileProducer):
+    """ASCII 모드면 운영체제와 관계없이 LF 를 CRLF 로 바꿔 보낸다."""
+
+    def __init__(self, file, type):  # noqa: A002 (pyftpdlib 의 시그니처를 그대로 따른다)
+        super().__init__(file, type)
+        if type == "a":
+            self._data_wrapper = self._posix_ascii_data_wrapper
+
+
+@pytest.fixture()
+def ascii_converting_ftp_server(
+    ftp_server: FtpFixture, monkeypatch: pytest.MonkeyPatch
+) -> FtpFixture:
+    """ASCII 모드에서 줄바꿈을 변환하는 서버다. pure-ftpd 가 이렇게 동작한다.
+
+    pyftpdlib 는 Windows 에서 변환하지 않으므로, 그대로 두면 운영체제에 따라 결과가 갈린다.
+    """
+    monkeypatch.setattr(control, "FileProducer", _AsciiConvertingProducer)
+    return ftp_server
 
 
 @pytest.fixture()
