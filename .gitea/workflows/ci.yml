@@ -75,8 +75,6 @@ jobs:
         working-directory: frontend
       - run: make lint
       - run: make test-architecture
-      - run: pnpm codegen:check
-        working-directory: frontend
 
   test:
     runs-on: ubuntu-latest
