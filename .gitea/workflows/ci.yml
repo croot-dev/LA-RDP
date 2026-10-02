@@ -204,7 +204,7 @@ jobs:
 
   deploy:
     runs-on: dev-server
-    needs: [architecture, app-api, extractor, orchestrator, packager, governance, connector, web]
+    needs: [changes, architecture, app-api, extractor, orchestrator, packager, governance, connector, web]
     if: >-
       always()
       && github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -224,6 +224,9 @@ jobs:
     steps:
       - run: git -C "$DEPLOY_DIR" pull --ff-only origin main
       - run: docker compose up -d --build --wait --wait-timeout 600
+        working-directory: ${{ env.DEPLOY_DIR }}
+      - if: needs.changes.outputs.web == 'true'
+        run: docker compose up -d --force-recreate --no-deps --wait --wait-timeout 600 frontend
         working-directory: ${{ env.DEPLOY_DIR }}
       - if: failure()
         working-directory: ${{ env.DEPLOY_DIR }}
