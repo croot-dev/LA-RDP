@@ -8,7 +8,7 @@ export type NavItem = {
 };
 
 export const navigation: readonly NavItem[] = [
-  { label: "대시보드", href: "/", icon: Gauge },
+  { label: "Dashboard", href: "/", icon: Gauge },
   { label: "Job", href: "/jobs", icon: Database },
   { label: "Connection", href: "/connections", icon: FilePlus2 },
   {

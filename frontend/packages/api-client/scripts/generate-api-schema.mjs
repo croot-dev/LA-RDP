@@ -8,10 +8,7 @@ import { promisify } from "node:util";
 import openapiTS, { astToString } from "openapi-typescript";
 
 const exec = promisify(execFile);
-const output = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-);
+const output = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const frontend = path.resolve(output, "../..");
 const repo = path.dirname(frontend);
 const services = [
@@ -50,22 +47,14 @@ const services = [
 ];
 
 function pythonFor(service) {
-  const override =
-    process.env[
-      `CODEGEN_PYTHON_${service.name.replaceAll("-", "_").toUpperCase()}`
-    ];
-  if (override) return override;
   const binary =
     process.platform === "win32" ? "Scripts/python.exe" : "bin/python";
   const local = path.join(repo, "backend", service.dir, ".venv", binary);
   if (existsSync(local)) return local;
-  const connectorEnv = path.join(frontend, ".venv-codegen", binary);
-  if (service.name === "connector" && existsSync(connectorEnv))
-    return connectorEnv;
   const shared = path.join(repo, ".venv", binary);
   if (existsSync(shared)) return shared;
   throw new Error(
-    `${service.name}: Python 환경 없음. CODEGEN_PYTHON_${service.name.replaceAll("-", "_").toUpperCase()} 지정 필요`,
+    `${service.name}: Python 환경 없음. make install-modules 실행 필요`,
   );
 }
 

@@ -57,12 +57,7 @@ export function JobProcessingStatus({
       ) : (
         <StageProgress stages={details.data.stages} scenario={job.status} stateLabel={stateLabel} />
       )}
-      <OutputBrowser
-        key={jobId}
-        jobId={jobId}
-        stages={details.data?.stages ?? []}
-        scenario={job.status}
-      />
+      <OutputBrowser key={jobId} jobId={jobId} scenario={job.status} />
     </div>
   );
 }

@@ -31,7 +31,7 @@ export interface StageProgressProps {
 
 /** 단계별 건수 표와 통계 차트. */
 export function StageProgress({ stages, scenario, stateLabel }: StageProgressProps) {
-  const [mode, setMode] = useState<ChartMode>("volume");
+  const [mode, setMode] = useState<ChartMode>("time");
 
   return (
     <section className={panel} aria-label="단계별 처리 현황">

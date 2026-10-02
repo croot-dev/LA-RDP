@@ -37,7 +37,11 @@ export function ConnectionSummary({
   const [open, setOpen] = useState(false);
   const destination = job.destination;
   const config = destination?.config ?? destination ?? {};
-  const packaging = job.packaging;
+  const packaging = {
+    include_original: job.packaging?.include_original ?? false,
+    compress: job.packaging?.compress ?? true,
+    format: job.packaging?.format ?? "tar",
+  };
   const type = destination?.connection_type;
   const typeLabel = type === "postgres" ? "PostgreSQL" : type === "ftp" ? "FTP" : (type ?? "—");
   const display = (value: any) => (value == null ? "—" : String(value));
@@ -53,15 +57,15 @@ export function ConnectionSummary({
           <h2 className="text-sm font-semibold">Source · Destination</h2>
           <span className="text-muted-foreground ml-auto text-xs">
             {pending ? "원천 조회 중" : error ? "원천 조회 실패" : `원천 ${sources.length}개`} · →{" "}
-            {typeLabel}
+            {destination?.connection_nm ?? typeLabel}
           </span>
         </CollapsibleTrigger>
         {error && (
           <ErrorRetry variant="inline" className="mt-3" message={error} onRetry={onRetry} />
         )}
         <CollapsibleContent>
-          <div className="mt-4 grid items-start gap-4 border-t pt-4 2xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] 2xl:gap-0">
-            <div className="min-w-0 space-y-2.5 2xl:pr-4">
+          <div className="mt-4 grid min-w-0 items-start gap-4 border-t pt-4">
+            <div className="min-w-0 space-y-2.5">
               <h3 className={groupLabel}>Source</h3>
               {!error && (
                 <DataTable
@@ -114,54 +118,56 @@ export function ConnectionSummary({
                 />
               )}
             </div>
-            <div className="min-w-0 space-y-2.5 border-t pt-4 2xl:border-l 2xl:border-t-0 2xl:pl-4 2xl:pt-0">
-              <h3 className={groupLabel}>Destination</h3>
-              <dl className={cn(detailGrid, "sm:grid-cols-[84px_minmax(0,1fr)_84px_minmax(0,1fr)]")}>
-                <DetailRow label="유형" value={typeLabel} />
-                <DetailRow label="Port" value={display(config.port)} />
-                <DetailRow
-                  label="Host"
-                  value={display(config.host)}
-                  copyable={config.host != null}
-                />
-                <DetailRow label="사용자 ID" value={display(config.username)} />
-                <DetailRow
-                  label={type === "postgres" ? "데이터베이스" : "저장 경로"}
-                  value={display(config.database ?? config.base_path ?? config.path)}
-                />
-                <DetailRow
-                  label={type === "ftp" ? "Passive 모드" : "SSL"}
-                  value={toggle(
-                    type === "ftp"
-                      ? (config.is_passive ?? destination?.options?.passive)
-                      : (config.is_ssl ?? destination?.options?.ssl),
-                  )}
-                />
-              </dl>
-              <div className="space-y-2.5 border-t pt-2.5">
-                <h4 className={groupLabel}>패키징</h4>
-                <dl className={detailGrid}>
-                  <DetailRow
-                    label="원본파일"
-                    value={
-                      packaging?.include_original == null
-                        ? "—"
-                        : packaging.include_original
-                          ? "포함"
-                          : "미포함"
-                    }
-                  />
-                  <DetailRow
-                    label="압축"
-                    value={
-                      packaging?.compress == null
-                        ? "—"
-                        : packaging.compress
+            <div className="@container/destination min-w-0 border-t pt-4">
+              <div className="@min-[640px]/destination:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] grid min-w-0 gap-4">
+                <div className="@container/details min-w-0 space-y-2.5">
+                  <h3 className={groupLabel}>Destination</h3>
+                  <dl
+                    className={cn(
+                      detailGrid,
+                      "@min-[400px]/details:grid-cols-[84px_minmax(0,1fr)_84px_minmax(0,1fr)]",
+                    )}
+                  >
+                    <DetailRow label="이름" value={display(destination?.connection_nm)} />
+                    <DetailRow label="유형" value={typeLabel} />
+                    <DetailRow label="Port" value={display(config.port)} />
+                    <DetailRow
+                      label="Host"
+                      value={display(config.host)}
+                      copyable={config.host != null}
+                    />
+                    <DetailRow label="사용자 ID" value={display(config.username)} />
+                    <DetailRow
+                      label={type === "postgres" ? "데이터베이스" : "저장 경로"}
+                      value={display(config.database ?? config.base_path ?? config.path)}
+                    />
+                    <DetailRow
+                      label={type === "ftp" ? "Passive 모드" : "SSL"}
+                      value={toggle(
+                        type === "ftp"
+                          ? (config.is_passive ?? destination?.options?.passive)
+                          : (config.is_ssl ?? destination?.options?.ssl),
+                      )}
+                    />
+                  </dl>
+                </div>
+                <div className="@min-[640px]/destination:border-l @min-[640px]/destination:border-t-0 @min-[640px]/destination:pl-4 @min-[640px]/destination:pt-0 min-w-0 space-y-2.5 border-t pt-4">
+                  <h4 className={groupLabel}>패키징</h4>
+                  <dl className={detailGrid}>
+                    <DetailRow
+                      label="원본파일"
+                      value={packaging.include_original ? "포함" : "미포함"}
+                    />
+                    <DetailRow
+                      label="압축"
+                      value={
+                        packaging.compress
                           ? `사용${packaging.format ? ` (${packaging.format})` : ""}`
                           : "미사용"
-                    }
-                  />
-                </dl>
+                      }
+                    />
+                  </dl>
+                </div>
               </div>
             </div>
           </div>

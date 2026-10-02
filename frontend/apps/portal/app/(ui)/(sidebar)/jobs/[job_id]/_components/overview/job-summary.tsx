@@ -3,6 +3,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { detailGrid, DetailRow } from "@/components/ardp/connection-detail";
+import dayjs from "@/lib/dayjs";
 import { cn } from "@/lib/utils";
 
 import { format, panel } from "./panel";
@@ -19,6 +20,13 @@ function parameterSummary(parameters: Record<string, unknown>): string {
   return Object.entries(parameters)
     .map(([key, value]) => (value === true ? key : `${key}=${String(value)}`))
     .join(" · ");
+}
+
+/** 서버의 ISO 시각을 사용자의 현지 시간으로 표시한다. */
+function formatJobTime(value: unknown): string {
+  if (typeof value !== "string" || value === "") return "—";
+  const time = dayjs(value);
+  return time.isValid() ? time.format("YYYY. MM. DD HH:mm:ss") : value;
 }
 
 /** {@link JobSummary} 의 props. */
@@ -53,9 +61,12 @@ export function JobSummary({ job, statusLabel }: JobSummaryProps) {
           ["Job 이름", job.title],
           ["상태", statusLabel],
           ["대상 파일", job.file_count == null ? "—" : `${format(job.file_count)}건`],
-          ["생성 시간", times.createdAt ?? "—"],
-          ["실행 시간", times.startedAt ?? "—"],
-          ["종료 시간", times.endedAt ?? (job.status === "RUNNING" ? "진행 중" : "—")],
+          ["생성 시간", formatJobTime(times.createdAt)],
+          ["실행 시간", formatJobTime(times.startedAt)],
+          [
+            "종료 시간",
+            times.endedAt ? formatJobTime(times.endedAt) : job.status === "RUNNING" ? "진행 중" : "—",
+          ],
           job.supersedes_job_id == null ? null : ["이전 판", `#${job.supersedes_job_id} 대체`],
           Object.keys(job.parameters ?? {}).length === 0
             ? null

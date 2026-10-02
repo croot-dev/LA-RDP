@@ -2,7 +2,6 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Activity, ChartNoAxesCombined, ClipboardCheck, ScrollText } from "lucide-react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import { ErrorRetry } from "@/components/ardp/error-retry";
@@ -12,40 +11,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getJobOverview } from "@/lib/api/jobs";
 
-import { STATE_VIEW, STAGE_LABEL } from "../../_components/job-ui";
+import { STATE_VIEW } from "../../_components/job-ui";
 import { JobLogPanel } from "./job-logs";
-import { JobStepOverview } from "./overview/overview";
-
 import { JobProcessingStatus } from "./overview/processing-status";
-import { JobResources } from "./resources/resources";
-
-/**
- * 목록의 단계 식별자를 상세의 STEP 식별자로 옮기는 표.
- *
- * @remarks
- * 수집 단계만 이름이 갈린다. 상세가 mock 을 벗어나 실제 API 를 보게 되면 양쪽 모두
- * `ingest` 가 되므로 이 표는 사라진다.
- */
-const STEP_ALIAS: Readonly<Record<string, string>> = { ingest: "collect" };
+import { JobReview } from "./review/job-review";
 
 export function JobDetailView({ jobId }: { jobId: string }) {
   const [activeTab, setActiveTab] = useState("status");
-
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-
-  // 선택된 STEP 의 출처는 URL 하나다. 화면에 따로 보관하면 주소와 갈려서 링크와
-  // 새로고침이 다른 STEP 을 가리킨다.
-  const requestedStep = searchParams.get("step");
-  const selectedStep = (requestedStep && (STEP_ALIAS[requestedStep] ?? requestedStep)) || "collect";
-
-  // STEP 은 탭에 가까워 히스토리에 쌓지 않는다. 뒤로가기는 목록으로 나간다.
-  const selectStep = (id: string) => {
-    const next = new URLSearchParams(searchParams);
-    next.set("step", id);
-    router.replace(`${pathname}?${next}`, { scroll: false });
-  };
 
   const query = useQuery({
     queryKey: ["job-overview", jobId],
@@ -65,11 +37,6 @@ export function JobDetailView({ jobId }: { jobId: string }) {
 
   const job = query.data;
   const jobState = STATE_VIEW[job.status as keyof typeof STATE_VIEW];
-  const steps = Object.entries(STAGE_LABEL).map(([id, label]) => ({
-    id: id === "ingest" ? "collect" : id,
-    label,
-    status: jobState?.label ?? job.status,
-  }));
   return (
     <div className="space-y-5">
       <PageHeader
@@ -111,13 +78,13 @@ export function JobDetailView({ jobId }: { jobId: string }) {
               Review
               <span aria-hidden="true" className="bg-destructive -ml-1 -mt-2 size-2 rounded-full" />
             </TabsTrigger>
-            <TabsTrigger
+            {/* <TabsTrigger
               value="logs"
               className="text-muted-foreground after:bg-primary data-[state=active]:text-primary dark:data-[state=active]:text-primary h-12 flex-none gap-2 rounded-none border-0 px-4 group-data-[orientation=horizontal]/tabs:after:bottom-0"
             >
               <ScrollText className="size-4" />
               Logs
-            </TabsTrigger>
+            </TabsTrigger> */}
           </TabsList>
         </div>
         <TabsContent value={activeTab} className="min-w-0 space-y-5">
@@ -127,19 +94,11 @@ export function JobDetailView({ jobId }: { jobId: string }) {
               jobId={Number(jobId)}
               onReview={() => setActiveTab("review")}
             />
+          ) : activeTab === "review" ? (
+            <JobReview jobId={jobId} />
           ) : activeTab === "logs" ? (
             <JobLogPanel jobId={jobId} />
-          ) : (
-            <>
-              <JobStepOverview
-                steps={steps}
-                jobId={jobId}
-                selectedId={selectedStep}
-                onSelect={selectStep}
-              />
-              <JobResources jobId={jobId} stepId={selectedStep} />
-            </>
-          )}
+          ) : null}
         </TabsContent>
       </Tabs>
     </div>

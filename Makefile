@@ -178,8 +178,12 @@ test-connector:  ## 수집 드라이버 · 설정 · 구조 (DB 없이) — 자�
 test-connector-integration:  ## 저장소 · API · 수집 경로 (실제 Postgres :55433 — backend/ardp-connector 의 compose)
 	cd backend/ardp-connector && uv run --frozen --extra dev pytest tests/integration -q
 
-lint:
+lint: lint-backend lint-web
+
+lint-backend:
 	uv run ruff check backend tools && uv run ruff format --check backend tools
+
+lint-web:
 	cd frontend && pnpm lint && pnpm typecheck
 
 # ── 개발 서버 ────────────────────────────────────────────────────

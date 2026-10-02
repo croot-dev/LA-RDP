@@ -25,12 +25,13 @@ export function TruncatedFilename({ name }: { name: string }) {
 
   return (
     <span
-      className="flex min-w-0 max-w-full cursor-text select-all"
+      className="flex min-w-0 max-w-full"
       title={name}
       aria-label={name}
       onCopy={(event) => copyFilename(event, name)}
     >
-      <span className="truncate" aria-hidden="true">
+      {/* overflow-hidden이 밑줄을 자르지 않도록 아래쪽 여유를 두고 외부 높이는 유지한다. */}
+      <span className="-mb-1 min-w-0 truncate pb-1" aria-hidden="true">
         {prefix}
       </span>
       {suffix ? (

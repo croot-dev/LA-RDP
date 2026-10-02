@@ -8,6 +8,7 @@ import {
   getJobConnections,
   getJobDetails,
   getJobOverview,
+  getJobOutputs,
   getStageOutputs,
   listJobs,
   startJob,
@@ -220,5 +221,49 @@ describe("Job detail API integration", () => {
       "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/outputs",
       { params: { path: { job_id: 81, stage_id: "extract" }, query } },
     );
+  });
+  it("loads file stages from the Job outputs endpoint", async () => {
+    const result = {
+      job_id: 81,
+      items: [
+        {
+          run_id: "run-1",
+          input_name: "manual.pdf",
+          connection_nm: "Source",
+          stages: [
+            {
+              id: "ingest",
+              run_id: "run-1",
+              status: "COMPLETED",
+              started_at: "2026-10-02T00:00:00Z",
+              finished_at: "2026-10-02T00:00:05Z",
+              elapsed_seconds: 5,
+            },
+            {
+              id: "extract",
+              run_id: null,
+              status: null,
+              started_at: null,
+              finished_at: null,
+              elapsed_seconds: null,
+            },
+          ],
+        },
+      ],
+      total: 67,
+      page: 2,
+      size: 10,
+      total_pages: 7,
+    };
+    const query = { q: "manual", page: 2, size: 10 };
+    get.mockResolvedValue({ data: result });
+    await expect(getJobOutputs(81, query)).resolves.toEqual(result);
+    expect(get).toHaveBeenCalledWith("/api/v1/jobs/definitions/jobs/{job_id}/outputs", {
+      params: { path: { job_id: 81 }, query },
+    });
+  });
+  it("rejects Job outputs for a different Job", async () => {
+    get.mockResolvedValue({ data: { job_id: 82, items: [] } });
+    await expect(getJobOutputs(81, { page: 1, size: 10 })).rejects.toThrow("요청한 Job");
   });
 });
