@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Check, CircleAlert, CircleDashed, Files, LoaderCircle } from "lucide-react";
+import { ArrowRight, CircleAlert, Files } from "lucide-react";
 import Link from "next/link";
 import { Fragment } from "react";
 
@@ -11,22 +11,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { JobPipelineDetails, JobRow, StageStatus } from "@/lib/api/jobs";
 import { cn } from "@/lib/utils";
 
-import { connectorKind, stageBadge, STAGE_LABEL, type JobTone } from "./job-ui";
-
-const TONE: Record<JobTone, string> = {
-  running: "bg-status-running-subtle text-status-running",
-  success: "bg-status-success-subtle text-status-success",
-  error: "bg-status-error-subtle text-status-error",
-  waiting: "bg-muted text-muted-foreground",
-  review: "bg-status-review-subtle text-status-review",
-};
-const ICON = {
-  DRAFT: CircleDashed,
-  RUNNING: LoaderCircle,
-  DONE: Check,
-  FAILED: CircleAlert,
-  CANCELED: CircleDashed,
-};
+import { connectorKind, stageBadge, STAGE_LABEL } from "./job-ui";
+import { PipelineLine, PipelineStageIcon, PIPELINE_TONE as TONE } from "./pipeline-visual";
 
 /**
  * 파이프라인 단계 띠. 단계 원과 그 사이의 대기 Queue 로 구성.
@@ -60,7 +46,6 @@ export function JobPipeline({
         const detail = details?.stages.find((item) => item.id === stage.id);
         const status = detail?.status ?? stage.status;
         const badge = stageBadge(stage, job.status, detail);
-        const Icon = ICON[status];
         const label = STAGE_LABEL[stage.id] ?? stage.id;
         const count = detail?.counts;
         const failed = count?.failed ?? stage.failed ?? 0;
@@ -107,27 +92,12 @@ export function JobPipeline({
                         : "hover:bg-muted/50 items-center justify-center gap-2 px-1 py-1",
                     )}
                   >
-                    <span
-                      className={cn(
-                        "relative flex shrink-0 items-center justify-center rounded-full",
-                        TONE[badge.tone],
-                        compact ? "size-6" : "size-8",
-                      )}
-                    >
-                      <Icon
-                        aria-hidden="true"
-                        className={cn(
-                          compact ? "size-3.5" : "size-4",
-                          status === "RUNNING" && "animate-spin",
-                        )}
-                      />
-                      {compact && failed > 0 && status !== "FAILED" ? (
-                        <span
-                          aria-hidden="true"
-                          className="bg-status-error-solid ring-card absolute right-0 top-0 size-1.5 rounded-full ring-2"
-                        />
-                      ) : null}
-                    </span>
+                    <PipelineStageIcon
+                      status={status}
+                      tone={badge.tone}
+                      compact={compact}
+                      failed={failed}
+                    />
                     {!compact ? (
                       <div className="min-w-0 space-y-0.5">
                         <div className="flex items-baseline gap-2 whitespace-nowrap">
@@ -226,7 +196,7 @@ export function JobPipeline({
                   )}
                   <div className="flex justify-end">
                     <Button asChild variant="ghost" size="xs">
-                      <Link href={`/jobs/${job.job_id}?step=${encodeURIComponent(stage.id)}`}>
+                      <Link href={`/jobs/${job.job_id}`}>
                         상세 보기 <ArrowRight />
                       </Link>
                     </Button>
@@ -271,24 +241,11 @@ function PipelineConnector({
         showCount && "min-w-max",
       )}
     >
-      <span
-        aria-hidden="true"
-        className={cn(
-          "absolute inset-x-0 overflow-hidden rounded-full",
-          compact ? "h-px" : "h-1",
-          kind === "blocked"
-            ? "bg-status-error/40"
-            : kind === "queued"
-              ? "bg-status-running/40"
-              : kind === "done"
-                ? "bg-status-success/40"
-                : "bg-border",
-        )}
-      >
+      <PipelineLine kind={kind} compact={compact}>
         {!compact && running && kind === "queued" && count !== null && count > 0 ? (
           <span className="ardp-pipe-flow text-status-running block size-full motion-reduce:hidden" />
         ) : null}
-      </span>
+      </PipelineLine>
       {showCount ? (
         <span
           title={queueDescription}

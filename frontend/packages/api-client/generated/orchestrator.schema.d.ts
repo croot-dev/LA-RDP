@@ -309,6 +309,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/definitions/jobs/{job_id}/outputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 파일별 단계 진행
+         * @description 수집 run 한 건을 한 줄로, 그 파일이 거친 다섯 단계의 상태와 시간을 조회합니다.
+         *
+         *     - 단계별 run 은 `orc_run_edge` 를 따라 찾습니다. 간선이 없는 단계는 `null` 입니다.
+         *     - 상태와 시간은 각 run 의 최신 시도 기준입니다. 시도 이력은 `GET /runs/{run_id}` 가 냅니다.
+         *     - 정렬은 수집 run 의 `run_id` 순입니다.
+         *     - 모르는 `job_id` 면 404 를 반환합니다.
+         */
+        get: operations["read_job_outputs_jobs__job_id__outputs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/definitions/jobs/{job_id}/priority": {
         parameters: {
             query?: never;
@@ -866,6 +891,25 @@ export interface components {
             job_id: number;
             status: components["schemas"]["JobStatus"];
         };
+        /**
+         * JobDestinationOut
+         * @description Job 의 목적지 사본. `secret` 은 평문이라 내보내지 않습니다.
+         */
+        JobDestinationOut: {
+            /**
+             * Config
+             * @description 등록 때 굳힌 접속 정보 사본입니다. 유형이 모양을 정합니다
+             */
+            config: {
+                [key: string]: unknown;
+            };
+            /** Connection Nm */
+            connection_nm: string;
+            /** Connection Type */
+            connection_type: string;
+            /** Job Connection Id */
+            job_connection_id: number;
+        };
         /** JobDetailsOut */
         JobDetailsOut: {
             /** Job Id */
@@ -1061,15 +1105,27 @@ export interface components {
          */
         JobOut: {
             /**
+             * Created At
+             * @description Job 을 등록한 시각입니다
+             */
+            created_at?: string | null;
+            /**
              * Delivered Uri
              * @description 발행 run 이 실제로 쓴 산출물 주소. 발행 전이면 `null`
              */
             delivered_uri: string | null;
+            /** @description 목적지 사본입니다. 없으면 `null` 입니다 */
+            destination?: components["schemas"]["JobDestinationOut"] | null;
             /**
              * File Count
              * @description 1단계 run 의 수. 세면 나오는 값이라 저장하지 않는다
              */
             file_count: number;
+            /**
+             * Finished At
+             * @description Job 이 닫힌 시각입니다. 진행 중이거나 재실행 중이면 `null` 입니다
+             */
+            finished_at?: string | null;
             /**
              * Holds
              * @description 걸려 있는 보류. 없으면 빈 목록 — 그것이 기본이다 (012)
@@ -1099,6 +1155,11 @@ export interface components {
              * @default 0
              */
             priority: number;
+            /**
+             * Started At
+             * @description 1단계 run 을 처음 보낸 시각입니다. 보낸 run 이 없으면 `null` 입니다
+             */
+            started_at?: string | null;
             status: components["schemas"]["JobStatus"];
             /**
              * Status Msg
@@ -1112,6 +1173,86 @@ export interface components {
             supersedes_job_id: number | null;
             /** Title */
             title: string;
+        };
+        /**
+         * JobOutputRow
+         * @description 수집 run 한 건과 그 파일이 거친 단계.
+         */
+        JobOutputRow: {
+            /** Connection Nm */
+            connection_nm: string | null;
+            /**
+             * Input Name
+             * @description `orc_run.input_name` 입니다. 없으면 `input_uri` 의 마지막 조각입니다
+             */
+            input_name: string;
+            /**
+             * Run Id
+             * @description 수집 run 입니다. 이 줄의 대표 식별자입니다
+             */
+            run_id: string;
+            /**
+             * Stages
+             * @description 다섯 칸이 화면 순서로 항상 옵니다
+             */
+            stages: components["schemas"]["JobOutputStageOut"][];
+        };
+        /**
+         * JobOutputsOut
+         * @description `GET /jobs/{job_id}/outputs` 의 응답.
+         */
+        JobOutputsOut: {
+            /** Items */
+            items: components["schemas"]["JobOutputRow"][];
+            /** Job Id */
+            job_id: number;
+            /** Page */
+            page: number;
+            /** Size */
+            size: number;
+            /**
+             * Total
+             * @description 검색 뒤의 수집 run 수입니다
+             */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
+        /**
+         * JobOutputStageOut
+         * @description 파일 한 건의 단계 한 칸. 그 파일이 도달하지 않은 단계는 모든 값이 `null` 입니다.
+         */
+        JobOutputStageOut: {
+            /**
+             * Elapsed Seconds
+             * @description 초 단위로 버립니다
+             */
+            elapsed_seconds: number | null;
+            /**
+             * Finished At
+             * @description run 이 끝난 시각입니다. 진행 중이면 조회 시각입니다
+             */
+            finished_at: string | null;
+            /**
+             * Id
+             * @description 화면 칸 이름
+             */
+            id: string;
+            /**
+             * Run Id
+             * @description 이 칸의 run 입니다. `package` 는 발행 run 이 있으면 발행 run 입니다. n-file 단계는 같은 run 을 여러 파일이 공유합니다
+             */
+            run_id: string | null;
+            /**
+             * Started At
+             * @description run 을 보낸 시각입니다. 보내기 전이면 `null`
+             */
+            started_at: string | null;
+            /**
+             * Status
+             * @description `ardp.orc_run.status` 그대로입니다
+             */
+            status: string | null;
         };
         /**
          * JobPageOut
@@ -1256,6 +1397,16 @@ export interface components {
         JobStageDetailOut: {
             counts: components["schemas"]["StageCounts"];
             /**
+             * Elapsed Seconds
+             * @description `finished_at` 과 `started_at` 의 차이입니다. 초 단위로 버립니다
+             */
+            elapsed_seconds?: number | null;
+            /**
+             * Finished At
+             * @description 열린 run 이 있으면 조회 시각, 없으면 마지막 run 이 끝난 시각입니다. `started_at` 이 `null` 이면 `null` 입니다
+             */
+            finished_at?: string | null;
+            /**
              * Held
              * @description 이 칸이 보류 중인가 — Job 전체 보류이거나 이 칸의 모듈에 보류가 있다 (012)
              * @default false
@@ -1265,6 +1416,11 @@ export interface components {
             id: string;
             /** Percent */
             percent: number;
+            /**
+             * Started At
+             * @description 이 칸의 run 을 처음 보낸 시각입니다. 보낸 run 이 없으면 `null` 입니다
+             */
+            started_at?: string | null;
             status: components["schemas"]["JobStatus"];
         };
         /** JobStageSummaryOut */
@@ -1816,8 +1972,8 @@ export interface components {
             total: number;
             /**
              * Total Pages
-             * @description `total` 이 0 이면 0. 커넥터 `ConnectionPage` 와 같은 규칙
-             * @default 0
+             * @description `total` 이 0 이어도 1. 커넥터 `ConnectionPage` 와 같은 규칙
+             * @default 1
              */
             total_pages: number;
         };
@@ -2408,6 +2564,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobLineageGraphOut"];
+                };
+            };
+            /** @description 모르는 job */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_job_outputs_jobs__job_id__outputs_get: {
+        parameters: {
+            query?: {
+                /** @description 1부터 셉니다 */
+                page?: number;
+                /** @description `input_name` 부분일치. 대소문자를 구분하지 않습니다 */
+                q?: string;
+                /** @description 한 쪽에 담을 건수 */
+                size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOutputsOut"];
                 };
             };
             /** @description 모르는 job */

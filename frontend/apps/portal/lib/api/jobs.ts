@@ -39,13 +39,27 @@ export type StageStatus = JobStageSummary["status"];
 export type JobConnections = components["schemas"]["Orchestrator_JobConnectionsOut"];
 export type JobConnectionRow = JobConnections["items"][number];
 
-/** 단계 하나의 진행. 상태별 처리 건수. */
-export type StagePipeline = components["schemas"]["Orchestrator_StagePipelineOut"];
-export type StageCounts = StagePipeline["counts"];
-
 /** 단계 하나가 다룬 파일 목록. */
 export type StageOutputs = components["schemas"]["Orchestrator_StageOutputsOut"];
 export type StageOutputRow = StageOutputs["items"][number];
+
+export type JobOutputs = components["schemas"]["Orchestrator_JobOutputsOut"];
+export type JobOutputRow = JobOutputs["items"][number];
+export type JobOutputStage = JobOutputRow["stages"][number];
+export type JobOutputsQuery = NonNullable<
+  paths["/api/v1/jobs/definitions/jobs/{job_id}/outputs"]["get"]["parameters"]["query"]
+>;
+
+/** Job 전체의 파일별 단계 진행 목록. */
+export async function getJobOutputs(jobId: number, query: JobOutputsQuery): Promise<JobOutputs> {
+  assertJobId(jobId);
+  const { data, error } = await apiClient.GET("/api/v1/jobs/definitions/jobs/{job_id}/outputs", {
+    params: { path: { job_id: jobId }, query },
+  });
+  if (error || !data) throw new Error(`산출물 목록 조회 실패: ${detailOf(error)}`);
+  if (data.job_id !== jobId) throw new Error("요청한 Job과 산출물 응답이 다릅니다.");
+  return data;
+}
 
 export type JobFilter = NonNullable<
   paths["/api/v1/jobs/definitions/jobs"]["get"]["parameters"]["query"]
@@ -162,29 +176,6 @@ export async function getJobConnections(jobId: JobRow["job_id"]): Promise<JobCon
 
   if (error || !data) throw new Error(`원천 정보 조회 실패: ${detailOf(error)}`);
   if (data.job_id !== jobId) throw new Error("요청한 Job과 원천 응답이 다릅니다.");
-  return data;
-}
-
-/**
- * 단계 하나의 진행 조회.
- *
- * @remarks
- * `/details` 는 다섯 단계를 한 번에 반환하지만 이 경로는 한 단계만 반환. 상세 화면은
- * 선택한 STEP 하나만 렌더링하므로 나머지 넷의 수신이 불필요하기 때문.
- *
- * @param stageId - 단계 식별자. 수집은 `ingest`
- */
-export async function getStagePipeline(
-  jobId: JobRow["job_id"],
-  stageId: string,
-): Promise<StagePipeline> {
-  assertJobId(jobId);
-  const { data, error } = await apiClient.GET(
-    "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/pipeline",
-    { params: { path: { job_id: jobId, stage_id: stageId } } },
-  );
-
-  if (error || !data) throw new Error(`단계 진행 조회 실패: ${detailOf(error)}`);
   return data;
 }
 

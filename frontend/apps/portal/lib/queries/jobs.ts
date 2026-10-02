@@ -5,8 +5,8 @@ import {
   deleteJob,
   getJobConnections,
   getJobDetails,
-  getStageOutputs,
-  getStagePipeline,
+  getJobOutputs,
+  type JobOutputsQuery,
   listJobs,
   startJob,
   type JobFilter,
@@ -111,29 +111,12 @@ export function jobConnectionsQueryOptions(jobId: JobRow["job_id"]) {
   });
 }
 
-/** 고른 STEP 하나가 다룬 파일 목록. */
-export function stageOutputsQueryOptions(
-  jobId: JobRow["job_id"],
-  stageId: string,
-  query: { q?: string; status?: string; page: number; size: number },
-) {
+/** Job 전체의 파일별 단계 진행 목록. */
+export function jobOutputsQueryOptions(jobId: JobRow["job_id"], query: JobOutputsQuery) {
   return queryOptions({
-    queryKey: [JOBS, "outputs", jobId, stageId, query],
-    queryFn: () => getStageOutputs(jobId, stageId, query),
+    queryKey: [JOBS, "outputs", jobId, query],
+    queryFn: () => getJobOutputs(jobId, query),
     // 쪽을 넘기는 동안 옛 목록을 그대로 둔다. 매번 비우면 칸 높이가 무너진다.
     placeholderData: (previous) => previous,
-  });
-}
-
-/** 고른 STEP 하나의 진행. 단계가 도는 동안은 값이 바뀌므로 상세와 같은 주기로 받는다. */
-export function stagePipelineQueryOptions(
-  jobId: JobRow["job_id"],
-  stageId: string,
-  options: { live: boolean } = { live: false },
-) {
-  return queryOptions({
-    queryKey: [JOBS, "pipeline", jobId, stageId],
-    queryFn: () => getStagePipeline(jobId, stageId),
-    refetchInterval: options.live ? JOB_DETAILS_POLL_MS : false,
   });
 }
