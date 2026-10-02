@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [feature/cgh1430, main]
   pull_request:
     branches: [main]
 
@@ -14,8 +14,15 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
-      tests: ${{ steps.diff.outputs.tests }}
+      architecture: ${{ steps.diff.outputs.architecture }}
+      app-api: ${{ steps.diff.outputs.app-api }}
+      extractor: ${{ steps.diff.outputs.extractor }}
+      orchestrator: ${{ steps.diff.outputs.orchestrator }}
+      packager: ${{ steps.diff.outputs.packager }}
+      governance: ${{ steps.diff.outputs.governance }}
+      connector: ${{ steps.diff.outputs.connector }}
       web: ${{ steps.diff.outputs.web }}
+      codegen: ${{ steps.diff.outputs.codegen }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,24 +48,141 @@ jobs:
           if [ "$files" = ALL ] || has '^(uv\.lock|pyproject\.toml|Makefile|\.env\.example|tests/|tools/|\.gitea/)'; then
             all=true
           fi
-          changed() { $all || has "$1"; }
-          backend='^backend/(ardp-app-api|ardp-app-orchestrator|ardp-connector|ardp-governance|ardp-packager)/'
-
-          tests=""
-          add() { tests="${tests:+$tests,}\"$1\""; }
-          changed "$backend" && { add test-contract; add test-e2e; }
-          changed '^backend/ardp-app-orchestrator/' && add test-orchestrator
-          changed '^backend/ardp-packager/' && add test-packager
-          changed '^backend/ardp-governance/' && add test-governance
-          changed '^backend/ardp-connector/' && add test-connector
+          flag() { { $all || has "$1"; } && echo true || echo false; }
 
           {
-            echo "tests=[$tests]"
-            echo "web=$(changed '^frontend/' && echo true || echo false)"
+            echo "architecture=$(flag '^(backend|frontend)/')"
+            echo "app-api=$(flag '^backend/ardp-app-api/')"
+            echo "extractor=$(flag '^backend/ardp-extractor/')"
+            echo "orchestrator=$(flag '^backend/ardp-app-orchestrator/')"
+            echo "packager=$(flag '^backend/ardp-packager/')"
+            echo "governance=$(flag '^backend/ardp-governance/')"
+            echo "connector=$(flag '^backend/ardp-connector/')"
+            echo "web=$(flag '^frontend/')"
+            echo "codegen=$(flag '^(backend/(ardp-app-api|ardp-app-orchestrator|ardp-connector|ardp-governance|ardp-packager)|frontend/packages/api-client)/')"
           } | tee -a "$GITHUB_OUTPUT"
 
-  lint:
+  architecture:
     runs-on: ubuntu-latest
+    needs: [changes]
+    if: needs.changes.outputs.architecture == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: make env
+      - run: uv sync --frozen --extra dev
+      - run: |
+          uv run ruff check tools
+          uv run ruff format --check tools
+      - run: make test-architecture
+
+  app-api:
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: needs.changes.outputs.app-api == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: make env
+      - run: uv sync --frozen --extra dev
+      - run: |
+          uv run ruff check backend/ardp-app-api
+          uv run ruff format --check backend/ardp-app-api
+      - run: make test-e2e
+
+  extractor:
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: needs.changes.outputs.extractor == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: make env
+      - run: uv sync --frozen --extra dev
+      - run: |
+          uv run ruff check backend/ardp-extractor
+          uv run ruff format --check backend/ardp-extractor
+
+  orchestrator:
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: needs.changes.outputs.orchestrator == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: make env
+      - run: uv sync --frozen --extra dev
+      - run: |
+          uv run ruff check backend/ardp-app-orchestrator
+          uv run ruff format --check backend/ardp-app-orchestrator
+      - run: make test-orchestrator
+
+  packager:
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: needs.changes.outputs.packager == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: make env
+      - run: uv sync --frozen --extra dev
+      - run: |
+          uv run ruff check backend/ardp-packager
+          uv run ruff format --check backend/ardp-packager
+      - run: make test-packager
+
+  governance:
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: needs.changes.outputs.governance == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: make env
+      - run: uv sync --frozen --extra dev
+      - run: |
+          uv run ruff check backend/ardp-governance
+          uv run ruff format --check backend/ardp-governance
+      - run: make test-governance
+
+  connector:
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: needs.changes.outputs.connector == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: make env
+      - run: uv sync --frozen --extra dev
+      - run: |
+          uv run ruff check backend/ardp-connector
+          uv run ruff format --check backend/ardp-connector
+      - run: make test-connector
+
+  web:
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: needs.changes.outputs.web == 'true'
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm codegen:test
+      - run: pnpm build
+
+  codegen-check:
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: needs.changes.outputs.codegen == 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -73,62 +197,23 @@ jobs:
         working-directory: backend/ardp-connector
       - run: pnpm install --frozen-lockfile
         working-directory: frontend
-      - run: make lint
-      - run: make test-architecture
-
-  test:
-    runs-on: ubuntu-latest
-    needs: [changes, lint]
-    if: needs.changes.outputs.tests != '[]'
-    strategy:
-      fail-fast: false
-      matrix:
-        target:
-          - test-contract
-          - test-e2e
-          - test-orchestrator
-          - test-packager
-          - test-governance
-          - test-connector
-    env:
-      RUN: ${{ contains(needs.changes.outputs.tests, format('"{0}"', matrix.target)) }}
-    steps:
-      - if: env.RUN == 'true'
-        uses: actions/checkout@v4
-      - if: env.RUN == 'true'
-        uses: astral-sh/setup-uv@v6
-      - if: env.RUN == 'true'
-        run: make env
-      - if: env.RUN == 'true'
-        run: uv sync --frozen --extra dev
-      - if: env.RUN == 'true'
-        run: make ${{ matrix.target }}
-
-  web:
-    runs-on: ubuntu-latest
-    needs: [changes, lint]
-    if: needs.changes.outputs.web == 'true'
-    defaults:
-      run:
+      - run: make test-contract
+      - run: pnpm codegen:check
         working-directory: frontend
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: corepack enable
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm test
-      - run: pnpm build
 
   deploy:
     runs-on: dev-server
-    needs: [lint, test, web]
+    needs: [architecture, app-api, extractor, orchestrator, packager, governance, connector, web]
     if: >-
       always()
       && github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && needs.lint.result == 'success'
-      && needs.test.result != 'failure' && needs.test.result != 'cancelled'
+      && needs.architecture.result != 'failure' && needs.architecture.result != 'cancelled'
+      && needs.app-api.result != 'failure' && needs.app-api.result != 'cancelled'
+      && needs.extractor.result != 'failure' && needs.extractor.result != 'cancelled'
+      && needs.orchestrator.result != 'failure' && needs.orchestrator.result != 'cancelled'
+      && needs.packager.result != 'failure' && needs.packager.result != 'cancelled'
+      && needs.governance.result != 'failure' && needs.governance.result != 'cancelled'
+      && needs.connector.result != 'failure' && needs.connector.result != 'cancelled'
       && needs.web.result != 'failure' && needs.web.result != 'cancelled'
     concurrency:
       group: deploy-dev
