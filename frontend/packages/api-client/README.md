@@ -25,16 +25,16 @@ Python 3.12 이상과 각 서비스의 잠금 파일에 맞춘 의존성이 필�
 생성 자체는 설치나 네트워크 접근을 수행하지 않습니다. CI의 의존성 설치 단계에서
 `uv sync --frozen` 등으로 환경을 준비한 뒤 실행합니다.
 
-| 서비스       | 진입점                 | Python override             |
-| ------------ | ---------------------- | --------------------------- |
-| app-api      | src.main:app           | CODEGEN_PYTHON_APP_API      |
-| connector    | src.api.app:create_app | CODEGEN_PYTHON_CONNECTOR    |
-| governance   | src.api.app:app        | CODEGEN_PYTHON_GOVERNANCE   |
-| orchestrator | src.api:create_app     | CODEGEN_PYTHON_ORCHESTRATOR |
+| 서비스       | 진입점                 |
+| ------------ | ---------------------- |
+| app-api      | src.main:app           |
+| connector    | src.api.app:create_app |
+| governance   | src.api.app:app        |
+| orchestrator | src.api:create_app     |
 
-override에는 Python 실행 파일의 절대 경로를 지정합니다. 미지정 시 서비스의 `.venv`,
-루트 `.venv` 순으로 탐색합니다. Connector는 루트 환경에 포함되지 않아 서비스 환경이
-없으면 `frontend/.venv-codegen`도 확인합니다.
+서비스의 `backend/<서비스>/.venv`, 루트 `.venv` 순으로 탐색합니다. 서비스 환경은
+`make install-modules`로 만듭니다. Connector는 루트 환경에 포함되지 않아 서비스
+환경이 반드시 필요합니다.
 
 각 서비스는 독립 프로세스이며 해당 소스를 import 경로의 앞에 둡니다.
 여러 서비스의 최상위 패키지 이름이 `src`여도 서로 섞이지 않습니다.
@@ -56,7 +56,7 @@ Packager에는 FastAPI 앱이 없어 제외했고 Extractor는 프론트 게이�
 ## CI
 
 1. Python 3.12+, Node 22, pnpm 9 준비
-2. 루트 및 독립 서비스 잠금 파일로 의존성 설치, 필요 시 위 Python override 지정
+2. `uv sync --frozen --extra dev`와 `make install-modules`로 Python 환경 준비
 3. `pnpm install --frozen-lockfile`
 4. `pnpm codegen:check`
 5. `pnpm typecheck`

@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [feature/cgh1430, main]
+    branches: [main]
   pull_request:
     branches: [main]
 
@@ -176,7 +176,6 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
-      - run: pnpm codegen:test
       - run: pnpm build
 
   codegen-check:
@@ -199,6 +198,8 @@ jobs:
         working-directory: frontend
       - run: make test-contract
       - run: pnpm codegen:check
+        working-directory: frontend
+      - run: pnpm codegen:test
         working-directory: frontend
 
   deploy:
