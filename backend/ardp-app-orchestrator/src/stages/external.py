@@ -3,7 +3,7 @@
 **엔진을 모름.** 평범한 함수라 배선을 걷어내도 그대로 호출 가능 (규칙 3의 실체).
 
     start_jobs()       RUNNING Job 의 REGISTERED run → REQUESTED (대기열 진입)
-    run_submit(단계)   health 확인 → 컨테이너로
+    run_submit(단계)   health 확인 → 컨테이너로. 안 닿으면 오래 못 나간 run 을 접음
     close_run(run)     run 1건이 terminal 이 된 뒤처리. 다음 단계를 열고 Job 을 닫는다
     run_sweep()        만료된 run 회수
     reopen_stage(단계) 끊긴 자리를 다시 연다 — 재실행 API 와 엔진 백필이 같이 부른다 (0003 §2.5)
@@ -96,8 +96,10 @@ def run_submit(component_nm: str, module_nm: str, *, run_ref: str) -> StageResul
         try:
             report = client.health()
         except ComponentUnreachable as exc:
+            abandoned = abandon_unsent(repo, settings, module, cause=str(exc))
             return StageResult(
                 stage=f"{stage.component_nm}/{stage.module_nm}",
+                failed=abandoned,
                 note=f"{exc} — 집지 않고 다음 주기",
             )
 
@@ -128,6 +130,39 @@ def run_submit(component_nm: str, module_nm: str, *, run_ref: str) -> StageResul
             on_closed=lambda run: close_run(repo, settings, run, completed=False),
             dispatch_engine_run_id=run_ref,
         )
+
+
+def abandon_unsent(
+    repo: Transitions, settings: OrchestratorSettings, module: ModuleRef, *, cause: str
+) -> int:
+    """담당에 닿지 않는 채로 오래 못 나간 run 을 접음. 접은 건수 반환.
+
+    - **health 가 실패했을 때만 부른다.** 닿는데 밀린 것은 적체지 고장이 아니다
+    - 연결 거부 한 번은 `Transient` 라 시도로 안 센다. 그것만 있으면 컴포넌트가 영영
+      안 뜰 때 run 이 `REQUESTED` 로, Job 이 `RUNNING` 으로 영원히 남고 화면은 폴링을
+      멈추지 않는다. 그 끝을 횟수가 아니라 «시간»으로 둔다
+    - 재시도하지 않는다(`permanent`). 다음 시도도 같은 주소로 같은 시간을 기다릴 뿐이다.
+      되살리는 것은 재실행 API 다
+    - 확정 실패는 다른 실패와 같은 뒤처리를 지난다 (`close_run`) — Job 이 닫힌다
+    """
+    runs = repo.unsent(
+        module.module_id,
+        timeout_minutes=settings.dispatch_timeout_minutes,
+        stale_minutes=settings.stale_claim_minutes,
+        limit=settings.chunk_size,
+    )
+    for run in runs:
+        confirmed = repo.fail(
+            run.run_id,
+            status_msg=f"{settings.dispatch_timeout_minutes}분 동안 전송 못 함 — {cause}",
+            max_attempt=settings.max_attempt_count,
+            permanent=True,
+            attempt_seq=run.attempt_seq,
+        )
+        if confirmed:
+            close_run(repo, settings, run, completed=False)
+        repo.commit()
+    return len(runs)
 
 
 def _sender(
@@ -557,6 +592,7 @@ def _component_url(settings: OrchestratorSettings, stage: Stage) -> str:
 
 
 __all__ = [
+    "abandon_unsent",
     "close_run",
     "has_jobs_to_start",
     "has_work",
