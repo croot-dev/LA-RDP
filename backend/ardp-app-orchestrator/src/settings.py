@@ -46,6 +46,11 @@ class OrchestratorSettings(BaseSettings):
     #: **넉넉해야 함** — 짧으면 정상적으로 오래 걸리는 작업을 죽임.
     execute_timeout_minutes: int = 120
 
+    #: 담당 컴포넌트에 «닿지 않는 채로» 이 시간 동안 한 번도 못 나간 run 을 접음.
+    #: **넉넉해야 함** — 짧으면 컨테이너 교체 한 번에 대기열이 통째로 격리됨 (규칙 8).
+    #: 닿기만 하면 아무리 오래 기다려도 안 접는다 — 그것은 고장이 아니라 적체다.
+    dispatch_timeout_minutes: int = 120
+
     #: 이 단계에서 «연속으로» 몇 번 실패하면 격리하나.
     max_attempt_count: int = 3
 

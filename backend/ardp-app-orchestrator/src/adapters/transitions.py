@@ -706,6 +706,38 @@ class Transitions:
         ).fetchall()
         return [to_run(r) for r in rows]
 
+    def unsent(
+        self, module_id: int, *, timeout_minutes: int, stale_minutes: int, limit: int
+    ) -> list[Run]:
+        """집을 수 있는데 `timeout_minutes` 동안 못 나간 run — `expired()` 의 짝.
+
+        - `expired()` 는 «보낸 뒤» 콜백이 안 온 것, 이것은 «보내지도 못한» 것
+        - 조건은 `_CLAIMABLE` 그대로 — 보류는 고장이 아니므로 빠지고, 방금 집힌 행도 빠진다
+        - 기다린 시간의 기점은 대기열에 들어온 때다. Job 생성 때 미리 등록된 1단계 run 은
+          `created_at` 이 시작보다 이르므로 Job 이 `RUNNING` 이 된 때
+          (`status_changed_at`)와 큰 쪽을 본다
+        - 「닿지 않는다」는 판정은 호출자가 health 로 한다. 여기는 시간만 본다
+        """
+        rows = self._conn.execute(
+            _RUN_VIEW
+            + f"""
+              JOIN ardp.orc_job j ON j.job_id = r.job_id
+             WHERE r.module_id = %(module_id)s AND {_CLAIMABLE}
+               AND GREATEST(r.created_at, j.status_changed_at)
+                   < now() - make_interval(mins => %(timeout)s)
+             ORDER BY r.created_at
+             LIMIT %(limit)s
+            """,
+            {
+                "module_id": module_id,
+                "status": RunStatus.REQUESTED.value,
+                "stale": stale_minutes,
+                "timeout": timeout_minutes,
+                "limit": limit,
+            },
+        ).fetchall()
+        return [to_run(r) for r in rows]
+
     # ── ⑤ 조회 ──────────────────────────────────────────────────────
 
     def run(self, run_id: str) -> Run | None:
