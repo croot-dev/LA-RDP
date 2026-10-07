@@ -79,6 +79,19 @@ class OrchestratorSettings(BaseSettings):
     #: 산출물이 사는 버킷. URI 의 authority (`s3://{bucket}/…`).
     s3_bucket: str = "ardp"
 
+    # ── S3 ───────────────────────────────────────────────────────────
+    #
+    # 다운로드용 Presigned URL 발급에만 사용. 값이 없어도 기동하고 요청 시 503.
+    #: 파일 존재 확인용 내부 주소.
+    s3_endpoint: str = ""
+    #: Presigned URL 의 호스트. 브라우저가 접속 가능한 주소.
+    s3_presigned_url_host: str = ""
+    s3_access_key: str = ""
+    s3_secret_key: str = ""
+    s3_region: str = "us-east-1"
+    #: Presigned URL 유효 시간(초).
+    s3_presigned_url_expires_seconds: int = 300
+
     # ── 담당 컴포넌트 주소 — **이 줄들이 교체 지점** (규칙 2) ───────────
     #
     # 필드 이름이 `stages/table.py` 의 `Stage.component` 와 «같아야» 함 —
