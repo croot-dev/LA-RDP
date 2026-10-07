@@ -1,11 +1,27 @@
 "use client";
 import type { EChartsOption } from "echarts";
 import { EChart } from "@/components/ardp/echarts";
+import day from "@/lib/dayjs";
+import { formatDuration } from "@/lib/format";
 import { STAGE_LABEL } from "../../../_components/job-ui";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+/** 경과 시간 축의 단위와 표시 이름. 큰 단위부터 */
+const TIME_UNITS = [
+  ["hours", "시간"],
+  ["minutes", "분"],
+  ["seconds", "초"],
+] as const;
+
 export function ProcessingChart({ stages, mode }: { stages: any[]; mode: "volume" | "time" }) {
   const volume = mode === "volume";
+  const longest = day.duration(
+    Math.max(0, ...stages.map((stage) => stage.elapsed_seconds ?? 0)),
+    "seconds",
+  );
+  // 가장 긴 단계가 1 이상이 되는 가장 큰 단위
+  const [unit, unitLabel] =
+    TIME_UNITS.find(([candidate]) => longest.as(candidate) >= 1) ?? TIME_UNITS[2];
   if (
     !stages.some((stage) => (volume ? stage.counts.total != null : stage.elapsed_seconds != null))
   ) {
@@ -24,10 +40,10 @@ export function ProcessingChart({ stages, mode }: { stages: any[]; mode: "volume
       itemHeight: 9,
       textStyle: { color: "#8491a5", fontSize: 11 },
     },
-    grid: { left: 115, right: 35, top: 15, bottom: 55 },
+    grid: { left: 55, right: 40, top: 15, bottom: 55 },
     xAxis: {
       type: "value",
-      name: volume ? "건" : "초",
+      name: volume ? "건" : unitLabel,
       axisLabel: { color: "#8491a5" },
       splitLine: { lineStyle: { color: "#8491a522" } },
     },
@@ -36,11 +52,11 @@ export function ProcessingChart({ stages, mode }: { stages: any[]; mode: "volume
       inverse: true,
       data: stages.map(
         (stage) =>
-          `${STAGE_LABEL[stage.id] ?? stage.id}${(volume ? stage.counts.total : stage.elapsed_seconds) == null ? " (미집계)" : ""}`,
+          `${STAGE_LABEL[stage.id] ?? stage.id}${(volume ? stage.counts.total : stage.elapsed_seconds) == null ? "\n(미집계)" : ""}`,
       ),
       axisTick: { show: false },
       axisLine: { show: false },
-      axisLabel: { color: "#8491a5", fontSize: 11 },
+      axisLabel: { color: "#8491a5", fontSize: 11, lineHeight: 12 },
     },
     series: volume
       ? [
@@ -69,8 +85,16 @@ export function ProcessingChart({ stages, mode }: { stages: any[]; mode: "volume
             type: "bar",
             barMaxWidth: 18,
             itemStyle: { color: "#526fbd" },
+            tooltip: {
+              valueFormatter: (value) =>
+                typeof value === "number"
+                  ? formatDuration(day.duration(value, unit).asSeconds())
+                  : "-",
+            },
             data: stages.map((stage) =>
-              stage.counts.total === null ? null : (stage.elapsed_seconds ?? null),
+              stage.counts.total === null || stage.elapsed_seconds == null
+                ? null
+                : day.duration(stage.elapsed_seconds, "seconds").as(unit),
             ),
           },
         ],

@@ -197,13 +197,6 @@ export function JobPipeline({
                       ) : null}
                     </div>
                   )}
-                  <div className="flex justify-end">
-                    <Button asChild variant="ghost" size="xs">
-                      <Link href={`/jobs/${job.job_id}`}>
-                        상세 보기 <ArrowRight />
-                      </Link>
-                    </Button>
-                  </div>
                 </PopoverContent>
               </Popover>
             </li>
