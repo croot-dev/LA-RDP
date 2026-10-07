@@ -1398,6 +1398,117 @@ class Transitions:
             for row in rows
         ], int(total)
 
+    def failed_runs_of_job(
+        self, job_id: int, *, stages: Sequence[str], file_name: str, page: int, size: int
+    ) -> tuple[list[dict[str, Any]], int]:
+        """최신 시도가 `FAILED` 인 run 한 쪽과 «거른 뒤»의 건수.
+
+        파일명은 실패 run 에서 간선을 child → parent 로 거슬러 만난 수집 run 의
+        이름이다. 수집 run 이 여럿이면(n-file 단계) 하나를 고를 수 없어 `''` 이다.
+
+        `job_outputs` 와 달리 페이지를 먼저 자르지 못한다 — 파일명 필터가 간선을
+        올라간 «뒤»에야 걸린다. 비용은 Job 크기가 아니라 실패 run 수에 비례한다.
+
+        `status_msg` 는 원문 그대로 낸다. `text` 이고 JSON 이라는 보장이 없어 SQL 에서
+        캐스팅하면 평문 한 줄이 조회 전체를 깨뜨린다 (`stage_outputs` 와 같은 이유).
+
+        Args:
+            stages: 화면 칸 이름. 비어 있으면 전체 단계다.
+            file_name: 파일명 부분 일치. `%` · `_` 는 글자 그대로 찾는다.
+        """
+        first = first_stage()
+        rows = self._conn.execute(
+            r"""
+            WITH RECURSIVE
+            stage_table AS (
+                SELECT * FROM unnest(
+                    %(seqs)s::int[], %(components)s::text[], %(modules)s::text[],
+                    %(stage_ids)s::text[]
+                ) AS t(seq, component_nm, module_nm, stage_id)
+            ),
+            failed AS (
+                SELECT *
+                  FROM (
+                      SELECT DISTINCT ON (r.run_id)
+                             r.run_id, r.attempt_seq, r.status, r.status_msg, r.completed_at,
+                             s.stage_id
+                        FROM ardp.orc_run r
+                        JOIN ardp.orc_component_module m ON m.module_id = r.module_id
+                        JOIN ardp.orc_component c ON c.component_id = m.component_id
+                        JOIN stage_table s ON s.component_nm = c.component_nm
+                                          AND s.module_nm = m.module_nm
+                       WHERE r.job_id = %(job_id)s
+                       ORDER BY r.run_id, r.attempt_seq DESC
+                  ) t
+                 WHERE t.status = 'FAILED'
+                   AND (cardinality(%(stages)s::text[]) = 0 OR t.stage_id = ANY(%(stages)s))
+            ),
+            up AS (
+                SELECT run_id AS failed_id, run_id FROM failed
+                UNION
+                SELECT u.failed_id, e.parent_run_id
+                  FROM up u
+                  JOIN ardp.orc_run_edge e ON e.child_run_id = u.run_id
+            ),
+            source AS (
+                SELECT DISTINCT ON (u.failed_id, r.run_id)
+                       u.failed_id,
+                       coalesce(r.input_name, regexp_replace(r.input_uri, '^.*/', '')) AS name
+                  FROM up u
+                  JOIN ardp.orc_run r ON r.run_id = u.run_id
+                  JOIN ardp.orc_component_module m ON m.module_id = r.module_id
+                  JOIN ardp.orc_component c ON c.component_id = m.component_id
+                 WHERE c.component_nm = %(root_component)s
+                   AND m.module_nm = %(root_module)s
+                 ORDER BY u.failed_id, r.run_id, r.attempt_seq DESC
+            ),
+            named AS (
+                SELECT f.*,
+                       coalesce(
+                           (SELECT CASE WHEN count(*) = 1 THEN min(s.name) END
+                              FROM source s
+                             WHERE s.failed_id = f.run_id),
+                           ''
+                       ) AS file_name
+                  FROM failed f
+            ),
+            hit AS (
+                SELECT * FROM named
+                 WHERE %(file_name)s = ''
+                    OR file_name ILIKE '%%' || %(file_name)s || '%%' ESCAPE '\'
+            )
+            SELECT run_id, stage_id, attempt_seq, file_name, status_msg, completed_at,
+                   count(*) OVER () AS matched
+              FROM hit
+             ORDER BY completed_at, run_id
+             LIMIT %(size)s OFFSET %(offset)s
+            """,
+            {
+                "job_id": job_id,
+                "stages": list(stages),
+                "file_name": (
+                    file_name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                ),
+                "root_component": first.component_nm,
+                "root_module": first.module_nm,
+                "size": size,
+                "offset": (page - 1) * size,
+                **as_arrays(),
+            },
+        ).fetchall()
+        total = int(rows[0]["matched"]) if rows else 0
+        return [
+            {
+                "run_id": str(row["run_id"]),
+                "stage_id": row["stage_id"],
+                "attempt_seq": int(row["attempt_seq"]),
+                "file_name": row["file_name"],
+                "status_msg": row["status_msg"],
+                "completed_at": row["completed_at"],
+            }
+            for row in rows
+        ], total
+
     def list_jobs(
         self,
         *,

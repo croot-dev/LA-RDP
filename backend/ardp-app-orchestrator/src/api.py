@@ -479,6 +479,32 @@ class StageOutputsOut(BaseModel):
     )
 
 
+class JobErrorRow(BaseModel):
+    """최신 시도가 실패한 run 한 건."""
+
+    run_id: str
+    stage_id: str = Field(description="화면 칸 이름")
+    retry_count: int = Field(description="재시도 횟수입니다. 첫 시도에서 실패했으면 0")
+    file_name: str = Field(
+        description="간선을 거슬러 만난 수집 run 의 `input_name` 입니다. 없으면 `input_uri` 의 "
+        '마지막 조각입니다. 수집 run 이 여럿이면(n-file 단계) `""` 입니다'
+    )
+    error_msg: str = Field(
+        description="`status_msg` 가 `error` 키를 가진 JSON 이면 그 값, 아니면 원문입니다"
+    )
+    completed_at: datetime | None = Field(description="실패한 시각입니다")
+
+
+class JobErrorsOut(BaseModel):
+    """`GET /jobs/{job_id}/errors` 의 응답."""
+
+    items: list[JobErrorRow]
+    total: int = Field(description="검색 뒤의 실패 run 수입니다")
+    page: int
+    size: int
+    total_pages: int
+
+
 class ErrorOut(BaseModel):
     """**2xx 가 아닌 답은 전부 이 모양이다** (`_refuse`).
 
@@ -1906,6 +1932,66 @@ def create_app(
         )
 
     @app.get(
+        "/jobs/{job_id}/errors",
+        tags=["job"],
+        summary="실패 run 목록",
+        response_model=JobErrorsOut,
+        responses=_errors((404, "존재하지 않는 job 입니다"), (422, "모르는 stage_id")),
+    )
+    def read_job_errors(
+        job_id: int = Path(description="Job 번호"),
+        stage_id: str = Query(
+            default="",
+            description="화면 칸 이름. 콤마로 여럿을 줍니다 (`ingest,extract`). 없으면 전체 단계",
+        ),
+        file_name: str = Query(
+            default="", description="파일명 부분일치. 대소문자를 구분하지 않습니다"
+        ),
+        page: int = Query(default=1, ge=1, description="1부터 셉니다"),
+        size: int = Query(default=10, ge=1, le=100, description="한 쪽에 담을 건수"),
+    ) -> JobErrorsOut | JSONResponse:
+        """최신 시도가 실패한 run 을 실패 사유와 함께 조회합니다.
+
+        - 재시도 끝에 성공한 run 은 나오지 않습니다.
+        - 파일명은 `orc_run_edge` 를 거슬러 찾은 수집 run 의 이름입니다.
+        - 정렬은 `completed_at` 오름차순입니다.
+        - 모르는 `job_id` 면 404, 모르는 `stage_id` 면 422 를 반환합니다.
+        """
+        stages = [value.strip() for value in stage_id.split(",") if value.strip()]
+        #: 빈 목록으로 내면 오타가 「실패 없음」으로 보인다 — 그래서 여기서 막는다.
+        unknown = [value for value in stages if value not in SCREEN_STAGES]
+        if unknown:
+            return _refuse(422, f"모르는 stage_id: {unknown[0]!r}")
+        with open_repo() as repo:
+            if repo.job(job_id) is None:
+                return _refuse(404, "존재하지 않는 job 입니다")
+            rows, total = repo.failed_runs_of_job(
+                job_id, stages=stages, file_name=file_name, page=page, size=size
+            )
+            #: 쪽이 범위를 넘으면 행이 없어 건수를 못 읽는다 (`read_stage_outputs` 와 같다).
+            if not rows and page > 1:
+                _, total = repo.failed_runs_of_job(
+                    job_id, stages=stages, file_name=file_name, page=1, size=size
+                )
+        return JobErrorsOut(
+            items=[
+                JobErrorRow(
+                    run_id=row["run_id"],
+                    stage_id=row["stage_id"],
+                    retry_count=row["attempt_seq"] - 1,
+                    file_name=row["file_name"],
+                    error_msg=_error_of(row["status_msg"]),
+                    completed_at=row["completed_at"],
+                )
+                for row in rows
+            ],
+            total=total,
+            page=page,
+            size=size,
+            total_pages=_total_pages(total, size),
+        )
+
+    @app.get(
         "/runs/{run_id}",
         tags=["job"],
         summary="run 1건과 시도 이력",
@@ -2498,6 +2584,18 @@ def _lineage_info(status_msg: str | None) -> dict[str, Any] | None:
     except ValueError:
         return None
     return value if isinstance(value, dict) else None
+
+
+def _error_of(status_msg: str | None) -> str:
+    """실패 `status_msg` 의 `error` 값. 없으면 원문.
+
+    계약상 컴포넌트의 실패는 `{"error_code", "error"}` 지만 오케스트레이터가 직접 쓰는
+    실패(콜백 없음 · 전송 못 함)는 평문이다. 그것도 실패라 원문으로 낸다.
+    """
+    info = _lineage_info(status_msg)
+    if info is not None and "error" in info:
+        return str(info["error"])
+    return status_msg or ""
 
 
 def _lineage_run(run: Run) -> LineageRunOut:
