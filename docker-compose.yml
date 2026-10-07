@@ -330,12 +330,44 @@ services:
   # 워크스페이스 밖 — 자기 락 · 자기 Dockerfile (backend/ardp-extractor, connector 와 같은 모양).
   # 원본은 S3 에서 읽고 산출물 6종을 output_uri 밑에 놓는다 (contracts/extractor-interface.md).
   # 그림 캡션은 ollama(프로파일 llm)를 부른다 — depends_on 을 걸지 않는다: ollama 가 없어도
-  # 캡션만 빠지고 선다 (독립 가동). 외주 이미지가 오면 image/build 만 바꾼다.
+  # 캡션만 빠지고 선다 (독립 가동).
+  #
+  # 외주 이미지로 바꾸는 자리는 .env 의 ARDP_EXTRACTOR_IMAGE 한 줄이다 (2026-10-06).
+  # build 와 image 가 같이 있으면 compose 는 image 를 먼저 pull 하고, 레지스트리에 없으면
+  # build 로 떨어진다 — 기본값(ardp-dev-extractor)은 레지스트리에 없으니 샘플이 빌드된다.
+  # 외주 이미지는 ARDP_ 접두사를 모르고 자기 키 이름을 읽는다. 그 번역이 environment 다 —
+  # 샘플은 이 키들을 읽지 않으므로 같이 둬도 무해하다.
   extractor:
     build:
       context: ./backend/ardp-extractor
-    image: ardp-dev-extractor
+    image: ${ARDP_EXTRACTOR_IMAGE:-ardp-dev-extractor}
     env_file: .env
+    environment:
+      STORAGE_ENDPOINT_URL: ${ARDP_S3_ENDPOINT}
+      STORAGE_ACCESS_KEY: ${ARDP_S3_ACCESS_KEY}
+      STORAGE_SECRET_KEY: ${ARDP_S3_SECRET_KEY}
+      STORAGE_REGION: ${ARDP_S3_REGION}
+      # prod 밖이면 외주 이미지가 산출물을 자기 /storage/… 로 내보이고 output_uri 를 http:// 로 보고한다.
+      # 계약은 s3:// 다 (interface.md §2.2).
+      ENVIRONMENT: prod
+      # 요약 · 캡션 모델. 키 이름은 외주 이미지의 .env.example (prod-20260922) 을 따른다.
+      LLM_TEXT_PROVIDER: openai_compatible
+      LLM_TEXT_BASE_URL: ${ARDP_OLLAMA_URL}/v1
+      LLM_TEXT_MODEL: ${ARDP_OLLAMA_MODEL_VLM}
+      LLM_CAPTION_PROVIDER: openai_compatible
+      LLM_CAPTION_BASE_URL: ${ARDP_OLLAMA_URL}/v1
+      LLM_CAPTION_MODEL: ${ARDP_OLLAMA_MODEL_CAPTION}
+      # GPU Ollama(VESSL)는 HTTPS 이고 인증서가 자체 서명(CN=vessl.ai)이다. 외주 이미지는
+      # 검증을 끌 설정이 없어, 그 인증서를 신뢰시키고(SSL_CERT_FILE) 인증서 이름으로
+      # 부른다(extra_hosts). .env 는 ARDP_OLLAMA_URL=https://vessl.ai:<포트> 가 된다.
+      # 이 컨테이너가 HTTPS 로 부르는 곳은 그 서버뿐이라 신뢰 목록을 그 인증서 하나로 둔다 —
+      # 공인 HTTPS 를 부를 일이 생기면 기본 CA 와 합친 묶음으로 바꾼다.
+      SSL_CERT_FILE: /etc/ardp/certs/vessl-ai.pem
+    volumes:
+      - ./infra/certs/vessl-ai.pem:/etc/ardp/certs/vessl-ai.pem:ro
+    extra_hosts:
+      # 인증서 이름(vessl.ai)을 GPU 서버 IP 로 잇는다. 이 컨테이너 안에서만 적용된다.
+      - vessl.ai:${ARDP_VESSL_IP:-127.0.0.1}
     ports:
       - "${ARDP_EXTRACTOR_PORT:-8101}:8101"
     restart: unless-stopped

@@ -88,7 +88,7 @@
      │ ────────────────────────────────────────────────────▶│
      │ ◀────────────────────────────────────────────────────│  200 "받을 수 있다"
      │                                                      │
-     │  ②  POST /main/execute                               │  "작업수행 요청.
+     │  ②  POST [/v1]/main/execute  (§2.2)                  │  "작업수행 요청.
      │     { input_uri, output_uri, callback_url }          │   callback_url 안내"
      │ ────────────────────────────────────────────────────▶│
      │ ◀────────────────────────────────────────────────────│  202 "OK" 
@@ -123,8 +123,24 @@
 큐가 차면 `execute` 는 429, `health` 는 503 이다.
 
 ### 2.2 작업 등록 및 콜백 
+
+**실행 경로는 두 형태를 모두 허용한다** (2026-10-06). 컴포넌트는 둘 중 하나만 열면 된다.
+
+| 형태 | 예 | 쓰는 곳 |
+|---|---|---|
+| `POST /v1/{module_id}/execute` | `/v1/main/execute` | 외주 `ardp-extractor` (Data Extractor 이미지) |
+| `POST /{module_id}/execute` | `/main/execute` | `ardp-connector` · `ardp-packager` · 외주 `ardp-domain-agent` · stub |
+
+- 오케스트레이터는 `/v1/…` 을 먼저 부르고, 404 면 `/{module_id}/execute` 를 한 번 더 부른다.
+  **둘 다 404 일 때만** 「그 모듈을 열지 않는다」로 판정한다 (`ContractViolation`).
+- `GET /health` 는 어느 형태든 **루트**다. `/v1/health` 가 아니다.
+- 한 형태로 묶지 않는 이유: `ardp-connector` 는 「경로에 버전을 붙이지 않는다」를 자기 규칙으로
+  갖는다(버전은 게이트웨이의 일). 외주 extractor 는 `/v1` 로 왔다. 어느 쪽도 상대에 맞출
+  이유가 없고, 오케스트레이터가 두 번 부르는 비용은 404 응답 하나다.
+- 세 번째 형태(`/v2/…` 등)는 이 표에 적기 전까지 허용하지 않는다.
+
 ```
-① 작업등록   POST /module_id(전체작업(main), 개별작업1(main에 포함한 개별실행모듈), 개별작업2,...)/execute
+① 작업등록   POST [/v1]/module_id(전체작업(main), 개별작업1(main에 포함한 개별실행모듈), 개별작업2,...)/execute
            { "input_uri": "s3://ardp/job/{job_id}/{component_id}/{run_id}/2146252.pdf", 또는 "s3://ardp/job/{job_id}/{component_id}/{run_id}/"
              "output_uri": "s3://ardp/job/{job_id}/{component_id}/{run_id}/",
              "callback_url": "http://orchestrator:3071/callback/{run_id}?a={attempt_seq}&t={token}",
@@ -194,7 +210,7 @@ sha256 · role) · `inputs[]` · `steps[]`(컴포넌트 안의 과정). 규격�
 | `OR-IF-018` | 단계 재실행 | `ardp-app-orchestrator` | `FAILED` run 에 새 시도 · 빠진 run 을 연다 | HTTP | POST | `POST /jobs/{job_id}/steps/{stage_id}/retry`. 엔진 백필(Job × 단계)과 **같은 본체**(`external.reopen_stage`)다 — 성공한 run 은 다시 계산하지 않고(재계산은 새 Job, `OR-IF-008`), `ABORTED` 가 있으면 409(접은 Job 은 새 Job 으로), `DRAFT` · `CANCELED` 도 409. 재개한 run 이 있으면 닫힌 Job(`DONE` · `FAILED`)은 다시 `RUNNING`. 응답은 `reopened` · `opened` · `skipped` · `held`(그 단계가 보류라 열렸어도 안 집힌다) · `job_status`. API 가 연 시도는 `orc_run.reopened_by`(헤더 `X-Ardp-User`, 없으면 `api`)가 있고 `backfill_engine_run_id` 는 `null` — 백필이 연 시도는 그 반대 |
 | `OR-IF-014` | 화면용 계보 조회 | `ardp-app-orchestrator` | 문서 하나의 흐름 · 단계 그래프 — run «객체» 로 | HTTP | GET | `GET /jobs/{job_id}/lineage/documents?run_id=&q=&component=&module=&status=&page=&size=` · `GET /jobs/{job_id}/lineage/graph`. **문서 조회는 문이 하나다** (2026-09-18) — 문서 하나(`run_id`)와 컴포넌트가 한 일(`component`)은 경로가 아니라 «옵션»이다. 셋 다 답하는 것이 같기 때문이고(「어느 문서가 어느 run 을 거쳤나」), 경로를 나누면 화면이 세 모양을 읽고 쪽 · 필터 · 사슬 계산이 세 벌이 된다. 옛 경로 `…/documents/{document_nm}` · `…/lineage/components/{component_nm}` 는 없앴다. `run_id` 는 목록의 `source_id`(뿌리 = 1단계 run)를 그대로 되주는 것이고, 뿌리가 아닌 run 을 주면 404 다 — 그 run 의 앞뒤는 `OR-IF-007` 이 낸다. `q` 는 `source_path` 부분일치이고 **여러 건이면 여러 건을 그대로 낸다** — 하나를 «고르지» 않으므로 모호함으로 거절하는 일이 없다(그 약속을 버리면서 옛 409 가 사라졌다). `component` 는 그 run 이 사슬에 «있는» 문서를 «고르는» 것이지 사슬을 «자르는» 것이 아니다 — 자르면 그 run 이 무엇을 먹고 무엇을 낳았는지가 같이 사라지고, 사슬은 파이프라인 순서라 앞뒤가 곧 그 답이다. 넷은 함께 줄 수 있고 `total` 은 모두 적용한 뒤의 수다. **쪽은 `page`·`size`·`total`·`total_pages` 하나뿐이다** — 커넥터 `ConnectionPage` 와 같은 규칙이고, 옛 `cursor`·`limit`·`next_cursor` 키셋은 없앴다(패키저 `service.py` 와 `tools/lineage_check.py` 를 같이 옮겼다). 007 은 id 와 간선만 줘서 화면이 run 마다 `GET /runs/{run_id}` 를 다시 불러야 했다 — 그 왕복을 접은 것. `documents` 는 1단계 run(뿌리)마다 `orc_run_edge` 를 따라 내려간 run 사슬(`chain`)이고, 커넥터 콜백의 `source_hash` 가 문서에 붙는다 — 추출 산출물 `document.source.sha256` 과 같아야 잡 계보와 컴포넌트 안 계보가 이어진다. 배리어 run 은 문서 여럿이 공유한다. **간선이 하나도 없는 run 은 어느 문서의 사슬에도 없어 여기 나오지 않는다** — 단계별 run 전부는 `graph` 가 낸다. 간선이 상한(10000)을 넘으면 `edges_truncated`(사슬이 짧게 보일 수 있다), 문서가 상한(5000)을 넘으면 `documents_truncated`(`total` 이 그 상한까지만 센 것이다) — 둘 다 «조용히 틀리지 않기» 위한 신호다. `graph` 는 파이프라인 단계를 마디로, 단계 사이 간선 수(run 짝)를 선으로 접고 `pack_uri` · `published_uri` 를 준다. run 객체의 `lineage_info` 는 `status_msg` 가 JSON 객체일 때만 푼 것 — 문자열은 해석하지 않는다. `GET /runs/{run_id}/lineage` 도 `run` · `upstream_runs` · `downstream_runs` 를 같이 준다 (필드 추가, 옛 필드 그대로) |
 | `EX-IF-001` | 헬스 체크 | `ardp-extractor` | 받을 수 있는가 | HTTP | GET | `GET /health` (:8101). 명세: [`extractor-interface.md`](extractor-interface.md) §2 |
-| `EX-IF-002` | 추출 요청 | `ardp-extractor` | 원본 문서 1건 → 산출물 6종(`document.json` 대표) | HTTP | POST | `POST /main/execute`. §2.2 공통 본문, `run_type = 1-file`. 산출물 · LINEAGE_INFO · LLM(ollama) 사용은 [`extractor-interface.md`](extractor-interface.md) §3~§6 |
+| `EX-IF-002` | 추출 요청 | `ardp-extractor` | 원본 문서 1건 → 산출물 6종(`document.json` 대표) | HTTP | POST | `POST /main/execute` 또는 `POST /v1/main/execute` (§2.2 의 두 형태. 외주 이미지는 `/v1`). §2.2 공통 본문, `run_type = 1-file`. 산출물 · LINEAGE_INFO · LLM(ollama) 사용은 [`extractor-interface.md`](extractor-interface.md) §3~§6 |
 | `EX-IF-003` | API 명세 | `ardp-extractor` | Swagger 탭 | HTTP | GET | `GET /openapi.json`. [`component-surface.md`](component-surface.md) §5 |
 
 

@@ -211,8 +211,11 @@ backend/<컴포넌트>/
 ```
 
 ### 작업 등록 및 콜백 
+실행 경로는 **`/v1/{module_id}/execute` 와 `/{module_id}/execute` 두 형태를 허용**한다 (2026-10-06).
+컴포넌트는 하나만 열고, 오케스트레이터가 `/v1` 을 먼저 부른 뒤 404 면 다른 형태로 부른다.
+`/health` 는 어느 쪽이든 루트다. 정본은 [`contracts/interface.md`](contracts/interface.md) §2.2.
 ```
-① 작업등록   POST /module_id(전체작업(main), 개별작업1(main에 포함한 개별실행모듈), 개별작업2,...)/execute
+① 작업등록   POST [/v1]/module_id(전체작업(main), 개별작업1(main에 포함한 개별실행모듈), 개별작업2,...)/execute
            { "input_uri": "s3://ardp/job/{job_id}/{component_id}/{run_id}/2146252.pdf", 또는 "s3://ardp/job/{job_id}/{component_id}/{run_id}/"
              "output_uri": "s3://ardp/job/{job_id}/{component_id}/{run_id}/",
              "callback_url": "http://orchestrator:3071/callback/{run_id}?t={token}",

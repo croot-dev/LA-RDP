@@ -77,6 +77,35 @@ def test_an_unopened_module_is_permanent() -> None:
     assert isinstance(caught.value, Permanent), "ContractViolation 이 Permanent 가 아니다"
 
 
+def _opens(*paths: str):
+    """그 경로들에만 202, 나머지는 404 인 컴포넌트. 부른 경로를 순서대로 남긴다."""
+    called: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        called.append(request.url.path)
+        if request.url.path in paths:
+            return httpx.Response(202, json={"accepted": True, "component_version": "1"})
+        return httpx.Response(404, json={})
+
+    return handler, called
+
+
+def test_execute_tries_the_v1_form_first() -> None:
+    """`/v1/{run}/execute` 를 여는 컴포넌트 — 거기서 받으면 다른 형태는 안 부른다."""
+    handler, called = _opens("/v1/main/execute")
+    with _client(handler) as client:
+        client.execute(REQUEST, run="main")
+    assert called == ["/v1/main/execute"]
+
+
+def test_a_component_without_a_version_in_the_path_is_reached() -> None:
+    """버전 없는 형태만 여는 컴포넌트(connector 등)도 받는다 — 계약이 두 형태를 허용한다."""
+    handler, called = _opens("/main/execute")
+    with _client(handler) as client:
+        client.execute(REQUEST, run="main")
+    assert called == ["/v1/main/execute", "/main/execute"]
+
+
 def test_accepted_false_is_permanent() -> None:
     """202 인데 `accepted:false` — 받았다는 건지 아닌지 알 수 없음.
 
