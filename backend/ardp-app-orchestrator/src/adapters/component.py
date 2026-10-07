@@ -6,8 +6,12 @@
 - 끝을 묻지 않음. 폴링 없음. 끝은 컨테이너가 `callback_url` 로 알림
 - 실패는 셋 — `Transient`(지금 안 됨) · `Permanent`(다시 보내도 같음) · 5xx(있는데 깨짐)
 - 202 아니면 계약 위반. 200 은 「기다렸다」이고 그러면 실행 슬롯이 묶임
-- 모듈은 경로가 정함. `POST /{run}/execute`, `run` 은 `stages/table.py` 가 지정
+- 모듈은 경로가 정함. `run` 은 `stages/table.py` 가 지정
 - `httpx` 만 씀. 형제 컴포넌트 import 없음 (`test_09`)
+
+── 실행 경로는 두 형태 (2026-10-06, `contracts/interface.md` §2.2) ─────
+- `/v1/{run}/execute` (외주 extractor) · `/{run}/execute` (connector 등). 컴포넌트는 하나만 엶
+- `/v1` 을 먼저, 404 면 다른 형태로 한 번 더. 상대가 어느 형태인지 우리는 모름
 """
 
 from __future__ import annotations
@@ -20,6 +24,10 @@ from .protocol import ExecuteAccepted, ExecuteRequest
 
 #: 「요청이 틀렸다」 — 다시 보내도 같음. 404 는 위에서 따로 잡아 사유를 붙임.
 PERMANENT_CODES: frozenset[int] = frozenset({400, 401, 403, 404, 409, 422})
+
+#: 계약이 허용하는 실행 경로 두 형태. `{run}` 은 모듈 이름. 앞의 것을 먼저 부름.
+EXECUTE = "/v1/{run}/execute"
+UNVERSIONED_EXECUTE = "/{run}/execute"
 
 
 class Transient(RuntimeError):
@@ -153,7 +161,7 @@ class ComponentClient:
     # ── 보내기 ───────────────────────────────────────────────────────
 
     def execute(self, request: ExecuteRequest, *, run: str = "main") -> ExecuteAccepted:
-        """`POST /{run}/execute` → 202 Accepted.
+        """`POST /v1/{run}/execute` → 202 Accepted.
 
         - **이 HTTP 요청 자체는 기다림** — 응답이 빠름(받았다는 말뿐)
         - **안 기다리는 것은 «실제 처리가 끝나는 것»** — 1분~1시간, 예측 불가.
@@ -161,12 +169,12 @@ class ComponentClient:
         - 끝은 컨테이너가 `callback_url` 로 알림
         - **부르기 «전»에 run 행이 커밋돼 있어야 함.** 3초 만에 끝나는 파일은
           콜백이 이 함수의 반환보다 먼저 도착
+        - `/v1/…` 이 404 면 버전 없는 형태로 한 번 더. 둘 다 404 여야 「모듈이 없다」
         """
-        path = f"/{run.strip('/')}/execute"
-        try:
-            response = self._client.post(path, json=request.as_payload())
-        except httpx.HTTPError as exc:
-            raise ComponentUnreachable(f"{path} 에 안 닿음: {exc}") from exc
+        payload = request.as_payload()
+        path, response = self._post(EXECUTE.format(run=run.strip("/")), payload)
+        if response.status_code == 404:
+            path, response = self._post(UNVERSIONED_EXECUTE.format(run=run.strip("/")), payload)
 
         if response.status_code == 429:
             raise Overloaded(_retry_after(response))
@@ -194,7 +202,7 @@ class ComponentClient:
         if response.status_code != 202:
             raise ContractViolation(
                 f"202 가 아니라 {response.status_code} — "
-                "/{run}/execute 는 «받았다»만 답한다 (contracts/interface.md §2.2)"
+                f"{path} 는 «받았다»만 답한다 (contracts/interface.md §2.2)"
             )
 
         accepted = ExecuteAccepted.from_payload(response.json() if response.content else {})
@@ -205,6 +213,12 @@ class ComponentClient:
                 f"202 인데 accepted=false — 받았다는 건지 아닌지 알 수 없다 ({path})"
             )
         return accepted
+
+    def _post(self, path: str, payload: dict) -> tuple[str, httpx.Response]:
+        try:
+            return path, self._client.post(path, json=payload)
+        except httpx.HTTPError as exc:
+            raise ComponentUnreachable(f"{path} 에 안 닿음: {exc}") from exc
 
 
 def _retry_after(response: httpx.Response) -> float | None:
