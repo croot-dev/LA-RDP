@@ -42,6 +42,22 @@ def _running_extractor_runs(repo: Transitions, job_id: int, names: list[str]) ->
     return run_ids
 
 
+def _waiting_collect_runs(repo: Transitions, job_id: int, names: list[str]) -> None:
+    """수집 단계의 run 을 REQUESTED 로 놓는다. 보류됐거나 아직 차례가 안 온 상태다."""
+    connector = repo.module("ardp-connector", "main")
+    assert connector is not None
+    for name in names:
+        input_uri = f"/incoming/{name}.pdf"
+        assert repo.open_run(
+            run_id=identity.run_id(job_id, connector.module_id, None, input_uri),
+            job_id=job_id,
+            module_id=connector.module_id,
+            run_type=RunType.ONE_FILE,
+            input_uri=input_uri,
+            status=RunStatus.REQUESTED,
+        )
+
+
 def _domain_agent_runs(repo: Transitions, job_id: int) -> int:
     domain = repo.module("ardp-domain-agent", "semantic_analysis")
     assert domain is not None
@@ -92,6 +108,48 @@ def test_a_stage_where_every_run_failed_closes_the_job(db, postgres_dsn) -> None
     assert job is not None
     assert job.status is JobStatus.FAILED
     assert job.status_msg and "전부 실패" in job.status_msg
+
+
+def test_collection_still_waiting_keeps_the_job_open(db, postgres_dsn) -> None:
+    """Job 137 — 수집이 보류로 남았는데 추출이 전부 실패했다. Job 을 닫지 않는다.
+
+    추출 단계만 세면 열린 run 0 · 성공 0 이라 「전부 실패」로 FAILED 였다. 남은 수집
+    run 은 아직 추출 run 이 없어 그 집계에 안 잡힌다.
+    """
+    repo = Transitions(db)
+    settings = _settings(postgres_dsn)
+    job_id = repo.create_job(title="보류 중 추출 전부 실패", parameters={})
+    assert repo.start_job(job_id)
+    _waiting_collect_runs(repo, job_id, ["held-1", "held-2"])
+    (only,) = _running_extractor_runs(repo, job_id, ["a"])
+
+    _, settled = repo.settle(only, completed=False, status_msg="404", max_attempt=1)
+    assert settled is not None and settled.status is RunStatus.FAILED
+    external.close_run(repo, settings, settled, completed=False)
+    db.commit()
+
+    assert _domain_agent_runs(repo, job_id) == 0
+    job = repo.job(job_id)
+    assert job is not None and job.status is JobStatus.RUNNING, job.status_msg
+
+
+def test_the_barrier_waits_for_collection_before_opening(db, postgres_dsn) -> None:
+    """추출이 수집을 따라잡아 잠깐 0건이 됐다. 일부만으로 배리어를 열지 않는다."""
+    repo = Transitions(db)
+    settings = _settings(postgres_dsn)
+    job_id = repo.create_job(title="수집 중 추출 완료", parameters={})
+    assert repo.start_job(job_id)
+    _waiting_collect_runs(repo, job_id, ["later"])
+    (only,) = _running_extractor_runs(repo, job_id, ["a"])
+
+    outcome, settled = repo.settle(
+        only, completed=True, output_uri=f"s3://ardp/job/{job_id}/4/{only}/a.json", max_attempt=3
+    )
+    assert outcome == "completed" and settled is not None
+    external.close_run(repo, settings, settled, completed=True)
+    db.commit()
+
+    assert _domain_agent_runs(repo, job_id) == 0, "수집이 남았는데 일부만으로 배리어를 열었다"
 
 
 def test_an_unconfirmed_failure_leaves_the_barrier_alone(db, postgres_dsn) -> None:

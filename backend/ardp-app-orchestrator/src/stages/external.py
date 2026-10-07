@@ -254,10 +254,11 @@ def close_run(
     """run 1건이 terminal 이 된 뒤처리. run 이 terminal 이 되는 모든 경로가 여기를 지난다.
 
     - 성공이면 다음 단계 run 을 연다 (`open_next`)
-    - 실패 확정이면 다음 단계가 배리어(`n-file`)일 때만 그것을 시도한다. 실패한 run 은
-      산출물이 없어 `1-file` 다음 단계를 열 수 없다. 배리어를 시도하는 이유는,
-      형제 중 마지막으로 끝난 run 이 실패이면 배리어를 열 콜백이 없어 Job 이 다음
-      단계 없이 닫히기 때문이다. 실패는 재시도로 늦게 끝나므로 그것이 정상 경로다
+    - 실패 확정이면 그 뒤의 첫 배리어(`n-file`)를 시도한다. 실패한 run 은 산출물이 없어
+      `1-file` 다음 단계를 열 수 없다. 배리어를 시도하는 이유는, Job 에서 마지막으로
+      끝난 run 이 실패이면 배리어를 열 콜백이 없어 Job 이 다음 단계 없이 닫히기
+      때문이다. 실패는 재시도로 늦게 끝나므로 그것이 정상 경로다. 바로 다음이 아니라
+      «첫 배리어»인 이유 — 수집 run 이 마지막으로 실패할 수도 있다 (보류 · 느린 원천)
     - 마지막에 Job 을 닫는다. 조건부 UPDATE 라 열린 run 이 남아 있으면 0행이다
     - 커밋 안 함. 호출자의 트랜잭션에 실린다
     """
@@ -272,11 +273,13 @@ def close_run(
 def _open_barrier_after_failure(
     repo: Transitions, settings: OrchestratorSettings, run: Run
 ) -> str | None:
-    """실패 확정된 run 의 다음 단계가 배리어이면 그 판정을 시도한다. 아니면 아무것도 안 한다."""
+    """실패 확정된 run 뒤의 첫 배리어 판정을 시도한다. 배리어가 없으면 아무것도 안 한다."""
     stage = next_stage(run.component_nm, run.module_nm)
-    if stage is None or stage.run_type != RunType.N_FILE:
+    while stage is not None and stage.run_type != RunType.N_FILE:
+        stage = next_stage(stage.component_nm, stage.module_nm)
+    if stage is None:
         return None
-    return _open_barrier(repo, settings, run, stage, _module_of(repo, stage))
+    return _open_barrier(repo, settings, run.job_id, stage, _module_of(repo, stage))
 
 
 def open_next(repo: Transitions, settings: OrchestratorSettings, run: Run) -> str | None:
@@ -294,7 +297,7 @@ def open_next(repo: Transitions, settings: OrchestratorSettings, run: Run) -> st
 
     module = _module_of(repo, stage)
     if stage.run_type == RunType.N_FILE:
-        return _open_barrier(repo, settings, run, stage, module)
+        return _open_barrier(repo, settings, run.job_id, stage, module)
 
     #: 다음 run 의 입력 = 앞 run 이 «실제로 쓴 위치». 봉투 없음.
     #: 부모는 방금 끝난 이 run 하나 — 1:1 이라도 간선은 행으로 남긴다.
@@ -304,7 +307,7 @@ def open_next(repo: Transitions, settings: OrchestratorSettings, run: Run) -> st
 def _open_barrier(
     repo: Transitions,
     settings: OrchestratorSettings,
-    run: Run,
+    job_id: int,
     stage: Stage,
     module: ModuleRef,
 ) -> str | None:
@@ -313,39 +316,47 @@ def _open_barrier(
     - `input_uri` 가 Job 당 하나(`job_prefix`)라 `run_id` 도 Job 당 하나 →
       중복은 `ON CONFLICT` 가 접음
     - **판정 «전»에 단계를 잠근다.** 안 잠그면 형제 콜백들이 서로의 미커밋 전이를
-      못 보고 전원이 「아직 남았다」로 답해 **아무도 안 연다** (`lock_stage` 참고)
+      못 보고 전원이 「아직 남았다」로 답해 **아무도 안 연다** (`lock_stage` 참고).
+      잠금 열쇠는 바로 앞 단계다 — 어느 단계의 run 이 판정하든 같은 열쇠를 쥔다
+    - **「다 끝났다」는 배리어보다 앞선 단계 «전부»에 열린 run 이 없다는 뜻이다.**
+      바로 앞 단계만 보면, 수집이 보류·대기 중인 동안 추출이 잠깐 0건이 된 순간에
+      일부만으로 배리어를 열거나(뒤에 끝난 문서는 `ON CONFLICT` 에 접혀 영영 빠진다)
+      성공 0건으로 Job 을 FAILED 로 닫는다 (Job 137)
     """
-    repo.lock_stage(run.job_id, run.module_id)
-    if repo.open_in_stage(run.job_id, run.module_id) > 0:
+    index = PIPELINE.index(stage)
+    previous = PIPELINE[index - 1]
+    previous_module = _module_of(repo, previous)
+    repo.lock_stage(job_id, previous_module.module_id)
+    upstream = [_module_of(repo, s).module_id for s in PIPELINE[:index]]
+    if repo.open_in_modules(job_id, upstream) > 0:
         return None  # 아직 남음. 마지막으로 끝나는 run 이 이 자리를 맡음
     #: 자식의 «부모들» — 앞 단계에서 성공한 run 전부. 이것이 간선이 된다.
-    parents = repo.completed_runs_in_stage(run.job_id, run.module_id)
+    parents = repo.completed_runs_in_stage(job_id, previous_module.module_id)
     if not parents:
-        #: 앞 단계가 전부 실패했다. 빈 프리픽스로 다음 단계를 여는 것은 뜻이 없고,
+        #: 앞 단계까지 살아남은 문서가 없다. 빈 프리픽스로 다음 단계를 여는 것은 뜻이 없고,
         #: 조용히 DONE 으로 닫는 것은 더 나쁘다. 사유를 남기고 닫는다.
         repo.abort_job(
-            run.job_id,
-            f"{run.component_nm}/{run.module_nm} 의 run 이 전부 실패해 다음 단계를 열지 않는다",
+            job_id,
+            f"{previous.component_nm}/{previous.module_nm} 까지 성공한 run 이 없다"
+            f" (앞 단계가 전부 실패) — {stage.module_nm} 을 열지 않는다",
         )
         return None
 
     #: 목적지로 보내는 단계(`to_destination`)만 접속 정보를 갖는다 — 목적지 사본이 그것이다.
     #: 나머지 배리어 단계는 우리 스토리지를 읽으므로 `None` 이고 그것이 정상이다.
-    destination = repo.destination_of(run.job_id) if stage.to_destination else None
+    destination = repo.destination_of(job_id) if stage.to_destination else None
     if stage.to_destination and destination is None:
         #: **조용히 건너뛰지 않음** (`OR-203`). 팩을 만들어 놓고 안 보내면
         #: 화면은 `DONE` 인데 고객에게는 아무것도 안 간 상태가 됨.
-        repo.abort_job(
-            run.job_id, f"목적지 connection 이 없음 — {stage.module_nm} 을 시작할 수 없다"
-        )
+        repo.abort_job(job_id, f"목적지 connection 이 없음 — {stage.module_nm} 을 시작할 수 없다")
         return None
 
     return _open(
         repo,
         module,
         stage,
-        job_id=run.job_id,
-        input_uri=_barrier_input(settings, run.job_id, stage, parents),
+        job_id=job_id,
+        input_uri=_barrier_input(settings, job_id, stage, parents),
         job_connection_id=destination.job_connection_id if destination else None,
         parents=parents,
     )

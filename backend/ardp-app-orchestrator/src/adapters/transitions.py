@@ -817,6 +817,22 @@ class Transitions:
         ).fetchone()
         return int(row["n"])
 
+    def open_in_modules(self, job_id: int, module_ids: Sequence[int]) -> int:
+        """그 Job 의 여러 단계에 걸친 «아직 안 끝난» run 수 — 배리어의 상류 판정.
+
+        배리어 앞 단계만 세면 그보다 앞에서 보류·대기 중인 run 을 못 본다. 그 run 들은
+        아직 이 단계에 자식조차 없으므로 «바로 앞 단계 0건»은 「다 끝났다」가 아니다.
+        `lock_stage()` 뒤에 세야 맞는 값인 것은 `open_in_stage` 와 같다.
+        """
+        if not module_ids:
+            return 0
+        row = self._conn.execute(
+            "SELECT count(*) AS n FROM ardp.orc_run"
+            " WHERE job_id = %s AND module_id = ANY(%s) AND status = ANY(%s)",
+            (job_id, list(module_ids), [s.value for s in RUN_OPEN]),
+        ).fetchone()
+        return int(row["n"])
+
     def completed_in_stage(self, job_id: int, module_id: int) -> int:
         """그 Job 의 그 단계에서 성공한 run 수. 0 이면 배리어를 열지 않고 Job 을 닫는다.
 

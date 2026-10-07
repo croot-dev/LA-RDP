@@ -43,10 +43,15 @@ def _settings() -> OrchestratorSettings:
 
 
 class BarrierRepo:
-    """배리어 판정에 필요한 것만 흉내. 집계 값은 테스트가 정한다."""
+    """배리어 판정에 필요한 것만 흉내. 집계 값은 테스트가 정한다.
 
-    def __init__(self, *, open_left: int, completed: int) -> None:
+    - `open_left` 는 배리어 바로 앞 단계(extractor)의 열린 run 수
+    - `upstream_left` 는 그보다 앞 단계(connector)의 열린 run 수 — 보류 · 대기 중인 수집
+    """
+
+    def __init__(self, *, open_left: int, completed: int, upstream_left: int = 0) -> None:
         self.open_left = open_left
+        self.upstream_left = upstream_left
         self.completed = completed
         self.job_status = JobStatus.RUNNING
         self.job_status_msg: str | None = None
@@ -70,8 +75,12 @@ class BarrierRepo:
     def lock_stage(self, job_id: int, module_id: int) -> None:
         self.locked.append((job_id, module_id))
 
-    def open_in_stage(self, job_id: int, module_id: int) -> int:
-        return self.open_left
+    def open_in_modules(self, job_id: int, module_ids: list[int]) -> int:
+        """배리어보다 앞선 단계 전부의 열린 run 수. connector 가 들어 있어야 상류가 보인다."""
+        seen = self.open_left
+        if 3 in module_ids:  # ardp-connector/main
+            seen += self.upstream_left
+        return seen
 
     def completed_runs_in_stage(self, job_id: int, module_id: int) -> list[Run]:
         """성공한 형제들 — 배리어가 여는 자식의 부모. 수만 맞으면 된다."""
@@ -125,7 +134,7 @@ class BarrierRepo:
 
     def settle_job(self, job_id: int) -> bool:
         self.settle_calls += 1
-        if self.job_status is not JobStatus.RUNNING or self.open_left > 0:
+        if self.job_status is not JobStatus.RUNNING or self.open_left + self.upstream_left > 0:
             return False
         self.job_status = JobStatus.DONE
         return True
@@ -195,16 +204,81 @@ def test_a_stage_where_everything_failed_closes_the_job_with_a_reason() -> None:
     assert repo.job_status_msg and "전부 실패" in repo.job_status_msg
 
 
-def test_a_failed_run_before_a_one_file_stage_opens_nothing() -> None:
-    """다음 단계가 1-file 이면 실패한 run 의 산출물이 없어 열 것이 없다. 잠그지도 않는다."""
+def test_a_failed_collect_run_with_extraction_still_open_does_nothing() -> None:
+    """수집 run 이 실패했다. 다음 1-file 단계는 열 것이 없고, 추출이 아직 돌고 있으니
+    그 뒤 배리어도 기다린다. 마지막으로 끝나는 추출 run 이 이 자리를 맡는다."""
+    repo = BarrierRepo(open_left=2, completed=1)
+    run = _run("ardp-connector", "main", status=RunStatus.FAILED)
+
+    external.close_run(repo, _settings(), run, completed=False)
+
+    assert repo.locked == [(JOB, 4)], "판정은 배리어 앞 단계(extractor) 열쇠로 잠근다"
+    assert repo.opened == []
+    assert repo.job_status is JobStatus.RUNNING
+    assert repo.settle_calls == 1
+
+
+# ── 상류가 아직 열려 있을 때 (Job 137) ───────────────────────────────
+
+
+def test_the_barrier_waits_while_collection_is_still_held() -> None:
+    """Job 137 — 수집 1,107건이 보류 중인데 추출 737건이 전부 실패했다.
+
+    추출 단계만 보면 「다 끝났고 전부 실패」라 Job 이 FAILED 로 닫혔다. 보류된 수집 run 은
+    아직 추출 run 조차 없으므로 판정에서 빠져 있었다. 상류가 열려 있으면 기다린다.
+    """
+    repo = BarrierRepo(open_left=0, completed=0, upstream_left=1107)
+    run = _run("ardp-extractor", "main", status=RunStatus.FAILED)
+
+    external.close_run(repo, _settings(), run, completed=False)
+
+    assert repo.opened == []
+    assert repo.job_status is JobStatus.RUNNING, "보류된 수집이 남았는데 Job 을 닫았다"
+    assert repo.job_status_msg is None
+
+
+def test_the_barrier_does_not_open_with_a_partial_set_while_collection_runs() -> None:
+    """추출이 수집을 따라잡아 잠깐 0건이 된 순간이다. 지금 열면 일부만 부모가 되고,
+    나중에 끝난 문서는 배리어가 `ON CONFLICT` 로 접혀 다음 단계에서 영영 빠진다."""
+    repo = BarrierRepo(open_left=0, completed=3, upstream_left=5)
+    run = _run(
+        "ardp-extractor",
+        "main",
+        status=RunStatus.COMPLETED,
+        output_uri=f"s3://ardp/job/{JOB}/4/x/a.json",
+    )
+
+    external.close_run(repo, _settings(), run, completed=True)
+
+    assert repo.opened == [], "수집이 끝나기 전에 일부 문서만으로 배리어를 열었다"
+    assert repo.job_status is JobStatus.RUNNING
+
+
+def test_a_failed_last_collect_run_opens_the_barrier_for_what_succeeded() -> None:
+    """Job 에서 마지막으로 끝난 것이 수집 실패다. 추출은 이미 끝났고 3건이 성공했다.
+    이 실패 뒤에 배리어를 시도하지 않으면 아무도 열지 않아 다음 단계 없이 DONE 이 된다."""
+    repo = BarrierRepo(open_left=0, completed=3)
+    run = _run("ardp-connector", "main", status=RunStatus.FAILED)
+
+    external.close_run(repo, _settings(), run, completed=False)
+
+    (opened,) = repo.opened
+    assert opened["module_id"] == 5
+    ((_child, parents),) = repo.linked
+    assert len(parents) == 3
+    assert repo.job_status is JobStatus.RUNNING
+
+
+def test_a_job_where_every_collect_run_failed_closes_with_a_reason() -> None:
+    """수집이 전부 실패해 추출 run 이 하나도 없다. 전에는 조용히 DONE 이었다."""
     repo = BarrierRepo(open_left=0, completed=0)
     run = _run("ardp-connector", "main", status=RunStatus.FAILED)
 
     external.close_run(repo, _settings(), run, completed=False)
 
-    assert repo.locked == []
     assert repo.opened == []
-    assert repo.settle_calls == 1
+    assert repo.job_status is JobStatus.FAILED
+    assert repo.job_status_msg and "전부 실패" in repo.job_status_msg
 
 
 # ── 성공은 전과 같다 ──────────────────────────────────────────────────
