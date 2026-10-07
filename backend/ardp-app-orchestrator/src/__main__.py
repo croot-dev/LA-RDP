@@ -23,6 +23,7 @@ from .adapters.component import ComponentClient, Transient
 from .console import line, run
 from .settings import OrchestratorSettings
 from .stages.table import PIPELINE, next_stage
+from .storage import ObjectStore
 
 #: DDL 정본은 «컴포넌트 안» (CLAUDE.md 8장) — 컴포넌트를 교체하면 스키마 변경도
 #: 같이 와야 하므로.
@@ -127,6 +128,7 @@ def doctor() -> int:
     ok = bool(settings.callback_secret) and ok
 
     ok = _check_components(settings) and ok
+    _check_object_store(settings)
 
     print("  ─ 설 수 있다" if ok else "  ─ 설 수 없다")
     return 0 if ok else 1
@@ -161,6 +163,20 @@ def _check_storage(settings: OrchestratorSettings) -> bool:
     except Exception as exc:  # noqa: BLE001
         line("Postgres", f"{type(exc).__name__}: {exc}", False)
         return False
+
+
+def _check_object_store(settings: OrchestratorSettings) -> None:
+    """산출물 저장소 접속 확인. 다운로드 URL API 전용이라 전체 판정에 미반영."""
+    where = f"{settings.s3_endpoint}/{settings.s3_bucket}"
+    if not settings.s3_endpoint or not settings.s3_presigned_url_host:
+        line("S3", "ENDPOINT · PRESIGNED_URL_HOST 중 빈 값 — 다운로드 URL API 가 503", None)
+        return
+    try:
+        ObjectStore(settings).check(settings.s3_bucket)
+    except Exception as exc:  # noqa: BLE001 (모든 예외를 접속 실패로 표시)
+        line("S3", f"{where} — {type(exc).__name__}: {exc}", None)
+        return
+    line("S3", f"{where} 에 닿는다 · Presigned URL 주소 {settings.s3_presigned_url_host}", True)
 
 
 def _check_components(settings: OrchestratorSettings) -> bool:

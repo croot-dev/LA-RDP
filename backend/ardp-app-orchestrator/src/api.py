@@ -4,6 +4,7 @@
     GET  /health                     OR-IF-002   POST /jobs/{job_id}/start   OR-IF-004
     GET  /jobs/{job_id}              OR-IF-005   GET  /runs/{run_id}         OR-IF-006
     GET  /runs/{run_id}/lineage      OR-IF-007   GET  /jobs/{job_id}/lineage OR-IF-007
+    GET  /jobs/{job_id}/runs/{run_id}/download?filename=…   run 산출물 다운로드 URL
     GET  /jobs/{job_id}/lineage/documents · …/lineage/documents/{document_nm} ·
          …/lineage/components/{component_nm} ·
          …/lineage/graph                                    OR-IF-014 (화면용 · run 객체)
@@ -40,6 +41,7 @@ from .settings import OrchestratorSettings
 from .stages import external
 from .stages.table import PIPELINE, SCREEN_STAGES, first_stage, next_stage, stage_of, stages_of
 from .state import RUN_OPEN, Hold, Job, JobStatus, Run, RunEdge, RunStatus, RunType
+from .storage import ObjectStore, Store
 from .uri import MalformedUri, under
 
 COMPONENT = "ardp-app-orchestrator"
@@ -778,6 +780,13 @@ class RunAttemptRowOut(BaseModel):
     completed_at: str | None
 
 
+class DownloadUrlOut(BaseModel):
+    """`GET /jobs/{job_id}/runs/{run_id}/download` 의 응답입니다."""
+
+    url: str = Field(description="다운로드용 Presigned URL 입니다")
+    expires_in: int = Field(description="`url` 의 유효 시간(초)입니다. 발급 시점부터 계산합니다")
+
+
 class RunDetailOut(BaseModel):
     """`GET /runs/{run_id}` 의 응답 — run 1건과 시도 이력."""
 
@@ -983,9 +992,11 @@ def create_app(
     settings: OrchestratorSettings | None = None,
     *,
     repo_factory: RepoFactory | None = None,
+    object_store: Store | None = None,
 ) -> FastAPI:
     config = settings or OrchestratorSettings()
     open_repo = repo_factory or _postgres_repo(config.pg_dsn)
+    store = object_store or ObjectStore(config)
     app = FastAPI(
         title="ardp-app-orchestrator",
         version="0.1.0",
@@ -1933,6 +1944,55 @@ def create_app(
                 )
                 for a in attempts
             ],
+        )
+
+    @app.get(
+        "/jobs/{job_id}/runs/{run_id}/download",
+        tags=["job"],
+        summary="run 산출물 다운로드 URL",
+        response_model=DownloadUrlOut,
+        responses=_errors(
+            (400, "run 폴더를 벗어나는 filename"),
+            (404, "모르는 job · 그 job 에 없는 run · 모르는 run · 그 run 에 없는 파일"),
+            (503, "`ARDP_S3_PRESIGNED_URL_HOST` 가 없다"),
+        ),
+    )
+    def read_run_download(
+        job_id: int = Path(description="Job 번호"),
+        run_id: str = Path(description="run 번호(UUID)"),
+        filename: str = Query(
+            description="run 폴더 기준 상대 경로입니다. 하위 경로(`assets/x.png`)는 허용하고 "
+            "`..` 은 거절합니다"
+        ),
+    ) -> DownloadUrlOut | JSONResponse:
+        """run 산출물 한 개의 다운로드용 Presigned URL 을 발급합니다.
+
+        - run 폴더를 벗어나는 `filename` 은 400, 없는 파일은 404 를 반환합니다.
+        - URL 은 발급 시점부터 `expires_in` 초 동안 유효합니다.
+        """
+        parts = filename.split("/")
+        if any(part in ("", ".", "..") for part in parts):
+            return _refuse(400, f"run 폴더를 벗어나는 filename: {filename}")
+        if not config.s3_presigned_url_host:
+            return _refuse(503, "ARDP_S3_PRESIGNED_URL_HOST 가 없다 — 브라우저가 열 주소가 없다")
+
+        with open_repo() as repo:
+            if repo.job(job_id) is None:
+                return _refuse(404, "모르는 job")
+            run = repo.run(run_id)
+            if run is None:
+                return _refuse(404, "모르는 run")
+            if run.job_id != job_id:
+                return _refuse(404, "그 job 에 없는 run")
+
+        prefix = uri.parse(uri.run_prefix(config.s3_bucket, job_id, run.component_id, run_id))
+        key = prefix.key + filename
+        # 서명은 파일이 없어도 성공하므로 존재를 먼저 확인
+        if not store.exists(prefix.bucket, key):
+            return _refuse(404, f"그 run 에 없는 파일: {filename}")
+        expires_in = config.s3_presigned_url_expires_seconds
+        return DownloadUrlOut(
+            url=store.download_url(prefix.bucket, key, expires_in), expires_in=expires_in
         )
 
     # ── 계보 (`OR-IF-007`) ────────────────────────────────────────────

@@ -314,6 +314,7 @@ name = "ardp-app-orchestrator"
 version = "0.1.0"
 source = { editable = "backend/ardp-app-orchestrator" }
 dependencies = [
+    { name = "boto3" },
     { name = "dagster" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -331,6 +332,7 @@ engine = [
 
 [package.metadata]
 requires-dist = [
+    { name = "boto3" },
     { name = "dagster" },
     { name = "dagster-k8s", marker = "extra == 'engine'", specifier = ">=0.25" },
     { name = "dagster-postgres", marker = "extra == 'engine'", specifier = ">=0.25" },

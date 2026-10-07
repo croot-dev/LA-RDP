@@ -8,6 +8,7 @@ requires-python = ">=3.11"
 # fastapi  — **콜백을 받는 문**(:3071). 컨테이너가 끝을 알리는 자리다 (ADR 0015 §5).
 #            엔진과 «다른 프로세스»라 dagster 를 모른다.
 dependencies = [
+    "boto3",
     "dagster",
     "fastapi",
     "httpx",
