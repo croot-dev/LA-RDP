@@ -36,7 +36,7 @@ model {
         source 'backend/ardp-app-orchestrator'
         url_key '-'
         port '-'
-        routes '26'
+        routes '27'
         compose '-'
       }
       api = component 'orchestrator-api' {
@@ -47,7 +47,7 @@ model {
           source 'backend/ardp-app-orchestrator'
           url_key 'ARDP_ORCHESTRATOR_CALLBACK_URL'
           port '3071'
-          routes '26'
+          routes '27'
           compose 'orchestrator-api'
         }
       }
