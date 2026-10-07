@@ -28,6 +28,7 @@
 | `GET` | `/jobs/{job_id}` |
 | `GET` | `/jobs/{job_id}/connections` |
 | `GET` | `/jobs/{job_id}/details` |
+| `GET` | `/jobs/{job_id}/errors` |
 | `POST` | `/jobs/{job_id}/holds` |
 | `DELETE` | `/jobs/{job_id}/holds/{stage_id}` |
 | `GET` | `/jobs/{job_id}/lineage` |
