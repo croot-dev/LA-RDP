@@ -1046,13 +1046,17 @@ class Transitions:
             --  「아직 안 왔다」가 아니라 「왔는데 아직 안 끝났다」이다.
             --
             --  취소(`ABORTED`)는 실패로 안 센다 — `failed_files` 와 같은 판단이다.
+            --
+            --  `RUNNING` 으로 뽑혔는데 Job 이 `RUNNING` 이 아니면 Job 상태를 따른다.
             staged AS (
                 SELECT s.*,
                        CASE WHEN s.total > 0 AND s.settled >= s.total
                               THEN CASE WHEN s.completed = 0 THEN 'FAILED' ELSE 'DONE' END
-                            WHEN s.requested + s.running > 0 OR s.settled > 0 THEN 'RUNNING'
+                            WHEN s.requested + s.running > 0 OR s.settled > 0
+                              THEN j.status
                             ELSE 'DRAFT' END AS status
                   FROM scored s
+                  JOIN ardp.orc_job j ON j.job_id = s.job_id
             ),
             current AS (
                 SELECT DISTINCT ON (job_id) job_id, stage_id
