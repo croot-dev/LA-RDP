@@ -135,7 +135,7 @@ describe("JobCard views", () => {
     const html = renderCard(runningJob, { open: false, seeded: pipelineDetails });
     expect(html).toContain('data-slot="table-row"');
     expect(html).not.toContain('aria-label="전체 파일 120개"');
-    expect(html).toContain("JOB-1");
+    expect(html).toContain("#1");
     expect(html).toContain('role="progressbar"');
     expect(html).toContain('aria-valuenow="42"');
     expect(html).toContain("진행률 69%");

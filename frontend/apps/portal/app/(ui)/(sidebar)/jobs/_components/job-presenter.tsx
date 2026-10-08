@@ -128,11 +128,11 @@ export function useJobPresenter({ job, presentation, compact, onAction }: JobPre
       {job.title}
     </Link>
   );
-  const identity = <span className="text-muted-foreground text-xs">JOB-{job.job_id}</span>;
+  const identity = <span className="text-muted-foreground text-xs">#{job.job_id}</span>;
   const updated = (
     <span className="text-muted-foreground flex items-center gap-1.5 whitespace-nowrap text-xs">
       <Clock3 className="size-3.5" aria-hidden="true" />
-      {since ? `${since} 업데이트` : "업데이트 정보 없음"}
+      {since ? since : "업데이트 정보 없음"}
     </span>
   );
   const runButton =

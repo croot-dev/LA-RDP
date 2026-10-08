@@ -82,11 +82,12 @@ async function forward(request: Request, url: URL, origin: string): Promise<Resp
     body: hasBody ? await request.arrayBuffer() : undefined,
     credentials: request.credentials,
     cache: request.cache,
+    signal: request.signal,
   });
 }
 
 /** {@link SELF_PREFIXES} 는 동일 오리진, 나머지는 `ardp-app-api`. 실패 시 오류 이벤트 발생. */
-async function routedFetch(request: Request): Promise<Response> {
+async function routedFetch(request: Request, notifyErrors = true): Promise<Response> {
   const url = new URL(request.url);
   const isSelf = SELF_PREFIXES.some((prefix) => url.pathname.startsWith(prefix));
 
@@ -96,10 +97,10 @@ async function routedFetch(request: Request): Promise<Response> {
 
   try {
     const response = await forward(request, url, isSelf ? window.location.origin : baseUrl());
-    if (!response.ok) void notifyHttpError(response);
+    if (!response.ok && notifyErrors) void notifyHttpError(response);
     return response;
   } catch (cause) {
-    notifyApiError(detailOf(cause));
+    if (notifyErrors && !request.signal.aborted) notifyApiError(detailOf(cause));
     throw cause;
   }
 }
@@ -122,6 +123,7 @@ export function detailOf(error: unknown): string {
       return typeof detail === "string" ? detail : JSON.stringify(detail);
     }
     if ("message" in error && typeof error.message === "string") return error.message;
+    if ("error" in error && typeof error.error === "string") return error.error;
     // 아는 필드가 없으면 전체를 직렬화. `[object Object]` 는 정보 전달 불가.
     try {
       return JSON.stringify(error);
@@ -140,3 +142,15 @@ export const apiClient = createApiClient<UncontractedPaths>({
   cache: "no-store",
   fetch: routedFetch,
 });
+
+/** 산출물 오류는 파일별 패널에서 표시한다. 선택 파일 누락을 전역 오류로 알리지 않는다. */
+export const artifactApiClient = createApiClient({
+  baseUrl: BASE_PLACEHOLDER,
+  cache: "no-store",
+  fetch: (request: Request) => routedFetch(request, false),
+});
+
+/** 서명된 외부 주소는 그대로 조회하며 API 인증 정보나 쿠키를 전달하지 않는다. */
+export function fetchPresignedFile(url: string, signal?: AbortSignal): Promise<Response> {
+  return fetch(url, { signal, credentials: "omit", cache: "no-store" });
+}

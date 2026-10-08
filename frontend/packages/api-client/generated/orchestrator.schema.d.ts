@@ -413,6 +413,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/definitions/jobs/{job_id}/runs/{run_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * run 산출물 다운로드 URL
+         * @description run 산출물 한 개의 다운로드용 Presigned URL 을 발급합니다.
+         *
+         *     - run 폴더를 벗어나는 `filename` 은 400, 없는 파일은 404 를 반환합니다.
+         *     - URL 은 발급 시점부터 `expires_in` 초 동안 유효합니다.
+         */
+        get: operations["read_run_download_jobs__job_id__runs__run_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/definitions/jobs/{job_id}/start": {
         parameters: {
             query?: never;
@@ -732,6 +755,22 @@ export interface components {
             source_path: string;
             /** @description 흐름에서 «가장 멀리 간» run 의 상태 */
             status: components["schemas"]["RunStatus"];
+        };
+        /**
+         * DownloadUrlOut
+         * @description `GET /jobs/{job_id}/runs/{run_id}/download` 의 응답입니다.
+         */
+        DownloadUrlOut: {
+            /**
+             * Expires In
+             * @description `url` 의 유효 시간(초)입니다. 발급 시점부터 계산합니다
+             */
+            expires_in: number;
+            /**
+             * Url
+             * @description 다운로드용 Presigned URL 입니다
+             */
+            url: string;
         };
         /**
          * ErrorOut
@@ -2789,6 +2828,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_run_download_jobs__job_id__runs__run_id__download_get: {
+        parameters: {
+            query: {
+                /** @description run 폴더 기준 상대 경로입니다. 하위 경로(`assets/x.png`)는 허용하고 `..` 은 거절합니다 */
+                filename: string;
+            };
+            header?: never;
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+                /** @description run 번호(UUID) */
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadUrlOut"];
+                };
+            };
+            /** @description run 폴더를 벗어나는 filename */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description 모르는 job · 그 job 에 없는 run · 모르는 run · 그 run 에 없는 파일 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description `ARDP_S3_PRESIGNED_URL_HOST` 가 없다 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
