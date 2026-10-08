@@ -486,8 +486,8 @@ class JobErrorRow(BaseModel):
     stage_id: str = Field(description="화면 칸 이름")
     retry_count: int = Field(description="재시도 횟수입니다. 첫 시도에서 실패했으면 0")
     file_name: str = Field(
-        description="간선을 거슬러 만난 수집 run 의 `input_name` 입니다. 없으면 `input_uri` 의 "
-        '마지막 조각입니다. 수집 run 이 여럿이면(n-file 단계) `""` 입니다'
+        description="그 run 이 처리한 원본 파일명입니다. Jira 는 이슈 제목이고, 제목이 비어 "
+        '있으면 이슈 키입니다. 원본이 여럿이면(n-file 단계) `""` 입니다'
     )
     error_msg: str = Field(
         description="`status_msg` 가 `error` 키를 가진 JSON 이면 그 값, 아니면 원문입니다"
@@ -1950,11 +1950,12 @@ def create_app(
         page: int = Query(default=1, ge=1, description="1부터 셉니다"),
         size: int = Query(default=10, ge=1, le=100, description="한 쪽에 담을 건수"),
     ) -> JobErrorsOut | JSONResponse:
-        """최신 시도가 실패한 run 을 실패 사유와 함께 조회합니다.
+        """현재 실패 상태인 run 을 실패 사유와 함께 조회합니다.
 
-        - 재시도 끝에 성공한 run 은 나오지 않습니다.
-        - 파일명은 `orc_run_edge` 를 거슬러 찾은 수집 run 의 이름입니다.
-        - 정렬은 `completed_at` 오름차순입니다.
+        - 재시도해서 성공한 run 은 제외합니다.
+        - `file_name` 은 그 run 이 처리한 원본 파일명입니다.
+          Jira 는 파일명 대신 이슈 제목이고, 제목이 비어 있으면 이슈 키입니다.
+        - `completed_at` 오름차순으로 정렬합니다.
         - 모르는 `job_id` 면 404, 모르는 `stage_id` 면 422 를 반환합니다.
         """
         stages = [value.strip() for value in stage_id.split(",") if value.strip()]
