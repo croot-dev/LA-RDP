@@ -29,6 +29,31 @@ export function formatBytes(bytes: number): string {
 }
 
 /**
+ * 초 단위 경과 시간을 `1시간 5분 3초` 형식으로 바꾼다. 0 인 단위는 생략.
+ *
+ * @param seconds - 경과 초.
+ * @returns 0 이면 `"0초"`, 음수·`NaN`·`Infinity` 는 `"-"`.
+ *
+ * @example
+ * ```ts
+ * formatDuration(3903); // "1시간 5분 3초"
+ * formatDuration(120);  // "2분"
+ * ```
+ */
+export function formatDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "-";
+  const span = day.duration(Math.round(seconds), "seconds");
+  const parts = (
+    [
+      [Math.floor(span.asHours()), "시간"],
+      [span.minutes(), "분"],
+      [span.seconds(), "초"],
+    ] as const
+  ).filter(([value]) => value > 0);
+  return parts.length ? parts.map(([value, unit]) => `${value}${unit}`).join(" ") : "0초";
+}
+
+/**
  * ISO 8601 시각을 `YYYY-MM-DD HH:mm` 으로 바꾼다. 시간대는 보는 사람의 것.
  *
  * @param iso - ISO 8601 문자열.

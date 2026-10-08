@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Clock3, LoaderCircle, MoreVertical, Play } from "lucide-react";
 import Link from "next/link";
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { useToast } from "@/components/ardp/toast-provider";
 import { Button } from "@/components/ui/button";
@@ -109,9 +109,13 @@ export function useJobPresenter({ job, presentation, compact, onAction }: JobPre
   }
 
   const live = isJobLive(job.status);
-  // Queue는 상세 응답의 requested 값이다. 두 보기 모두 같은 캐시와 기존 API를 사용한다.
+  // 목록형은 단계 popover 가 열린 동안만 상세 조회. 그 외엔 목록 응답의 단계 요약으로 표시
+  const [inspecting, setInspecting] = useState(false);
   const query = useQuery({
-    ...jobDetailsQueryOptions(job.job_id, { enabled: job.stages.length > 0, live }),
+    ...jobDetailsQueryOptions(job.job_id, {
+      enabled: (!compact || inspecting) && job.stages.length > 0,
+      live,
+    }),
     refetchInterval: live ? JOBS_POLL_MS : false,
     staleTime: JOBS_POLL_MS,
   });
@@ -124,11 +128,11 @@ export function useJobPresenter({ job, presentation, compact, onAction }: JobPre
       {job.title}
     </Link>
   );
-  const identity = <span className="text-muted-foreground text-xs">JOB-{job.job_id}</span>;
+  const identity = <span className="text-muted-foreground text-xs">#{job.job_id}</span>;
   const updated = (
     <span className="text-muted-foreground flex items-center gap-1.5 whitespace-nowrap text-xs">
       <Clock3 className="size-3.5" aria-hidden="true" />
-      {since ? `${since} 업데이트` : "업데이트 정보 없음"}
+      {since ? since : "업데이트 정보 없음"}
     </span>
   );
   const runButton =
@@ -179,26 +183,32 @@ export function useJobPresenter({ job, presentation, compact, onAction }: JobPre
   const actions = (
     <JobCardActions
       job={presentation ?? {}}
-      failureSummary={failureSummary}
+      failureSummary={failureSummary ?? (job.status === "FAILED" ? "Job 처리 실패" : null)}
       compact={compact}
       onAction={onAction}
     />
   );
   const hasActions = Boolean(
+    job.status === "FAILED" ||
     failureSummary ||
     presentation?.issues?.error ||
     presentation?.issues?.failed_files ||
-    presentation?.issues?.governance_reviews ||
     presentation?.scan,
   );
   const pipeline = presentation?.scan ? (
     <JobScanSummary
       headline={presentation.scan}
       scan={compact ? undefined : presentation.scanDetails}
-      pending={query.isPending}
+      pending={query.isLoading}
     />
   ) : (
-    <JobPipeline job={job} details={details} compact={compact} pending={query.isPending} />
+    <JobPipeline
+      job={job}
+      details={details}
+      compact={compact}
+      pending={query.isLoading}
+      onInspect={setInspecting}
+    />
   );
   // 상세가 아직 없고 단계가 있는 Job 만 오류로 본다. 단계가 없으면 조회 자체를 하지 않는다.
   const detailError: ReactNode =

@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { ListTree } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { detailGrid, DetailRow } from "@/components/ardp/connection-detail";
@@ -9,24 +10,16 @@ import { ErrorRetry } from "@/components/ardp/error-retry";
 import { Pagination } from "@/components/ardp/pagination";
 import { TruncatedFilename } from "@/components/ardp/truncated-filename";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { TableCell, TableHead } from "@/components/ui/table";
-import type { JobOutputRow, JobState } from "@/lib/api/jobs";
-import { formatWhen } from "@/lib/format";
+import type { JobOutputRow, JobOutputStage, JobState } from "@/lib/api/jobs";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { jobOutputsQueryOptions, JOB_DETAILS_POLL_MS } from "@/lib/queries/jobs";
 
-import { STAGE_LABEL } from "../../../_components/job-ui";
+import { ExtractionDialog } from "../extraction/extraction-dialog";
+import { OutputErrorDialog } from "./output-error-dialog";
 import { OutputPipeline } from "./output-pipeline";
 import { panel } from "./panel";
-import { statusLabel } from "./pipeline-data";
 
 /** {@link OutputBrowser} 의 props. */
 export interface OutputBrowserProps {
@@ -36,10 +29,13 @@ export interface OutputBrowserProps {
 
 /** Job 전체의 산출물과 파일별 단계 진행. */
 export function OutputBrowser({ jobId, scenario }: OutputBrowserProps) {
+  const [failedStage, setFailedStage] = useState<{ stage: JobOutputStage; name: string } | null>(
+    null,
+  );
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const [detail, setDetail] = useState<JobOutputRow | null>(null);
+  const [extraction, setExtraction] = useState<JobOutputRow | null>(null);
   const [settledSearch, setSettledSearch] = useState("");
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -128,9 +124,9 @@ export function OutputBrowser({ jobId, scenario }: OutputBrowserProps) {
                 <Button
                   variant="link"
                   className="h-auto max-w-full justify-start p-0 text-left text-xs hover:no-underline [&>span>span]:underline-offset-4 hover:[&>span>span]:underline [&_span]:cursor-pointer"
-                  aria-label={`${item.input_name} 상세 보기`}
+                  aria-label={`${item.input_name} 추출 결과 보기`}
                   aria-haspopup="dialog"
-                  onClick={() => setDetail(item)}
+                  onClick={() => setExtraction(item)}
                 >
                   <TruncatedFilename name={item.input_name} />
                 </Button>
@@ -141,7 +137,12 @@ export function OutputBrowser({ jobId, scenario }: OutputBrowserProps) {
                 </span>
               </TableCell>
               <TableCell>
-                <OutputPipeline stages={item.stages} />
+                <div className="flex items-center gap-1">
+                  <OutputPipeline
+                    stages={item.stages}
+                    onError={(stage) => setFailedStage({ stage, name: item.input_name })}
+                  />
+                </div>
               </TableCell>
             </>
           )}
@@ -160,48 +161,24 @@ export function OutputBrowser({ jobId, scenario }: OutputBrowserProps) {
           className="mt-3"
         />
       </section>
-      <Dialog
-        open={detail !== null}
+      {failedStage ? (
+        <OutputErrorDialog
+          jobId={jobId}
+          stage={failedStage.stage}
+          inputName={failedStage.name}
+          live={scenario === "RUNNING"}
+          onClose={() => setFailedStage(null)}
+        />
+      ) : null}
+      <ExtractionDialog
+        jobId={jobId}
+        open={extraction !== null}
         onOpenChange={(open) => {
-          if (!open) setDetail(null);
+          if (!open) setExtraction(null);
         }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="break-all">{detail?.input_name}</DialogTitle>
-            <DialogDescription>
-              {detail?.connection_nm ?? "Source 정보 없음"} · 단계별 처리 내역
-            </DialogDescription>
-          </DialogHeader>
-          <div className="max-h-[65vh] space-y-4 overflow-y-auto">
-            {detail?.stages.map((stage) => (
-              <section key={stage.id} className="space-y-2 border-t pt-3">
-                <h3 className="text-sm font-semibold">{STAGE_LABEL[stage.id] ?? stage.id}</h3>
-                <dl className={detailGrid}>
-                  <DetailRow
-                    label="상태"
-                    value={stage.status ? statusLabel(stage.status) : "미도달"}
-                  />
-                  <DetailRow
-                    label="시작 시간"
-                    value={stage.started_at ? formatWhen(stage.started_at, { seconds: true }) : "—"}
-                  />
-                  <DetailRow
-                    label={stage.status === "RUNNING" ? "조회 시간" : "종료 시간"}
-                    value={
-                      stage.finished_at ? formatWhen(stage.finished_at, { seconds: true }) : "—"
-                    }
-                  />
-                  <DetailRow
-                    label="소요 시간"
-                    value={stage.elapsed_seconds == null ? "—" : `${stage.elapsed_seconds}초`}
-                  />
-                </dl>
-              </section>
-            ))}
-          </div>
-        </DialogContent>
-      </Dialog>
+        runId={extraction?.stages.find((stage) => stage.id === "extract")?.run_id ?? null}
+        inputName={extraction?.input_name ?? ""}
+      />
     </>
   );
 }

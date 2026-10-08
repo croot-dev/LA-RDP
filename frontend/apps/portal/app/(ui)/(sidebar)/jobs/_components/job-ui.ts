@@ -42,7 +42,6 @@ export type JobIssues = {
   /** Job 을 중단시킨 오류 문구. 없으면 `null` */
   error: string | null;
   failed_files: number;
-  governance_reviews: number;
 };
 
 export type JobScanHeadline = {
@@ -53,7 +52,7 @@ export type JobScanHeadline = {
   elapsed_minutes: number;
 };
 
-export type JobAction = "error-detail" | "stop-scan" | "scan-detail" | "failed-files" | "review";
+export type JobAction = "error-detail" | "stop-scan" | "scan-detail" | "failed-files";
 
 /** 이미 받은 단계별 실패 수로 안내한다. 같은 파일이 여러 단계에 걸칠 수 있어 합산하지 않는다. */
 export function stageFailureSummary(

@@ -23,17 +23,20 @@ import { PipelineLine, PipelineStageIcon, PIPELINE_TONE as TONE } from "./pipeli
  *
  * @param details - 상세 조회 결과. 미지정 시 목록 summary 의 상태만으로 표시
  * @param pending - 상세 조회 중 여부. 진행률 자리에 skeleton 배치
+ * @param onInspect - 단계 popover 열림·닫힘 통지
  */
 export function JobPipeline({
   job,
   details,
   compact = false,
   pending = false,
+  onInspect,
 }: {
   job: JobRow;
   details?: JobPipelineDetails;
   compact?: boolean;
   pending?: boolean;
+  onInspect?: (open: boolean) => void;
 }) {
   if (job.stages.length === 0)
     return <p className="text-muted-foreground text-xs">파이프라인 준비 중</p>;
@@ -80,7 +83,7 @@ export function JobPipeline({
               />
             ) : null}
             <li className={compact ? "shrink-0" : "min-w-max flex-1"}>
-              <Popover>
+              <Popover onOpenChange={onInspect}>
                 <PopoverTrigger asChild>
                   <button
                     type="button"
@@ -194,13 +197,6 @@ export function JobPipeline({
                       ) : null}
                     </div>
                   )}
-                  <div className="flex justify-end">
-                    <Button asChild variant="ghost" size="xs">
-                      <Link href={`/jobs/${job.job_id}`}>
-                        상세 보기 <ArrowRight />
-                      </Link>
-                    </Button>
-                  </div>
                 </PopoverContent>
               </Popover>
             </li>

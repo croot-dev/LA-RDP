@@ -18,6 +18,7 @@ import { jobsQueryOptions } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
 
 import { JobCard } from "./job-card";
+import { JobErrorsDialog } from "./job-errors-dialog";
 import {
   ALL,
   EMPTY_COUNTS,
@@ -47,6 +48,7 @@ type JobViewMode = "list" | "expanded";
  */
 export function JobList() {
   const alert = useAlert();
+  const [errorJob, setErrorJob] = useState<JobRow | null>(null);
   const [viewMode, setViewMode] = useState<JobViewMode>("list");
 
   const [filter, setFilter] = useState<JobFilterState>({
@@ -72,6 +74,14 @@ export function JobList() {
   /** 필터 변경 시 1페이지로 복귀. 3페이지에서 조건을 좁히면 빈 페이지 노출. */
   function narrow(patch: Partial<JobFilterState>) {
     setFilter((current) => ({ ...current, ...patch, page: 1 }));
+  }
+
+  function handleAction(job: JobRow, action: JobAction) {
+    if (action === "error-detail" || action === "failed-files") {
+      setErrorJob(job);
+      return;
+    }
+    void notReady(job, ACTION_LABEL[action]);
   }
 
   async function notReady(job: JobRow, what: string) {
@@ -199,7 +209,7 @@ export function JobList() {
                   <JobListRow
                     key={job.job_id}
                     job={job}
-                    onAction={(action) => void notReady(job, ACTION_LABEL[action])}
+                    onAction={(action) => handleAction(job, action)}
                   />
                 ))}
               </TableBody>
@@ -209,10 +219,7 @@ export function JobList() {
           <ol className="space-y-3">
             {rows.map((job) => (
               <li key={job.job_id}>
-                <JobCard
-                  job={job}
-                  onAction={(action: JobAction) => void notReady(job, ACTION_LABEL[action])}
-                />
+                <JobCard job={job} onAction={(action: JobAction) => handleAction(job, action)} />
               </li>
             ))}
           </ol>
@@ -229,6 +236,17 @@ export function JobList() {
           />
         )}
       </CardContent>
+      {errorJob ? (
+        <JobErrorsDialog
+          jobId={errorJob.job_id}
+          jobTitle={errorJob.title}
+          open
+          onOpenChange={(open) => {
+            if (!open) setErrorJob(null);
+          }}
+          live={rows.find((job) => job.job_id === errorJob.job_id)?.status === "RUNNING"}
+        />
+      ) : null}
     </Card>
   );
 }
@@ -239,5 +257,4 @@ const ACTION_LABEL: Record<JobAction, string> = {
   "stop-scan": "스캔 중단",
   "scan-detail": "스캔 상세 보기",
   "failed-files": "실패 내역",
-  review: "후보 검토",
 };

@@ -180,6 +180,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/definitions/jobs/{job_id}/errors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 실패 run 목록
+         * @description 현재 실패 상태인 run 을 실패 사유와 함께 조회합니다.
+         *
+         *     - 재시도해서 성공한 run 은 제외합니다.
+         *     - `file_name` 은 그 run 이 처리한 원본 파일명입니다.
+         *       Jira 는 파일명 대신 이슈 제목이고, 제목이 비어 있으면 이슈 키입니다.
+         *     - `run_id` 는 정확 일치이며 다른 필터와 AND 조건으로 적용합니다.
+         *     - 일치하는 현재 실패 run 이 없으면 빈 목록을 반환합니다.
+         *     - `completed_at` 오름차순으로 정렬합니다.
+         *     - 모르는 `job_id` 면 404, 모르는 `stage_id` 면 422 를 반환합니다.
+         */
+        get: operations["read_job_errors_jobs__job_id__errors_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/definitions/jobs/{job_id}/holds": {
         parameters: {
             query?: never;
@@ -405,6 +433,29 @@ export interface paths {
          *     - 모르는 `job_id` 면 404 를 반환합니다.
          */
         get: operations["read_job_runs_jobs__job_id__runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/jobs/{job_id}/runs/{run_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * run 산출물 다운로드 URL
+         * @description run 산출물 한 개의 다운로드용 Presigned URL 을 발급합니다.
+         *
+         *     - run 폴더를 벗어나는 `filename` 은 400, 없는 파일은 404 를 반환합니다.
+         *     - URL 은 발급 시점부터 `expires_in` 초 동안 유효합니다.
+         */
+        get: operations["read_run_download_jobs__job_id__runs__run_id__download_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -734,6 +785,22 @@ export interface components {
             status: components["schemas"]["RunStatus"];
         };
         /**
+         * DownloadUrlOut
+         * @description `GET /jobs/{job_id}/runs/{run_id}/download` 의 응답입니다.
+         */
+        DownloadUrlOut: {
+            /**
+             * Expires In
+             * @description `url` 의 유효 시간(초)입니다. 발급 시점부터 계산합니다
+             */
+            expires_in: number;
+            /**
+             * Url
+             * @description 다운로드용 Presigned URL 입니다
+             */
+            url: string;
+        };
+        /**
          * ErrorOut
          * @description **2xx 가 아닌 답은 전부 이 모양이다** (`_refuse`).
          *
@@ -959,6 +1026,58 @@ export interface components {
              * Total Pages
              * @description `total` 이 0 이면 0
              */
+            total_pages: number;
+        };
+        /**
+         * JobErrorRow
+         * @description 최신 시도가 실패한 run 한 건.
+         */
+        JobErrorRow: {
+            /**
+             * Completed At
+             * @description 실패한 시각입니다
+             */
+            completed_at: string | null;
+            /**
+             * Error Msg
+             * @description `status_msg` 가 `error` 키를 가진 JSON 이면 그 값, 아니면 원문입니다
+             */
+            error_msg: string;
+            /**
+             * File Name
+             * @description 그 run 이 처리한 원본 파일명입니다. Jira 는 이슈 제목이고, 제목이 비어 있으면 이슈 키입니다. 원본이 여럿이면(n-file 단계) `""` 입니다
+             */
+            file_name: string;
+            /**
+             * Retry Count
+             * @description 재시도 횟수입니다. 첫 시도에서 실패했으면 0
+             */
+            retry_count: number;
+            /** Run Id */
+            run_id: string;
+            /**
+             * Stage Id
+             * @description 화면 칸 이름
+             */
+            stage_id: string;
+        };
+        /**
+         * JobErrorsOut
+         * @description `GET /jobs/{job_id}/errors` 의 응답.
+         */
+        JobErrorsOut: {
+            /** Items */
+            items: components["schemas"]["JobErrorRow"][];
+            /** Page */
+            page: number;
+            /** Size */
+            size: number;
+            /**
+             * Total
+             * @description 검색 뒤의 실패 run 수입니다
+             */
+            total: number;
+            /** Total Pages */
             total_pages: number;
         };
         /**
@@ -2346,6 +2465,58 @@ export interface operations {
             };
         };
     };
+    read_job_errors_jobs__job_id__errors_get: {
+        parameters: {
+            query?: {
+                /** @description 파일명 부분일치. 대소문자를 구분하지 않습니다 */
+                file_name?: string;
+                /** @description 1부터 셉니다 */
+                page?: number;
+                /** @description Run ID 정확 일치. 없으면 전체 run */
+                run_id?: string;
+                /** @description 한 쪽에 담을 건수 */
+                size?: number;
+                /** @description 화면 칸 이름. 콤마로 여럿을 줍니다 (`ingest,extract`). 없으면 전체 단계 */
+                stage_id?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobErrorsOut"];
+                };
+            };
+            /** @description 존재하지 않는 job 입니다 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description 모르는 stage_id */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     hold_job_jobs__job_id__holds_post: {
         parameters: {
             query?: never;
@@ -2789,6 +2960,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_run_download_jobs__job_id__runs__run_id__download_get: {
+        parameters: {
+            query: {
+                /** @description run 폴더 기준 상대 경로입니다. 하위 경로(`assets/x.png`)는 허용하고 `..` 은 거절합니다 */
+                filename: string;
+            };
+            header?: never;
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+                /** @description run 번호(UUID) */
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadUrlOut"];
+                };
+            };
+            /** @description run 폴더를 벗어나는 filename */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description 모르는 job · 그 job 에 없는 run · 모르는 run · 그 run 에 없는 파일 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description `ARDP_S3_PRESIGNED_URL_HOST` 가 없다 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };

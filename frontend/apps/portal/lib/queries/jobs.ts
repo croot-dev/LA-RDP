@@ -5,10 +5,13 @@ import {
   deleteJob,
   getJobConnections,
   getJobDetails,
+  getJobErrors,
   getJobOutputs,
   type JobOutputsQuery,
+  type JobErrorsQuery,
   listJobs,
   startJob,
+  toJobErrorsQuery,
   type JobFilter,
   type JobRow,
   type JobState,
@@ -21,6 +24,31 @@ import {
  * 화면이 키를 직접 사용하면 무효화 지점이 분산되고, 누락 시 목록 미갱신으로만 노출.
  */
 const JOBS = "jobs";
+
+/** 오류 뷰어가 열린 동안만 사용한다. 페이지 이동에는 이전 결과를 유지하고 조건 변경에는 비운다. */
+export function jobErrorsQueryOptions(
+  jobId: number,
+  filter: JobErrorsQuery,
+  options: { live?: boolean } = {},
+) {
+  const query = toJobErrorsQuery(filter);
+  return queryOptions({
+    queryKey: [JOBS, "errors", jobId, query],
+    queryFn: ({ signal }) => getJobErrors(jobId, query, signal),
+    staleTime: JOB_DETAILS_POLL_MS,
+    refetchInterval: options.live ? JOB_DETAILS_POLL_MS : false,
+    retry: false,
+    placeholderData: (previous, previousQuery) => {
+      const previousFilter = previousQuery?.queryKey[3] as JobErrorsQuery | undefined;
+      return previousQuery?.queryKey[2] === jobId &&
+        previousFilter?.stage_id === query.stage_id &&
+        previousFilter?.file_name === query.file_name &&
+        previousFilter?.run_id === query.run_id
+        ? previous
+        : undefined;
+    },
+  });
+}
 
 /** 목록 폴링 주기. */
 export const JOBS_POLL_MS = 10_000;
@@ -118,5 +146,28 @@ export function jobOutputsQueryOptions(jobId: JobRow["job_id"], query: JobOutput
     queryFn: () => getJobOutputs(jobId, query),
     // 쪽을 넘기는 동안 옛 목록을 그대로 둔다. 매번 비우면 칸 높이가 무너진다.
     placeholderData: (previous) => previous,
+  });
+}
+
+/** 파일 이름이 비어 있는 복수 원본 단계도 Run ID로 정확하게 찾는다. */
+export function jobRunErrorQueryOptions(
+  jobId: number,
+  stageId: string,
+  runId: string,
+  live = false,
+) {
+  return queryOptions({
+    queryKey: [JOBS, "run-error", jobId, stageId, runId],
+    queryFn: async ({ signal }) => {
+      const result = await getJobErrors(
+        jobId,
+        { stage_id: stageId, run_id: runId, page: 1, size: 1 },
+        signal,
+      );
+      return result.items.find((item) => item.run_id === runId) ?? null;
+    },
+    staleTime: JOB_DETAILS_POLL_MS,
+    refetchInterval: live ? JOB_DETAILS_POLL_MS : false,
+    retry: false,
   });
 }

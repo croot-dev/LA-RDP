@@ -63,7 +63,7 @@ export function JobLogDialog({ jobId, stepLabel }: { jobId: string; stepLabel: s
       <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-3xl">
         <DialogHeader className="gap-1.5 px-6 py-5 text-left">
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>JOB-{jobId} · 선택한 STEP의 모듈 처리 로그입니다.</DialogDescription>
+          <DialogDescription>#{jobId} · 선택한 STEP의 모듈 처리 로그입니다.</DialogDescription>
         </DialogHeader>
         <LogViewer text={SAMPLE_LOG} label={`${title} 샘플 로그`} />
         <DialogFooter className="flex-row items-center justify-between border-t px-6 py-3 sm:justify-between">

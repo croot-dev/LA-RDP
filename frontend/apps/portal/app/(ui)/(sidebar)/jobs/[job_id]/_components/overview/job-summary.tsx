@@ -65,7 +65,11 @@ export function JobSummary({ job, statusLabel }: JobSummaryProps) {
           ["실행 시간", formatJobTime(times.startedAt)],
           [
             "종료 시간",
-            times.endedAt ? formatJobTime(times.endedAt) : job.status === "RUNNING" ? "진행 중" : "—",
+            times.endedAt
+              ? formatJobTime(times.endedAt)
+              : job.status === "RUNNING"
+                ? "진행 중"
+                : "—",
           ],
           job.supersedes_job_id == null ? null : ["이전 판", `#${job.supersedes_job_id} 대체`],
           Object.keys(job.parameters ?? {}).length === 0
@@ -80,12 +84,9 @@ export function JobSummary({ job, statusLabel }: JobSummaryProps) {
             </div>
           ))}
       </dl>
-      {job.status_msg || job.delivered_uri ? (
+      {job.delivered_uri ? (
         <dl className={cn(detailGrid, "border-t pt-3")}>
-          {job.status_msg ? <DetailRow label="종료 사유" value={job.status_msg} /> : null}
-          {job.delivered_uri ? (
-            <DetailRow label="Job 산출물" value={job.delivered_uri} copyable />
-          ) : null}
+          <DetailRow label="Job 산출물" value={job.delivered_uri} copyable />
         </dl>
       ) : null}
     </section>

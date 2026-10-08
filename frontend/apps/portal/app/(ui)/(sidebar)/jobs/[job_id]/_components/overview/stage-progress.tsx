@@ -27,10 +27,11 @@ export interface StageProgressProps {
   scenario: JobState;
   /** 상태의 표시 이름을 내는 함수. 미수행과 대기를 가르는 판단이 호출부에 있음 */
   stateLabel: (value: JobState) => string;
+  onErrors: (stageId: string) => void;
 }
 
 /** 단계별 건수 표와 통계 차트. */
-export function StageProgress({ stages, scenario, stateLabel }: StageProgressProps) {
+export function StageProgress({ stages, scenario, stateLabel, onErrors }: StageProgressProps) {
   const [mode, setMode] = useState<ChartMode>("time");
 
   return (
@@ -98,7 +99,22 @@ export function StageProgress({ stages, scenario, stateLabel }: StageProgressPro
                     key === "running" && count > 0 && "text-status-running font-semibold",
                   )}
                 >
-                  {stage.counts.total === null ? "—" : format(count)}
+                  {stage.counts.total === null ? (
+                    "—"
+                  ) : key === "failed" && count > 0 ? (
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="xs"
+                      className="text-status-error h-auto p-0 tabular-nums"
+                      aria-label={`${STAGE_LABEL[stage.id] ?? stage.id} 오류 내역 ${count}건 보기`}
+                      onClick={() => onErrors(stage.id)}
+                    >
+                      {format(count)}
+                    </Button>
+                  ) : (
+                    format(count)
+                  )}
                 </TableCell>
               ))}
             </>

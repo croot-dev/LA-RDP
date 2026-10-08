@@ -19,10 +19,16 @@ const RUN_STAGE_STATUS: Record<string, StageStatus> = {
 };
 
 /** 응답에 포함된 단계만 표시 상태를 연결한다. 다른 단계의 결과를 추정하지 않는다. */
-export function OutputPipeline({ stages }: { stages: JobOutputStage[] }) {
+export function OutputPipeline({
+  stages,
+  onError,
+}: {
+  stages: JobOutputStage[];
+  onError: (stage: JobOutputStage) => void;
+}) {
   return (
     <TooltipProvider>
-      <ol className="flex w-max items-center py-2" aria-label="산출물 단계별 상태">
+      <ol className="flex w-max items-center" aria-label="산출물 단계별 상태">
         {Object.entries(STAGE_LABEL).map(([id, label], index) => {
           const stage = stages.find((item) => item.id === id);
           const status = stage?.status;
@@ -40,7 +46,9 @@ export function OutputPipeline({ stages }: { stages: JobOutputStage[] }) {
                   <TooltipTrigger asChild>
                     <button
                       type="button"
-                      aria-label={description}
+                      aria-label={status === "FAILED" ? `${description} · 오류 보기` : description}
+                      aria-haspopup={status === "FAILED" ? "dialog" : undefined}
+                      onClick={status === "FAILED" && stage ? () => onError(stage) : undefined}
                       className="focus-visible:ring-ring rounded-full outline-none focus-visible:ring-2"
                     >
                       <PipelineStageIcon

@@ -1947,6 +1947,7 @@ def create_app(
         file_name: str = Query(
             default="", description="파일명 부분일치. 대소문자를 구분하지 않습니다"
         ),
+        run_id: str = Query(default="", description="Run ID 정확 일치. 없으면 전체 run"),
         page: int = Query(default=1, ge=1, description="1부터 셉니다"),
         size: int = Query(default=10, ge=1, le=100, description="한 쪽에 담을 건수"),
     ) -> JobErrorsOut | JSONResponse:
@@ -1955,6 +1956,8 @@ def create_app(
         - 재시도해서 성공한 run 은 제외합니다.
         - `file_name` 은 그 run 이 처리한 원본 파일명입니다.
           Jira 는 파일명 대신 이슈 제목이고, 제목이 비어 있으면 이슈 키입니다.
+        - `run_id` 는 정확 일치이며 다른 필터와 AND 조건으로 적용합니다.
+        - 일치하는 현재 실패 run 이 없으면 빈 목록을 반환합니다.
         - `completed_at` 오름차순으로 정렬합니다.
         - 모르는 `job_id` 면 404, 모르는 `stage_id` 면 422 를 반환합니다.
         """
@@ -1967,12 +1970,12 @@ def create_app(
             if repo.job(job_id) is None:
                 return _refuse(404, "존재하지 않는 job 입니다")
             rows, total = repo.failed_runs_of_job(
-                job_id, stages=stages, file_name=file_name, page=page, size=size
+                job_id, stages=stages, file_name=file_name, run_id=run_id, page=page, size=size
             )
             #: 쪽이 범위를 넘으면 행이 없어 건수를 못 읽는다 (`read_stage_outputs` 와 같다).
             if not rows and page > 1:
                 _, total = repo.failed_runs_of_job(
-                    job_id, stages=stages, file_name=file_name, page=1, size=size
+                    job_id, stages=stages, file_name=file_name, run_id=run_id, page=1, size=size
                 )
         return JobErrorsOut(
             items=[

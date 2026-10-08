@@ -57,7 +57,7 @@ export type MockJob = {
   stages: MockJobStage[];
   /** 단계 사이 계류 건수. 길이는 `stages.length - 1`, 없으면 `null` */
   queued: (number | null)[];
-  issues: { failedFiles: number; governanceReviews: number };
+  issues: { failedFiles: number };
   /** 실패 카드의 오류 문구 */
   error: string | null;
   scan: MockJobScan | null;
@@ -98,7 +98,7 @@ export type MockJobListItem = Pick<
   current_stage: MockJobStage["id"] | null;
   stages: Array<{ id: MockJobStage["id"]; status: MockStageStatus; percent: number | null }>;
   /** 조치 대상 여부. `details` 요청과 무관하게 항상 포함 */
-  issues: { error: string | null; failed_files: number; governance_reviews: number };
+  issues: { error: string | null; failed_files: number };
   /** 스캔 중 Job 의 최소 현황. 스캔 중이 아니면 `null` */
   scan: { discovered: number; connections: number; elapsed_minutes: number } | null;
 };
@@ -171,7 +171,7 @@ function finished(id: string, title: string, total: number, at: string): MockJob
     focus: null,
     stages: stagesOf(total, "package"),
     queued: [null, null, null, null],
-    issues: { failedFiles: 0, governanceReviews: 0 },
+    issues: { failedFiles: 0 },
     error: null,
     scan: null,
   };
@@ -202,7 +202,7 @@ function paused(
     // 멈춘 Job 은 진행 중인 것이 없다. `inFlight` 를 남기면 도는 것처럼 보인다.
     stages: stages.map((stage) => ({ ...stage, inFlight: 0 })),
     queued: [null, null, null, null],
-    issues: { failedFiles: 0, governanceReviews: 0 },
+    issues: { failedFiles: 0 },
     error: null,
     scan: null,
   };
@@ -226,7 +226,7 @@ const RUNNING: MockJob[] = [
     focus: { stage: "semantic", kind: "queued", count: 35 },
     stages: stagesOf(150, "semantic", 83),
     queued: [24, 35, null, null],
-    issues: { failedFiles: 3, governanceReviews: 3 },
+    issues: { failedFiles: 3 },
     error: null,
     scan: null,
   },
@@ -240,7 +240,7 @@ const RUNNING: MockJob[] = [
     focus: null,
     stages: stagesOf(420, "package", 380),
     queued: [null, null, null, 40],
-    issues: { failedFiles: 0, governanceReviews: 7 },
+    issues: { failedFiles: 0 },
     error: null,
     scan: null,
   },
@@ -254,7 +254,7 @@ const RUNNING: MockJob[] = [
     focus: null,
     stages: stagesOf(96, "ingest", 21),
     queued: [12, null, null, null],
-    issues: { failedFiles: 0, governanceReviews: 0 },
+    issues: { failedFiles: 0 },
     error: null,
     scan: null,
   },
@@ -268,7 +268,7 @@ const RUNNING: MockJob[] = [
     focus: null,
     stages: stagesOf(64, "extract", 28),
     queued: [null, null, null, null],
-    issues: { failedFiles: 0, governanceReviews: 0 },
+    issues: { failedFiles: 0 },
     error: null,
     scan: null,
   },
@@ -295,7 +295,7 @@ const FAILED: MockJob[] = [
     focus: { stage: "relation", kind: "failed", count: 12 },
     stages: stagesOf(80, "relation", 391, 12),
     queued: [null, null, null, null],
-    issues: { failedFiles: 0, governanceReviews: 0 },
+    issues: { failedFiles: 0 },
     error: "관계분석에서 12개 Pair 처리에 실패했습니다.",
     scan: null,
   },
@@ -309,7 +309,7 @@ const FAILED: MockJob[] = [
     focus: { stage: "extract", kind: "failed", count: 47 },
     stages: stagesOf(310, "extract", 102, 47),
     queued: [26, null, null, null],
-    issues: { failedFiles: 47, governanceReviews: 0 },
+    issues: { failedFiles: 47 },
     error: "추출 단계에서 47개 파일을 읽지 못했습니다.",
     scan: null,
   },
@@ -323,7 +323,7 @@ const FAILED: MockJob[] = [
     focus: { stage: "semantic", kind: "failed", count: 5 },
     stages: stagesOf(128, "semantic", 78, 5),
     queued: [null, 14, null, null],
-    issues: { failedFiles: 5, governanceReviews: 2 },
+    issues: { failedFiles: 5 },
     error: null,
     scan: null,
   },
@@ -483,7 +483,6 @@ function toListItem(job: MockJob): MockJobListItem {
     issues: {
       error: job.error,
       failed_files: job.issues.failedFiles,
-      governance_reviews: job.issues.governanceReviews,
     },
     scan: job.scan
       ? {
