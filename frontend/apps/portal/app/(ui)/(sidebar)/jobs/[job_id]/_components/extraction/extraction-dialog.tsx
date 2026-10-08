@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, TriangleAlert } from "lucide-react";
+import { ChevronDown, TriangleAlert } from "lucide-react";
 import { useCallback, useDeferredValue, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { ConfidenceThresholdControl } from "@/components/ardp/confidence-threshold-control";
@@ -18,15 +18,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Progress } from "@/components/ui/progress";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ArtifactError } from "@/lib/api/artifacts";
-import type { BlockReview } from "@/lib/api/extractions";
 import { DEFAULT_CONFIDENCE_THRESHOLDS } from "@/lib/confidence";
 import { DEFAULT_PAGE_SIZE, pageCount } from "@/lib/pagination";
 import {
-  blockReviewsQueryOptions,
   extractionBlocksQueryOptions,
   extractionTextQueryOptions,
 } from "@/lib/queries/extractions";
@@ -34,13 +31,7 @@ import {
 import { BlockDetail } from "./block-detail";
 import { BlockList } from "./block-list";
 import { MarkdownPanel, type ScrollRequest } from "./markdown-panel";
-import {
-  applyConfidenceThresholds,
-  buildExtractionModel,
-  nextReviewTarget,
-  reviewProgress,
-  type ExtractionModel,
-} from "./model";
+import { applyConfidenceThresholds, buildExtractionModel, type ExtractionModel } from "./model";
 
 /** {@link ExtractionDialog} 의 props. */
 export interface ExtractionDialogProps {
@@ -127,6 +118,7 @@ function ExtractionContent({
   );
   return (
     <ExtractionView
+      jobId={jobId}
       sourceModel={model}
       markdownState={markdown}
       blocksState={blocks}
@@ -188,16 +180,19 @@ function PanelHeader({ title, children }: { title: ReactNode; children?: ReactNo
  * 문맥이 있어야 추출 결과가 맞는지 판단 가능하기 때문.
  */
 function ExtractionView({
+  jobId,
   sourceModel,
   markdownState,
   blocksState,
   metadataState,
 }: {
+  jobId: number;
   sourceModel: ExtractionModel;
   markdownState: ArtifactState;
   blocksState: ArtifactState;
   metadataState: ArtifactState;
 }) {
+  const [markdownMode, setMarkdownMode] = useState<"rendered" | "text">("rendered");
   const [thresholds, setThresholds] = useState(() => ({ ...DEFAULT_CONFIDENCE_THRESHOLDS }));
   const deferredThresholds = useDeferredValue(thresholds);
   const model = useMemo(
@@ -209,29 +204,13 @@ function ExtractionView({
     for (const block of model.blocks) counts[block.auto.status ?? "unknown"] += 1;
     return counts;
   }, [model]);
-  const reviewsQuery = useQuery(blockReviewsQueryOptions(model.runId));
-  const reviews = useMemo(
-    () => new Map<string, BlockReview>((reviewsQuery.data ?? []).map((r) => [r.block_id, r])),
-    [reviewsQuery.data],
-  );
-
-  const [reviewMode, setReviewMode] = useState(false);
   const [blockId, setBlockId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [scrollRequest, setScrollRequest] = useState<ScrollRequest | null>(null);
-  const [notice, setNotice] = useState("");
 
-  const progress = useMemo(() => reviewProgress(model.blocks, reviews), [model, reviews]);
-  const types = useMemo(
-    () => [...new Set(model.blocks.flatMap((block) => (block.type ? [block.type] : [])))].sort(),
-    [model],
-  );
   const selectedBlock = blockId ? (model.blockById.get(blockId) ?? null) : null;
-  const listed = useMemo(
-    () => (reviewMode ? model.blocks.filter((block) => block.target) : model.blocks),
-    [model, reviewMode],
-  );
+  const listed = model.blocks;
 
   const currentPage = Math.min(page, pageCount(listed.length, pageSize));
 
@@ -240,7 +219,6 @@ function ExtractionView({
       const block = model.blockById.get(id);
       if (!block) return;
       setBlockId(id);
-      setNotice("");
       const index = listed.findIndex((item) => item.id === id);
       if (index >= 0) setPage(Math.floor(index / pageSize) + 1);
       if (options.scroll && block.segmentIndex !== null) {
@@ -255,13 +233,6 @@ function ExtractionView({
     [selectBlock],
   );
 
-  const goNext = () => {
-    const target = nextReviewTarget(model.blocks, reviews, blockId);
-    if (target) selectBlock(target.id, { scroll: true });
-    else setNotice("남은 검토 대상이 없습니다.");
-  };
-
-  const pending = progress.targets - progress.done;
   const warningCount = model.dataWarnings.length + model.processingWarnings.length;
 
   return (
@@ -287,68 +258,15 @@ function ExtractionView({
               </div>
             </DialogDescription>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <ButtonGroup aria-label="표시 범위">
-              <Button
-                size="sm"
-                variant={reviewMode ? "outline" : "secondary"}
-                aria-pressed={!reviewMode}
-                onClick={() => {
-                  setReviewMode(false);
-                  setPage(1);
-                }}
-              >
-                전체
-              </Button>
-              <Button
-                size="sm"
-                variant={reviewMode ? "secondary" : "outline"}
-                aria-pressed={reviewMode}
-                onClick={() => {
-                  setReviewMode(true);
-                  setPage(1);
-                }}
-              >
-                검토 필요 ({progress.targets})
-              </Button>
-            </ButtonGroup>
-            <Button size="sm" onClick={goNext} disabled={pending === 0}>
-              다음 검토 대상
-              <ChevronRight />
-            </Button>
-            <dl className="flex gap-5 text-xs">
-              <div>
-                <dt className="text-muted-foreground">검토 대상</dt>
-                <dd className="text-base font-semibold tabular-nums">{progress.targets}개</dd>
-              </div>
-              <div className="w-40">
-                <dt className="text-muted-foreground">사용자 검토</dt>
-                <dd className="space-y-1">
-                  <span className="text-base font-semibold tabular-nums">
-                    {progress.done} / {progress.targets}
-                  </span>
-                  {progress.held ? (
-                    <span className="text-muted-foreground ml-1">보류 {progress.held}</span>
-                  ) : null}
-                  <Progress
-                    value={progress.targets ? (progress.done / progress.targets) * 100 : 0}
-                    aria-label="사용자 검토 진행률"
-                  />
-                </dd>
-              </div>
-            </dl>
-          </div>
         </div>
         <ConfidenceThresholdControl
           value={thresholds}
           counts={confidenceCounts}
-          description="AI 생성 내용과 원본의 검토 필요 판정은 임계값과 관계없이 검토 대상에 포함됩니다."
           disabled={blocksState.isPending || blocksState.isError}
           updating={thresholds !== deferredThresholds}
           onChange={(next) => {
             setThresholds(next);
             setPage(1);
-            setNotice("");
           }}
         />
         {metadataState.isError ? (
@@ -358,33 +276,40 @@ function ExtractionView({
             onRetry={() => void metadataState.refetch()}
           />
         ) : null}
-        {notice ? (
-          <p role="status" className="text-muted-foreground text-xs">
-            {notice}
-          </p>
-        ) : null}
-        {reviewsQuery.isError ? (
-          <ErrorRetry
-            variant="inline"
-            message={`${reviewsQuery.error.message} 사용자 검토 상태를 표시할 수 없습니다.`}
-            onRetry={() => void reviewsQuery.refetch()}
-          />
-        ) : null}
         {warningCount ? <WarningArea model={model} /> : null}
       </DialogHeader>
 
       <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
         <ResizablePanel defaultSize="60" minSize="25" className="flex min-w-0 flex-col">
-          <PanelHeader title="MD 문서">
-            <span className="text-muted-foreground text-xs">추출 결과 · 원본 문서 아님</span>
+          <PanelHeader title="Markdown">
+            <ButtonGroup className="ml-auto" aria-label="Markdown 표시 방식">
+              <Button
+                type="button"
+                size="xs"
+                variant={markdownMode === "rendered" ? "secondary" : "outline"}
+                aria-pressed={markdownMode === "rendered"}
+                onClick={() => setMarkdownMode("rendered")}
+              >
+                렌더링
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant={markdownMode === "text" ? "secondary" : "outline"}
+                aria-pressed={markdownMode === "text"}
+                onClick={() => setMarkdownMode("text")}
+              >
+                원문
+              </Button>
+            </ButtonGroup>
           </PanelHeader>
           <div className="min-h-0 flex-1 overflow-auto">
             <ArtifactPanelState query={markdownState} optional>
               <MarkdownPanel
+                jobId={jobId}
+                mode={markdownMode}
                 model={model}
-                reviews={reviews}
                 selectedBlockId={blockId}
-                reviewMode={reviewMode}
                 scrollRequest={scrollRequest}
                 onSelectBlock={onMarkdownBlock}
               />
@@ -400,14 +325,13 @@ function ExtractionView({
                 <ArtifactPanelState query={blocksState}>
                   <BlockList
                     blocks={listed}
-                    reviews={reviews}
                     selectedBlockId={blockId}
                     page={currentPage}
                     pageSize={pageSize}
                     onPage={setPage}
                     onPageSize={setPageSize}
                     onSelect={(id) => selectBlock(id, { scroll: true })}
-                    empty={reviewMode ? "검토 대상 블록이 없습니다." : "블록이 없습니다."}
+                    empty="블록이 없습니다."
                   />
                 </ArtifactPanelState>
               </div>
@@ -417,13 +341,7 @@ function ExtractionView({
               <PanelHeader title="블록 상세 정보" />
               <div className="min-h-0 flex-1 overflow-auto">
                 {selectedBlock ? (
-                  <BlockDetail
-                    key={selectedBlock.id}
-                    block={selectedBlock}
-                    model={model}
-                    review={reviews.get(selectedBlock.id)}
-                    types={types}
-                  />
+                  <BlockDetail key={selectedBlock.id} block={selectedBlock} model={model} />
                 ) : (
                   <p className="text-muted-foreground p-4 text-sm">
                     MD 나 목록에서 블록을 선택해 주세요.

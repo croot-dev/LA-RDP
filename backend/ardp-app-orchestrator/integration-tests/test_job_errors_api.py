@@ -294,3 +294,46 @@ def test_an_unknown_job_is_404(client) -> None:
 
     assert response.status_code == 404
     assert response.json() == {"ok": False, "error": "존재하지 않는 job 입니다"}
+
+
+def test_run_id_is_exact_scoped_to_job_and_combined_with_other_filters(
+    db, client, make_job, make_runs
+) -> None:
+    job_id = make_job("Run 필터")
+    other_job = make_job("다른 Job")
+    target = make_runs(job_id, *CONNECTOR, status="FAILED", input_name="report.pdf")
+    make_runs(job_id, *CONNECTOR, status="FAILED", input_name="report.pdf")
+    foreign = make_runs(other_job, *CONNECTOR, status="FAILED")
+    db.commit()
+
+    def read(**filters):
+        response = client.get(f"/jobs/{job_id}/errors", params=filters)
+        assert response.status_code == 200
+        return response.json()
+
+    result = read(run_id=target, stage_id="ingest", file_name="REPORT")
+    assert [row["run_id"] for row in result["items"]] == [target]
+    assert result["total"] == result["total_pages"] == 1
+    for filters in [
+        {"run_id": target[:-1]},
+        {"run_id": foreign},
+        {"run_id": target, "stage_id": "extract"},
+        {"run_id": target, "file_name": "missing"},
+    ]:
+        assert read(**filters)["items"] == []
+        assert read(**filters)["total"] == 0
+    beyond = read(run_id=target, page=2, size=1)
+    assert beyond["items"] == []
+    assert beyond["total"] == beyond["total_pages"] == 1
+
+
+def test_run_filter_still_excludes_a_successful_latest_attempt(
+    db, client, make_job, make_runs
+) -> None:
+    job_id = make_job("복구된 Run")
+    run_id = make_runs(job_id, *CONNECTOR, status="FAILED")
+    make_runs(job_id, *CONNECTOR, status="COMPLETED", run_id=run_id, attempt_seq=2)
+    db.commit()
+    body = client.get(f"/jobs/{job_id}/errors", params={"run_id": run_id}).json()
+    assert body["items"] == []
+    assert body["total"] == 0

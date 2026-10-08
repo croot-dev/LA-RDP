@@ -1,6 +1,6 @@
 "use client";
 
-import { ShieldCheck, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import type { JobAction, JobPresentation } from "./job-ui";
@@ -31,11 +31,7 @@ export function JobCardActions({
   compact = false,
   onAction,
 }: JobCardActionsProps) {
-  const {
-    error,
-    failed_files: failedFiles,
-    governance_reviews: governanceReviews,
-  } = job.issues ?? { error: null, failed_files: 0, governance_reviews: 0 };
+  const { error, failed_files: failedFiles } = job.issues ?? { error: null, failed_files: 0 };
 
   if (compact) {
     const errorMessage = [error, failureSummary].filter(Boolean).join(" · ");
@@ -90,19 +86,6 @@ export function JobCardActions({
                 실패 {failedFiles.toLocaleString()}
               </Button>
             ) : null}
-            {governanceReviews > 0 ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                title={`Governance 후보 검토 ${governanceReviews.toLocaleString()}건`}
-                className="text-status-review h-6 gap-1 px-1.5 text-xs"
-                onClick={() => onAction("review")}
-              >
-                <ShieldCheck className="size-3.5" />
-                검토 {governanceReviews.toLocaleString()}
-              </Button>
-            ) : null}
           </>
         )}
       </div>
@@ -149,7 +132,7 @@ export function JobCardActions({
     );
   }
 
-  if (failedFiles === 0 && governanceReviews === 0) return null;
+  if (failedFiles === 0) return null;
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -158,12 +141,6 @@ export function JobCardActions({
           <span className="text-status-error flex items-center gap-1.5 text-xs font-medium">
             <TriangleAlert className="size-3.5" />
             실패 파일 {failedFiles}건
-          </span>
-        ) : null}
-        {governanceReviews > 0 ? (
-          <span className="text-status-review flex items-center gap-1.5 text-xs font-medium">
-            <ShieldCheck className="size-3.5" />
-            Governance 검토 {governanceReviews}건
           </span>
         ) : null}
       </div>
@@ -177,17 +154,6 @@ export function JobCardActions({
             onClick={() => onAction("failed-files")}
           >
             실패 내역
-          </Button>
-        ) : null}
-        {governanceReviews > 0 ? (
-          <Button
-            type="button"
-            variant="link"
-            size="xs"
-            className="text-status-review px-0"
-            onClick={() => onAction("review")}
-          >
-            후보 검토
           </Button>
         ) : null}
       </div>

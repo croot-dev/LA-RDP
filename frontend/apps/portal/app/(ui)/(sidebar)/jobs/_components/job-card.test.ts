@@ -152,11 +152,8 @@ describe("JobCard views", () => {
     expect(html).toContain('data-slot="skeleton"');
   });
 
-  it("keeps scan controls and review actions available", () => {
-    const presentation: JobPresentation = {
-      issues: { error: null, failed_files: 0, governance_reviews: 2 },
-    };
-    expect(renderCard(runningJob, { presentation })).toContain("Governance 검토 2건");
+  it("keeps scan controls available without user review actions", () => {
+    expect(renderCard(runningJob)).not.toContain("후보 검토");
     expect(
       renderCard(runningJob, {
         presentation: { scan: { discovered: 2140, connections: 3, elapsed_minutes: 12 } },

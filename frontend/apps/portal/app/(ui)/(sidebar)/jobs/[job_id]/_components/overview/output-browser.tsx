@@ -12,11 +12,12 @@ import { TruncatedFilename } from "@/components/ardp/truncated-filename";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TableCell, TableHead } from "@/components/ui/table";
-import type { JobOutputRow, JobState } from "@/lib/api/jobs";
+import type { JobOutputRow, JobOutputStage, JobState } from "@/lib/api/jobs";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { jobOutputsQueryOptions, JOB_DETAILS_POLL_MS } from "@/lib/queries/jobs";
 
 import { ExtractionDialog } from "../extraction/extraction-dialog";
+import { OutputErrorDialog } from "./output-error-dialog";
 import { OutputPipeline } from "./output-pipeline";
 import { panel } from "./panel";
 
@@ -28,6 +29,9 @@ export interface OutputBrowserProps {
 
 /** Job 전체의 산출물과 파일별 단계 진행. */
 export function OutputBrowser({ jobId, scenario }: OutputBrowserProps) {
+  const [failedStage, setFailedStage] = useState<{ stage: JobOutputStage; name: string } | null>(
+    null,
+  );
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
@@ -134,7 +138,10 @@ export function OutputBrowser({ jobId, scenario }: OutputBrowserProps) {
               </TableCell>
               <TableCell>
                 <div className="flex items-center gap-1">
-                  <OutputPipeline stages={item.stages} />
+                  <OutputPipeline
+                    stages={item.stages}
+                    onError={(stage) => setFailedStage({ stage, name: item.input_name })}
+                  />
                 </div>
               </TableCell>
             </>
@@ -154,6 +161,15 @@ export function OutputBrowser({ jobId, scenario }: OutputBrowserProps) {
           className="mt-3"
         />
       </section>
+      {failedStage ? (
+        <OutputErrorDialog
+          jobId={jobId}
+          stage={failedStage.stage}
+          inputName={failedStage.name}
+          live={scenario === "RUNNING"}
+          onClose={() => setFailedStage(null)}
+        />
+      ) : null}
       <ExtractionDialog
         jobId={jobId}
         open={extraction !== null}

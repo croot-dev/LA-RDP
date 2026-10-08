@@ -1,7 +1,6 @@
 import { Sparkles, TriangleAlert } from "lucide-react";
 
 import { StatusBadge } from "@/components/ardp/status-badge";
-import type { BlockReview } from "@/lib/api/extractions";
 
 import { REASON_LABEL, type AutoJudgement, type ReasonKind } from "./model";
 
@@ -49,14 +48,4 @@ export function ReasonBadge({ kind, short = false }: { kind: ReasonKind; short?:
       {short ? REASON_LABEL[kind].replace(" 확인 필요", "") : REASON_LABEL[kind]}
     </StatusBadge>
   );
-}
-
-const USER_LABEL = { confirmed: "확인", edited: "수정", held: "보류" } as const;
-
-/** 사용자 검토 상태 배지. 기록이 없으면 미검토. */
-export function UserReviewBadge({ review }: { review: BlockReview | undefined }) {
-  if (!review) return <StatusBadge tone="waiting">미검토</StatusBadge>;
-  const tone =
-    review.status === "confirmed" ? "success" : review.status === "edited" ? "running" : "review";
-  return <StatusBadge tone={tone}>{USER_LABEL[review.status]}</StatusBadge>;
 }

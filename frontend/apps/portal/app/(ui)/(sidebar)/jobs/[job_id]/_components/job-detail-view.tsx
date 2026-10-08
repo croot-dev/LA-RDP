@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Activity, ChartNoAxesCombined, ClipboardCheck, ScrollText } from "lucide-react";
+import { Activity, ChartNoAxesCombined } from "lucide-react";
 import { useState } from "react";
 
 import { ErrorRetry } from "@/components/ardp/error-retry";
@@ -14,7 +14,6 @@ import { getJobOverview } from "@/lib/api/jobs";
 import { STATE_VIEW } from "../../_components/job-ui";
 import { JobLogPanel } from "./job-logs";
 import { JobProcessingStatus } from "./overview/processing-status";
-import { JobReview } from "./review/job-review";
 
 export function JobDetailView({ jobId }: { jobId: string }) {
   const [activeTab, setActiveTab] = useState("status");
@@ -70,32 +69,11 @@ export function JobDetailView({ jobId }: { jobId: string }) {
               <ChartNoAxesCombined className="size-4" />
               Analyze
             </TabsTrigger>
-            <TabsTrigger
-              value="review"
-              className="text-muted-foreground after:bg-primary data-[state=active]:text-primary dark:data-[state=active]:text-primary h-12 flex-none gap-2 rounded-none border-0 px-4 group-data-[orientation=horizontal]/tabs:after:bottom-0"
-            >
-              <ClipboardCheck className="size-4" />
-              Review
-              <span aria-hidden="true" className="bg-destructive -ml-1 -mt-2 size-2 rounded-full" />
-            </TabsTrigger>
-            {/* <TabsTrigger
-              value="logs"
-              className="text-muted-foreground after:bg-primary data-[state=active]:text-primary dark:data-[state=active]:text-primary h-12 flex-none gap-2 rounded-none border-0 px-4 group-data-[orientation=horizontal]/tabs:after:bottom-0"
-            >
-              <ScrollText className="size-4" />
-              Logs
-            </TabsTrigger> */}
           </TabsList>
         </div>
         <TabsContent value={activeTab} className="min-w-0 space-y-5">
           {activeTab === "status" ? (
-            <JobProcessingStatus
-              job={job}
-              jobId={Number(jobId)}
-              onReview={() => setActiveTab("review")}
-            />
-          ) : activeTab === "review" ? (
-            <JobReview jobId={jobId} />
+            <JobProcessingStatus job={job} jobId={Number(jobId)} />
           ) : activeTab === "logs" ? (
             <JobLogPanel jobId={jobId} />
           ) : null}

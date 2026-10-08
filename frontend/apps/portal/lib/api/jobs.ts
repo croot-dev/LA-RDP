@@ -46,6 +46,46 @@ export type StageOutputRow = StageOutputs["items"][number];
 export type JobOutputs = components["schemas"]["Orchestrator_JobOutputsOut"];
 export type JobOutputRow = JobOutputs["items"][number];
 export type JobOutputStage = JobOutputRow["stages"][number];
+export type JobErrors = components["schemas"]["Orchestrator_JobErrorsOut"];
+export type JobErrorRow = JobErrors["items"][number];
+export type JobErrorsQuery = NonNullable<
+  paths["/api/v1/jobs/definitions/jobs/{job_id}/errors"]["get"]["parameters"]["query"]
+>;
+
+/** 동일한 조건은 동일한 캐시 키와 요청을 사용한다. 서버 페이지 크기는 최대 100이다. */
+export function toJobErrorsQuery(query: JobErrorsQuery): Required<JobErrorsQuery> {
+  return {
+    stage_id: [
+      ...new Set(
+        (query.stage_id ?? "")
+          .split(",")
+          .map((stage) => stage.trim())
+          .filter(Boolean),
+      ),
+    ]
+      .sort()
+      .join(","),
+    file_name: (query.file_name ?? "").trim(),
+    run_id: (query.run_id ?? "").trim(),
+    page: Number.isFinite(query.page) ? Math.max(1, Math.trunc(query.page!)) : 1,
+    size: Number.isFinite(query.size) ? Math.min(100, Math.max(1, Math.trunc(query.size!))) : 10,
+  };
+}
+
+/** 최신 시도가 실패한 run 목록. 성공한 재시도와 과거 실패 이력은 포함하지 않는다. */
+export async function getJobErrors(
+  jobId: number,
+  query: JobErrorsQuery,
+  signal?: AbortSignal,
+): Promise<JobErrors> {
+  assertJobId(jobId);
+  const { data, error } = await apiClient.GET("/api/v1/jobs/definitions/jobs/{job_id}/errors", {
+    params: { path: { job_id: jobId }, query: toJobErrorsQuery(query) },
+    signal,
+  });
+  if (error || !data) throw new Error(`오류 내역 조회 실패: ${detailOf(error)}`);
+  return data;
+}
 export type JobOutputsQuery = NonNullable<
   paths["/api/v1/jobs/definitions/jobs/{job_id}/outputs"]["get"]["parameters"]["query"]
 >;

@@ -183,16 +183,16 @@ export function useJobPresenter({ job, presentation, compact, onAction }: JobPre
   const actions = (
     <JobCardActions
       job={presentation ?? {}}
-      failureSummary={failureSummary}
+      failureSummary={failureSummary ?? (job.status === "FAILED" ? "Job 처리 실패" : null)}
       compact={compact}
       onAction={onAction}
     />
   );
   const hasActions = Boolean(
+    job.status === "FAILED" ||
     failureSummary ||
     presentation?.issues?.error ||
     presentation?.issues?.failed_files ||
-    presentation?.issues?.governance_reviews ||
     presentation?.scan,
   );
   const pipeline = presentation?.scan ? (

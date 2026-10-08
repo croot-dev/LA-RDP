@@ -5,18 +5,16 @@ import { useEffect, useRef } from "react";
 import { DataTable } from "@/components/ardp/data-table";
 import { Pagination } from "@/components/ardp/pagination";
 import { TableCell, TableHead } from "@/components/ui/table";
-import type { BlockReview } from "@/lib/api/extractions";
 import { pageSlice } from "@/lib/pagination";
 import { cn } from "@/lib/utils";
 
-import { AutoStatusBadge, formatConfidence, UserReviewBadge } from "./badges";
+import { AutoStatusBadge, formatConfidence } from "./badges";
 import type { BlockView } from "./model";
 
 /** {@link BlockList} 의 props. */
 export interface BlockListProps {
   /** 표시할 블록 전체. 쪽 나눔은 이 컴포넌트가 수행 */
   blocks: BlockView[];
-  reviews: ReadonlyMap<string, BlockReview>;
   selectedBlockId: string | null;
   page: number;
   pageSize: number;
@@ -29,7 +27,6 @@ export interface BlockListProps {
 /** 블록 목록. confidence 는 값만 간단히 표시하고 의미 설명은 상세 영역에 위임. */
 export function BlockList({
   blocks,
-  reviews,
   selectedBlockId,
   page,
   pageSize,
@@ -103,7 +100,6 @@ export function BlockList({
             <TableCell>
               <div className="flex flex-col items-start gap-1">
                 <AutoStatusBadge auto={block.auto} />
-                <UserReviewBadge review={reviews.get(block.id)} />
               </div>
             </TableCell>
             <TableCell className="text-right tabular-nums">

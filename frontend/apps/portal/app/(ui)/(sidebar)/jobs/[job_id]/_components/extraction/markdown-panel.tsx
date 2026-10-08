@@ -1,120 +1,114 @@
 "use client";
-
 import { Link2Off } from "lucide-react";
-import { memo, useCallback, useEffect, useRef, type KeyboardEvent } from "react";
-
+import { createContext, memo, useContext, useEffect, useMemo, useRef } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { StatusBadge } from "@/components/ardp/status-badge";
-import type { BlockReview } from "@/lib/api/extractions";
 import { cn } from "@/lib/utils";
-
 import { ReasonBadge } from "./badges";
-import { ContentTable } from "./content-table";
-import type { MdNode, MdSegment } from "./markdown";
-import { isReviewDone, type ExtractionModel, type ReasonKind } from "./model";
+import type { MdSegment } from "./markdown";
+import { MarkdownImage, MarkdownLink } from "./markdown-assets";
+import { rehypeBlockSegments } from "./markdown-segments";
+import type { ExtractionModel } from "./model";
 
-/** 스크롤 요청. 같은 구간을 다시 요청해도 동작하도록 `key` 로 구분. */
 export interface ScrollRequest {
   segmentIndex: number;
   key: number;
 }
-
-/** {@link MarkdownPanel} 의 props. */
 export interface MarkdownPanelProps {
   model: ExtractionModel;
-  reviews: ReadonlyMap<string, BlockReview>;
+  jobId: number;
+  mode: "rendered" | "text";
   selectedBlockId: string | null;
-  reviewMode: boolean;
   scrollRequest: ScrollRequest | null;
   onSelectBlock: (blockId: string) => void;
 }
+const AssetContext = createContext({ jobId: 0, runId: "" });
+const SelectionContext = createContext<Pick<
+  MarkdownPanelProps,
+  "model" | "selectedBlockId" | "onSelectBlock"
+> | null>(null);
 
-function Node({ node }: { node: MdNode }) {
-  switch (node.kind) {
-    case "heading": {
-      const size = node.level <= 1 ? "text-lg" : node.level === 2 ? "text-base" : "text-sm";
-      return (
-        <p
-          role="heading"
-          aria-level={Math.min(node.level + 2, 6)}
-          className={cn(size, "font-semibold")}
-        >
-          {node.text}
-        </p>
-      );
-    }
-    case "table":
-      return <ContentTable header={node.header} rows={node.rows} />;
-    case "quote":
-      return (
-        <blockquote className="text-muted-foreground whitespace-pre-line border-l-2 pl-3">
-          {node.text}
-        </blockquote>
-      );
-    case "item":
-      return (
-        <ul className="list-disc pl-5">
-          <li className="whitespace-pre-line">{node.text}</li>
-        </ul>
-      );
-    case "paragraph":
-      return <p className="whitespace-pre-line">{node.text}</p>;
-  }
-}
-
-interface SegmentProps {
-  segment: MdSegment;
-  selected: boolean;
-  /** 검토 필요 모드에서 강조할 미완료 대상 */
-  emphasized: boolean;
-  /** 사유 분류를 쉼표로 이은 값. 배열이면 매 렌더링 새 참조라 memo 무효 */
-  kinds: string;
-  done: boolean;
-  broken: boolean;
-  onActivate: (segment: MdSegment) => void;
-}
-
-const Segment = memo(function Segment({
-  segment,
-  selected,
-  emphasized,
-  kinds,
-  done,
-  broken,
-  onActivate,
-}: SegmentProps) {
+const RenderImage: NonNullable<Components["img"]> = ({ src, alt, title }) => {
+  const context = useContext(AssetContext);
+  return (
+    <MarkdownImage
+      {...context}
+      src={typeof src === "string" ? src : undefined}
+      alt={alt}
+      title={title}
+    />
+  );
+};
+const RenderLink: NonNullable<Components["a"]> = ({ href, title, children }) => {
+  const context = useContext(AssetContext);
+  return (
+    <MarkdownLink {...context} href={href} title={title}>
+      {children}
+    </MarkdownLink>
+  );
+};
+const RenderSegment: NonNullable<Components["div"]> = ({ node, children, ...props }) => {
+  const selection = useContext(SelectionContext);
+  const index = node?.properties["data-segment"];
+  if (typeof index !== "number" || !selection) return <div {...props}>{children}</div>;
+  const { model, selectedBlockId, onSelectBlock } = selection;
+  const segment = model.segments[index];
+  const blocks = segment.blockIds.flatMap((id) => model.blockById.get(id) ?? []);
+  const kinds = [
+    ...new Set(
+      blocks
+        .filter((block) => block.target)
+        .flatMap((block) => block.reasons.map((reason) => reason.kind)),
+    ),
+  ];
   const linked = segment.blockIds.length > 0;
-  const reasonKinds = kinds ? (kinds.split(",") as ReasonKind[]) : [];
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onActivate(segment);
-    }
+  const selected = selectedBlockId !== null && segment.blockIds.includes(selectedBlockId);
+  const broken =
+    model.blocksLoaded &&
+    (segment.unknownTokens.length > 0 || blocks.length < segment.blockIds.length);
+  const activate = () => {
+    const id = segment.blockIds.find((value) => model.blockById.has(value));
+    if (id) onSelectBlock(id);
   };
   return (
     <div
-      data-segment={segment.index}
+      data-segment={index}
       role={linked ? "button" : undefined}
       tabIndex={linked ? 0 : undefined}
       aria-pressed={linked ? selected : undefined}
-      onClick={linked ? () => onActivate(segment) : undefined}
-      onKeyDown={linked ? onKeyDown : undefined}
-      // 문서가 길어 화면 밖 구간의 레이아웃 계산 생략
+      onClick={
+        linked
+          ? (event) => {
+              if (!(event.target as HTMLElement).closest("a,button")) activate();
+            }
+          : undefined
+      }
+      onKeyDown={
+        linked
+          ? (event) => {
+              if (
+                event.target === event.currentTarget &&
+                (event.key === "Enter" || event.key === " ")
+              ) {
+                event.preventDefault();
+                activate();
+              }
+            }
+          : undefined
+      }
       style={{ contentVisibility: "auto", containIntrinsicSize: "auto 48px" }}
       className={cn(
         "relative space-y-2 rounded-md border border-transparent px-3 py-2 text-sm leading-6 outline-none",
         linked && "hover:bg-muted/50 focus-visible:ring-ring cursor-pointer focus-visible:ring-2",
-        emphasized && "bg-status-review-subtle/60",
         selected && "border-primary bg-primary/5 ring-primary/30 ring-1",
       )}
     >
-      {reasonKinds.length > 0 || broken ? (
+      {kinds.length || broken ? (
         <div className="flex flex-wrap justify-end gap-1">
-          {reasonKinds.map((kind) => (
+          {kinds.map((kind) => (
             <ReasonBadge key={kind} kind={kind} short />
           ))}
-          {reasonKinds.length > 0 && done ? (
-            <StatusBadge tone="success">검토 완료</StatusBadge>
-          ) : null}
           {broken ? (
             <StatusBadge tone="error" dot={false}>
               <Link2Off aria-hidden="true" className="size-3" />
@@ -123,74 +117,100 @@ const Segment = memo(function Segment({
           ) : null}
         </div>
       ) : null}
-      {segment.nodes.map((node, index) => (
-        <Node key={index} node={node} />
-      ))}
+      {children}
     </div>
+  );
+};
+// 컴포넌트 타입은 선택·임계값 변경에도 유지되어 이미지와 파일 링크를 재마운트하지 않는다.
+const COMPONENTS: Components = { img: RenderImage, a: RenderLink, div: RenderSegment };
+const REMARK_PLUGINS = [remarkGfm];
+const MarkdownDocument = memo(function MarkdownDocument({
+  markdown,
+  segments,
+}: {
+  markdown: string;
+  segments: MdSegment[];
+}) {
+  const plugins = useMemo(
+    () => [
+      [rehypeBlockSegments, { segments }] as [
+        typeof rehypeBlockSegments,
+        { segments: MdSegment[] },
+      ],
+    ],
+    [segments],
+  );
+  return (
+    <ReactMarkdown
+      remarkPlugins={REMARK_PLUGINS}
+      rehypePlugins={plugins}
+      components={COMPONENTS}
+      skipHtml
+    >
+      {markdown}
+    </ReactMarkdown>
   );
 });
 
-/**
- * 읽기용 MD. 선택 블록만 강조하고 문서 전체와 앞뒤 문맥은 유지.
- *
- * @remarks
- * 식별자 주석은 표시하지 않고 구간의 `data-segment` 로만 연결. 텍스트 유사도로 블록을
- * 찾지 않음.
- */
 export function MarkdownPanel({
   model,
-  reviews,
+  jobId,
+  mode,
   selectedBlockId,
-  reviewMode,
   scrollRequest,
   onSelectBlock,
 }: MarkdownPanelProps) {
   const container = useRef<HTMLDivElement>(null);
-
+  const assets = useMemo(() => ({ jobId, runId: model.runId }), [jobId, model.runId]);
+  const selection = useMemo(
+    () => ({ model, selectedBlockId, onSelectBlock }),
+    [model, selectedBlockId, onSelectBlock],
+  );
   useEffect(() => {
     if (!scrollRequest) return;
     container.current
       ?.querySelector(`[data-segment="${scrollRequest.segmentIndex}"]`)
       ?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [scrollRequest]);
-
-  const onActivate = useCallback(
-    (segment: MdSegment) => {
-      const block = segment.blockIds.find((id) => model.blockById.has(id));
-      if (block) onSelectBlock(block);
-    },
-    [model, onSelectBlock],
-  );
-
-  if (model.segments.length === 0) {
+  }, [scrollRequest, mode]);
+  if (!model.segments.length)
     return <p className="text-muted-foreground p-4 text-sm">표시할 MD 내용이 없습니다.</p>;
-  }
-
+  if (mode === "text")
+    return (
+      <div ref={container}>
+        <pre
+          aria-label="Markdown 원문"
+          className="m-0 whitespace-pre-wrap break-words p-3 font-mono text-xs leading-6"
+        >
+          {model.markdown.slice(0, model.segments[0]?.start ?? 0)}
+          {model.segments.map((segment, index) => (
+            <span
+              key={segment.index}
+              data-segment={segment.index}
+              className={
+                selectedBlockId && segment.blockIds.includes(selectedBlockId)
+                  ? "bg-primary/10"
+                  : undefined
+              }
+            >
+              {model.markdown.slice(
+                segment.start,
+                model.segments[index + 1]?.start ?? model.markdown.length,
+              )}
+            </span>
+          ))}
+        </pre>
+      </div>
+    );
   return (
-    <div ref={container} className="space-y-1 p-3">
-      {model.segments.map((segment) => {
-        const blocks = segment.blockIds.flatMap((id) => model.blockById.get(id) ?? []);
-        const targets = blocks.filter((block) => block.target);
-        const kinds = [
-          ...new Set(targets.flatMap((block) => block.reasons.map((reason) => reason.kind))),
-        ].join(",");
-        const done = targets.every((block) => isReviewDone(reviews.get(block.id)));
-        return (
-          <Segment
-            key={segment.index}
-            segment={segment}
-            selected={selectedBlockId !== null && segment.blockIds.includes(selectedBlockId)}
-            emphasized={reviewMode && targets.length > 0 && !done}
-            kinds={kinds}
-            done={done}
-            broken={
-              model.blocksLoaded &&
-              (segment.unknownTokens.length > 0 || blocks.length < segment.blockIds.length)
-            }
-            onActivate={onActivate}
-          />
-        );
-      })}
-    </div>
+    <AssetContext.Provider value={assets}>
+      <SelectionContext.Provider value={selection}>
+        <div
+          ref={container}
+          className="[&_pre]:bg-muted [&_a]:text-primary space-y-1 p-3 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_code]:font-mono [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:text-base [&_h3]:font-semibold [&_img]:max-w-full [&_ol]:list-decimal [&_ol]:pl-5 [&_pre]:overflow-x-auto [&_pre]:rounded [&_pre]:p-3 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:p-2 [&_th]:border [&_th]:p-2 [&_ul]:list-disc [&_ul]:pl-5"
+        >
+          <MarkdownDocument markdown={model.markdown} segments={model.segments} />
+        </div>
+      </SelectionContext.Provider>
+    </AssetContext.Provider>
   );
 }

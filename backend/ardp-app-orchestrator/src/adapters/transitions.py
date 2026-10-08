@@ -1399,7 +1399,14 @@ class Transitions:
         ], int(total)
 
     def failed_runs_of_job(
-        self, job_id: int, *, stages: Sequence[str], file_name: str, page: int, size: int
+        self,
+        job_id: int,
+        *,
+        stages: Sequence[str],
+        file_name: str,
+        page: int,
+        size: int,
+        run_id: str = "",
     ) -> tuple[list[dict[str, Any]], int]:
         """최신 시도가 `FAILED` 인 run 한 쪽과 «거른 뒤»의 건수.
 
@@ -1414,6 +1421,7 @@ class Transitions:
 
         Args:
             stages: 화면 칸 이름. 비어 있으면 전체 단계다.
+            run_id: Run ID 정확 일치. 비어 있으면 전체 run 이다.
             file_name: 파일명 부분 일치. `%` · `_` 는 글자 그대로 찾는다.
         """
         first = first_stage()
@@ -1438,6 +1446,7 @@ class Transitions:
                         JOIN stage_table s ON s.component_nm = c.component_nm
                                           AND s.module_nm = m.module_nm
                        WHERE r.job_id = %(job_id)s
+                         AND (%(run_id)s = '' OR r.run_id::text = %(run_id)s)
                        ORDER BY r.run_id, r.attempt_seq DESC
                   ) t
                  WHERE t.status = 'FAILED'
@@ -1485,6 +1494,7 @@ class Transitions:
             """,
             {
                 "job_id": job_id,
+                "run_id": run_id,
                 "stages": list(stages),
                 "file_name": (
                     file_name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

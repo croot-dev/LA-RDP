@@ -7,12 +7,14 @@ import {
   createJob,
   getJobConnections,
   getJobDetails,
+  getJobErrors,
   getJobOverview,
   getJobOutputs,
   getStageOutputs,
   listJobs,
   startJob,
   toJobListQuery,
+  toJobErrorsQuery,
 } from "./jobs";
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
@@ -265,5 +267,83 @@ describe("Job detail API integration", () => {
   it("rejects Job outputs for a different Job", async () => {
     get.mockResolvedValue({ data: { job_id: 82, items: [] } });
     await expect(getJobOutputs(81, { page: 1, size: 10 })).rejects.toThrow("요청한 Job");
+  });
+});
+
+describe("current job errors", () => {
+  const response = {
+    items: [
+      {
+        run_id: "failed-1",
+        stage_id: "extract",
+        file_name: "manual.pdf",
+        error_msg: "OCR 실패",
+        retry_count: 0,
+        completed_at: null,
+      },
+      {
+        run_id: "failed-2",
+        stage_id: "package",
+        file_name: "",
+        error_msg: "봉인 실패",
+        retry_count: 2,
+        completed_at: "2026-10-08T00:00:00Z",
+      },
+    ],
+    total: 2,
+    page: 2,
+    size: 10,
+    total_pages: 3,
+  };
+
+  it("preserves failure run counts and missing n-file names while forwarding filters and cancellation", async () => {
+    get.mockResolvedValue({ data: response });
+    const controller = new AbortController();
+    expect(
+      await getJobErrors(
+        42,
+        { stage_id: "extract,ingest", file_name: "manual", page: 2, size: 10 },
+        controller.signal,
+      ),
+    ).toBe(response);
+    expect(get).toHaveBeenCalledWith("/api/v1/jobs/definitions/jobs/{job_id}/errors", {
+      params: {
+        path: { job_id: 42 },
+        query: { stage_id: "extract,ingest", file_name: "manual", run_id: "", page: 2, size: 10 },
+      },
+      signal: controller.signal,
+    });
+  });
+
+  it("normalizes equivalent filters without discarding unknown stage identifiers", () => {
+    expect(
+      toJobErrorsQuery({
+        stage_id: "ingest, extract,ingest",
+        file_name: " manual ",
+        page: 0,
+        size: 500,
+      }),
+    ).toEqual({ stage_id: "extract,ingest", file_name: "manual", run_id: "", page: 1, size: 100 });
+    expect(toJobErrorsQuery({})).toEqual({
+      stage_id: "",
+      file_name: "",
+      run_id: "",
+      page: 1,
+      size: 10,
+    });
+    expect(toJobErrorsQuery({ run_id: " target " }).run_id).toBe("target");
+    expect(toJobErrorsQuery({ stage_id: "new-stage" }).stage_id).toBe("new-stage");
+  });
+
+  it("reports endpoint failures rather than displaying an empty errors table", async () => {
+    get.mockResolvedValue({ error: { ok: false, error: "존재하지 않는 job 입니다" } });
+    await expect(getJobErrors(42, {})).rejects.toThrow("존재하지 않는 job");
+    get.mockResolvedValue({});
+    await expect(getJobErrors(42, {})).rejects.toThrow("오류 내역 조회 실패");
+  });
+
+  it("rejects an invalid Job before fetching errors", async () => {
+    await expect(getJobErrors(0, {})).rejects.toThrow("Job 번호");
+    expect(get).not.toHaveBeenCalled();
   });
 });

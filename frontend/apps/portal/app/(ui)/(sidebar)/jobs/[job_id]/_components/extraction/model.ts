@@ -1,4 +1,4 @@
-import type { BlockReview, ExtractionFiles } from "@/lib/api/extractions";
+import type { ExtractionFiles } from "@/lib/api/extractions";
 import { classifyConfidence, isConfidence, type ConfidenceThresholds } from "@/lib/confidence";
 import { parseJsonLines } from "@/lib/jsonl";
 
@@ -99,6 +99,7 @@ export interface ExtractionModel {
   runId: string;
   blocksLoaded: boolean;
   markdownLoaded: boolean;
+  markdown: string;
   documentName: string;
   fileType: string | null;
   /** MD 가 원본 문서인지. 산출물 기록이 없으면 `false` */
@@ -334,6 +335,7 @@ export function buildExtractionModel(files: ExtractionFiles): ExtractionModel {
     runId: files.run_id,
     blocksLoaded: files.blocks !== undefined,
     markdownLoaded: files.markdown !== undefined,
+    markdown: files.markdown ?? "",
     documentName:
       str(source?.file) ?? files.input_name ?? str(document?.document_id) ?? "이름 없는 문서",
     fileType: str(source?.format),
@@ -379,44 +381,4 @@ export function applyConfidenceThresholds(
     blocks,
     blockById: new Map(blocks.map((block) => [block.id, block])),
   };
-}
-
-/** 사용자 검토 완료 여부. 보류는 미완료. */
-export function isReviewDone(review: BlockReview | undefined): boolean {
-  return review?.status === "confirmed" || review?.status === "edited";
-}
-
-/** 검토 대상의 사용자 진행 현황. 블록 단위로 중복 제거. */
-export function reviewProgress(
-  blocks: readonly BlockView[],
-  reviews: ReadonlyMap<string, BlockReview>,
-) {
-  const targets = new Set(blocks.filter((block) => block.target).map((block) => block.id));
-  let done = 0;
-  let held = 0;
-  for (const id of targets) {
-    const review = reviews.get(id);
-    if (isReviewDone(review)) done += 1;
-    else if (review?.status === "held") held += 1;
-  }
-  return { targets: targets.size, done, held };
-}
-
-/**
- * 문서 순서에서 다음 미완료 검토 대상.
- *
- * @param afterBlockId - 이 블록 다음부터 탐색. 끝에 닿으면 처음부터
- * @returns 미완료 대상이 없으면 `null`
- */
-export function nextReviewTarget(
-  blocks: readonly BlockView[],
-  reviews: ReadonlyMap<string, BlockReview>,
-  afterBlockId: string | null,
-): BlockView | null {
-  const start = afterBlockId === null ? -1 : blocks.findIndex((block) => block.id === afterBlockId);
-  for (let step = 1; step <= blocks.length; step += 1) {
-    const block = blocks[(start + step + blocks.length) % blocks.length];
-    if (block.target && !isReviewDone(reviews.get(block.id))) return block;
-  }
-  return null;
 }

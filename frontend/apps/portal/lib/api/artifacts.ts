@@ -1,5 +1,7 @@
 import type { components } from "@ardp/api-client";
 
+import { EXTRACTION_PATH_PREFIX } from "./artifact-paths";
+
 import { artifactApiClient, detailOf, fetchPresignedFile } from "./client";
 
 export type RunArtifactUrl = components["schemas"]["Orchestrator_DownloadUrlOut"];
@@ -24,7 +26,7 @@ function assertArtifact(jobId: number, runId: string, filename: string) {
   }
 }
 
-/** run 산출물 한 개의 URL을 매 다운로드 시 발급한다. */
+/** 설정한 경로 접두사를 붙여 추출 산출물을 조회한다. */
 export async function getRunArtifactUrl(
   jobId: number,
   runId: string,
@@ -32,6 +34,18 @@ export async function getRunArtifactUrl(
   signal?: AbortSignal,
 ): Promise<RunArtifactUrl> {
   assertArtifact(jobId, runId, filename);
+  return getRunFileUrl(jobId, runId, `${EXTRACTION_PATH_PREFIX}${filename}`, signal);
+}
+
+/** run 폴더 기준 파일 경로로 실제 다운로드 API에서 서명 URL을 발급받는다. */
+export async function getRunFileUrl(
+  jobId: number,
+  runId: string,
+  filename: string,
+  signal?: AbortSignal,
+): Promise<RunArtifactUrl> {
+  assertArtifact(jobId, runId, filename);
+  signal?.throwIfAborted();
   const { data, error, response } = await artifactApiClient.GET(
     "/api/v1/jobs/definitions/jobs/{job_id}/runs/{run_id}/download",
     { params: { path: { job_id: jobId, run_id: runId }, query: { filename } }, signal },
@@ -50,7 +64,7 @@ export async function getRunArtifactUrl(
   return data;
 }
 
-/** 서명 URL 발급과 파일 조회. 만료가 확인된 경우에만 한 번 재발급한다. */
+/** 서명 만료가 확인된 파일 요청만 한 번 재발급한다. */
 export async function getRunArtifactResponse(
   jobId: number,
   runId: string,

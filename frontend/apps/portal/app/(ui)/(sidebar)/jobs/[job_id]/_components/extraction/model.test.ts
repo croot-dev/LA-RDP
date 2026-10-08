@@ -3,17 +3,10 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { saveReview } from "@/app/api/mock/extractor/review-store";
-import type { BlockReview, ExtractionFiles } from "@/lib/api/extractions";
+import type { ExtractionFiles } from "@/lib/api/extractions";
 
 import { parseMarkdown } from "./markdown";
-import {
-  applyConfidenceThresholds,
-  buildExtractionModel,
-  classifyReason,
-  nextReviewTarget,
-  reviewProgress,
-} from "./model";
+import { applyConfidenceThresholds, buildExtractionModel, classifyReason } from "./model";
 
 const SAMPLES = path.resolve(process.cwd(), "../../../tools/samples/extractor");
 
@@ -25,22 +18,6 @@ function sample(name: string): ExtractionFiles {
     document: read("document.json"),
     blocks: read("blocks.jsonl"),
     manifest: read("구성명세.json"),
-  };
-}
-
-function reviewMap(...reviews: BlockReview[]) {
-  return new Map(reviews.map((review) => [review.block_id, review]));
-}
-
-function review(blockId: string, status: BlockReview["status"]): BlockReview {
-  return {
-    block_id: blockId,
-    status,
-    edited_text: null,
-    edited_type: null,
-    reason: null,
-    reviewer: "tester",
-    reviewed_at: "2026-10-02T00:00:00Z",
   };
 }
 
@@ -196,50 +173,18 @@ describe("screen confidence thresholds", () => {
   });
 });
 
-describe("user review", () => {
-  const model = buildExtractionModel(sample("xcal5-docx"));
-  const targets = model.blocks.filter((block) => block.target);
-
-  it("does not count held blocks as done", () => {
-    const reviews = reviewMap(review(targets[0].id, "confirmed"), review(targets[1].id, "held"));
-    expect(reviewProgress(model.blocks, reviews)).toEqual({
-      targets: targets.length,
-      done: 1,
-      held: 1,
-    });
-  });
-
-  it("moves to the next unfinished target in document order", () => {
-    const reviews = reviewMap(review(targets[1].id, "edited"));
-    expect(nextReviewTarget(model.blocks, reviews, targets[0].id)!.id).toBe(targets[2].id);
-    expect(nextReviewTarget(model.blocks, reviews, null)!.id).toBe(targets[0].id);
-  });
-
-  it("stores edits separately and rejects an edit without changes", () => {
-    expect(saveReview("run-store", "block-0001", { status: "edited" })).toEqual(
-      expect.stringContaining("수정 시"),
-    );
-    const saved = saveReview("run-store", "block-0001", {
-      status: "edited",
-      edited_text: "고친 내용",
-      reason: "오탈자",
-    });
-    expect(saved).toMatchObject({ status: "edited", edited_text: "고친 내용", reason: "오탈자" });
-  });
-});
-
-describe("markdown", () => {
-  it("keeps HTML as text and hides id comments", () => {
+describe("markdown block links", () => {
+  it("keeps source text and extracts block markers from the library syntax tree", () => {
     const [segment] = parseMarkdown(
       "<!-- sec-0003 block-0036 -->\n<script>alert(1)</script>a<br>b",
     );
     expect(segment.blockIds).toEqual(["block-0036"]);
     expect(segment.unknownTokens).toEqual([]);
-    expect(segment.nodes).toEqual([{ kind: "paragraph", text: "<script>alert(1)</script>a\nb" }]);
+    expect(segment.content).toBe("\n<script>alert(1)</script>a<br>b");
   });
-
-  it("parses tables with escaped pipes", () => {
-    const [segment] = parseMarkdown("| a | b \\| c |\n|---|---|\n| 1 | 2 |");
-    expect(segment.nodes[0]).toEqual({ kind: "table", header: ["a", "b | c"], rows: [["1", "2"]] });
+  it("does not treat marker text inside fenced code as a block link", () => {
+    const [segment] = parseMarkdown("~~~html\n<!-- block-0036 -->\n~~~");
+    expect(segment.blockIds).toEqual([]);
+    expect(segment.content).toContain("<!-- block-0036 -->");
   });
 });

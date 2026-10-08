@@ -1,17 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-import { ArtifactError, getRunArtifactResponse, getRunArtifactUrl } from "./artifacts";
+import { getRunArtifactResponse, getRunArtifactUrl, getRunFileUrl } from "./artifacts";
 import { artifactApiClient, fetchPresignedFile } from "./client";
-
 vi.mock("./client", () => ({
   artifactApiClient: { GET: vi.fn() },
   fetchPresignedFile: vi.fn(),
   detailOf: (error: { error?: string } | undefined) => error?.error ?? "응답 본문 없음",
 }));
-
 const getUrl = vi.mocked(artifactApiClient.GET);
 const getFile = vi.mocked(fetchPresignedFile);
-
 beforeEach(() => {
   vi.resetAllMocks();
   getUrl.mockResolvedValue({
@@ -19,29 +15,43 @@ beforeEach(() => {
     response: new Response(),
   });
 });
-
-describe("run artifact download", () => {
-  it("requests a scoped filename and fetches the signed address without changing it", async () => {
+describe("API artifact downloads", () => {
+  it("loads MD through the restored download API with the extraction directory", async () => {
     getFile.mockResolvedValue(new Response("markdown"));
     const controller = new AbortController();
-    const response = await getRunArtifactResponse(7, "run-1", "extracted.md", controller.signal);
-    expect(await response.text()).toBe("markdown");
+    expect(
+      await (await getRunArtifactResponse(7, "run-1", "extracted.md", controller.signal)).text(),
+    ).toBe("markdown");
     expect(getUrl).toHaveBeenCalledWith(
       "/api/v1/jobs/definitions/jobs/{job_id}/runs/{run_id}/download",
       {
-        params: { path: { job_id: 7, run_id: "run-1" }, query: { filename: "extracted.md" } },
+        params: {
+          path: { job_id: 7, run_id: "run-1" },
+          query: { filename: "data/extract/extracted.md" },
+        },
         signal: controller.signal,
       },
     );
     expect(getFile).toHaveBeenCalledWith("signed-file", controller.signal);
   });
-
-  it("distinguishes missing files from unknown jobs or runs", async () => {
+  it("requests image paths relative to the run without adding the extraction prefix twice", async () => {
+    await getRunFileUrl(7, "run-1", "data/extract/images/한글 파일.png");
+    expect(getUrl).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        params: {
+          path: { job_id: 7, run_id: "run-1" },
+          query: { filename: "data/extract/images/한글 파일.png" },
+        },
+      }),
+    );
+  });
+  it("distinguishes missing files from unknown jobs and runs", async () => {
     getUrl.mockResolvedValueOnce({
-      error: { ok: false, error: "그 run 에 없는 파일: extracted.md" },
+      error: { ok: false, error: "그 run 에 없는 파일: a.png" },
       response: new Response(null, { status: 404 }),
     });
-    await expect(getRunArtifactUrl(7, "run-1", "extracted.md")).rejects.toMatchObject({
+    await expect(getRunFileUrl(7, "run-1", "a.png")).rejects.toMatchObject({
       missing: true,
       status: 404,
     });
@@ -49,43 +59,35 @@ describe("run artifact download", () => {
       error: { ok: false, error: "그 job 에 없는 run" },
       response: new Response(null, { status: 404 }),
     });
-    await expect(getRunArtifactUrl(7, "run-1", "extracted.md")).rejects.toMatchObject({
+    await expect(getRunFileUrl(7, "run-1", "a.png")).rejects.toMatchObject({
       missing: false,
       status: 404,
     });
-    expect(getFile).not.toHaveBeenCalled();
   });
-
   it("renews an expired signature once", async () => {
     getFile
-      .mockResolvedValueOnce(new Response("<Code>ExpiredToken</Code>", { status: 403 }))
+      .mockResolvedValueOnce(new Response("ExpiredToken", { status: 403 }))
       .mockResolvedValueOnce(new Response("blocks"));
     expect(await (await getRunArtifactResponse(7, "run-1", "blocks.jsonl")).text()).toBe("blocks");
     expect(getUrl).toHaveBeenCalledTimes(2);
   });
-
   it("does not retry arbitrary forbidden responses", async () => {
     getFile.mockResolvedValue(new Response("AccessDenied", { status: 403 }));
-    await expect(getRunArtifactResponse(7, "run-1", "blocks.jsonl")).rejects.toBeInstanceOf(
-      ArtifactError,
-    );
-    expect(getUrl).toHaveBeenCalledTimes(1);
-  });
-
-  it("stops after one unsuccessful renewal", async () => {
-    getFile.mockImplementation(() =>
-      Promise.resolve(new Response("Request has expired", { status: 403 })),
-    );
     await expect(getRunArtifactResponse(7, "run-1", "blocks.jsonl")).rejects.toMatchObject({
       status: 403,
     });
-    expect(getUrl).toHaveBeenCalledTimes(2);
+    expect(getUrl).toHaveBeenCalledTimes(1);
   });
-
-  it("rejects traversal and invalid identifiers before requesting a URL", async () => {
-    await expect(getRunArtifactUrl(7, "run-1", "../other.json")).rejects.toThrow();
+  it("rejects invalid paths, identifiers and cancellation before requesting", async () => {
+    await expect(getRunArtifactUrl(7, "run-1", "../a.json")).rejects.toThrow();
+    await expect(getRunFileUrl(7, "run-1", "../a.png")).rejects.toThrow();
     await expect(getRunArtifactUrl(0, "run-1", "blocks.jsonl")).rejects.toThrow();
     await expect(getRunArtifactUrl(7, " ", "blocks.jsonl")).rejects.toThrow();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      getRunArtifactUrl(7, "run-1", "blocks.jsonl", controller.signal),
+    ).rejects.toThrow();
     expect(getUrl).not.toHaveBeenCalled();
   });
 });

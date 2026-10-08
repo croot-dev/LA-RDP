@@ -1,9 +1,11 @@
+import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 
 import {
   JOB_DETAILS_POLL_MS,
   JOBS_POLL_MS,
   jobDetailsQueryOptions,
+  jobErrorsQueryOptions,
   jobsQueryOptions,
 } from "./jobs";
 
@@ -46,5 +48,52 @@ describe("jobDetailsQueryOptions", () => {
       JOB_DETAILS_POLL_MS,
     );
     expect(jobDetailsQueryOptions(1, { enabled: true, live: false }).refetchInterval).toBe(false);
+  });
+});
+
+describe("job errors queries", () => {
+  it("scopes error caches by Job, normalized filters and server page", () => {
+    const options = jobErrorsQueryOptions(7, { stage_id: "ingest,extract", page: 2 });
+    expect(options.queryKey).toEqual(
+      jobErrorsQueryOptions(7, { stage_id: "extract,ingest", page: 2 }).queryKey,
+    );
+    expect(options.queryKey).not.toEqual(
+      jobErrorsQueryOptions(8, { stage_id: "extract,ingest", page: 2 }).queryKey,
+    );
+    expect(options.queryKey).not.toEqual(
+      jobErrorsQueryOptions(7, { stage_id: "extract,ingest", page: 1 }).queryKey,
+    );
+  });
+
+  it("keeps placeholder rows only for page changes of the same Job and filters", () => {
+    const client = new QueryClient();
+    const original = jobErrorsQueryOptions(7, { stage_id: "extract" });
+    const data = { items: [], total: 12, page: 1, size: 10, total_pages: 2 };
+    client.setQueryData(original.queryKey, data);
+    const previousQuery = client.getQueryCache().find({ queryKey: original.queryKey });
+    const next = jobErrorsQueryOptions(7, { stage_id: "extract", page: 2 });
+    const placeholder = next.placeholderData as (
+      previousData: typeof data | undefined,
+      query: typeof previousQuery,
+    ) => typeof data | undefined;
+    expect(placeholder(data, previousQuery)).toBe(data);
+    const changedStage = jobErrorsQueryOptions(7, { stage_id: "ingest" });
+    expect(
+      (changedStage.placeholderData as typeof placeholder)(data, previousQuery),
+    ).toBeUndefined();
+    const changedJob = jobErrorsQueryOptions(8, { stage_id: "extract" });
+    expect((changedJob.placeholderData as typeof placeholder)(data, previousQuery)).toBeUndefined();
+    const changedName = jobErrorsQueryOptions(7, { stage_id: "extract", file_name: "other.pdf" });
+    expect(
+      (changedName.placeholderData as typeof placeholder)(data, previousQuery),
+    ).toBeUndefined();
+    const changedRun = jobErrorsQueryOptions(7, { stage_id: "extract", run_id: "target" });
+    expect((changedRun.placeholderData as typeof placeholder)(data, previousQuery)).toBeUndefined();
+    client.clear();
+  });
+
+  it("polls visible running Jobs and stops for settled Jobs", () => {
+    expect(jobErrorsQueryOptions(7, {}, { live: true }).refetchInterval).toBe(JOB_DETAILS_POLL_MS);
+    expect(jobErrorsQueryOptions(7, {}).refetchInterval).toBe(false);
   });
 });
