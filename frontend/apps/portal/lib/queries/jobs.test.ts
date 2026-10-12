@@ -12,7 +12,7 @@ import {
 const filter = { q: "invoice", state: "RUNNING", page: 2, size: 25 };
 
 /** `refetchInterval` 함수에 넘길 최소한의 query 형태. */
-function withItems(items: { status: string }[]) {
+function withItems(items: { status: string; held?: boolean }[]) {
   return { state: { data: { items } } } as never;
 }
 
@@ -27,6 +27,13 @@ describe("jobsQueryOptions", () => {
     expect(interval(withItems([{ status: "DONE" }, { status: "FAILED" }]))).toBe(false);
     // 첫 응답 전에는 데이터가 없다. 그때 폴링을 걸면 빈 목록을 계속 부른다.
     expect(interval({ state: { data: undefined } } as never)).toBe(false);
+  });
+
+  it("does not poll when every running Job is held", () => {
+    expect(interval(withItems([{ status: "RUNNING", held: true }]))).toBe(false);
+    expect(
+      interval(withItems([{ status: "RUNNING", held: true }, { status: "RUNNING", held: false }])),
+    ).toBe(JOBS_POLL_MS);
   });
 });
 

@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAlert } from "@/hooks/use-confirm";
 import type { JobRow } from "@/lib/api/jobs";
+import { shouldPollJob } from "@/lib/job-policy";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { jobsQueryOptions } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
@@ -244,7 +245,7 @@ export function JobList() {
           onOpenChange={(open) => {
             if (!open) setErrorJob(null);
           }}
-          live={rows.find((job) => job.job_id === errorJob.job_id)?.status === "RUNNING"}
+          live={rows.some((job) => job.job_id === errorJob.job_id && shouldPollJob(job))}
         />
       ) : null}
     </Card>

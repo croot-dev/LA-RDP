@@ -48,7 +48,7 @@ export function JobPipeline({
       {job.stages.map((stage, index) => {
         const detail = details?.stages.find((item) => item.id === stage.id);
         const status = detail?.status ?? stage.status;
-        const badge = stageBadge(stage, job.status, detail);
+        const badge = stageBadge(stage, job.status, detail, job.held);
         const label = STAGE_LABEL[stage.id] ?? stage.id;
         const count = detail?.counts;
         const failed = count?.failed ?? stage.failed ?? 0;
@@ -79,7 +79,7 @@ export function JobPipeline({
                 count={count?.requested ?? null}
                 compact={compact}
                 label={label}
-                running={job.status === "RUNNING" && status === "RUNNING"}
+                running={job.status === "RUNNING" && !job.held && status === "RUNNING"}
               />
             ) : null}
             <li className={compact ? "shrink-0" : "min-w-max flex-1"}>
@@ -100,6 +100,7 @@ export function JobPipeline({
                       tone={badge.tone}
                       compact={compact}
                       failed={failed}
+                      suspended={job.held && status === "RUNNING"}
                     />
                     {!compact ? (
                       <div className="min-w-0 space-y-0.5">
@@ -119,7 +120,9 @@ export function JobPipeline({
                           ) : null}
                         </div>
                         <div className="flex items-center gap-1.5">
-                          {count?.total != null ? (
+                          {job.held && status === "RUNNING" ? (
+                            <p className="text-muted-foreground text-[11px]">중지</p>
+                          ) : count?.total != null ? (
                             <p className="text-muted-foreground whitespace-nowrap text-[11px] tabular-nums">
                               {count.completed.toLocaleString()} / {count.total.toLocaleString()}
                             </p>
@@ -223,7 +226,7 @@ function PipelineConnector({
   // 수집 앞의 진입 Queue에는 이전 STEP이 없다.
   const entry = !previousStatus;
   const kind = connectorKind(previousStatus ?? "DRAFT", count);
-  const showCount = (count !== null && count > 0) || entry;
+  const showCount = (!compact && count !== null && count > 0) || entry;
   const queueDescription =
     count === null
       ? `${label} 대기 Queue 집계 전`

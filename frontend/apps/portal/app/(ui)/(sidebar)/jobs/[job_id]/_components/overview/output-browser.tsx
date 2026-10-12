@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TableCell, TableHead } from "@/components/ui/table";
 import type { JobOutputRow, JobOutputStage, JobState } from "@/lib/api/jobs";
+import { shouldPollJob } from "@/lib/job-policy";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { jobOutputsQueryOptions, JOB_DETAILS_POLL_MS } from "@/lib/queries/jobs";
 
@@ -25,10 +26,11 @@ import { panel } from "./panel";
 export interface OutputBrowserProps {
   jobId: number;
   scenario: JobState;
+  held: boolean;
 }
 
 /** Job 전체의 산출물과 파일별 단계 진행. */
-export function OutputBrowser({ jobId, scenario }: OutputBrowserProps) {
+export function OutputBrowser({ jobId, scenario, held }: OutputBrowserProps) {
   const [failedStage, setFailedStage] = useState<{ stage: JobOutputStage; name: string } | null>(
     null,
   );
@@ -51,7 +53,7 @@ export function OutputBrowser({ jobId, scenario }: OutputBrowserProps) {
       size: pageSize,
     }),
     placeholderData: undefined,
-    refetchInterval: scenario === "RUNNING" ? JOB_DETAILS_POLL_MS : false,
+    refetchInterval: shouldPollJob({ status: scenario, held }) ? JOB_DETAILS_POLL_MS : false,
   });
   const outputs = query.data?.items ?? [];
   const inactive = scenario === "FAILED" || scenario === "CANCELED";
@@ -166,7 +168,7 @@ export function OutputBrowser({ jobId, scenario }: OutputBrowserProps) {
           jobId={jobId}
           stage={failedStage.stage}
           inputName={failedStage.name}
-          live={scenario === "RUNNING"}
+          live={shouldPollJob({ status: scenario, held })}
           onClose={() => setFailedStage(null)}
         />
       ) : null}

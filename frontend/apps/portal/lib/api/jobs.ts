@@ -2,7 +2,7 @@
 
 import type { components, paths } from "@ardp/api-client";
 
-import { apiClient, detailOf } from "@/lib/api/client";
+import { apiClient, detailOf, requestPendingContract } from "@/lib/api/client";
 
 /**
  * `ardp-app-orchestrator` 의 Job API. 게이트웨이가 `/api/v1/jobs/definitions/*` 로 중계.
@@ -171,6 +171,44 @@ export async function startJob(jobId: JobRow["job_id"]): Promise<void> {
     params: { path: { job_id: jobId } },
   });
   if (error || !response.ok) throw new Error(`Job 시작 실패: ${detailOf(error)}`);
+}
+
+/** Job 전체의 새 작업 전송을 중지한다. 실행 중인 run 은 완료될 수 있다. */
+export async function holdJob(jobId: number): Promise<void> {
+  assertJobId(jobId);
+  const { error, response } = await apiClient.POST("/api/v1/jobs/definitions/jobs/{job_id}/holds", {
+    params: { path: { job_id: jobId } },
+    body: {},
+  });
+  if (error || !response.ok) throw new Error(`작업 중지 실패: ${detailOf(error)}`);
+}
+
+/** 예정된 Job 단위 보류 해제 계약. */
+export async function releaseJob(jobId: number): Promise<void> {
+  assertJobId(jobId);
+  const response = await requestPendingContract(
+    `/api/v1/jobs/definitions/jobs/${jobId}/holds`,
+    "DELETE",
+  );
+  if (!response.ok) throw new Error(`작업 재개 실패: ${await responseDetail(response)}`);
+}
+
+/** 예정된 Job 단위 재시작 계약. */
+export async function retryJob(jobId: number): Promise<void> {
+  assertJobId(jobId);
+  const response = await requestPendingContract(
+    `/api/v1/jobs/definitions/jobs/${jobId}/retry`,
+    "POST",
+  );
+  if (!response.ok) throw new Error(`Job 재시작 실패: ${await responseDetail(response)}`);
+}
+
+async function responseDetail(response: Response): Promise<string> {
+  try {
+    return detailOf(await response.json());
+  } catch {
+    return `HTTP ${response.status}`;
+  }
 }
 
 /**

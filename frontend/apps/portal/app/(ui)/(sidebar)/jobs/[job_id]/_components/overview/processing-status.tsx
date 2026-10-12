@@ -7,6 +7,7 @@ import { useState } from "react";
 import { ErrorRetry } from "@/components/ardp/error-retry";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { JobState } from "@/lib/api/jobs";
+import { isJobHeld, shouldPollJob } from "@/lib/job-policy";
 import {
   jobConnectionsQueryOptions,
   jobDetailsQueryOptions,
@@ -22,7 +23,7 @@ import { OutputBrowser } from "./output-browser";
 import { StageProgress } from "./stage-progress";
 
 export function JobProcessingStatus({ jobId, job }: { jobId: number; job: any }) {
-  const live = job.status === "RUNNING";
+  const live = shouldPollJob(job);
   const [errorStage, setErrorStage] = useState<string | null>(null);
   const details = useQuery(jobDetailsQueryOptions(jobId, { enabled: true, live }));
   const connections = useQuery({
@@ -53,6 +54,7 @@ export function JobProcessingStatus({ jobId, job }: { jobId: number; job: any })
         <StageProgress
           stages={details.data.stages}
           scenario={job.status}
+          held={isJobHeld(job)}
           stateLabel={stateLabel}
           onErrors={setErrorStage}
         />
@@ -67,7 +69,12 @@ export function JobProcessingStatus({ jobId, job }: { jobId: number; job: any })
         initialStageId={errorStage ?? ""}
         live={live}
       />
-      <OutputBrowser key={jobId} jobId={jobId} scenario={job.status} />
+      <OutputBrowser
+        key={jobId}
+        jobId={jobId}
+        scenario={job.status}
+        held={isJobHeld(job)}
+      />
     </div>
   );
 }

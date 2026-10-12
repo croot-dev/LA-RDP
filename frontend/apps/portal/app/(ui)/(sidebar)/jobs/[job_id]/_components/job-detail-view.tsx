@@ -10,7 +10,10 @@ import { StatusBadge } from "@/components/ardp/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getJobOverview } from "@/lib/api/jobs";
+import { isJobHeld, shouldPollJob } from "@/lib/job-policy";
+import { JOB_DETAILS_POLL_MS } from "@/lib/queries/jobs";
 
+import { JobExecutionMenu } from "../../_components/job-execution-actions";
 import { STATE_VIEW } from "../../_components/job-ui";
 import { JobLogPanel } from "./job-logs";
 import { JobProcessingStatus } from "./overview/processing-status";
@@ -21,7 +24,10 @@ export function JobDetailView({ jobId }: { jobId: string }) {
   const query = useQuery({
     queryKey: ["job-overview", jobId],
     queryFn: () => getJobOverview(jobId),
-    refetchInterval: (query) => (query.state.data?.status === "RUNNING" ? 5000 : false),
+    refetchInterval: (query) =>
+      query.state.data && shouldPollJob(query.state.data)
+        ? JOB_DETAILS_POLL_MS
+        : false,
   });
 
   if (query.isPending)
@@ -43,9 +49,21 @@ export function JobDetailView({ jobId }: { jobId: string }) {
         description={job.title}
         path={[{ label: "Job" }, { label: "Job 목록", href: "/jobs" }, { label: "Job 상세" }]}
         actions={
-          <StatusBadge tone={jobState?.tone ?? "waiting"} className="h-7 px-3 text-[13px]">
-            {jobState?.label ?? job.status}
-          </StatusBadge>
+          <>
+            {isJobHeld(job) ? (
+              <StatusBadge tone="waiting">중지</StatusBadge>
+            ) : (
+              <StatusBadge tone={jobState?.tone ?? "waiting"} className="h-7 px-3 text-[13px]">
+                {jobState?.label ?? job.status}
+              </StatusBadge>
+            )}
+            <JobExecutionMenu
+              jobId={Number(jobId)}
+              title={job.title}
+              status={job.status}
+              held={isJobHeld(job)}
+            />
+          </>
         }
       />
       <Tabs value={activeTab} onValueChange={setActiveTab} className="min-w-0 gap-5">

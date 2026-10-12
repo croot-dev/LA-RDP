@@ -13,6 +13,7 @@ import type {
   JobState,
   StageStatus,
 } from "@/lib/api/jobs";
+import { canDeleteJob } from "@/lib/job-policy";
 
 /**
  * 카드의 보조 영역 표시 데이터.
@@ -159,10 +160,12 @@ export function stageBadge(
   stage: JobStageSummary,
   state: JobState,
   details?: JobPipelineStage,
+  held = false,
 ): StageBadgeView {
   const status = details?.status ?? stage.status;
 
   if (status === "RUNNING") {
+    if (held) return { label: "중지", tone: "waiting" };
     const running = details?.counts.running ?? 0;
     return { label: running > 0 ? `처리 ${running}` : "진행 중", tone: "running" };
   }
@@ -206,13 +209,9 @@ export function connectorKind(status: StageStatus, queued: number | null = null)
 
 export type JobMenuItem = "delete";
 
-//: 지울 수 있는 상태. 돌고 있는 Job 은 지우는 «동안»에도 run 이 오가므로 제외한다 —
-//: 서버도 `RUNNING` 을 409 로 거절한다.
-const DELETABLE: readonly JobState[] = ["DRAFT", "DONE", "FAILED", "CANCELED"];
-
 export function jobMenu(status: JobState): JobMenuItem[] {
   const items: JobMenuItem[] = [];
-  if (DELETABLE.includes(status)) items.push("delete");
+  if (canDeleteJob({ status })) items.push("delete");
   return items;
 }
 export const MENU_LABEL: Record<JobMenuItem, string> = {

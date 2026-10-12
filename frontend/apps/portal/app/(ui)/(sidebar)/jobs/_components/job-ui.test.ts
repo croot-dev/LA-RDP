@@ -77,6 +77,9 @@ describe("Job display from API fields", () => {
       }),
     ).toEqual({ label: "진행 중", tone: "running" });
   });
+  it("shows a held running stage as stopped", () => {
+    expect(stageBadge(stage, "RUNNING", detail, true)).toEqual({ label: "중지", tone: "waiting" });
+  });
   it("counts failures once the stage itself has failed", () => {
     const failed = { ...stage, status: "FAILED" as const, failed: 4 };
     expect(stageBadge(failed, "RUNNING").label).toBe("실패 4");

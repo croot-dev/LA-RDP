@@ -1,19 +1,18 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Clock3, LoaderCircle, MoreVertical, Play } from "lucide-react";
+import { Clock3, LoaderCircle, Play } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState, type ReactNode } from "react";
 
 import { useToast } from "@/components/ardp/toast-provider";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useConfirm } from "@/hooks/use-confirm";
 import { messageOf } from "@/hooks/use-form-submit";
 import { useSince } from "@/hooks/use-since";
 import type { JobRow } from "@/lib/api/jobs";
+import { canStartJob, shouldPollJob } from "@/lib/job-policy";
 import {
-  isJobLive,
   jobDetailsQueryOptions,
   useDeleteJob,
   useStartJob,
@@ -22,6 +21,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { JobCardActions } from "./job-card-actions";
+import { JobExecutionMenu } from "./job-execution-actions";
 import { JobPipeline } from "./job-pipeline";
 import { JobScanSummary } from "./job-scan-summary";
 import {
@@ -78,7 +78,7 @@ export function useJobPresenter({ job, presentation, compact, onAction }: JobPre
   const confirm = useConfirm();
 
   async function runStart() {
-    if (job.status !== "DRAFT" || starting.current) return;
+    if (!canStartJob(job) || starting.current) return;
     starting.current = true;
     try {
       await start.mutateAsync(job.job_id);
@@ -108,7 +108,7 @@ export function useJobPresenter({ job, presentation, compact, onAction }: JobPre
     }
   }
 
-  const live = isJobLive(job.status);
+  const live = shouldPollJob(job);
   // 목록형은 단계 popover 가 열린 동안만 상세 조회. 그 외엔 목록 응답의 단계 요약으로 표시
   const [inspecting, setInspecting] = useState(false);
   const query = useQuery({
@@ -136,7 +136,7 @@ export function useJobPresenter({ job, presentation, compact, onAction }: JobPre
     </span>
   );
   const runButton =
-    job.status === "DRAFT" ? (
+    canStartJob(job) ? (
       <Button
         type="button"
         variant="ghost"
@@ -151,35 +151,27 @@ export function useJobPresenter({ job, presentation, compact, onAction }: JobPre
         {start.isPending ? <LoaderCircle className="animate-spin" /> : <Play />}
       </Button>
     ) : null;
-  const menu =
-    jobMenu(job.status).length > 0 ? (
-      <Popover>
-        <PopoverTrigger asChild>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label={`${job.title} 메뉴`}>
-            <MoreVertical />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent align="end" className="w-44 p-1">
-          {jobMenu(job.status).map((item) => (
-            <Button
-              key={item}
-              type="button"
-              variant="ghost"
-              className={cn(
-                "w-full justify-start font-normal",
-                item === "delete" && "text-status-error",
-              )}
-              disabled={item === "delete" && (remove.isPending || start.isPending)}
-              onClick={() => {
-                if (item === "delete") return void runDelete();
-              }}
-            >
-              {item === "delete" && remove.isPending ? "삭제 중…" : MENU_LABEL[item]}
-            </Button>
-          ))}
-        </PopoverContent>
-      </Popover>
-    ) : null;
+  const menu = (
+    <JobExecutionMenu jobId={job.job_id} title={job.title} status={job.status} held={job.held}>
+      {jobMenu(job.status).map((item) => (
+        <Button
+          key={item}
+          type="button"
+          variant="ghost"
+          className={cn(
+            "w-full justify-start font-normal",
+            item === "delete" && "text-status-error",
+          )}
+          disabled={item === "delete" && (remove.isPending || start.isPending)}
+          onClick={() => {
+            if (item === "delete") return void runDelete();
+          }}
+        >
+          {item === "delete" && remove.isPending ? "삭제 중…" : MENU_LABEL[item]}
+        </Button>
+      ))}
+    </JobExecutionMenu>
+  );
   const actions = (
     <JobCardActions
       job={presentation ?? {}}
