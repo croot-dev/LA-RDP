@@ -51,7 +51,7 @@ describe("shared current errors view", () => {
     ]);
     expect(markup).toContain("&lt;script&gt;bad()&lt;/script&gt;");
     expect(markup).not.toContain("<script>bad()");
-    expect(markup).toContain("복수 원본 · 개별 이름 없음");
+    expect(markup).toContain("중복 or 이름 없음");
     expect(markup).toContain("2회");
     expect(markup).toContain("시각 정보 없음");
     expect(markup).toContain("발생시간");
