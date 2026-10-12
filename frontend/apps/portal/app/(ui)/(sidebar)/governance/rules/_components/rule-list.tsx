@@ -16,11 +16,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { TableCell, TableHead } from "@/components/ui/table";
+import type { RuleStatus } from "@/lib/api/rules";
 import day from "@/lib/dayjs";
 import { ruleCodeOptions, rulesQueryOptions } from "@/lib/queries/rules";
 import { domainsQueryOptions, getDomainLabel } from "../../_lib/domains";
 import { RuleDetail } from "./rule-detail";
-import { Retry, RuleBadge, statusLabels } from "./rule-ui";
+import { Retry, RuleBadge, STATUS_OPTIONS } from "./rule-ui";
 
 export function RuleList() {
   const [input, setInput] = useState("");
@@ -38,7 +39,8 @@ export function RuleList() {
       domain_cd: domain,
       rule_policy: policy,
       rule_type: type,
-      status,
+      // 미선택도 전체 상태를 명시. 생략하면 후보까지 조회되기 때문.
+      status: status.length ? (status as RuleStatus[]) : STATUS_OPTIONS.map((option) => option.code),
       page,
       size,
     }),
@@ -92,7 +94,7 @@ export function RuleList() {
             ))}
             <div className="w-56">
               <MultiSelect
-                options={Object.entries(statusLabels).map(([code, name]) => ({ code, name }))}
+                options={STATUS_OPTIONS}
                 value={status}
                 onValueChange={(values) => {
                   setStatus(values);

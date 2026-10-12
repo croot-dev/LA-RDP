@@ -24,9 +24,16 @@ import { typography } from "@/lib/ui-presets";
 
 import { domainsQueryOptions, getDomainLabel } from "../../../_lib/domains";
 import { TermDetailSheet } from "../detail/term-detail-sheet";
-import { STATUS_OPTIONS, getStatusLabel, originTone, statusTone } from "../term-ui";
+import {
+  STATUS_OPTIONS,
+  getStatusLabel,
+  originTone,
+  statusTone,
+  type EditableTermStatus,
+} from "../term-ui";
 
 const ALL_DOMAINS = "__all__";
+const ALL_STATUSES = STATUS_OPTIONS.map((option) => option.code);
 
 export function TermTable() {
   const [keyword, setKeyword] = useState("");
@@ -37,25 +44,20 @@ export function TermTable() {
   const [size, setSize] = useState(10);
   const [openId, setOpenId] = useState<number | null>(null);
 
-  // 백엔드가 status 를 하나만 받는다. 여러 개를 고르면 필터를 걸지 않고 받아서
-  // 화면에서 좁힌다. 계약이 배열을 받게 되면 이 분기는 사라진다.
-  const singleStatus = statuses.length === 1 ? statuses[0] : "";
-
   const domains = useQuery(domainsQueryOptions);
 
   const { data, isPending } = useQuery(
     termsQueryOptions({
       q: query,
       domain_cd: domain === ALL_DOMAINS ? "" : domain,
-      status: singleStatus,
+      // 미선택도 전체 상태를 명시. 생략하면 후보까지 조회되기 때문.
+      status: statuses.length ? (statuses as EditableTermStatus[]) : ALL_STATUSES,
       page,
       size,
     }),
   );
 
-  const rows = (data?.items ?? []).filter(
-    (term) => statuses.length <= 1 || statuses.includes(term.status),
-  );
+  const rows = data?.items ?? [];
 
   const search = () => {
     setQuery(keyword);
