@@ -25,13 +25,20 @@ type ChartMode = "volume" | "time";
 export interface StageProgressProps {
   stages: JobPipelineStage[];
   scenario: JobState;
+  held?: boolean;
   /** 상태의 표시 이름을 내는 함수. 미수행과 대기를 가르는 판단이 호출부에 있음 */
   stateLabel: (value: JobState) => string;
   onErrors: (stageId: string) => void;
 }
 
 /** 단계별 건수 표와 통계 차트. */
-export function StageProgress({ stages, scenario, stateLabel, onErrors }: StageProgressProps) {
+export function StageProgress({
+  stages,
+  scenario,
+  held = false,
+  stateLabel,
+  onErrors,
+}: StageProgressProps) {
   const [mode, setMode] = useState<ChartMode>("time");
 
   return (
@@ -48,7 +55,9 @@ export function StageProgress({ stages, scenario, stateLabel, onErrors }: StageP
           className="min-w-0 [&_table]:min-w-[480px] [&_table]:text-xs [&_table]:tabular-nums"
           rowProps={(stage) => ({
             className: cn(
-              stage.status === "RUNNING" && "bg-status-running/5 hover:bg-status-running/10",
+              stage.status === "RUNNING" &&
+                !held &&
+                "bg-status-running/5 hover:bg-status-running/10",
               stage.status === "FAILED" && "bg-status-error/5 hover:bg-status-error/10",
             ),
           })}
@@ -56,7 +65,7 @@ export function StageProgress({ stages, scenario, stateLabel, onErrors }: StageP
             <>
               <TableHead scope="col">단계</TableHead>
               <TableHead scope="col">상태</TableHead>
-              {["대상", "완료", "실패", "처리 중", "대기", "중단"].map((label) => (
+              {["대상", "대기", "처리 중", "중단", "실패", "완료"].map((label) => (
                 <TableHead key={label} scope="col" className="text-center">
                   {label}
                 </TableHead>
@@ -72,22 +81,25 @@ export function StageProgress({ stages, scenario, stateLabel, onErrors }: StageP
                 {STAGE_LABEL[stage.id] ?? stage.id}
               </TableHead>
               <TableCell>
-                <StatusBadge tone={STATE_VIEW[stage.status]?.tone ?? "waiting"}>
-                  {stateLabel(stage.status)}
+                <StatusBadge
+                  tone={
+                    held && stage.status === "RUNNING"
+                      ? "waiting"
+                      : (STATE_VIEW[stage.status]?.tone ?? "waiting")
+                  }
+                >
+                  {held && stage.status === "RUNNING" ? "중지" : stateLabel(stage.status)}
                 </StatusBadge>
               </TableCell>
               <TableCell className="text-muted-foreground text-center">
                 {stage.counts.total === null ? "—" : format(stage.counts.total)}
               </TableCell>
-              <TableCell className="text-center font-semibold">
-                {stage.counts.total === null ? "—" : format(stage.counts.completed)}
-              </TableCell>
               {(
                 [
-                  ["failed", stage.counts.failed],
-                  ["running", stage.counts.running],
                   ["waiting", stage.counts.registered + stage.counts.requested],
+                  ["running", stage.counts.running],
                   ["aborted", stage.counts.aborted],
+                  ["failed", stage.counts.failed],
                 ] as const
               ).map(([key, count]) => (
                 <TableCell
@@ -117,6 +129,9 @@ export function StageProgress({ stages, scenario, stateLabel, onErrors }: StageP
                   )}
                 </TableCell>
               ))}
+              <TableCell className="text-center font-semibold">
+                {stage.counts.total === null ? "—" : format(stage.counts.completed)}
+              </TableCell>
             </>
           )}
         />

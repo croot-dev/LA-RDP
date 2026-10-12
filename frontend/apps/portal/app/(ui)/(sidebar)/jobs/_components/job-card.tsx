@@ -47,6 +47,7 @@ export function JobCard({ job, presentation, onAction }: JobCardProps) {
             <div className="flex flex-wrap items-center gap-2 text-base">
               {title}
               <StatusBadge tone={view.tone}>{view.label}</StatusBadge>
+              {job.held ? <StatusBadge tone="waiting">중지</StatusBadge> : null}
             </div>
             <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
               <span>

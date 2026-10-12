@@ -63,14 +63,7 @@ export function JobSummary({ job, statusLabel }: JobSummaryProps) {
           ["대상 파일", job.file_count == null ? "—" : `${format(job.file_count)}건`],
           ["생성 시간", formatJobTime(times.createdAt)],
           ["실행 시간", formatJobTime(times.startedAt)],
-          [
-            "종료 시간",
-            times.endedAt
-              ? formatJobTime(times.endedAt)
-              : job.status === "RUNNING"
-                ? "진행 중"
-                : "—",
-          ],
+          ["종료 시간", times.endedAt ? formatJobTime(times.endedAt) : "—"],
           job.supersedes_job_id == null ? null : ["이전 판", `#${job.supersedes_job_id} 대체`],
           Object.keys(job.parameters ?? {}).length === 0
             ? null

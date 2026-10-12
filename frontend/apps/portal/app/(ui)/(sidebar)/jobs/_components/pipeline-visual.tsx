@@ -1,4 +1,4 @@
-import { Check, CircleAlert, CircleDashed, CircleHelp, LoaderCircle } from "lucide-react";
+import { Check, CircleAlert, CircleDashed, CircleHelp, LoaderCircle, Square } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { StageStatus } from "@/lib/api/jobs";
@@ -28,13 +28,15 @@ export function PipelineStageIcon({
   tone,
   compact = true,
   failed = 0,
+  suspended = false,
 }: {
   status?: StageStatus;
   tone: JobTone;
   compact?: boolean;
   failed?: number;
+  suspended?: boolean;
 }) {
-  const Icon = status ? ICON[status] : CircleHelp;
+  const Icon = suspended ? Square : status ? ICON[status] : CircleHelp;
   return (
     <span
       className={cn(
@@ -47,7 +49,7 @@ export function PipelineStageIcon({
         aria-hidden="true"
         className={cn(
           compact ? "size-3.5" : "size-4",
-          status === "RUNNING" && "animate-spin motion-reduce:animate-none",
+          status === "RUNNING" && !suspended && "animate-spin motion-reduce:animate-none",
         )}
       />
       {compact && failed > 0 && status !== "FAILED" ? (

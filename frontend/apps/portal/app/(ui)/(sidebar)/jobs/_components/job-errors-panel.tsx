@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { DataTable } from "@/components/ardp/data-table";
 import { ErrorRetry } from "@/components/ardp/error-retry";
 import { Pagination } from "@/components/ardp/pagination";
+import { TruncatedFilename } from "@/components/ardp/truncated-filename";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TableCell, TableHead } from "@/components/ui/table";
@@ -156,11 +157,11 @@ export function JobErrorsPanel({ jobId, initialStageId = "", live = false }: Job
             columnCount={5}
             isPending={query.isPending}
             empty={filtered ? "조건에 맞는 현재 오류가 없습니다." : "현재 실패한 run이 없습니다."}
-            className="[&_table]:min-w-[700px] [&_table]:text-xs"
+            className="overflow-x-auto [&_table]:min-w-[700px] [&_table]:table-fixed [&_table]:text-xs"
             head={
               <>
                 <TableHead>단계</TableHead>
-                <TableHead>원본</TableHead>
+                <TableHead className="w-1/4">원본</TableHead>
                 <TableHead className="w-2/5">오류 메시지</TableHead>
                 <TableHead className="text-right">재시도</TableHead>
                 <TableHead>발생시간</TableHead>
@@ -171,9 +172,11 @@ export function JobErrorsPanel({ jobId, initialStageId = "", live = false }: Job
                 <TableCell className="whitespace-nowrap">
                   {STAGE_LABEL[row.stage_id] ?? row.stage_id}
                 </TableCell>
-                <TableCell className="max-w-64 break-all">
-                  {row.file_name || (
-                    <span className="text-muted-foreground">복수 원본 · 개별 이름 없음</span>
+                <TableCell className="min-w-0">
+                  {row.file_name ? (
+                    <TruncatedFilename name={row.file_name} />
+                  ) : (
+                    <span className="text-muted-foreground block truncate">중복 or 이름 없음</span>
                   )}
                 </TableCell>
                 <TableCell>

@@ -7,15 +7,18 @@ import {
   getJobDetails,
   getJobErrors,
   getJobOutputs,
+  holdJob,
   type JobOutputsQuery,
   type JobErrorsQuery,
   listJobs,
+  releaseJob,
+  retryJob,
   startJob,
   toJobErrorsQuery,
   type JobFilter,
   type JobRow,
-  type JobState,
 } from "@/lib/api/jobs";
+import { shouldPollJob } from "@/lib/job-policy";
 
 /**
  * Job 목록의 캐시 키. 키를 아는 유일한 자리.
@@ -94,9 +97,21 @@ export function useDeleteJob() {
   });
 }
 
-/** 아직 끝나지 않은 Job 인가. 다시 받을지 가른다. */
-export function isJobLive(state: JobState): boolean {
-  return state === "RUNNING";
+/** 보류·해제·재시작 후 목록과 상세의 상태 및 보류 표시를 다시 읽는다. */
+export function useJobExecutionAction() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ jobId, action }: { jobId: number; action: "hold" | "release" | "retry" }) => {
+      if (action === "hold") return holdJob(jobId);
+      if (action === "release") return releaseJob(jobId);
+      return retryJob(jobId);
+    },
+    retry: false,
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: [JOBS] });
+      void client.invalidateQueries({ queryKey: ["job-overview"] });
+    },
+  });
 }
 
 export function jobsQueryOptions(filter: JobFilter) {
@@ -106,9 +121,11 @@ export function jobsQueryOptions(filter: JobFilter) {
     // 쪽을 넘기는 동안 옛 목록을 그대로 둔다. 매번 비우면 표가 깜빡이고,
     // 그 사이 높이가 무너져 스크롤 위치가 튄다.
     placeholderData: (previous) => previous,
-    // 도는 Job 이 없으면 값이 변할 일이 없어 폴링을 멈춘다.
+    // 보이는 Job 중 보류되지 않은 실행 중 Job 이 없으면 폴링을 멈춘다.
     refetchInterval: (query) =>
-      query.state.data?.items.some((job) => isJobLive(job.status)) ? JOBS_POLL_MS : false,
+      query.state.data?.items.some(shouldPollJob)
+        ? JOBS_POLL_MS
+        : false,
   });
 }
 

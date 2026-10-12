@@ -143,6 +143,11 @@ export const apiClient = createApiClient<UncontractedPaths>({
   fetch: routedFetch,
 });
 
+/** OpenAPI 타입이 아직 갱신되지 않은 Job 조작 경로도 같은 라우팅·오류 처리로 보낸다. */
+export function requestPendingContract(path: string, method: "POST" | "DELETE"): Promise<Response> {
+  return routedFetch(new Request(`${BASE_PLACEHOLDER}${path}`, { method }));
+}
+
 /** 산출물 오류는 파일별 패널에서 표시한다. 선택 파일 누락을 전역 오류로 알리지 않는다. */
 export const artifactApiClient = createApiClient({
   baseUrl: BASE_PLACEHOLDER,

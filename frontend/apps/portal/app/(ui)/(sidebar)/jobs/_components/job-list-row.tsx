@@ -51,7 +51,13 @@ export function JobListRow({ job, presentation, onAction }: JobListRowProps) {
         </div>
       </TableCell>
       <TableCell>
-        <StatusBadge tone={view.tone}>{view.label}</StatusBadge>
+        <div className="flex flex-wrap gap-1">
+          {job.held ? (
+            <StatusBadge tone="waiting">중지</StatusBadge>
+          ) : (
+            <StatusBadge tone={view.tone}>{view.label}</StatusBadge>
+          )}
+        </div>
       </TableCell>
       <TableCell className="min-w-40">
         <JobProgress percent={progress} status={job.status} compact />

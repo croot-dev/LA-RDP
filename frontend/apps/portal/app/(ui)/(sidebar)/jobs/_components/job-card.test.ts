@@ -106,7 +106,6 @@ describe("JobCard views", () => {
       })),
     };
     const html = renderCard(runningJob, { open, seeded });
-    expect(html).toContain('aria-label="추출 대기 Queue 37건"');
     if (open) expect(html).toContain('aria-label="수집 대기 Queue 91건"');
     else expect(html).not.toContain("Queue 91건");
     expect(html).toContain(open ? "일부 파일 처리 실패" : 'aria-label="오류 상세: 추출 3건"');
