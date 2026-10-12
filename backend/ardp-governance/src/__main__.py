@@ -4,6 +4,8 @@ doctor   내가 설 수 있는가 — 정책 번들 · Postgres · 소유 테이
 serve    HTTP 서버 기동 — `ardp-governance` 명령과 동일한 진입점
 migrate  소유 테이블의 DDL 적용 (CLAUDE.md 8장)
 release  지금의 판정 기준을 한 판으로 봉인 — job 이 무는 policy_version
+export   봉인된 판 하나를 JSON 파일로 — `--version` 미지정 시 가장 최근에 봉인된 판
+import   Domain Agent 의 제안 묶음 파일을 후보로 일괄 등록 — `--dry-run` 이면 확인만
 """
 
 from __future__ import annotations
@@ -57,12 +59,14 @@ EXPECTED_TABLES = tuple(
         "policy_version",
         "policy_rule",
         "policy_expression",
+        #: 판의 표준용어 사본 (`009`).
+        "policy_term",
     )
 )
 
 #: **뷰도 확인한다.** 판정은 표가 아니라 `active_*` 뷰만 읽고(003), 화면은
 #: `candidate` 뷰를 읽는다 — 뷰가 없으면 표가 다 있어도 아무것도 못 한다.
-EXPECTED_VIEWS = ("candidate", "active_rule", "active_expression")
+EXPECTED_VIEWS = ("candidate", "active_rule", "active_expression", "active_term")
 
 
 def doctor() -> int:
@@ -182,14 +186,122 @@ def release() -> int:
         conn.execute("SELECT set_config('ardp.actor', %s, true)", (actor,))
         version = conn.execute("SELECT ardp.seal_policy(%s)", (note,)).fetchone()[0]
         made = conn.execute(
-            "SELECT rule_count, expression_count, sealed_at, sealed_by"
+            "SELECT rule_count, expression_count, sealed_at, sealed_by, term_count"
             "  FROM ardp.gov_policy_version WHERE policy_version = %s",
             (version,),
         ).fetchone()
         conn.commit()
     #: 내용이 이미 봉인된 판과 같으면 새 판을 안 만들고 그 판을 돌려준다 —
     #: 그때는 `sealed_by` 가 지금 부른 사람이 아니라 «처음 봉인한» 사람이다.
-    line(version, f"기준 {made[0]} · 표현 {made[1]} — {made[2]:%Y-%m-%d %H:%M} {made[3]}", True)
+    # 용어 수가 NULL 이면 `009` 이전에 봉인된 판을 돌려받은 것.
+    terms = "용어 미봉인" if made[4] is None else f"용어 {made[4]}"
+    line(
+        version,
+        f"{terms} · 기준 {made[0]} · 표현 {made[1]} — {made[2]:%Y-%m-%d %H:%M} {made[3]}",
+        True,
+    )
+    return 0
+
+
+def export() -> int:
+    """봉인된 판 하나를 JSON 파일로 저장.
+
+    `--version` 미지정 시 가장 최근에 봉인된 판. `--out` 미지정 시 현재
+    폴더의 `policy-<판 이름>.json`. 사본의 지문이 봉인 때와 다르면 파일은 남기되
+    실패로 종료. 내용이 바뀐 판을 정상으로 읽으면 안 되기 때문.
+    """
+    import json
+    from pathlib import Path
+
+    from psycopg.rows import dict_row
+
+    from .policy_export import PolicyNotFound
+    from .policy_export import export as export_policy
+
+    version = sys.argv[sys.argv.index("--version") + 1] if "--version" in sys.argv else None
+    settings = GovernanceSettings()
+    try:
+        with psycopg.connect(settings.pg_dsn, row_factory=dict_row) as conn:
+            conn.read_only = True
+            document = export_policy(conn, version)
+    except PolicyNotFound as exc:
+        line("export", str(exc), False)
+        return 1
+
+    name = document["policy_version"]
+    out = Path(
+        sys.argv[sys.argv.index("--out") + 1] if "--out" in sys.argv else f"policy-{name}.json"
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    counts, verified = document["counts"], document["digest"]["verified"]
+    line(
+        name,
+        f"용어 {counts['terms']} · 기준 {counts['rules']} · 표현 {counts['expressions']} → {out}",
+        True,
+    )
+    line("지문", "봉인 때와 같다" if verified else "봉인 때와 다르다 — 사본이 바뀌었다", verified)
+    return 0 if verified else 1
+
+
+def import_proposals() -> int:
+    """제안 묶음 파일을 후보로 일괄 등록.
+
+    사용: `import <파일> [--dry-run] [--by 이름] [--report 결과.json]`. 형식은
+    `contracts/governance-policy-exchange.md`. 거부가 하나라도 있으면 아무것도 반영하지
+    않고 실패로 종료. `--report` 는 항목별 결과를 파일로 남김 — 보낸 쪽에 돌려줄 용도.
+    """
+    import json
+    from dataclasses import asdict
+    from pathlib import Path
+
+    from psycopg.rows import dict_row
+    from pydantic import ValidationError
+
+    from .proposal_import import apply
+    from .proposals import ProposalBatch
+
+    args = sys.argv[2:]
+    if not args or args[0].startswith("--"):
+        line("import", "제안 묶음 파일 경로가 필요하다", False)
+        return 1
+    source = Path(args[0])
+    try:
+        batch = ProposalBatch.model_validate_json(source.read_text(encoding="utf-8"))
+    except (OSError, ValidationError) as exc:
+        line("파일", f"{source} 을 받을 수 없다", False)
+        for err in exc.errors() if isinstance(exc, ValidationError) else [{"msg": str(exc)}]:
+            where = ".".join(str(p) for p in err.get("loc", ()))
+            print(f"       {where} {err['msg']}")
+        return 1
+
+    dry_run = "--dry-run" in args
+    actor = args[args.index("--by") + 1] if "--by" in args else f"agent:{batch.proposed_by}"
+    settings = GovernanceSettings()
+    with psycopg.connect(settings.pg_dsn, row_factory=dict_row) as conn:
+        report = apply(conn, batch, actor=actor, dry_run=dry_run)
+
+    line("묶음", f"{report.batch_id} — {batch.proposed_by}", None)
+    for warning in report.warnings:
+        line("주의", warning, None)
+    for kind, n in report.counts().items():
+        detail = f"새로 {n['created']} · 이미 있음 {n['skipped']} · 거부 {n['rejected']}"
+        line(kind, detail, n["rejected"] == 0)
+    for o in report.rejected:
+        print(f"       거부  {o.kind} {o.label}: {o.reason}")
+
+    if "--report" in args:
+        out = Path(args[args.index("--report") + 1])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        body = {**asdict(report), "counts": report.counts(), "dry_run": dry_run}
+        out.write_text(json.dumps(body, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        line("결과 파일", str(out), None)
+
+    if report.rejected:
+        line("결과", f"거부 {len(report.rejected)}건 — 아무것도 반영하지 않았다", False)
+        return 1
+    line("결과", "확인만 했다 (dry-run) — 반영하지 않았다" if dry_run else "후보로 반영했다", True)
     return 0
 
 
@@ -238,6 +350,8 @@ if __name__ == "__main__":
                 "serve": serve,
                 "migrate": migrate,
                 "release": release,
+                "export": export,
+                "import": import_proposals,
             },
         )
     )

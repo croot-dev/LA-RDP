@@ -1,0 +1,109 @@
+"""Domain Agent 가 보내는 제안 묶음의 형식과, 파일 안에서 닫히는 검증.
+
+용어 · 표현 · 규칙과 각각의 근거는 한 추론에서 같이 나오는 한 묶음이라 한 문서로
+받는다. 새 용어와 그 용어의 표현 · 규칙을 같은 파일에서 보내야 하므로, 아직 번호가
+없는 용어는 파일 안의 `key` 로 가리킨다.
+
+DB 를 봐야 아는 검증(코드표 · 중복 · 존재)은 `proposal_import.py` 담당. 여기서는
+파일만 보고 판단 가능한 것만 확인.
+"""
+
+from __future__ import annotations
+
+from uuid import UUID
+
+from pydantic import BaseModel, Field, model_validator
+
+from .api.candidates_schemas import EvidenceIn
+
+#: 문서 형식의 이름과 판. 키를 빼거나 의미를 바꾸면 판 번호를 올려야 함.
+FORMAT = "ardp.governance.proposals/1"
+
+
+class TermRef(BaseModel):
+    """용어를 가리키는 값. 이미 있는 용어는 `term_id`, 이 파일의 새 용어는 `key`."""
+
+    term_id: int | None = None
+    key: str | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> TermRef:
+        if (self.term_id is None) == (self.key is None):
+            raise ValueError("term_id 와 key 중 정확히 하나가 필요")
+        return self
+
+
+class TermProposal(BaseModel):
+    """후보 표준용어 한 건."""
+
+    key: str = Field(min_length=1, description="이 파일 안에서 이 용어를 가리키는 이름")
+    domain_cd: str
+    term_nm: str = Field(min_length=1, max_length=200)
+    description: str = Field(min_length=1)
+    parent: TermRef | None = None
+    evidence: list[EvidenceIn] = Field(min_length=1)
+
+
+class ExpressionProposal(BaseModel):
+    """후보 변형표현 한 건."""
+
+    term: TermRef
+    expression: str = Field(min_length=1, max_length=200)
+    expression_type: str
+    evidence: list[EvidenceIn] = Field(min_length=1)
+
+
+class RuleProposal(BaseModel):
+    """후보 규칙 한 건. 대상 용어가 없는 규칙은 표가 받지 않음 (`term_id NOT NULL`)."""
+
+    term: TermRef
+    domain_cd: str
+    rule_nm: str = Field(min_length=1)
+    rule_policy: str
+    rule_type: str
+    pattern: str | None = None
+    description: str = Field(min_length=1)
+    evidence: list[EvidenceIn] = Field(min_length=1)
+
+
+class ProposalBatch(BaseModel):
+    """제안 묶음 하나.
+
+    `batch_id` 는 근거의 `run_id` 와 후보의 `source_ref` 로 저장된다. 파이프라인 밖에서
+    만든 묶음에는 실행이 없으므로 묶음 번호가 그 자리를 대신함.
+    """
+
+    format: str
+    batch_id: UUID
+    base_policy_version: str | None = None
+    proposed_by: str = Field(min_length=1)
+    terms: list[TermProposal] = Field(default_factory=list)
+    expressions: list[ExpressionProposal] = Field(default_factory=list)
+    rules: list[RuleProposal] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _closed_in_file(self) -> ProposalBatch:
+        if self.format != FORMAT:
+            raise ValueError(f"format 은 {FORMAT!r} 이어야 함: {self.format!r}")
+        keys = [t.key for t in self.terms]
+        duplicated = sorted({k for k in keys if keys.count(k) > 1})
+        if duplicated:
+            raise ValueError(f"같은 key 가 둘 이상: {duplicated}")
+        known = set(keys)
+        refs = [t.parent for t in self.terms if t.parent] + [
+            item.term for item in [*self.expressions, *self.rules]
+        ]
+        missing = sorted({r.key for r in refs if r.key is not None and r.key not in known})
+        if missing:
+            raise ValueError(f"terms 에 없는 key 를 가리킴: {missing}")
+        return self
+
+
+__all__ = [
+    "FORMAT",
+    "ExpressionProposal",
+    "ProposalBatch",
+    "RuleProposal",
+    "TermProposal",
+    "TermRef",
+]

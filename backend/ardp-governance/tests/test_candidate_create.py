@@ -74,7 +74,7 @@ def test_evidence_points_at_exactly_one_target():
         ref_confidence=0.87,
     )
     params = conn.execute.call_args.args[1]
-    assert params == (7, None, RUN_ID, "doc", "s3://ardp/doc.pdf", "표 머리글에서 반복", 0.87)
+    assert params == (7, None, None, RUN_ID, "doc", "s3://ardp/doc.pdf", "표 머리글에서 반복", 0.87)
 
 
 def test_request_carries_evidence_through_to_the_service_shape():
