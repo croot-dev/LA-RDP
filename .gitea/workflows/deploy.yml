@@ -1,0 +1,38 @@
+name: deploy
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: dev-server
+    env:
+      DEPLOY_DIR: /home/inno/app/AIRDP
+    defaults:
+      run:
+        working-directory: ${{ env.DEPLOY_DIR }}
+    steps:
+      - name: Update deployment source
+        id: update
+        run: |
+          set -euo pipefail
+          previous=$(git rev-parse HEAD)
+          git pull --ff-only origin main
+          files=$(git diff --name-only "$previous" HEAD)
+          if grep -q '^frontend/' <<<"$files"; then
+            echo "web=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "web=false" >> "$GITHUB_OUTPUT"
+          fi
+      - run: docker compose up -d --build --wait --wait-timeout 600
+      - if: steps.update.outputs.web == 'true'
+        run: docker compose up -d --force-recreate --no-deps --wait --wait-timeout 600 frontend
+      - if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --tail=200
