@@ -90,15 +90,15 @@ model {
       }
     }
     domainAgent = container 'ardp-domain-agent' {
-      #outsourced #missing #stubbed
-      technology '(표면 없음) · 지금은 대역 :9101 가 받는다'
+      #outsourced
+      technology ' · :8102'
       description '의미 분석(semantic_analysis) · 관계 추출(relation_extraction). 계약만 있다'
       metadata {
         source '(코드 없음)'
         url_key 'ARDP_DOMAIN_AGENT_URL'
-        port '-'
+        port '8102'
         routes '-'
-        compose '-'
+        compose 'domain-agent'
       }
     }
     governance = container 'ardp-governance' {
