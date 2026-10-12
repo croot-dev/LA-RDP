@@ -94,6 +94,45 @@ def get_rule(conn: psycopg.Connection, rule_id: int) -> dict[str, Any] | None:
     ).fetchone()
 
 
+def find_rule_by_name(conn: psycopg.Connection, domain_cd: str, rule_nm: str) -> int | None:
+    """같은 도메인에서 그 이름의 규칙 번호. `rule_name_in_domain_idx` 와 같은 기준."""
+    row = conn.execute(
+        "SELECT rule_id FROM ardp.gov_rule WHERE domain_cd = %s AND rule_nm = %s",
+        (domain_cd, rule_nm),
+    ).fetchone()
+    return row["rule_id"] if row else None
+
+
+def insert_candidate_rule(
+    conn: psycopg.Connection,
+    *,
+    domain_cd: str,
+    rule_nm: str,
+    rule_policy: str,
+    rule_type: str,
+    term_id: int,
+    pattern: str | None,
+    description: str,
+    run_id: str,
+) -> dict[str, Any]:
+    """Domain Agent 가 제안한 후보 규칙 한 줄을 등록한다.
+
+    `status` · `origin` 은 후보 용어와 같은 이유로 여기서 고정 (`CANDIDATE` ·
+    `AGENT`). 근거가 같은 트랜잭션에 없으면 `gov_rule_agent_evidence` 트리거가
+    커밋을 막음 (008).
+
+    Returns:
+        `rule_id` 를 담은 행.
+    """
+    return conn.execute(
+        "INSERT INTO ardp.gov_rule"
+        "       (domain_cd, rule_nm, rule_policy, rule_type, term_id, pattern,"
+        "        description, status, origin, source_ref)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, 'CANDIDATE', 'AGENT', %s) RETURNING rule_id",
+        (domain_cd, rule_nm, rule_policy, rule_type, term_id, pattern, description, run_id),
+    ).fetchone()
+
+
 def set_rule_status(
     conn: psycopg.Connection, rule_id: int, status: str, comment: str | None
 ) -> None:

@@ -1,0 +1,54 @@
+{
+  "format": "ardp.governance.proposals/1",
+  "batch_id": "6f1c2a9e-5b7d-4e8a-9c21-7d4e5f6a8b90",
+  "base_policy_version": "gov-2026-10-12.2",
+  "proposed_by": "ardp-domain-agent 0.1.0",
+  "terms": [
+    {
+      "key": "t-op-code",
+      "domain_cd": "DEFENSE",
+      "term_nm": "작전코드",
+      "description": "작전을 식별하는 표준 코드",
+      "parent": { "term_id": 108 },
+      "evidence": [
+        { "ref_type": "block", "ref_id": "s3://ardp/job/12/ardp-extractor/0193a5c1-0000-7000-8000-000000000001/blocks.jsonl#b42",
+          "ref_reason": "표 머리글 '작전코드' 가 문서 7건에서 반복", "ref_confidence": 0.82 }
+      ]
+    }
+  ],
+  "expressions": [
+    {
+      "term": { "key": "t-op-code" },
+      "expression": "OP_CD",
+      "expression_type": "FIELD_NAME",
+      "evidence": [
+        { "ref_type": "block", "ref_id": "s3://ardp/job/12/ardp-extractor/0193a5c1-0000-7000-8000-000000000001/blocks.jsonl#b43",
+          "ref_reason": "컬럼명 OP_CD 의 값이 작전코드 형식", "ref_confidence": 0.74 }
+      ]
+    },
+    {
+      "term": { "term_id": 108 },
+      "expression": "부대 식별번호",
+      "expression_type": "SYNONYM",
+      "evidence": [
+        { "ref_type": "doc", "ref_id": "s3://ardp/job/12/ardp-connector/0193a5c1-0000-7000-8000-000000000002/편성표.pdf",
+          "ref_reason": "부대코드와 같은 자리에 쓰임", "ref_confidence": 0.66 }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "term": { "key": "t-op-code" },
+      "domain_cd": "DEFENSE",
+      "rule_nm": "작전코드 형식",
+      "rule_policy": "STANDARD",
+      "rule_type": "FORMAT",
+      "pattern": "^OP-[0-9]{4}$",
+      "description": "작전코드는 OP- 뒤에 숫자 4자리",
+      "evidence": [
+        { "ref_type": "block", "ref_id": "s3://ardp/job/12/ardp-extractor/0193a5c1-0000-7000-8000-000000000001/blocks.jsonl#b42",
+          "ref_reason": "관측된 값 31건이 모두 이 형식", "ref_confidence": 0.9 }
+      ]
+    }
+  ]
+}

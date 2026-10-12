@@ -186,6 +186,7 @@ def insert_evidence(
     *,
     term_id: int | None = None,
     expression_id: int | None = None,
+    rule_id: int | None = None,
     run_id: str,
     ref_type: str,
     ref_id: str,
@@ -194,15 +195,34 @@ def insert_evidence(
 ) -> None:
     """제안의 근거 한 줄을 남긴다.
 
-    `term_id` 와 `expression_id` 중 «정확히 하나»만 채운다 — 표의
+    `term_id` · `expression_id` · `rule_id` 중 «정확히 하나»만 채운다 — 표의
     `gov_evidence_points_at_exactly_one` CHECK 가 그것을 요구한다. 이유가 대상이
     아니라 근거에 붙으므로 제안 하나에 근거가 여럿일 수 있다 (008).
     """
     conn.execute(
         "INSERT INTO ardp.gov_evidence"
-        "       (term_id, expression_id, run_id, ref_type, ref_id, ref_reason, ref_confidence)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s)",
-        (term_id, expression_id, run_id, ref_type, ref_id, ref_reason, ref_confidence),
+        "       (term_id, expression_id, rule_id, run_id,"
+        "        ref_type, ref_id, ref_reason, ref_confidence)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+        (term_id, expression_id, rule_id, run_id, ref_type, ref_id, ref_reason, ref_confidence),
+    )
+
+
+def set_actor(conn: psycopg.Connection, actor: str) -> None:
+    """이 트랜잭션의 변경 이력 행위자. `db.writing` 을 쓰지 않는 일괄 경로용."""
+    conn.execute("SELECT set_config('ardp.actor', %s, true)", (actor,))
+
+
+def check_deferred_constraints(conn: psycopg.Connection) -> None:
+    """지연 제약을 지금 확인. 커밋 전에 근거 필수 트리거(008) 위반을 보기 위함."""
+    conn.execute("SET CONSTRAINTS ALL IMMEDIATE")
+
+
+def set_term_parent(conn: psycopg.Connection, term_id: int, parent_term_id: int) -> None:
+    """용어의 상위 용어를 지정한다 (006). 자기 자신 지정은 표의 CHECK 가 막음."""
+    conn.execute(
+        "UPDATE ardp.gov_term SET parent_term_id = %s WHERE term_id = %s",
+        (parent_term_id, term_id),
     )
 
 
