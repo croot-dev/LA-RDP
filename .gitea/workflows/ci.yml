@@ -1,7 +1,7 @@
 name: ci
 
 on:
-  push:
+  pull_request:
     branches: [main]
 
 concurrency:
@@ -27,23 +27,15 @@ jobs:
           fetch-depth: 0
       - id: diff
         env:
-          EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" = pull_request ]; then
-            files=$(git diff --name-only "origin/$BASE_REF...HEAD")
-          elif [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-            files=$(git diff --name-only "$BEFORE" HEAD)
-          else
-            files=ALL
-          fi
+          files=$(git diff --name-only "origin/$BASE_REF...HEAD")
           echo "$files"
 
           has() { grep -qE "$1" <<<"$files"; }
           all=false
-          if [ "$files" = ALL ] || has '^(uv\.lock|pyproject\.toml|Makefile|\.env\.example|tests/|tools/|\.gitea/)'; then
+          if has '^(uv\.lock|pyproject\.toml|Makefile|\.env\.example|tests/|tools/|\.gitea/)'; then
             all=true
           fi
           flag() { { $all || has "$1"; } && echo true || echo false; }
@@ -199,34 +191,37 @@ jobs:
       - run: pnpm codegen:test
         working-directory: frontend
 
-  deploy:
-    runs-on: dev-server
-    # needs: [changes, architecture, app-api, extractor, orchestrator, packager, governance, connector, web]
+  # main 브랜치 보호의 필수 상태 검사로 지정한다. codegen-check는 제외한다.
+  ci-required:
+    runs-on: ubuntu-latest
     needs: [changes, architecture, app-api, orchestrator, packager, governance, connector, web]
-    if: >-
-      always()
-      && github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && needs.architecture.result != 'failure' && needs.architecture.result != 'cancelled'
-      && needs.app-api.result != 'failure' && needs.app-api.result != 'cancelled'
-      && needs.orchestrator.result != 'failure' && needs.orchestrator.result != 'cancelled'
-      && needs.packager.result != 'failure' && needs.packager.result != 'cancelled'
-      && needs.governance.result != 'failure' && needs.governance.result != 'cancelled'
-      && needs.connector.result != 'failure' && needs.connector.result != 'cancelled'
-      && needs.web.result != 'failure' && needs.web.result != 'cancelled'
-    concurrency:
-      group: deploy-dev
-      cancel-in-progress: false
-    env:
-      DEPLOY_DIR: /home/inno/app/AIRDP
+    if: always()
     steps:
-      - run: git -C "$DEPLOY_DIR" pull --ff-only origin main
-      - run: docker compose up -d --build --wait --wait-timeout 600
-        working-directory: ${{ env.DEPLOY_DIR }}
-      - if: needs.changes.outputs.web == 'true'
-        run: docker compose up -d --force-recreate --no-deps --wait --wait-timeout 600 frontend
-        working-directory: ${{ env.DEPLOY_DIR }}
-      - if: failure()
-        working-directory: ${{ env.DEPLOY_DIR }}
+      - name: Check required CI results
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          ARCHITECTURE_RESULT: ${{ needs.architecture.result }}
+          APP_API_RESULT: ${{ needs.app-api.result }}
+          ORCHESTRATOR_RESULT: ${{ needs.orchestrator.result }}
+          PACKAGER_RESULT: ${{ needs.packager.result }}
+          GOVERNANCE_RESULT: ${{ needs.governance.result }}
+          CONNECTOR_RESULT: ${{ needs.connector.result }}
+          WEB_RESULT: ${{ needs.web.result }}
+        shell: bash
         run: |
-          docker compose ps -a
-          docker compose logs --tail=200
+          set -euo pipefail
+          echo "changes: $CHANGES_RESULT"
+          failed=0
+          if [ "$CHANGES_RESULT" != success ]; then
+            failed=1
+          fi
+          for name in ARCHITECTURE APP_API ORCHESTRATOR PACKAGER GOVERNANCE CONNECTOR WEB; do
+            variable="${name}_RESULT"
+            result="${!variable}"
+            echo "$name: $result"
+            case "$result" in
+              success|skipped) ;;
+              *) failed=1 ;;
+            esac
+          done
+          exit "$failed"
