@@ -307,14 +307,14 @@ def test_the_pipeline_runs_end_to_end(settings, listening, job, monkeypatch) -> 
     확인하는 것 넷:
 
     - `1-file` 단계는 **파일 수만큼**, `n-file` 단계는 **Job 당 1건**
-    - 배리어가 앞 3건이 «전부» 끝난 뒤에만 열린다
+    - 의미 분석은 파일별 3건, 관계 추출 배리어는 의미 분석 3건이 끝난 뒤 열린다
     - `publishing` 이 끝나면 「팩이 어디로 갔나」가 그 run 의 `output_uri` 로 남는다
     - 모든 `run_id` 가 재료 셋으로 «재현»된다 — 계보가 계산으로 검증된다
     """
     expected = {
         ("ardp-connector", "main"): 3,
         ("ardp-extractor", "main"): 3,
-        ("ardp-domain-agent", "semantic_analysis"): 1,
+        ("ardp-domain-agent", "semantic_analysis"): 3,
         ("ardp-domain-agent", "relation_extraction"): 1,
         ("ardp-packager", "bundling"): 1,
         ("ardp-packager", "publishing"): 1,
@@ -367,34 +367,40 @@ def test_the_pipeline_runs_end_to_end(settings, listening, job, monkeypatch) -> 
 # ── ② 배리어 ─────────────────────────────────────────────────────────
 
 
-def test_the_barrier_opens_only_after_the_last_sibling(settings, listening, job, monkeypatch):
-    """extract run 3건이 «전부» 끝나야 analyze run 1건이 생긴다.
-
-    두 콜백이 거의 동시에 와도 `run_id` 가 같아 PK 가 1건으로 접는다 —
-    별도 잠금을 만들지 않는 근거가 이것이다.
-    """
+def test_each_extracted_file_opens_a_semantic_run(settings, listening, job, monkeypatch):
+    """extract run 3건의 산출물마다 의미 분석 run 이 1건씩 생긴다."""
     _dispatch(settings, monkeypatch, "ardp-connector", "main")
     assert _wait_until(
         lambda: sum(1 for r in _runs(settings, job) if r.component_nm == "ardp-extractor") == 3
     ), f"수집 3건이 추출 3건으로 안 이어졌다: {_summary(settings, job)}"
 
-    #: 배리어 전 — analyze 는 아직 0건이어야 한다.
+    #: 추출 전에는 의미 분석 run 이 없다.
     assert not [r for r in _runs(settings, job) if r.component_nm == "ardp-domain-agent"]
 
     _dispatch(settings, monkeypatch, "ardp-extractor", "main")
     analyze = _wait_until(
-        lambda: [r for r in _runs(settings, job) if r.component_nm == "ardp-domain-agent"]
+        lambda: (
+            runs
+            if len(
+                runs := [
+                    r
+                    for r in _runs(settings, job)
+                    if (r.component_nm, r.module_nm) == ("ardp-domain-agent", "semantic_analysis")
+                ]
+            )
+            == 3
+            else None
+        )
     )
-    assert analyze and len(analyze) == 1, f"배리어가 1건으로 안 접혔다: {_summary(settings, job)}"
-    assert analyze[0].input_uri == uri.job_prefix(settings.s3_bucket, job), (
-        "n-file 의 입력이 Job 프리픽스가 아니다"
-    )
+    assert analyze, f"파일별 의미 분석 3건이 생기지 않았다: {_summary(settings, job)}"
+    extracted = [r for r in _runs(settings, job) if r.component_nm == "ardp-extractor"]
+    assert {r.input_uri for r in analyze} == {r.output_uri for r in extracted}
 
 
-def test_simultaneous_sibling_callbacks_still_open_the_barrier(
+def test_simultaneous_semantic_callbacks_still_open_relation_barrier(
     settings, listening, job, monkeypatch
 ):
-    """형제 3건의 콜백이 **동시에** 와도 배리어가 열린다 (`OR-204`).
+    """의미 분석 3건의 콜백이 **동시에** 와도 관계 추출 배리어가 열린다 (`OR-204`).
 
     ── 여기서 재현되는 결함 ────────────────────────────────────────
     READ COMMITTED 에서는 콜백끼리 서로의 «아직 안 커밋된» `COMPLETED` 를 못 본다.
@@ -419,11 +425,27 @@ def test_simultaneous_sibling_callbacks_still_open_the_barrier(
         )
     ), f"추출 3건이 안 생겼다: {_summary(settings, job)}"
 
-    #: 3건을 «한 번에» 보낸다 — 가짜가 delay 0 이라 콜백이 몰려서 돌아온다.
+    #: 3건을 «한 번에» 보내 의미 분석 run 을 파일별로 만든다.
     _dispatch(settings, monkeypatch, "ardp-extractor", "main")
+    assert _wait_until(
+        lambda: (
+            sum(
+                1
+                for r in _runs(settings, job)
+                if (r.component_nm, r.module_nm) == ("ardp-domain-agent", "semantic_analysis")
+                and r.status is RunStatus.REQUESTED
+            )
+            == 3
+        )
+    ), f"의미 분석 3건이 안 생겼다: {_summary(settings, job)}"
+    _dispatch(settings, monkeypatch, "ardp-domain-agent", "semantic_analysis")
 
-    analyze = _wait_until(
-        lambda: [r for r in _runs(settings, job) if r.component_nm == "ardp-domain-agent"]
+    relation = _wait_until(
+        lambda: [
+            r
+            for r in _runs(settings, job)
+            if (r.component_nm, r.module_nm) == ("ardp-domain-agent", "relation_extraction")
+        ]
     )
     extract_done = [
         r
@@ -431,11 +453,11 @@ def test_simultaneous_sibling_callbacks_still_open_the_barrier(
         if r.component_nm == "ardp-extractor" and r.status is RunStatus.COMPLETED
     ]
     assert len(extract_done) == 3, f"추출이 다 안 끝났다: {_summary(settings, job)}"
-    assert analyze, (
-        "추출 3건이 전부 COMPLETED 인데 배리어가 안 열렸다 — 조용한 정지다. "
+    assert relation, (
+        "의미 분석 3건이 전부 COMPLETED 인데 관계 추출 배리어가 안 열렸다. "
         f"{_summary(settings, job)}"
     )
-    assert len(analyze) == 1, f"배리어가 여러 건을 열었다: {_summary(settings, job)}"
+    assert len(relation) == 1, f"배리어가 여러 건을 열었다: {_summary(settings, job)}"
 
 
 # ── ③ 「나쁜 순간」이 실패가 아님 ────────────────────────────────────

@@ -64,20 +64,20 @@ def _domain_agent_runs(repo: Transitions, job_id: int) -> int:
     return repo.open_in_stage(job_id, domain.module_id)
 
 
-def test_a_failed_last_run_still_opens_the_next_stage(db, postgres_dsn) -> None:
+def test_failed_extract_does_not_open_an_extra_semantic_run(db, postgres_dsn) -> None:
     repo = Transitions(db)
     settings = _settings(postgres_dsn)
     job_id = repo.create_job(title="배리어", parameters={})
     assert repo.start_job(job_id)
     ok, bad = _running_extractor_runs(repo, job_id, ["a", "b"])
 
-    # 성공 콜백이 먼저 온다. 형제가 아직 열려 있어 배리어는 열리지 않는다.
+    # 성공한 추출 파일은 형제의 종료를 기다리지 않고 의미 분석으로 넘어간다.
     outcome, settled = repo.settle(
         ok, completed=True, output_uri=f"s3://ardp/job/{job_id}/4/{ok}/a.json", max_attempt=3
     )
     assert outcome == "completed" and settled is not None
     external.close_run(repo, settings, settled, completed=True)
-    assert _domain_agent_runs(repo, job_id) == 0
+    assert _domain_agent_runs(repo, job_id) == 1
 
     # 실패가 마지막으로 끝난다. 확정이라 재시도 행이 없다.
     outcome, settled = repo.settle(bad, completed=False, status_msg="파싱 실패", max_attempt=1)
@@ -86,7 +86,7 @@ def test_a_failed_last_run_still_opens_the_next_stage(db, postgres_dsn) -> None:
     external.close_run(repo, settings, settled, completed=False)
     db.commit()
 
-    assert _domain_agent_runs(repo, job_id) == 1, "실패가 마지막이면 아무도 배리어를 안 열었다"
+    assert _domain_agent_runs(repo, job_id) == 1, "실패한 추출 파일에 의미 분석 run 이 생겼다"
     job = repo.job(job_id)
     assert job is not None and job.status is JobStatus.RUNNING
 
@@ -133,8 +133,8 @@ def test_collection_still_waiting_keeps_the_job_open(db, postgres_dsn) -> None:
     assert job is not None and job.status is JobStatus.RUNNING, job.status_msg
 
 
-def test_the_barrier_waits_for_collection_before_opening(db, postgres_dsn) -> None:
-    """추출이 수집을 따라잡아 잠깐 0건이 됐다. 일부만으로 배리어를 열지 않는다."""
+def test_relation_barrier_waits_for_collection_after_semantic_finishes(db, postgres_dsn) -> None:
+    """의미 분석이 끝나도 수집이 남았다면 관계 추출 배리어는 기다린다."""
     repo = Transitions(db)
     settings = _settings(postgres_dsn)
     job_id = repo.create_job(title="수집 중 추출 완료", parameters={})
@@ -149,7 +149,22 @@ def test_the_barrier_waits_for_collection_before_opening(db, postgres_dsn) -> No
     external.close_run(repo, settings, settled, completed=True)
     db.commit()
 
-    assert _domain_agent_runs(repo, job_id) == 0, "수집이 남았는데 일부만으로 배리어를 열었다"
+    assert _domain_agent_runs(repo, job_id) == 1, "성공한 추출 파일의 의미 분석이 열리지 않았다"
+    semantic = repo.module("ardp-domain-agent", "semantic_analysis")
+    relation = repo.module("ardp-domain-agent", "relation_extraction")
+    assert semantic is not None and relation is not None
+    (semantic_run,) = repo.stage_runs(job_id, semantic.module_id)
+    outcome, settled = repo.settle(
+        semantic_run.run_id,
+        completed=True,
+        output_uri=f"s3://ardp/job/{job_id}/5/{semantic_run.run_id}/a.json",
+        max_attempt=3,
+    )
+    assert outcome == "completed" and settled is not None
+    external.close_run(repo, settings, settled, completed=True)
+    db.commit()
+
+    assert repo.stage_runs(job_id, relation.module_id) == []
 
 
 def test_an_unconfirmed_failure_leaves_the_barrier_alone(db, postgres_dsn) -> None:

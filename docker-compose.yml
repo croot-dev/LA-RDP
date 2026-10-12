@@ -338,8 +338,6 @@ services:
   # 외주 이미지는 ARDP_ 접두사를 모르고 자기 키 이름을 읽는다. 그 번역이 environment 다 —
   # 샘플은 이 키들을 읽지 않으므로 같이 둬도 무해하다.
   extractor:
-    build:
-      context: ./backend/ardp-extractor
     image: ${ARDP_EXTRACTOR_IMAGE:-ardp-dev-extractor}
     env_file: .env
     environment:
@@ -373,6 +371,30 @@ services:
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8101/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  domain-agent:
+    image: ${ARDP_DOMAIN_AGENT_IMAGE:-ardp-data-semantic}
+    env_file: .env
+    environment:
+      STORAGE_ENDPOINT_URL: ${ARDP_S3_ENDPOINT}
+      STORAGE_ACCESS_KEY: ${ARDP_S3_ACCESS_KEY}
+      STORAGE_SECRET_KEY: ${ARDP_S3_SECRET_KEY}
+      STORAGE_REGION: ${ARDP_S3_REGION}
+      ENVIRONMENT: prod
+      SSL_CERT_FILE: /etc/ardp/certs/vessl-ai.pem
+    volumes:
+      - ./infra/certs/vessl-ai.pem:/etc/ardp/certs/vessl-ai.pem:ro
+    extra_hosts:
+      - vessl.ai:${ARDP_VESSL_IP:-127.0.0.1}
+    ports:
+      - "${ARDP_DOMAIN_AGENT_PORT:-8102}:8102"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8102/health', timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 6

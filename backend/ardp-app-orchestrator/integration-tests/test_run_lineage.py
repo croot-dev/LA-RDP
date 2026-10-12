@@ -94,32 +94,50 @@ def test_a_completed_run_opens_its_child_and_records_the_edge(db, postgres_dsn) 
     assert repo.run(collected).component_version == "0.2.0"
 
 
-# ── ② 배리어는 n:1 을 부모 수만큼 남긴다 ─────────────────────────────
+# ── ② 의미 분석은 파일별, 관계 추출은 n:1 배리어 ────────────────
 
 
-def test_the_barrier_child_names_every_successful_parent(db, postgres_dsn) -> None:
+def test_semantic_runs_follow_each_file_and_relation_waits_for_all(db, postgres_dsn) -> None:
     repo = Transitions(db)
     settings = _settings(postgres_dsn)
     job_id = repo.create_job(title="n:1", parameters={})
     assert repo.start_job(job_id)
     first, second = _running(repo, job_id, "ardp-extractor", ["a", "b"])
 
-    _complete(repo, settings, first, f"s3://ardp/job/{job_id}/4/{first}/a.json")
-    assert not _stage_runs(repo, job_id, "ardp-domain-agent", "semantic_analysis"), (
-        "형제가 남았는데 배리어가 열렸다"
+    first_output = f"s3://ardp/job/{job_id}/4/{first}/a.json"
+    second_output = f"s3://ardp/job/{job_id}/4/{second}/b.json"
+    _complete(repo, settings, first, first_output)
+    (first_semantic,) = _stage_runs(repo, job_id, "ardp-domain-agent", "semantic_analysis")
+    assert first_semantic.input_uri == first_output
+    assert [e.parent_run_id for e in repo.run_edges(first_semantic.run_id)] == [first]
+    assert not _stage_runs(repo, job_id, "ardp-domain-agent", "relation_extraction")
+
+    _complete(repo, settings, second, second_output)
+    semantic = _stage_runs(repo, job_id, "ardp-domain-agent", "semantic_analysis")
+    assert len(semantic) == 2
+    second_semantic = next(run for run in semantic if run.run_id != first_semantic.run_id)
+    assert second_semantic.input_uri == second_output
+    assert [e.parent_run_id for e in repo.run_edges(second_semantic.run_id)] == [second]
+
+    _complete(
+        repo,
+        settings,
+        first_semantic.run_id,
+        f"s3://ardp/job/{job_id}/5/{first_semantic.run_id}/a.json",
     )
-    _complete(repo, settings, second, f"s3://ardp/job/{job_id}/4/{second}/b.json")
-
-    (analyze,) = _stage_runs(repo, job_id, "ardp-domain-agent", "semantic_analysis")
-    edges = repo.run_edges(analyze.run_id)
-    assert {e.parent_run_id for e in edges} == {first, second}, "부모 둘이 전부 간선으로 안 남았다"
-    assert {e.input_uri for e in edges} == {
-        f"s3://ardp/job/{job_id}/4/{first}/a.json",
-        f"s3://ardp/job/{job_id}/4/{second}/b.json",
-    }, "배리어의 입력은 Job 프리픽스지만 «실제로 들어간 파일»은 간선이 말한다"
-
-    #: Job 전체 그래프 — 두 간선뿐이다.
-    assert len(repo.job_edges(job_id, limit=10)) == 2
+    assert not _stage_runs(repo, job_id, "ardp-domain-agent", "relation_extraction")
+    _complete(
+        repo,
+        settings,
+        second_semantic.run_id,
+        f"s3://ardp/job/{job_id}/5/{second_semantic.run_id}/b.json",
+    )
+    (relation,) = _stage_runs(repo, job_id, "ardp-domain-agent", "relation_extraction")
+    assert relation.input_uri == f"s3://ardp/job/{job_id}/"
+    assert {e.parent_run_id for e in repo.run_edges(relation.run_id)} == {
+        first_semantic.run_id,
+        second_semantic.run_id,
+    }
 
 
 # ── ③ 재시도는 입력 간선을 물려받는다 ────────────────────────────────

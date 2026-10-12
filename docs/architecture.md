@@ -175,7 +175,7 @@ sequenceDiagram
 |---|---|---|---|---|
 | 1 | ardp-connector | main | 1-file | 연다 (`runs: ["main"]`) |
 | 2 | ardp-extractor | main | 1-file | 컨테이너가 개발서버에 없다 |
-| 3 | ardp-domain-agent | semantic_analysis | n-file | 컨테이너가 없다 |
+| 3 | ardp-domain-agent | semantic_analysis | 1-file | 추출 결과 파일당 1건 |
 | 4 | ardp-domain-agent | relation_extraction | n-file | 컨테이너가 없다 |
 | 5 | ardp-packager | bundling | n-file | 서비스가 없다 |
 | 6 | ardp-packager | publishing | n-file | 서비스가 없다. 목적지 사본을 받는 유일한 단계 |

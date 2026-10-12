@@ -417,7 +417,7 @@ def extractor_main(context):
     output_required=False,
     group_name=_GROUP,
     pool="orchestrator",
-    description="3. ardp-domain-agent/semantic_analysis — 의미 분석 (배리어)",
+    description="3. ardp-domain-agent/semantic_analysis — 파일별 의미 분석",
 )
 def domain_agent_semantic_analysis(context):
     done = assets.resume_stage(

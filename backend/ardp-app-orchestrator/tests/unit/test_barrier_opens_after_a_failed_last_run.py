@@ -4,8 +4,8 @@
 영구 실패)가 `settle_job` 만 부르고 배리어를 시도하지 않았다. 실패는 재시도로
 늦게 끝나므로 실패가 섞인 Job 은 거의 항상 실패가 마지막이고, 그러면
 
-    extractor 5건 중 4건 COMPLETED · 1건 FAILED(마지막)
-    → domain-agent run 이 생기지 않은 채 Job 이 DONE
+    semantic_analysis 5건 중 4건 COMPLETED · 1건 FAILED(마지막)
+    → relation_extraction run 이 생기지 않은 채 Job 이 DONE
 
 이제 terminal 이 되는 모든 경로가 `external.close_run` 하나를 지난다. 이 파일은
 그 함수를 가짜 저장소로 확인한다. 실제 SQL(잠금 · 집계)은 통합 테스트가 본다.
@@ -45,8 +45,8 @@ def _settings() -> OrchestratorSettings:
 class BarrierRepo:
     """배리어 판정에 필요한 것만 흉내. 집계 값은 테스트가 정한다.
 
-    - `open_left` 는 배리어 바로 앞 단계(extractor)의 열린 run 수
-    - `upstream_left` 는 그보다 앞 단계(connector)의 열린 run 수 — 보류 · 대기 중인 수집
+    - `open_left` 는 배리어 바로 앞 단계(semantic_analysis)의 열린 run 수
+    - `upstream_left` 는 그보다 앞 단계의 열린 run 수 — 보류 · 대기 중인 수집
     """
 
     def __init__(self, *, open_left: int, completed: int, upstream_left: int = 0) -> None:
@@ -84,6 +84,11 @@ class BarrierRepo:
 
     def completed_runs_in_stage(self, job_id: int, module_id: int) -> list[Run]:
         """성공한 형제들 — 배리어가 여는 자식의 부모. 수만 맞으면 된다."""
+        component_nm, module_nm = (
+            ("ardp-domain-agent", "semantic_analysis")
+            if module_id == 5
+            else ("ardp-extractor", "main")
+        )
         return [
             Run(
                 run_id=f"018f-parent-{i}",
@@ -92,9 +97,9 @@ class BarrierRepo:
                 status=RunStatus.COMPLETED,
                 run_type=RunType.ONE_FILE,
                 input_uri=f"s3://ardp/job/{job_id}/x/{i}.pdf",
-                output_uri=f"s3://ardp/job/{job_id}/4/018f-parent-{i}/{i}.json",
-                component_nm="ardp-extractor",
-                module_nm="main",
+                output_uri=f"s3://ardp/job/{job_id}/{module_id}/018f-parent-{i}/{i}.json",
+                component_nm=component_nm,
+                module_nm=module_nm,
             )
             for i in range(self.completed)
         ]
@@ -161,16 +166,16 @@ def _run(
 # ── 실패가 마지막일 때 ────────────────────────────────────────────────
 
 
-def test_a_failed_last_run_opens_the_barrier_when_siblings_succeeded() -> None:
-    """형제 4건이 성공했고 마지막 1건이 실패로 확정됐다. 그래도 domain-agent 가 열린다."""
+def test_a_failed_last_semantic_run_opens_relation_when_siblings_succeeded() -> None:
+    """의미 분석 4건 성공, 마지막 1건 실패여도 관계 추출 배리어가 열린다."""
     repo = BarrierRepo(open_left=0, completed=4)
-    run = _run("ardp-extractor", "main", status=RunStatus.FAILED)
+    run = _run("ardp-domain-agent", "semantic_analysis", status=RunStatus.FAILED)
 
     external.close_run(repo, _settings(), run, completed=False)
 
-    assert repo.locked == [(JOB, 4)], "판정 전에 단계를 잠가야 한다"
+    assert repo.locked == [(JOB, 5)], "판정 전에 의미 분석 단계를 잠가야 한다"
     (opened,) = repo.opened
-    assert opened["module_id"] == 5
+    assert opened["module_id"] == 6
     assert opened["run_type"] == RunType.N_FILE
     assert opened["input_uri"] == f"s3://ardp/job/{JOB}/"
     assert repo.settle_calls == 1
@@ -212,7 +217,7 @@ def test_a_failed_collect_run_with_extraction_still_open_does_nothing() -> None:
 
     external.close_run(repo, _settings(), run, completed=False)
 
-    assert repo.locked == [(JOB, 4)], "판정은 배리어 앞 단계(extractor) 열쇠로 잠근다"
+    assert repo.locked == [(JOB, 5)], "판정은 배리어 앞 단계(semantic_analysis) 열쇠로 잠근다"
     assert repo.opened == []
     assert repo.job_status is JobStatus.RUNNING
     assert repo.settle_calls == 1
@@ -238,32 +243,30 @@ def test_the_barrier_waits_while_collection_is_still_held() -> None:
 
 
 def test_the_barrier_does_not_open_with_a_partial_set_while_collection_runs() -> None:
-    """추출이 수집을 따라잡아 잠깐 0건이 된 순간이다. 지금 열면 일부만 부모가 되고,
-    나중에 끝난 문서는 배리어가 `ON CONFLICT` 로 접혀 다음 단계에서 영영 빠진다."""
+    """수집이 남아 있으면 완료된 의미 분석 일부만으로 관계 추출을 열지 않는다."""
     repo = BarrierRepo(open_left=0, completed=3, upstream_left=5)
     run = _run(
-        "ardp-extractor",
-        "main",
+        "ardp-domain-agent",
+        "semantic_analysis",
         status=RunStatus.COMPLETED,
-        output_uri=f"s3://ardp/job/{JOB}/4/x/a.json",
+        output_uri=f"s3://ardp/job/{JOB}/5/x/a.json",
     )
 
     external.close_run(repo, _settings(), run, completed=True)
 
-    assert repo.opened == [], "수집이 끝나기 전에 일부 문서만으로 배리어를 열었다"
+    assert repo.opened == [], "수집이 끝나기 전에 일부 결과만으로 관계 추출을 열었다"
     assert repo.job_status is JobStatus.RUNNING
 
 
-def test_a_failed_last_collect_run_opens_the_barrier_for_what_succeeded() -> None:
-    """Job 에서 마지막으로 끝난 것이 수집 실패다. 추출은 이미 끝났고 3건이 성공했다.
-    이 실패 뒤에 배리어를 시도하지 않으면 아무도 열지 않아 다음 단계 없이 DONE 이 된다."""
+def test_a_failed_last_collect_run_opens_relation_for_what_succeeded() -> None:
+    """수집 실패가 마지막이어도 이미 성공한 의미 분석 결과로 관계 추출을 연다."""
     repo = BarrierRepo(open_left=0, completed=3)
     run = _run("ardp-connector", "main", status=RunStatus.FAILED)
 
     external.close_run(repo, _settings(), run, completed=False)
 
     (opened,) = repo.opened
-    assert opened["module_id"] == 5
+    assert opened["module_id"] == 6
     ((_child, parents),) = repo.linked
     assert len(parents) == 3
     assert repo.job_status is JobStatus.RUNNING
@@ -303,17 +306,17 @@ def test_a_completed_run_still_opens_the_next_one_file_stage() -> None:
     assert repo.linked == [(opened["run_id"], ["018f-run"])]
 
 
-def test_a_completed_last_run_opens_the_barrier_as_before() -> None:
+def test_a_completed_last_semantic_run_opens_relation_barrier() -> None:
     repo = BarrierRepo(open_left=0, completed=5)
     run = _run(
-        "ardp-extractor",
-        "main",
+        "ardp-domain-agent",
+        "semantic_analysis",
         status=RunStatus.COMPLETED,
-        output_uri=f"s3://ardp/job/{JOB}/4/x/a.json",
+        output_uri=f"s3://ardp/job/{JOB}/5/x/a.json",
     )
 
     external.close_run(repo, _settings(), run, completed=True)
 
     (opened,) = repo.opened
-    assert opened["module_id"] == 5
+    assert opened["module_id"] == 6
     assert repo.job_status is JobStatus.RUNNING
