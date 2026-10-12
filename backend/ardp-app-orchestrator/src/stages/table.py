@@ -82,7 +82,7 @@ PIPELINE: tuple[Stage, ...] = (
         "ardp-domain-agent",
         "semantic_analysis",
         "domain_agent",
-        RunType.N_FILE,
+        RunType.ONE_FILE,
         stage_id="semantic",
     ),
     Stage(

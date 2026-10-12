@@ -89,8 +89,8 @@ class RunType:
     - enum 이던 시절 사고: 미등록 값 1개에 파싱이 터져 프로세스 정지
     """
 
-    ONE_FILE = "1-file"  # 파일 1개 — connector/main · extractor/main
-    N_FILE = "n-file"  # Job 전체 묶음 — domain-agent · packager 의 네 단계
+    ONE_FILE = "1-file"  # 파일 1개 — connector/main · extractor/main · semantic_analysis
+    N_FILE = "n-file"  # Job 전체 묶음 — relation_extraction · packager 의 세 단계
     API = "api"  # 호출 1건
     BLOCK = "block"  # 파일 «안»의 블록
     SECTION = "section"  # 파일 «안»의 절

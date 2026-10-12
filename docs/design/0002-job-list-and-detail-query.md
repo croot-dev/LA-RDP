@@ -46,7 +46,7 @@ API 파일에 매핑표를 따로 두면 단계가 느는 날 고칠 자리가 �
 칸이 조용히 사라진다.
 
 ```python
-Stage(3, "ardp-domain-agent", "semantic_analysis",   "domain_agent", N_FILE, stage_id="semantic")
+Stage(3, "ardp-domain-agent", "semantic_analysis",   "domain_agent", ONE_FILE, stage_id="semantic")
 Stage(4, "ardp-domain-agent", "relation_extraction", "domain_agent", N_FILE, stage_id="relation")
 Stage(5, "ardp-packager",     "bundling",            "packager",     N_FILE, stage_id="package")
 Stage(6, "ardp-packager",     "publishing",          "packager",     N_FILE, stage_id="package",
@@ -414,9 +414,9 @@ run 이 아직 그것을 가리킨다. 이름 짝으로 `PIPELINE` 을 찾으면
 
 적어 두지 않으면 「왜 없나」를 나중에 다시 판다.
 
-- **`n-file` 네 단계의 중간 진행률.** `semantic` · `relation` · `bundling` · `publishing`
+- **`n-file` 세 단계의 중간 진행률.** `relation` · `bundling` · `publishing`
   은 Job 당 run 이 한 행이고 `orc_run` 에 진행을 적을 칸이 없다. 그래서 분자가
-  **0 아니면 1** 이다. 모수는 5.2 로 들어차므로 의미분석·관계분석 항목은
+  **0 아니면 1** 이다. 모수는 5.2 로 들어차므로 관계분석 항목은
   `1 / 147` · `1 / 10731` 이 최대이고 **100% 에 못 간다.**
 
   채우려면 컴포넌트가 도는 «동안» 진행을 보내는 자리가 있어야 한다. 지금

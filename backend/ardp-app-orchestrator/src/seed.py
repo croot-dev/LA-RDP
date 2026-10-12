@@ -4,7 +4,7 @@
 밀어 넣는다. 컴포넌트도 콜백도 없이 **행만** 만든다.
 
     Job 1  7월 배포   DONE     5단계 전부 COMPLETED — 계보 한 바퀴
-    Job 2  8월 배포   RUNNING  extract 에서 1건 FAILED · analyze 가 배리어로 RUNNING
+    Job 2  8월 배포   RUNNING  extract 에서 1건 FAILED · 파일별 analyze 2건 RUNNING
     Job 3  9월 초안   DRAFT    1단계 run 이 REGISTERED — 등록만 된 대상 목록
 
 카탈로그(`component` · `component_module` · `run_type`)는 DDL 이 이미 넣는다.
@@ -37,7 +37,7 @@ _TERMINAL = frozenset({"COMPLETED", "FAILED", "ABORTED"})
 ORDER = (
     ("ardp-connector", "main", "1-file"),
     ("ardp-extractor", "main", "1-file"),
-    ("ardp-domain-agent", "semantic_analysis", "n-file"),
+    ("ardp-domain-agent", "semantic_analysis", "1-file"),
     ("ardp-domain-agent", "relation_extraction", "n-file"),
     ("ardp-packager", "bundling", "n-file"),
     ("ardp-packager", "publishing", "n-file"),
@@ -122,7 +122,7 @@ def _finished_job(conn, stage) -> int:
 
 
 def _running_job(conn, stage) -> int:
-    """돌고 있는 Job. 1건이 확정 실패했고, 배리어가 접혀 analyze 1건이 RUNNING."""
+    """돌고 있는 Job. 추출 1건이 확정 실패하고 의미 분석 2건이 RUNNING."""
     job_id = _job(conn, "8월 정기 배포", "RUNNING", {"domain_code": "insurance"})
     source_id, destination_id = _connections(conn, job_id)
     made = 0
@@ -145,6 +145,7 @@ def _running_job(conn, stage) -> int:
         made += 1
 
     extract = stage[1]
+    analyzed_inputs = []
     for i, source in enumerate(extracted):
         if i == 2:
             #: 세 번 시도하고 확정 실패 — **행이 셋이다.** 사유가 각자 남는다.
@@ -169,12 +170,15 @@ def _running_job(conn, stage) -> int:
                 )
                 made += 1
             continue
-        _run(conn, job_id, extract, source, status="COMPLETED", minutes=55)
+        run_id = _run(conn, job_id, extract, source, status="COMPLETED", minutes=55)
+        analyzed_inputs.append(_result(job_id, extract, run_id))
         made += 1
 
-    #: **배리어가 접힌 자리.** 앞 단계 여럿이 run 1건이 되고, 지금 컨테이너가 물고 있다.
-    _run(conn, job_id, stage[2], _job_prefix(job_id), status="RUNNING", minutes=8)
-    return made + 1
+    #: 성공한 추출 파일마다 의미 분석 run 하나가 생긴다.
+    for source in analyzed_inputs:
+        _run(conn, job_id, stage[2], source, status="RUNNING", minutes=8)
+        made += 1
+    return made
 
 
 def _draft_job(conn, stage) -> int:
