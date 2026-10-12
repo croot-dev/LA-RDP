@@ -1,0 +1,103 @@
+# 거버넌스 정책 교환 형식 — ardp-governance ↔ ardp-domain-agent
+
+> 상태: 초안 (2026-10-12). 파일로 주고받는 형식이다. 파이프라인 안에서 실행 중에
+> 주고받는 경로(HTTP)는 아직 **미정**이다 — §4.
+
+두 문서를 주고받는다.
+
+| 방향 | 형식 이름 | 무엇 | 만드는 명령 |
+|---|---|---|---|
+| governance → domain-agent | `ardp.governance.policy/1` | 봉인된 판 하나: 표준용어 · 규칙 · 변형표현 | `python -m src export` |
+| domain-agent → governance | `ardp.governance.proposals/1` | 제안 묶음: 새 용어 · 표현 · 규칙과 각각의 근거 | (domain-agent 가 작성) → `python -m src import` |
+
+제안은 전부 **후보(`CANDIDATE`)** 로 들어간다. 판정 기준이 되는 것은 사람이 화면에서
+승인하고 새 판을 봉인한 뒤다. 제안 묶음으로 기존 데이터를 고치거나 지울 수는 없다.
+
+---
+
+## 1. 정책 판 — `ardp.governance.policy/1`
+
+| 키 | 뜻 |
+|---|---|
+| `policy_version` | 판 이름. `gov-YYYY-MM-DD.N` |
+| `sealed_at` · `sealed_by` · `note` | 봉인 시각(UTC) · 봉인한 사람 · 무엇이 달라졌나 |
+| `digest` | `{algorithm, value, verified}`. `verified=false` 인 파일은 쓰지 않는다 |
+| `counts` | `{terms, rules, expressions}` |
+| `terms[]` | ACTIVE 표준용어. `term_id` · `domain_cd` · `term_nm` · `description` · `parent_term_id` |
+| `rules[]` | ACTIVE 규칙(대상 용어도 ACTIVE). `rule_id` · `domain_cd` · `rule_nm` · `rule_policy` · `rule_type` · `term_id` · `term_nm` · `pattern` · `description` · `updated_at` · `updated_by` |
+| `expressions[]` | ACTIVE 변형표현(용어도 ACTIVE). `expression_id` · `expression` · `expression_type` · `term_id` · `term_nm` · `domain_cd` |
+
+- 판 안의 참조는 판 안에서 닫혀 있다. `rules[].term_id` · `expressions[].term_id` ·
+  `terms[].parent_term_id` 가 가리키는 용어는 모두 `terms[]` 에 있다. 상위 용어가
+  비활성이면 `parent_term_id` 는 `null` 이다.
+- 용어 이름(`term_nm`)은 `expressions[]` 에 없다. 매칭할 때는 `terms[].term_nm` 도 쓴다.
+- 객체 안 키의 순서는 의미가 없다.
+
+## 2. 제안 묶음 — `ardp.governance.proposals/1`
+
+예시: [`examples/governance-proposals.example.json`](examples/governance-proposals.example.json)
+
+### 2.1 머리
+
+| 키 | 필수 | 뜻 |
+|---|---|---|
+| `format` | ✓ | `"ardp.governance.proposals/1"` |
+| `batch_id` | ✓ | UUID. 묶음마다 새로. 근거의 `run_id` 와 후보의 `source_ref` 로 저장된다. 파이프라인 안에서 만든 묶음이면 그 run 의 `run_id` 를 쓴다 |
+| `base_policy_version` | | 이 제안의 기준이 된 판. 우리 DB 에 없으면 경고만 한다 |
+| `proposed_by` | ✓ | 만든 쪽과 버전. 예: `ardp-domain-agent 0.1.0` |
+| `terms[]` · `expressions[]` · `rules[]` | | 비어도 된다. 셋 다 비면 할 일이 없다 |
+
+### 2.2 용어를 가리키는 법 — `TermRef`
+
+`{"term_id": 108}` 또는 `{"key": "t-op-code"}` — **정확히 하나**.
+
+- `term_id`: 이미 있는 용어(판의 `terms[].term_id`).
+- `key`: 같은 파일의 `terms[]` 에 있는 새 용어. 새 용어와 그 용어의 표현 · 규칙을 한
+  파일에 같이 보낼 수 있게 하기 위한 것. 파일 밖에서는 의미가 없다.
+
+### 2.3 항목
+
+| 배열 | 필드 |
+|---|---|
+| `terms[]` | `key` · `domain_cd` · `term_nm`(≤200) · `description` · `parent`(TermRef, 선택) · `evidence[]` |
+| `expressions[]` | `term`(TermRef) · `expression`(≤200) · `expression_type` · `evidence[]` |
+| `rules[]` | `term`(TermRef) · `domain_cd` · `rule_nm` · `rule_policy` · `rule_type` · `pattern`(`FORMAT` 이면 필수) · `description` · `evidence[]` |
+
+`evidence[]` 는 **항목마다 1건 이상**:
+
+| 필드 | 필수 | 뜻 |
+|---|---|---|
+| `ref_type` | ✓ | `doc` · `block` · `section` · `page` · `chunk` |
+| `ref_id` | ✓ | 그 종류에서 대상을 가리키는 값. `doc` 이면 완전한 URI(`s3://…`) |
+| `ref_reason` | | 왜 근거가 되는가 |
+| `ref_confidence` | | 0 ~ 1 |
+
+### 2.4 코드값 (2026-10-12 기준, governance 코드표가 정본)
+
+| 필드 | 값 |
+|---|---|
+| `domain_cd` | `COMMON` · `DEFENSE` |
+| `expression_type` | `SYNONYM` · `ABBREVIATION` · `ENGLISH_NM` · `FIELD_NAME` · `CODE_VALUE` |
+| `rule_policy` | `STANDARD` · `QUALITY` · `SECURITY` |
+| `rule_type` | `FORMAT` · `REQUIRED` · `ENUM` · `RANGE` · `RELATION` |
+
+코드표에 없는 값은 거부된다. 새 값이 필요하면 우리 쪽 코드표에 먼저 추가한다.
+
+## 3. 받는 쪽 처리 (`python -m src import <파일> [--dry-run] [--report 결과.json]`)
+
+- **전부 아니면 전무.** 거부가 하나라도 있으면 아무것도 반영하지 않고, 거부된 항목과
+  사유를 **모두** 보고한다.
+- **이미 있는 것은 건너뛴다**(거부 아님). 기준: 용어 `(domain_cd, term_nm)`, 표현
+  `(term_id, expression)`, 규칙 `(domain_cd, rule_nm)`. 같은 묶음을 다시 보내도 안전하다.
+  이미 있는 용어를 `key` 로 정의하면 그 `key` 는 기존 용어를 가리키고, 그 용어의
+  상위 용어는 바꾸지 않는다.
+- 거부된 새 용어를 `key` 로 가리키는 표현 · 규칙도 거부된다.
+- `--report` 결과 파일은 항목마다 `{kind, label, result: created|skipped|rejected, id, reason}`
+  이다. 보낸 쪽에 돌려줘 고칠 곳을 알린다.
+
+## 4. 미정
+
+- 파이프라인 안에서의 전달 경로. 정책 판: Job 시작 시 판을 고정하고 `execute` 의
+  `parameters` 로 주소를 넘길지, governance HTTP 로 받아 갈지. 제안: 실행 중에 HTTP 로
+  보낼지(지금 `POST /candidates/terms` 는 용어 · 표현만 받고 규칙은 없다).
+- 기존 항목의 수정 · 비활성화 제안. 지금은 새로 만드는 제안만 받는다.
