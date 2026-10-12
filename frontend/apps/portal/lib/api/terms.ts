@@ -69,8 +69,8 @@ export interface Domain extends Code {
 export interface TermListParams {
   q?: string;
   domain_cd?: string;
-  /** 비우면 전체. 백엔드가 단일 값만 받으므로 여러 상태는 각각 조회 후 병합 필요. */
-  status?: string;
+  /** 반복 query parameter 로 전달. 미지정 시 상태 무필터. */
+  status?: TermStatus[];
   sort?: string;
   order?: "asc" | "desc";
   page?: number;
@@ -182,7 +182,8 @@ export async function deleteExpression(expressionId: number): Promise<void> {
 export async function listTerms(params: TermListParams): Promise<TermPage> {
   const query = new URLSearchParams();
   for (const [key, raw] of Object.entries(params)) {
-    if (raw !== undefined && raw !== "") query.set(key, String(raw));
+    if (Array.isArray(raw)) for (const value of raw) query.append(key, value);
+    else if (raw !== undefined && raw !== "") query.set(key, String(raw));
   }
   const path = `${GOVERNANCE}/terms?${query.toString()}` as const;
   const { data, error } = await apiClient.GET(path as any);

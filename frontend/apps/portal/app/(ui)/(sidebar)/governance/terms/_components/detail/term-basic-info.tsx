@@ -24,7 +24,7 @@ import { domainsQueryOptions, getDomainLabel } from "../../../_lib/domains";
 import { TermNameField, TermDescriptionField } from "../term-fields";
 import { validateTermUpdate, updateFromTermDraft } from "../term-form";
 import {
-  EDITABLE_STATUS_OPTIONS,
+  STATUS_OPTIONS,
   type EditableTermStatus,
   getStatusLabel,
   originTone,
@@ -177,7 +177,7 @@ function TermBasicInfoForm({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {EDITABLE_STATUS_OPTIONS.map((option) => (
+              {STATUS_OPTIONS.map((option) => (
                 <SelectItem key={option.code} value={option.code}>
                   {option.name}
                 </SelectItem>

@@ -31,7 +31,7 @@ def get_service(request: Request) -> TermService:
 def list_terms(
     q: str = "",
     domain_cd: str = "",
-    status_filter: str = Query(default="", alias="status"),
+    status_filter: list[str] = Query(default=[], alias="status"),  # noqa: B008
     sort: str = "updated_at",
     order: str = Query(default="desc", pattern="^(asc|desc)$"),
     page: int = Query(default=1, ge=1),
@@ -42,14 +42,15 @@ def list_terms(
 
     - `q` 는 용어명·설명과 변형표현을 함께 검색합니다. 표현이 매칭되면 해당 표현이
       `matched_expressions` 에 담겨, 목록에서 매칭 근거를 확인할 수 있습니다.
-    - `status` 를 `CANDIDATE` 로 주면 검토 대기 목록이 됩니다.
+    - `status` 는 반복해서 줄 수 있습니다. 검토 대기 목록은 `status=CANDIDATE` 입니다.
+      생략하면 상태를 거르지 않습니다.
     - `sort` 는 `term_nm` · `domain_cd` · `updated_at` · `status` 를 받습니다.
     """
     return TermPage(
         **service.list_terms(
             q=q,
             domain_cd=domain_cd,
-            status=status_filter,
+            statuses=status_filter,
             sort=sort,
             desc=order == "desc",
             page=page,

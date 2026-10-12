@@ -8,6 +8,11 @@ export const statusLabels: Record<RuleStatus, string> = {
   INACTIVE: "비활성",
   REJECTED: "반려",
 };
+/** 규칙 관리에서 다루는 상태의 필터 선택지. `CANDIDATE` 는 후보 관리 화면의 대상이라 제외. */
+export const STATUS_OPTIONS = (["ACTIVE", "INACTIVE", "REJECTED"] as const).map((code) => ({
+  code,
+  name: statusLabels[code],
+}));
 export function RuleBadge({ status }: { status: RuleStatus }) {
   return (
     <StatusBadge

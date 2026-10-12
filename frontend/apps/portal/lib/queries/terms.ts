@@ -94,6 +94,11 @@ export function termQueryOptions(termId: number | null) {
     queryKey: [TERMS, "detail", termId],
     queryFn: () => getTerm(termId as number),
     enabled: termId !== null,
+    // 후보 표현은 후보 관리 화면의 대상이라 용어 상세에서 제외.
+    select: (term) => ({
+      ...term,
+      expressions: term.expressions.filter((expression) => expression.status !== "CANDIDATE"),
+    }),
   });
 }
 

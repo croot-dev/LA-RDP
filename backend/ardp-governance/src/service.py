@@ -26,6 +26,9 @@ from .errors import (
 #: 발견 시 생성하는 상태이고, 승인된 항목을 되돌려 만드는 값이 아니기 때문.
 ASSIGNABLE = {"ACTIVE", "INACTIVE", "REJECTED"}
 
+#: 상태 어휘. DB 의 `*_status_known` CHECK 와 일치 필요.
+STATUSES = ("CANDIDATE", "ACTIVE", "INACTIVE", "REJECTED")
+
 MAX_PAGE_SIZE = 200
 
 
@@ -71,7 +74,7 @@ class TermService:
         *,
         q: str = "",
         domain_cd: str = "",
-        status: str = "",
+        statuses: list[str] | None = None,
         sort: str = "updated_at",
         desc: bool = True,
         page: int = 1,
@@ -81,13 +84,19 @@ class TermService:
             raise InvalidQuery(f"size 는 {MAX_PAGE_SIZE} 이하다 — 받은 값 {size}")
         if sort not in repo.SORTABLE:
             raise InvalidQuery(f"정렬할 수 없는 컬럼: {sort} — {', '.join(sorted(repo.SORTABLE))}")
+        wanted = list(dict.fromkeys(statuses or []))
+        unknown = [value for value in wanted if value not in STATUSES]
+        if unknown:
+            raise InvalidQuery(
+                f"모르는 상태: {', '.join(unknown)}. {', '.join(STATUSES)} 중 하나여야 한다"
+            )
 
         with reading(self._pool) as conn:
             rows, total = repo.list_terms(
                 conn,
                 q=q,
                 domain_cd=domain_cd,
-                status=status,
+                statuses=wanted,
                 sort=sort,
                 desc=desc,
                 limit=size,

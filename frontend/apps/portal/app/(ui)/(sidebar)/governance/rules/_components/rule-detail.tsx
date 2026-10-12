@@ -17,11 +17,8 @@ import { domainsQueryOptions, getDomainLabel } from "../../_lib/domains";
 import { RuleEvidence, RuleHistory } from "./rule-records";
 import { Retry, RuleBadge } from "./rule-ui";
 
-const actions: Record<RuleStatus, { label: string; status: RuleStatus }[]> = {
-  CANDIDATE: [
-    { label: "승인", status: "ACTIVE" },
-    { label: "반려", status: "REJECTED" },
-  ],
+// `CANDIDATE` 의 승인·반려는 후보 관리 화면의 역할이라 미포함.
+const actions: Partial<Record<RuleStatus, { label: string; status: RuleStatus }[]>> = {
   ACTIVE: [{ label: "비활성화", status: "INACTIVE" }],
   INACTIVE: [{ label: "활성화", status: "ACTIVE" }],
   REJECTED: [{ label: "재승인", status: "ACTIVE" }],
@@ -117,7 +114,7 @@ export function RuleDetail({ id, onClose }: { id: number; onClose: () => void })
                 {busy ? "처리 중…" : `${action.label} 확정`}
               </Button>
             ) : (
-              actions[data.status].map((item) => (
+              (actions[data.status] ?? []).map((item) => (
                 <Button
                   key={item.status}
                   variant={item.status === "ACTIVE" ? "default" : "outline"}

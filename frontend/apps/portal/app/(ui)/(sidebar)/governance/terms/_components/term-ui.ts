@@ -47,27 +47,15 @@ export function originTone(origin: TermOrigin): Tone {
   return ORIGIN_TONE[origin];
 }
 
-/** 상태 필터의 선택지. 표시 문구는 화면 어휘를 따른다. */
-export const STATUS_OPTIONS: { code: TermStatus; name: string }[] = [
-  { code: "CANDIDATE", name: "검토대기" },
+/** 용어 관리에서 다루는 상태. `CANDIDATE` 는 후보 관리 화면의 대상이라 제외. */
+export type EditableTermStatus = Exclude<TermStatus, "CANDIDATE">;
+
+/** 상태 필터·상태 변경의 선택지. 표시 문구는 화면 어휘를 따른다. */
+export const STATUS_OPTIONS: { code: EditableTermStatus; name: string }[] = [
   { code: "ACTIVE", name: "활성" },
   { code: "INACTIVE", name: "비활성" },
   { code: "REJECTED", name: "반려" },
 ];
-
-/** 사람이 고를 수 있는 상태. `CANDIDATE` 는 에이전트가 넣는 값이라 제외. */
-export type EditableTermStatus = Exclude<TermStatus, "CANDIDATE">;
-
-/**
- * 상태 변경 드롭다운의 선택지.
- *
- * @remarks
- * {@link STATUS_OPTIONS} 에서 파생시킨다. 따로 적으면 어휘가 두 곳이 되어 같은 상태가
- * 화면마다 다른 낱말이 된다.
- */
-export const EDITABLE_STATUS_OPTIONS = STATUS_OPTIONS.filter(
-  (option): option is { code: EditableTermStatus; name: string } => option.code !== "CANDIDATE",
-);
 
 /**
  * 표현 유형의 화면 표시명.

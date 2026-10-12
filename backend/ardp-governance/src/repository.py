@@ -16,11 +16,12 @@ SORTABLE = {
 }
 
 #: 목록·상세 공통 선택 목록. 표현 수는 저장하지 않고 집계 (001 규칙 ②).
+#: 후보 표현은 후보 관리의 대상이라 표현 수에서 제외.
 _TERM_COLUMNS = """
     t.term_id, t.domain_cd, t.term_nm, t.description,
     t.status, t.origin, t.updated_at, t.updated_by,
     (SELECT count(*) FROM ardp.gov_term_expression e
-      WHERE e.term_id = t.term_id) AS expression_count
+      WHERE e.term_id = t.term_id AND e.status <> 'CANDIDATE') AS expression_count
 """
 
 
@@ -29,7 +30,7 @@ def list_terms(
     *,
     q: str,
     domain_cd: str,
-    status: str,
+    statuses: list[str],
     sort: str,
     desc: bool,
     limit: int,
@@ -39,7 +40,7 @@ def list_terms(
 
     `q` 는 용어명·설명뿐 아니라 변형표현까지 본다. 문서에 적힌 표기로 표준용어를
     찾는 것이 이 검색의 주된 쓰임이기 때문. `sort` 는 `SORTABLE` 의 키이고
-    호출부가 이미 검증한 값을 받는다.
+    호출부가 이미 검증한 값을 받는다. `statuses` 는 빈 목록이면 상태를 거르지 않는다.
 
     Returns:
         행 목록과 필터 적용 후 전체 건수.
@@ -58,9 +59,9 @@ def list_terms(
     if domain_cd:
         where.append("t.domain_cd = %(domain_cd)s")
         args["domain_cd"] = domain_cd
-    if status:
-        where.append("t.status = %(status)s")
-        args["status"] = status
+    if statuses:
+        where.append("t.status = ANY(%(statuses)s)")
+        args["statuses"] = statuses
 
     clause = " AND ".join(where)
     total = conn.execute(

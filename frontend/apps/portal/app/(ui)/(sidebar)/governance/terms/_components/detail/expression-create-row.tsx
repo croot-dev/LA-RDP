@@ -130,7 +130,7 @@ export function ExpressionCreateRow({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {STATUS_OPTIONS.filter((option) => option.code !== "CANDIDATE").map((option) => (
+              {STATUS_OPTIONS.map((option) => (
                 <SelectItem key={option.code} value={option.code}>
                   {option.name}
                 </SelectItem>
