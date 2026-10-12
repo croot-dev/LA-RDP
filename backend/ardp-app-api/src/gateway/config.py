@@ -23,6 +23,8 @@ class GatewaySettings(BaseSettings):
     #: URL 키는 [orchestrator] 절과 같은 것.
     extractor_url: str
     extractor_prefix: str
+    domain_agent_url: str
+    domain_agent_prefix: str
     orchestrator_callback_url: str
     orchestrator_prefix: str
     outsourced_timeout_s: float
@@ -45,6 +47,7 @@ _COMPONENT_FIELDS: tuple[tuple[str, str, str], ...] = (
     ("governance", "governance_url", "governance_prefix"),
     ("packager", "packager_url", "packager_prefix"),
     ("extractor", "extractor_url", "extractor_prefix"),
+    ("domain-agent", "domain_agent_url", "domain_agent_prefix"),
     ("orchestrator", "orchestrator_callback_url", "orchestrator_prefix"),
 )
 
