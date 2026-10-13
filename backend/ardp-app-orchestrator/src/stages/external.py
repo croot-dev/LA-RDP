@@ -105,10 +105,20 @@ def run_submit(component_nm: str, module_nm: str, *, run_ref: str) -> StageResul
 
         #: `runs` 는 «선택» 필드. 실어 보내는 컴포넌트만 여기서 걸림.
         if report.opens(stage.module_nm) is False:
-            #: 조용히 넘기지 않음. 표가 없는 모듈을 가리키는 중이고 보내 봐야 전부 404.
-            raise ValueError(
+            #: 보내 봐야 전부 404 라 집지 않는다. 예외로 끝내면 run 에 아무것도 안 남아
+            #: 재시도 한도도 시간 한도도 안 걸리고 30초마다 영원히 반복된다 — 주소가
+            #: 대역(stub)을 가리키는 설정 오류가 그렇게 Job 을 끝내지 못했다.
+            #: 닿지 않을 때와 같은 끝을 준다: `dispatch_timeout_minutes` 가 지나면 접는다.
+            cause = (
                 f"{stage.component_nm} 가 «{stage.module_nm}» 모듈을 열지 않는다 "
-                f"(여는 것: {list(report.runs)}) — stages/table.py 의 Stage.module_nm 확인"
+                f"(여는 것: {list(report.runs)}) — 주소(ARDP_*_URL)가 다른 컴포넌트를 "
+                "가리키는지 확인"
+            )
+            abandoned = abandon_unsent(repo, settings, module, cause=cause)
+            return StageResult(
+                stage=f"{stage.component_nm}/{stage.module_nm}",
+                failed=abandoned,
+                note=f"{cause} — 집지 않고 다음 주기",
             )
         repo.note_component_version(module.component_id, report.component_version)
 
@@ -137,7 +147,8 @@ def abandon_unsent(
 ) -> int:
     """담당에 닿지 않는 채로 오래 못 나간 run 을 접음. 접은 건수 반환.
 
-    - **health 가 실패했을 때만 부른다.** 닿는데 밀린 것은 적체지 고장이 아니다
+    - **보낼 수 없을 때만 부른다** — health 가 실패했거나, 닿았지만 그 모듈을 열지 않을
+      때. 닿는데 밀린 것은 적체지 고장이 아니다
     - 연결 거부 한 번은 `Transient` 라 시도로 안 센다. 그것만 있으면 컴포넌트가 영영
       안 뜰 때 run 이 `REQUESTED` 로, Job 이 `RUNNING` 으로 영원히 남고 화면은 폴링을
       멈추지 않는다. 그 끝을 횟수가 아니라 «시간»으로 둔다
