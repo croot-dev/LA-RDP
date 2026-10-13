@@ -554,6 +554,32 @@ class JobCreatedOut(BaseModel):
     file_count: int = Field(description="방금 등록한 대상 수. 컬럼을 읽은 값이 아니다")
 
 
+class RerunIn(BaseModel):
+    """`POST /jobs/{job_id}/rerun` 본문. 이름만 바꿀 수 있다.
+
+    실행 옵션(`parameters`)과 우선순위는 옛 Job 의 값을 그대로 쓴다. 옵션을 받으려면
+    키를 검증할 스키마가 먼저 있어야 하는데, 아직 없다 — 모르는 키가 조용히 실린다.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    job_name: str | None = Field(
+        default=None,
+        min_length=1,
+        description="새 Job 이름. 없으면 옛 Job 이름",
+        examples=["2026-09 VOC 적재 (재실행)"],
+    )
+
+
+class RerunOut(BaseModel):
+    """`POST /jobs/{job_id}/rerun` 의 응답."""
+
+    job_id: int = Field(description="새로 만든 Job 번호")
+    status: JobStatus
+    file_count: int = Field(description="새 Job 에 등록한 대상 수")
+    supersedes_job_id: int = Field(description="이 Job 이 대체하는 옛 Job — 요청 경로의 번호")
+
+
 class JobStartedOut(BaseModel):
     """`POST /jobs/{job_id}/start` 의 응답."""
 
@@ -1694,6 +1720,76 @@ def create_app(
             repo.commit()
         return JobPublishedOut(
             job_id=job_id, run_id=run.run_id, attempt_seq=seq, status=RunStatus.REQUESTED.value
+        )
+
+    @app.post(
+        "/jobs/{job_id}/rerun",
+        status_code=201,
+        tags=["job"],
+        summary="Job 재실행 (새 버전으로 다시 만들기)",
+        response_model=RerunOut,
+        responses=_errors(
+            (404, "모르는 job"),
+            (409, "끝나지 않은 Job · 목적지 사본이 없다 · 다시 돌릴 대상이 없다"),
+            (503, "모듈 카탈로그가 비었다"),
+        ),
+    )
+    def rerun_job(
+        job_id: int = Path(description="다시 만들 «옛» Job 번호"),
+        body: RerunIn | None = None,
+    ) -> RerunOut | JSONResponse:
+        """옛 Job 과 같은 대상으로 새 Job 을 `DRAFT` 로 만듭니다 — 새 버전입니다.
+
+        - 새 Job 의 `supersedes_job_id` 가 옛 Job 입니다. `GET /jobs/{job_id}/versions`
+          사슬에 이어집니다.
+        - 대상은 스캔이 아니라 옛 Job 이 실제로 돌린 1단계 run 의 입력 목록입니다.
+          접속 정보도 옛 Job 의 사본을 그대로 복사합니다. 그사이 스캔이나 Connection 이
+          바뀌었어도 같은 원천을 다시 돌립니다. 원천이 바뀐 것을 반영하려면 스캔부터
+          다시 하고 `POST /jobs` 로 등록합니다.
+        - 성공한 산출물도 다시 계산합니다. 실패분만 다시 돌리려면 같은 Job 에서
+          `POST /jobs/{job_id}/steps/{stage_id}/retry` 를 씁니다.
+        - 바꿀 수 있는 것은 이름(`job_name`)뿐입니다. 실행 옵션과 우선순위는 옛 Job 의
+          값을 그대로 씁니다. 본문을 비우면 이름도 옛 Job 그대로입니다.
+        - 옛 Job 과 산출물은 그대로 남습니다. 시작은 `POST /jobs/{job_id}/start` 입니다.
+        - 끝난 Job(`DONE` · `FAILED` · `CANCELED`)만 받습니다. 진행 중인 Job 을 대체하면
+          같은 데이터의 두 판이 동시에 돕니다.
+        """
+        body = body or RerunIn()
+        stage = first_stage()
+        with open_repo() as repo:
+            old = repo.job(job_id)
+            if old is None:
+                return _refuse(404, "모르는 job")
+            if old.status not in (JobStatus.DONE, JobStatus.FAILED, JobStatus.CANCELED):
+                return _refuse(409, f"끝난 Job 만 재실행한다 — 지금 상태: {old.status.value}")
+            module = repo.module(stage.component_nm, stage.module_nm)
+            if module is None:
+                return _refuse(503, f"카탈로그에 {stage.component_nm}/{stage.module_nm} 이 없다")
+            if repo.destination_of(job_id) is None:
+                return _refuse(409, "옛 Job 에 목적지 사본이 없다 — 새로 등록한다")
+
+            new_job_id = repo.create_job(
+                title=body.job_name or old.title,
+                parameters=old.parameters,
+                supersedes_job_id=job_id,
+                priority=old.priority,
+            )
+            connections = repo.copy_connections(job_id, new_job_id)
+            made = repo.register_rerun_targets(
+                from_job_id=job_id,
+                job_id=new_job_id,
+                module_id=module.module_id,
+                run_type=stage.run_type,
+                connection_map=connections,
+                namespace=str(identity.NAMESPACE),
+            )
+            if made == 0:
+                #: 대상 없는 Job 을 남기면 시작한 뒤에야 닫힌다 (`start_jobs` 의 OR-103).
+                repo.rollback()
+                return _refuse(409, "옛 Job 에 다시 돌릴 1단계 대상이 없다")
+            repo.commit()
+        return RerunOut(
+            job_id=new_job_id, status=JobStatus.DRAFT, file_count=made, supersedes_job_id=job_id
         )
 
     @app.get(

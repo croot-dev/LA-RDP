@@ -37,6 +37,7 @@
 | `GET` | `/jobs/{job_id}/outputs` |
 | `PUT` | `/jobs/{job_id}/priority` |
 | `POST` | `/jobs/{job_id}/publish` |
+| `POST` | `/jobs/{job_id}/rerun` |
 | `GET` | `/jobs/{job_id}/runs` |
 | `GET` | `/jobs/{job_id}/runs/{run_id}/download` |
 | `POST` | `/jobs/{job_id}/start` |
