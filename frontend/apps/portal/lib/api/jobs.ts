@@ -178,7 +178,9 @@ export async function holdJob(jobId: number): Promise<void> {
   assertJobId(jobId);
   const { error, response } = await apiClient.POST("/api/v1/jobs/definitions/jobs/{job_id}/holds", {
     params: { path: { job_id: jobId } },
-    body: {},
+    body: {
+      stage_id: null,
+    },
   });
   if (error || !response.ok) throw new Error(`작업 중지 실패: ${detailOf(error)}`);
 }
@@ -187,7 +189,7 @@ export async function holdJob(jobId: number): Promise<void> {
 export async function releaseJob(jobId: number): Promise<void> {
   assertJobId(jobId);
   const response = await requestPendingContract(
-    `/api/v1/jobs/definitions/jobs/${jobId}/holds`,
+    `/api/v1/jobs/definitions/jobs/${jobId}/holds/all`,
     "DELETE",
   );
   if (!response.ok) throw new Error(`작업 재개 실패: ${await responseDetail(response)}`);

@@ -107,9 +107,7 @@ function TermMetaList({ term: data }: { term: TermDetail }) {
       <dt className={typography.dataLabel}>수정자</dt>
       <dd className={typography.body}>{data.updated_by}</dd>
       <dt className={typography.dataLabel}>수정일</dt>
-      <dd className={`${typography.body} sm:col-span-3`}>
-        {data.updated_at.slice(0, 16).replace("T", " ")}
-      </dd>
+      <dd className={`${typography.body}`}>{data.updated_at.slice(0, 16).replace("T", " ")}</dd>
     </dl>
   );
 }

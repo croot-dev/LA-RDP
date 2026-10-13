@@ -7,6 +7,7 @@ import { useToast } from "@/components/ardp/toast-provider";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useConfirm } from "@/hooks/use-confirm";
 import type { RuleStatus } from "@/lib/api/rules";
@@ -33,6 +34,7 @@ export function RuleDetail({ id, onClose }: { id: number; onClose: () => void })
   const [comment, setComment] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [tab, setTab] = useState("details");
   const confirm = useConfirm();
   const { toast } = useToast();
   const data = query.data;
@@ -119,6 +121,7 @@ export function RuleDetail({ id, onClose }: { id: number; onClose: () => void })
                   key={item.status}
                   variant={item.status === "ACTIVE" ? "default" : "outline"}
                   onClick={() => {
+                    setTab("details");
                     setAction(item);
                     setError("");
                   }}
@@ -150,125 +153,136 @@ export function RuleDetail({ id, onClose }: { id: number; onClose: () => void })
         <Retry error={query.error} retry={() => void query.refetch()} />
       ) : (
         data && (
-          <div className="space-y-6">
-            <section className="space-y-4" aria-label="기본 정보">
-              <h3 className={typography.cardTitle}>기본 정보</h3>
-              <section className="space-y-2" aria-label="규칙 및 설명">
-                <h3 className={`${typography.sectionTitle} break-words [overflow-wrap:anywhere]`}>
-                  {data.rule_nm}
-                </h3>
-                <p
-                  className={`${typography.body} whitespace-pre-wrap break-words [overflow-wrap:anywhere]`}
-                >
-                  {data.description?.trim() ? data.description : "등록된 설명이 없습니다."}
-                </p>
-              </section>
-              <dl className="bg-muted/40 grid gap-x-8 gap-y-3 rounded-lg border p-4 sm:grid-cols-[auto_1fr_auto_1fr]">
-                <dt className={typography.dataLabel}>Domain</dt>
-                <dd className={typography.body}>{getDomainLabel(domains.data, data.domain_cd)}</dd>
-                <dt className={typography.dataLabel}>상태</dt>
-                <dd>
-                  <RuleBadge status={data.status} />
-                </dd>
-                <dt className={typography.dataLabel}>정책 분류</dt>
-                <dd className={typography.body}>{data.rule_policy}</dd>
-                <dt className={typography.dataLabel}>유형</dt>
-                <dd className={typography.body}>{data.rule_type}</dd>
-                <dt className={typography.dataLabel}>대상 용어</dt>
-                <dd className={`${typography.body} break-words [overflow-wrap:anywhere]`}>
-                  {data.term_nm} (#{data.term_id})
-                </dd>
-                <dt className={typography.dataLabel}>출처</dt>
-                <dd className={typography.body}>{data.origin}</dd>
-                <dt className={typography.dataLabel}>수정자</dt>
-                <dd className={typography.body}>{data.updated_by}</dd>
-                <dt className={typography.dataLabel}>수정일</dt>
-                <dd className={`${typography.body} sm:col-span-3`}>
-                  {formatWhen(data.updated_at)}
-                </dd>
-              </dl>
-            </section>
-
-            <section className="space-y-2" aria-label="검사식">
-              <div className="flex items-center justify-between">
-                <h3 className={typography.cardTitle}>검사식</h3>
-                {data.pattern && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(data.pattern!).then(
-                        () => setCopied(true),
-                        () => setError("검사식을 복사하지 못했습니다."),
-                      );
-                    }}
-                  >
-                    {copied ? "복사됨" : "복사"}
-                  </Button>
-                )}
-              </div>
-              {/* 검사식의 문법은 rule_type 이 정한다. 화면이 해석하지 않고 그대로 보인다 */}
-              {data.pattern ? (
-                <pre
-                  className={`${typography.mono} bg-muted/40 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg border p-4`}
-                >
-                  {data.pattern}
-                </pre>
-              ) : (
-                <p className="text-muted-foreground rounded-lg border p-4 text-sm">검사식 없음</p>
-              )}
-            </section>
-
-            <RuleEvidence id={id} />
-
-            <section className="space-y-2" aria-label="검토 정보">
-              <h3 className={typography.cardTitle}>검토 정보</h3>
-              {data.review_comment?.trim() || data.reviewed_by || data.reviewed_at ? (
-                <dl className="bg-muted/40 grid gap-x-4 gap-y-3 rounded-lg border p-4 sm:grid-cols-[auto_minmax(0,1fr)]">
-                  <dt className={typography.dataLabel}>검토자</dt>
-                  <dd className={typography.body}>{data.reviewed_by || "미기록"}</dd>
-                  <dt className={typography.dataLabel}>검토일</dt>
-                  <dd className={typography.body}>
-                    {data.reviewed_at ? formatWhen(data.reviewed_at) : "미기록"}
-                  </dd>
-                  <dt className={typography.dataLabel}>검토 의견</dt>
-                  <dd
+          <Tabs value={tab} onValueChange={setTab} className="gap-5">
+            <TabsList aria-label="규칙 상세 탭">
+              <TabsTrigger value="details">상세 정보</TabsTrigger>
+              <TabsTrigger value="history" disabled={!!action || busy}>
+                변경 이력
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value="details" className="space-y-6">
+              <section className="space-y-4" aria-label="기본 정보">
+                <h3 className={typography.cardTitle}>기본 정보</h3>
+                <section className="space-y-2" aria-label="규칙 및 설명">
+                  <h3 className={`${typography.sectionTitle} break-words [overflow-wrap:anywhere]`}>
+                    {data.rule_nm}
+                  </h3>
+                  <p
                     className={`${typography.body} whitespace-pre-wrap break-words [overflow-wrap:anywhere]`}
                   >
-                    {data.review_comment?.trim()
-                      ? data.review_comment
-                      : "등록된 검토 의견이 없습니다."}
+                    {data.description?.trim() ? data.description : "등록된 설명이 없습니다."}
+                  </p>
+                </section>
+                <dl className="bg-muted/40 grid gap-x-8 gap-y-3 rounded-lg border p-4 sm:grid-cols-[auto_1fr_auto_1fr]">
+                  <dt className={typography.dataLabel}>Domain</dt>
+                  <dd className={typography.body}>
+                    {getDomainLabel(domains.data, data.domain_cd)}
                   </dd>
-                  <dt className={typography.dataLabel}>출처 참조</dt>
-                  <dd className={`${typography.body} break-all`}>{data.source_ref || "미기록"}</dd>
+                  <dt className={typography.dataLabel}>상태</dt>
+                  <dd>
+                    <RuleBadge status={data.status} />
+                  </dd>
+                  <dt className={typography.dataLabel}>정책 분류</dt>
+                  <dd className={typography.body}>{data.rule_policy}</dd>
+                  <dt className={typography.dataLabel}>유형</dt>
+                  <dd className={typography.body}>{data.rule_type}</dd>
+                  <dt className={typography.dataLabel}>대상 용어</dt>
+                  <dd className={`${typography.body} break-words [overflow-wrap:anywhere]`}>
+                    {data.term_nm} (#{data.term_id})
+                  </dd>
+                  <dt className={typography.dataLabel}>출처</dt>
+                  <dd className={typography.body}>{data.origin}</dd>
+                  <dt className={typography.dataLabel}>수정자</dt>
+                  <dd className={typography.body}>{data.updated_by}</dd>
+                  <dt className={typography.dataLabel}>수정일</dt>
+                  <dd className={`${typography.body}`}>{formatWhen(data.updated_at)}</dd>
                 </dl>
-              ) : (
-                <p className="text-muted-foreground rounded-lg border p-4 text-sm">
-                  등록된 검토 정보가 없습니다.
-                </p>
-              )}
-            </section>
-
-            <RuleHistory ruleId={id} />
-
-            {action && (
-              <section className="space-y-2" aria-label="상태 변경">
-                <h3 className={typography.cardTitle}>{action.label}</h3>
-                <div className="bg-muted/40 space-y-2 rounded-lg border p-4">
-                  <Label htmlFor="rule-comment">검토 의견 {required ? "(필수)" : "(선택)"}</Label>
-                  <Textarea
-                    id="rule-comment"
-                    autoFocus
-                    value={comment}
-                    onChange={(e) => setComment(e.target.value)}
-                    required={required}
-                    placeholder={required ? "사유를 입력하세요." : "검토 의견을 입력하세요."}
-                  />
-                </div>
               </section>
-            )}
-          </div>
+
+              <section className="space-y-2" aria-label="검사식">
+                <div className="flex items-center justify-between">
+                  <h3 className={typography.cardTitle}>검사식</h3>
+                  {data.pattern && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(data.pattern!).then(
+                          () => setCopied(true),
+                          () => setError("검사식을 복사하지 못했습니다."),
+                        );
+                      }}
+                    >
+                      {copied ? "복사됨" : "복사"}
+                    </Button>
+                  )}
+                </div>
+                {/* 검사식의 문법은 rule_type 이 정한다. 화면이 해석하지 않고 그대로 보인다 */}
+                {data.pattern ? (
+                  <pre
+                    className={`${typography.mono} bg-muted/40 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg border p-4`}
+                  >
+                    {data.pattern}
+                  </pre>
+                ) : (
+                  <p className="text-muted-foreground rounded-lg border p-4 text-sm">검사식 없음</p>
+                )}
+              </section>
+
+              <RuleEvidence id={id} />
+
+              <section className="space-y-2" aria-label="검토 정보">
+                <h3 className={typography.cardTitle}>검토 정보</h3>
+                {data.review_comment?.trim() || data.reviewed_by || data.reviewed_at ? (
+                  <dl className="bg-muted/40 grid gap-x-4 gap-y-3 rounded-lg border p-4 sm:grid-cols-[auto_minmax(0,1fr)]">
+                    <dt className={typography.dataLabel}>검토자</dt>
+                    <dd className={typography.body}>{data.reviewed_by || "미기록"}</dd>
+                    <dt className={typography.dataLabel}>검토일</dt>
+                    <dd className={typography.body}>
+                      {formatWhen(data.reviewed_at, { fallback: "미기록" })}
+                    </dd>
+                    <dt className={typography.dataLabel}>검토 의견</dt>
+                    <dd
+                      className={`${typography.body} whitespace-pre-wrap break-words [overflow-wrap:anywhere]`}
+                    >
+                      {data.review_comment?.trim()
+                        ? data.review_comment
+                        : "등록된 검토 의견이 없습니다."}
+                    </dd>
+                    <dt className={typography.dataLabel}>출처 참조</dt>
+                    <dd className={`${typography.body} break-all`}>
+                      {data.source_ref || "미기록"}
+                    </dd>
+                  </dl>
+                ) : (
+                  <p className="text-muted-foreground rounded-lg border p-4 text-sm">
+                    등록된 검토 정보가 없습니다.
+                  </p>
+                )}
+              </section>
+
+              {action && (
+                <section className="space-y-2" aria-label="상태 변경">
+                  <h3 className={typography.cardTitle}>{action.label}</h3>
+                  <div className="bg-muted/40 space-y-2 rounded-lg border p-4">
+                    <Label htmlFor="rule-comment">검토 의견 {required ? "(필수)" : "(선택)"}</Label>
+                    <Textarea
+                      id="rule-comment"
+                      autoFocus
+                      value={comment}
+                      onChange={(e) => setComment(e.target.value)}
+                      required={required}
+                      placeholder={required ? "사유를 입력하세요." : "검토 의견을 입력하세요."}
+                    />
+                  </div>
+                </section>
+              )}
+            </TabsContent>
+            <TabsContent value="history">
+              <RuleHistory ruleId={id} />
+            </TabsContent>
+          </Tabs>
         )
       )}
       {error && (

@@ -50,11 +50,7 @@ export function JobCard({ job, presentation, onAction }: JobCardProps) {
               {job.held ? <StatusBadge tone="waiting">중지</StatusBadge> : null}
             </div>
             <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-              <span>
-                {job.created_at
-                  ? formatWhen(job.created_at, { seconds: true })
-                  : "생성 시각 미기록"}
-              </span>
+              <span>{formatWhen(job.created_at, { fallback: "생성 시각 미기록" })}</span>
               <span aria-hidden="true">·</span>
               {identity}
             </div>

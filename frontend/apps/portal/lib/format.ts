@@ -54,22 +54,31 @@ export function formatDuration(seconds: number): string {
 }
 
 /**
- * ISO 8601 시각을 `YYYY-MM-DD HH:mm` 으로 바꾼다. 시간대는 보는 사람의 것.
+ * ISO 8601 시각의 `YYYY-MM-DD HH:mm:ss` 표기. 시간대는 보는 사람 기준.
  *
  * @param iso - ISO 8601 문자열.
  * @param options - 표시 옵션.
- * @param options.seconds - 초까지 붙인다. 기본 `false`.
- * @returns 빈 문자열이면 `"-"`, 파싱하지 못하면 입력을 그대로 돌려준다.
+ * @param options.precision - 표시 단위. 기본 `"second"`.
+ * @param options.fallback - `iso` 가 비었을 때의 대체 문구. 기본 `"-"`.
+ * @returns 파싱 불가 시 입력 그대로. 잘못된 값을 빈 값과 구분하기 위함.
  *
  * @example
  * ```ts
  * // KST 브라우저에서
- * formatWhen("2026-07-20T10:15:32Z"); // "2026-07-20 19:15"
+ * formatWhen("2026-07-20T10:15:32Z");                           // "2026-07-20 19:15:32"
+ * formatWhen("2026-07-20T10:15:32Z", { precision: "minute" }); // "2026-07-20 19:15"
+ * formatWhen(null, { fallback: "미기록" });                     // "미기록"
  * ```
  */
-export function formatWhen(iso: string, options?: { seconds?: boolean }): string {
-  if (!iso) return "-";
+export function formatWhen(
+  iso: string | null | undefined,
+  {
+    precision = "second",
+    fallback = "-",
+  }: { precision?: "second" | "minute"; fallback?: string } = {},
+): string {
+  if (!iso) return fallback;
   const at = day(iso);
   if (!at.isValid()) return iso;
-  return at.format(options?.seconds ? "YYYY-MM-DD HH:mm:ss" : "YYYY-MM-DD HH:mm");
+  return at.format(precision === "second" ? "YYYY-MM-DD HH:mm:ss" : "YYYY-MM-DD HH:mm");
 }

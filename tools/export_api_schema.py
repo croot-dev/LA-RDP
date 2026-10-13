@@ -35,6 +35,8 @@ os.environ.update(
         "ARDP_PACKAGER_PREFIX": "/packager",
         "ARDP_EXTRACTOR_URL": "http://schema.invalid",
         "ARDP_EXTRACTOR_PREFIX": "/extractor",
+        "ARDP_DOMAIN_AGENT_URL": "http://schema.invalid",
+        "ARDP_DOMAIN_AGENT_PREFIX": "/domain-agent",
         "ARDP_ORCHESTRATOR_CALLBACK_URL": "http://schema.invalid",
         "ARDP_ORCHESTRATOR_PREFIX": "/jobs/definitions",
         "ARDP_CALLBACK_SECRET": "schema-extraction-only",

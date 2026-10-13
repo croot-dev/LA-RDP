@@ -102,7 +102,7 @@ export function TermHistory({ termId }: { termId: number }) {
                           className="text-muted-foreground whitespace-nowrap tabular-nums"
                           dateTime={change.changed_at}
                         >
-                          {formatWhen(change.changed_at, { seconds: true })}
+                          {formatWhen(change.changed_at)}
                         </time>
                         <span
                           className={

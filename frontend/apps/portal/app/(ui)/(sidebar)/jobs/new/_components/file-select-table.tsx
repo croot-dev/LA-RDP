@@ -185,7 +185,7 @@ export function FileSelectTable({
                 {item.size_bytes === null ? "-" : formatBytes(item.size_bytes)}
               </TableCell>
               <TableCell className="text-muted-foreground text-sm">
-                {item.modified_at ? formatWhen(item.modified_at) : "-"}
+                {formatWhen(item.modified_at)}
               </TableCell>
             </>
           );

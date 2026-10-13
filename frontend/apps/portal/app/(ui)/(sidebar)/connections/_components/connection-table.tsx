@@ -246,7 +246,7 @@ export function ConnectionTable() {
                   </HoverCard>
                 </TableCell>
 
-                <TableCell>{formatWhen(row.updated_at, { seconds: true })}</TableCell>
+                <TableCell>{formatWhen(row.updated_at)}</TableCell>
 
                 <TableCell>
                   <div className="flex justify-end">

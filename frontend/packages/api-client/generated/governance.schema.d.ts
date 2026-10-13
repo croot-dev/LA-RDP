@@ -364,7 +364,8 @@ export interface paths {
          *
          *     - `q` 는 용어명·설명과 변형표현을 함께 검색합니다. 표현이 매칭되면 해당 표현이
          *       `matched_expressions` 에 담겨, 목록에서 매칭 근거를 확인할 수 있습니다.
-         *     - `status` 를 `CANDIDATE` 로 주면 검토 대기 목록이 됩니다.
+         *     - `status` 는 반복해서 줄 수 있습니다. 검토 대기 목록은 `status=CANDIDATE` 입니다.
+         *       생략하면 상태를 거르지 않습니다.
          *     - `sort` 는 `term_nm` · `domain_cd` · `updated_at` · `status` 를 받습니다.
          */
         get: operations["list_terms_terms_get"];
@@ -1582,7 +1583,7 @@ export interface operations {
                 q?: string;
                 size?: number;
                 sort?: string;
-                status?: string;
+                status?: string[];
             };
             header?: never;
             path?: never;
