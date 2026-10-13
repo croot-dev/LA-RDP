@@ -6,11 +6,13 @@ run 은 `REQUESTED`, Job 은 `RUNNING` 으로 영원히 남고 화면은 폴링�
     ① 오래 못 나간 run → FAILED 로 접고 Job 도 닫힌다
     ② 막 들어온 run 은 안 건드린다 — 컨테이너 교체 한 번에 대기열이 격리되면 안 된다
     ③ 보류된 run 은 안 건드린다 — 보류는 고장이 아니다
+    ④ 닿지만 그 모듈을 열지 않는 컴포넌트도 같은 시간 한도로 접는다 (주소 설정 오류)
 """
 
 from __future__ import annotations
 
 from ardp_app_orchestrator import identity
+from ardp_app_orchestrator.adapters.component import HealthReport
 from ardp_app_orchestrator.adapters.transitions import Transitions
 from ardp_app_orchestrator.settings import OrchestratorSettings
 from ardp_app_orchestrator.stages import external
@@ -91,6 +93,63 @@ def test_a_run_that_just_entered_the_queue_is_left_alone(db, postgres_dsn) -> No
     db.commit()
 
     assert _abandon(repo, postgres_dsn) == 0
+    assert repo.run(run_id).status is RunStatus.REQUESTED
+    assert repo.job(job_id).status is JobStatus.RUNNING
+
+
+class _ClientWithoutTheModule:
+    """닿지만 그 모듈을 열지 않는 컴포넌트 — 주소가 대역(stub)을 가리킬 때의 모습."""
+
+    def __init__(self, url: str) -> None:
+        self.url = url
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def health(self) -> HealthReport:
+        return HealthReport(component="fake", runs=("semantic_analysis",))
+
+
+def _submit_without_the_module(monkeypatch, postgres_dsn: str):
+    settings = _settings(postgres_dsn).model_copy(update={"extractor_url": "http://stub:9101"})
+    monkeypatch.setattr(external, "OrchestratorSettings", lambda: settings)
+    monkeypatch.setattr(external, "ComponentClient", _ClientWithoutTheModule)
+    return external.run_submit(*EXTRACTOR, run_ref="test")
+
+
+def test_a_component_without_the_module_ends_the_run_after_the_timeout(
+    db, postgres_dsn, monkeypatch
+) -> None:
+    """예외로 끝내면 run 에 남는 것이 없어 30초마다 영원히 반복된다 — 닿지 않을 때와 같이 접는다."""
+    repo = Transitions(db)
+    job_id, run_id = _queued(repo, "모듈 미개방", waited_minutes=TIMEOUT + 1)
+    db.commit()
+
+    result = _submit_without_the_module(monkeypatch, postgres_dsn)
+
+    assert result.failed == 1
+    db.rollback()  # 다른 연결이 쓴 것을 읽는다
+    run = repo.run(run_id)
+    assert run.status is RunStatus.FAILED
+    assert run.attempt_seq == 1
+    assert "모듈을 열지 않는다" in (run.status_msg or "")
+    assert repo.job(job_id).status is not JobStatus.RUNNING
+
+
+def test_a_component_without_the_module_leaves_a_fresh_run_queued(
+    db, postgres_dsn, monkeypatch
+) -> None:
+    repo = Transitions(db)
+    job_id, run_id = _queued(repo, "모듈 미개방 · 막 들어옴", waited_minutes=TIMEOUT - 1)
+    db.commit()
+
+    result = _submit_without_the_module(monkeypatch, postgres_dsn)
+
+    assert (result.claimed, result.failed) == (0, 0)
+    db.rollback()
     assert repo.run(run_id).status is RunStatus.REQUESTED
     assert repo.job(job_id).status is JobStatus.RUNNING
 
