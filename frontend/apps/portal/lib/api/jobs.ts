@@ -195,14 +195,18 @@ export async function releaseJob(jobId: number): Promise<void> {
   if (!response.ok) throw new Error(`작업 재개 실패: ${await responseDetail(response)}`);
 }
 
-/** 예정된 Job 단위 재시작 계약. */
-export async function retryJob(jobId: number): Promise<void> {
+/** 완료된 Job을 새 버전으로 만들어 바로 시작한다. */
+export async function rerunJob(jobId: number): Promise<number> {
   assertJobId(jobId);
-  const response = await requestPendingContract(
-    `/api/v1/jobs/definitions/jobs/${jobId}/retry`,
-    "POST",
-  );
-  if (!response.ok) throw new Error(`Job 재시작 실패: ${await responseDetail(response)}`);
+  const { data, error } = await apiClient.POST("/api/v1/jobs/definitions/jobs/{job_id}/rerun", {
+    params: { path: { job_id: jobId } },
+    body: {},
+  });
+  if (error || !data) throw new Error(`Job 재시작 실패: ${detailOf(error)}`);
+  if (!Number.isSafeInteger(data.job_id) || data.job_id <= 0 || data.supersedes_job_id !== jobId) {
+    throw new Error("재시작 응답의 Job 번호가 올바르지 않습니다. 목록에서 결과를 확인해 주세요.");
+  }
+  return data.job_id;
 }
 
 async function responseDetail(response: Response): Promise<string> {

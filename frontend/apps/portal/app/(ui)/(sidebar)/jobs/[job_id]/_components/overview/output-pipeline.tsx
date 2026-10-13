@@ -21,9 +21,11 @@ const RUN_STAGE_STATUS: Record<string, StageStatus> = {
 /** 응답에 포함된 단계만 표시 상태를 연결한다. 다른 단계의 결과를 추정하지 않는다. */
 export function OutputPipeline({
   stages,
+  held,
   onError,
 }: {
   stages: JobOutputStage[];
+  held: boolean;
   onError: (stage: JobOutputStage) => void;
 }) {
   return (
@@ -33,7 +35,8 @@ export function OutputPipeline({
           const stage = stages.find((item) => item.id === id);
           const status = stage?.status;
           const state = status ? RUN_STAGE_STATUS[status] : undefined;
-          const description = `${label}: ${status ? statusLabel(status) : "미도달"}${stage?.elapsed_seconds != null ? ` · ${stage.elapsed_seconds}초` : ""}`;
+          const suspended = held && status === "RUNNING";
+          const description = `${label}: ${suspended ? "중지" : status ? statusLabel(status) : "미도달"}${stage?.elapsed_seconds != null ? ` · ${stage.elapsed_seconds}초` : ""}`;
           return (
             <Fragment key={id}>
               {index > 0 && (
@@ -53,7 +56,8 @@ export function OutputPipeline({
                     >
                       <PipelineStageIcon
                         status={state}
-                        tone={status ? statusTone(status) : "waiting"}
+                        tone={suspended ? "waiting" : status ? statusTone(status) : "waiting"}
+                        suspended={suspended}
                       />
                     </button>
                   </TooltipTrigger>

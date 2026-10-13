@@ -8,11 +8,7 @@ import { ErrorRetry } from "@/components/ardp/error-retry";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { JobState } from "@/lib/api/jobs";
 import { isJobHeld, shouldPollJob } from "@/lib/job-policy";
-import {
-  jobConnectionsQueryOptions,
-  jobDetailsQueryOptions,
-  JOB_DETAILS_POLL_MS,
-} from "@/lib/queries/jobs";
+import { jobConnectionsQueryOptions, jobDetailsQueryOptions } from "@/lib/queries/jobs";
 
 import { JobErrorsDialog } from "../../../_components/job-errors-dialog";
 import { STATE_VIEW } from "../../../_components/job-ui";
@@ -26,10 +22,7 @@ export function JobProcessingStatus({ jobId, job }: { jobId: number; job: any })
   const live = shouldPollJob(job);
   const [errorStage, setErrorStage] = useState<string | null>(null);
   const details = useQuery(jobDetailsQueryOptions(jobId, { enabled: true, live }));
-  const connections = useQuery({
-    ...jobConnectionsQueryOptions(jobId),
-    refetchInterval: live ? JOB_DETAILS_POLL_MS : false,
-  });
+  const connections = useQuery(jobConnectionsQueryOptions(jobId));
   const inactive = job.status === "FAILED" || job.status === "CANCELED";
   const stateLabel = (value: JobState) =>
     value === "DRAFT" && inactive ? "미수행" : (STATE_VIEW[value]?.label ?? value);
@@ -45,6 +38,9 @@ export function JobProcessingStatus({ jobId, job }: { jobId: number; job: any })
         pending={connections.isPending}
         error={connections.isError ? connections.error.message : null}
         onRetry={() => void connections.refetch()}
+        onExpand={() => {
+          if (connections.isStale && !connections.isFetching) void connections.refetch();
+        }}
       />
       {details.isError ? (
         <ErrorRetry message={details.error.message} onRetry={() => void details.refetch()} />
@@ -69,12 +65,7 @@ export function JobProcessingStatus({ jobId, job }: { jobId: number; job: any })
         initialStageId={errorStage ?? ""}
         live={live}
       />
-      <OutputBrowser
-        key={jobId}
-        jobId={jobId}
-        scenario={job.status}
-        held={isJobHeld(job)}
-      />
+      <OutputBrowser key={jobId} jobId={jobId} scenario={job.status} held={isJobHeld(job)} />
     </div>
   );
 }

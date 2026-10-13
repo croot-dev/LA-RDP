@@ -60,7 +60,7 @@ export function JobListRow({ job, presentation, onAction }: JobListRowProps) {
         </div>
       </TableCell>
       <TableCell className="min-w-40">
-        <JobProgress percent={progress} status={job.status} compact />
+        <JobProgress percent={progress} status={job.status} held={job.held} compact />
       </TableCell>
       <TableCell>
         {pipeline}

@@ -27,8 +27,8 @@ export function canReleaseJob(job: JobSnapshot): boolean {
   return isJobHeld(job);
 }
 
-export function canRetryJob(job: JobSnapshot): boolean {
-  return job.status !== "DRAFT";
+export function canRerunJob(job: JobSnapshot): boolean {
+  return job.status === "DONE" || job.status === "FAILED" || job.status === "CANCELED";
 }
 
 /** 보류 중인 Job 은 `RUNNING` 상태여도 자동 조회하지 않는다. */

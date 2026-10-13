@@ -12,7 +12,7 @@ import {
   type JobErrorsQuery,
   listJobs,
   releaseJob,
-  retryJob,
+  rerunJob,
   startJob,
   toJobErrorsQuery,
   type JobFilter,
@@ -101,10 +101,22 @@ export function useDeleteJob() {
 export function useJobExecutionAction() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ jobId, action }: { jobId: number; action: "hold" | "release" | "retry" }) => {
-      if (action === "hold") return holdJob(jobId);
-      if (action === "release") return releaseJob(jobId);
-      return retryJob(jobId);
+    mutationFn: async ({
+      jobId,
+      action,
+    }: {
+      jobId: number;
+      action: "hold" | "release" | "rerun";
+    }) => {
+      if (action === "hold") {
+        await holdJob(jobId);
+        return undefined;
+      }
+      if (action === "release") {
+        await releaseJob(jobId);
+        return undefined;
+      }
+      return rerunJob(jobId);
     },
     retry: false,
     onSettled: () => {
@@ -123,9 +135,7 @@ export function jobsQueryOptions(filter: JobFilter) {
     placeholderData: (previous) => previous,
     // 보이는 Job 중 보류되지 않은 실행 중 Job 이 없으면 폴링을 멈춘다.
     refetchInterval: (query) =>
-      query.state.data?.items.some(shouldPollJob)
-        ? JOBS_POLL_MS
-        : false,
+      query.state.data?.items.some(shouldPollJob) ? JOBS_POLL_MS : false,
   });
 }
 
@@ -153,6 +163,7 @@ export function jobConnectionsQueryOptions(jobId: JobRow["job_id"]) {
   return queryOptions({
     queryKey: [JOBS, "connections", jobId],
     queryFn: () => getJobConnections(jobId),
+    staleTime: 60_000,
   });
 }
 

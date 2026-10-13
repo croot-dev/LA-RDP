@@ -9,7 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useConfirm } from "@/hooks/use-confirm";
 import { messageOf } from "@/hooks/use-form-submit";
 import type { JobState } from "@/lib/api/jobs";
-import { canHoldJob, canReleaseJob, canRetryJob } from "@/lib/job-policy";
+import { canHoldJob, canReleaseJob, canRerunJob } from "@/lib/job-policy";
 import { useJobExecutionAction } from "@/lib/queries/jobs";
 
 type Props = {
@@ -30,13 +30,13 @@ export function JobExecutionMenu({ jobId, title, status, held, children }: Props
   const job = { status, held };
   const canHold = canHoldJob(job);
   const canRelease = canReleaseJob(job);
-  const canRetry = canRetryJob(job);
+  const canRerun = canRerunJob(job);
 
-  async function execute(action: "hold" | "release" | "retry") {
+  async function execute(action: "hold" | "release" | "rerun") {
     if (busy) return;
     if (action === "hold" && !canHold) return;
     if (action === "release" && !canRelease) return;
-    if (action === "retry" && !canRetry) return;
+    if (action === "rerun" && !canRerun) return;
 
     const approved = await confirm(
       action === "hold"
@@ -60,7 +60,7 @@ export function JobExecutionMenu({ jobId, title, status, held, children }: Props
     if (!approved) return;
 
     try {
-      await mutation.mutateAsync({ jobId, action });
+      const newJobId = await mutation.mutateAsync({ jobId, action });
       toast({
         type: "success",
         title:
@@ -68,15 +68,15 @@ export function JobExecutionMenu({ jobId, title, status, held, children }: Props
             ? "작업 중지를 요청했습니다."
             : action === "release"
               ? "작업 재개를 요청했습니다."
-              : "새 Job 생성을 요청했습니다.",
-        description: title,
+              : "새 Job을 생성하고 시작했습니다.",
+        description: action === "rerun" ? `${title} · 새 Job #${newJobId}` : title,
       });
     } catch (cause) {
       toast({ type: "error", title: "Job 작업에 실패했습니다.", description: messageOf(cause) });
     }
   }
 
-  if (!canHold && !canRelease && !canRetry && !children) return null;
+  if (!canHold && !canRelease && !canRerun && !children) return null;
 
   return (
     <Popover>
@@ -87,16 +87,34 @@ export function JobExecutionMenu({ jobId, title, status, held, children }: Props
       </PopoverTrigger>
       <PopoverContent align="end" className="w-44 p-1">
         {canRelease ? (
-          <Button type="button" variant="ghost" className="w-full justify-start font-normal" disabled={busy} onClick={() => void execute("release")}>
+          <Button
+            type="button"
+            variant="ghost"
+            className="w-full justify-start font-normal"
+            disabled={busy}
+            onClick={() => void execute("release")}
+          >
             작업 재개
           </Button>
         ) : canHold ? (
-          <Button type="button" variant="ghost" className="w-full justify-start font-normal" disabled={busy} onClick={() => void execute("hold")}>
+          <Button
+            type="button"
+            variant="ghost"
+            className="w-full justify-start font-normal"
+            disabled={busy}
+            onClick={() => void execute("hold")}
+          >
             작업 중지
           </Button>
         ) : null}
-        {canRetry ? (
-          <Button type="button" variant="ghost" className="w-full justify-start font-normal" disabled={busy} onClick={() => void execute("retry")}>
+        {canRerun ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="w-full justify-start font-normal"
+            disabled={busy}
+            onClick={() => void execute("rerun")}
+          >
             Job 재시작
           </Button>
         ) : null}

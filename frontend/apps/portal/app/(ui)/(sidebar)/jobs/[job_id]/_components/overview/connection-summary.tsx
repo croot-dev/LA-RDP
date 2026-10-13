@@ -27,12 +27,14 @@ export function ConnectionSummary({
   pending,
   error,
   onRetry,
+  onExpand,
 }: {
   job: any;
   sources: JobConnectionRow[];
   pending: boolean;
   error: string | null;
   onRetry: () => void;
+  onExpand: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const destination = job.destination;
@@ -47,7 +49,14 @@ export function ConnectionSummary({
   const display = (value: any) => (value == null ? "—" : String(value));
   const toggle = (value: any) => (value == null ? "—" : value ? "사용" : "미사용");
   return (
-    <Collapsible open={open} onOpenChange={setOpen} asChild>
+    <Collapsible
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) onExpand();
+      }}
+      asChild
+    >
       <section className={panel} aria-label="Source와 Destination">
         <CollapsibleTrigger className="focus-visible:ring-ring flex w-full items-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-2">
           <ChevronRight

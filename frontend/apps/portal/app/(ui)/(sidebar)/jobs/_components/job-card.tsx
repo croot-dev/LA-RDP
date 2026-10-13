@@ -66,7 +66,7 @@ export function JobCard({ job, presentation, onAction }: JobCardProps) {
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-1">
           <span className="text-muted-foreground text-xs font-normal">전체 진행률</span>
           <div className="min-w-40 flex-1">
-            <JobProgress percent={progress} status={job.status} />
+            <JobProgress percent={progress} status={job.status} held={job.held} />
           </div>
           {presentation?.scan || !job.stages.some((stage) => stage.id === "ingest") ? (
             <span className="text-muted-foreground text-xs tabular-nums">

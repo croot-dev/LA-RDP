@@ -142,6 +142,7 @@ export function OutputBrowser({ jobId, scenario, held }: OutputBrowserProps) {
                 <div className="flex items-center gap-1">
                   <OutputPipeline
                     stages={item.stages}
+                    held={held}
                     onError={(stage) => setFailedStage({ stage, name: item.input_name })}
                   />
                 </div>
