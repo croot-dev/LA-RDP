@@ -1824,6 +1824,101 @@ class Transitions:
         ).fetchall()
         return len(rows)
 
+    # ── 재실행 — 옛 Job 의 사본과 대상을 새 Job 으로 옮긴다 ────────────
+    #
+    # 스캔을 다시 읽지 않는다. Job 은 자기 `scan_ids` 를 저장하지 않고, 스캔은 재스캔 ·
+    # 삭제로 바뀌거나 사라진다. 옛 Job 이 «실제로 돌린» 사본과 1단계 run 이 대상의
+    # 정본이다 — 같은 데이터를 새 코드 · 새 옵션으로 다시 만드는 것이 재실행이기 때문.
+
+    def copy_connections(self, from_job_id: int, to_job_id: int) -> dict[int, int]:
+        """옛 Job 의 접속 정보 사본을 새 Job 으로 복사한다. `{옛 번호: 새 번호}` 반환.
+
+        - 값은 SQL 이 그대로 복사한다. `config` · `secret` 이 파이썬을 거치지 않게
+          번호만 돌린다 (`connection_for_destination` 과 같은 이유)
+        - 지금의 `con_connections` 가 아니라 **옛 사본**을 복사한다. 그사이 Connection 이
+          바뀌었거나 지워졌어도 옛 판과 같은 원천을 본다
+        - **커밋 안 함.** 재실행 한 트랜잭션에 같이 실린다
+        """
+        ids = self._conn.execute(
+            "SELECT job_connection_id FROM ardp.orc_job_connection"
+            " WHERE job_id = %s ORDER BY job_connection_id",
+            (from_job_id,),
+        ).fetchall()
+        mapping: dict[int, int] = {}
+        for row in ids:
+            old_id = int(row["job_connection_id"])
+            made = self._conn.execute(
+                """
+                INSERT INTO ardp.orc_job_connection
+                    (job_id, direction_type, origin_connection_id, connection_nm,
+                     connection_type, config, secret)
+                SELECT %(to_job_id)s, direction_type, origin_connection_id, connection_nm,
+                       connection_type, config, secret
+                  FROM ardp.orc_job_connection
+                 WHERE job_connection_id = %(old_id)s
+                  RETURNING job_connection_id
+                """,
+                {"to_job_id": to_job_id, "old_id": old_id},
+            ).fetchone()
+            mapping[old_id] = int(made["job_connection_id"])
+        return mapping
+
+    def register_rerun_targets(
+        self,
+        *,
+        from_job_id: int,
+        job_id: int,
+        module_id: int,
+        run_type: str,
+        connection_map: dict[int, int],
+        namespace: str,
+    ) -> int:
+        """옛 Job 의 1단계 run 을 새 Job 의 1단계 run 으로 펼친다. 만든 run 수 반환.
+
+        `register_targets` 와 같은 모양이고 원천만 다르다 — 스캔 항목 대신 옛 run 의
+        `input_uri` · `input_name` 을 읽는다. 시도가 여럿이면 마지막 시도의 이름을 남긴다.
+        `run_id` 는 새 `job_id` 와 새 사본 번호로 DB 가 다시 계산한다.
+
+        원천 사본을 가리키지 않는 옛 run 은 건너뛴다. 1단계 run 은 등록 때 늘 사본을
+        가리키므로 정상 경로에서는 없는 경우다.
+        """
+        rows = self._conn.execute(
+            """
+            INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
+                                  run_type, status, input_uri, input_name,
+                                  job_connection_id)
+            SELECT DISTINCT ON (t.run_id)
+                   t.run_id, 1, %(job_id)s, %(module_id)s,
+                   %(run_type)s, %(registered)s, t.input_uri, t.input_name,
+                   t.job_connection_id
+              FROM (
+                    SELECT ardp.run_identity(%(ns)s::uuid, %(job_id)s, %(module_id)s,
+                                             m.new_id, r.input_uri) AS run_id,
+                           r.input_uri, r.input_name, r.attempt_seq,
+                           m.new_id AS job_connection_id
+                      FROM ardp.orc_run r
+                      JOIN unnest(%(old_ids)s::bigint[], %(new_ids)s::bigint[])
+                           AS m(old_id, new_id) ON m.old_id = r.job_connection_id
+                     WHERE r.job_id = %(from_job_id)s
+                       AND r.module_id = %(module_id)s
+                   ) t
+             ORDER BY t.run_id, t.attempt_seq DESC
+            ON CONFLICT DO NOTHING
+              RETURNING run_id
+            """,
+            {
+                "ns": namespace,
+                "job_id": job_id,
+                "from_job_id": from_job_id,
+                "module_id": module_id,
+                "run_type": run_type,
+                "registered": RunStatus.REGISTERED.value,
+                "old_ids": list(connection_map),
+                "new_ids": list(connection_map.values()),
+            },
+        ).fetchall()
+        return len(rows)
+
     def job_connection(self, job_connection_id: int) -> JobConnection | None:
         """사본 한 줄. 없으면 `None` — 「없다」와 「고장」은 별개다."""
         row = self._conn.execute(
