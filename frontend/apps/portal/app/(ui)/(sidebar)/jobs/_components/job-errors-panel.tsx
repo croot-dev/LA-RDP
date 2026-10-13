@@ -184,9 +184,7 @@ export function JobErrorsPanel({ jobId, initialStageId = "", live = false }: Job
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{row.retry_count}회</TableCell>
                 <TableCell className="whitespace-nowrap tabular-nums">
-                  {row.completed_at
-                    ? formatWhen(row.completed_at, { seconds: true })
-                    : "시각 정보 없음"}
+                  {formatWhen(row.completed_at, { fallback: "시각 정보 없음" })}
                 </TableCell>
               </>
             )}

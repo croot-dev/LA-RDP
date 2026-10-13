@@ -99,9 +99,7 @@ export function ConnectionDetailSheet({ row, onClose }: ConnectionDetailSheetPro
               <ReadField label="상태">
                 <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
               </ReadField>
-              <ReadField label="확인 시각">
-                {row.last_tested_at ? formatWhen(row.last_tested_at, { seconds: true }) : null}
-              </ReadField>
+              <ReadField label="확인 시각">{formatWhen(row.last_tested_at)}</ReadField>
               <ReadField label="응답 시간">
                 {row.last_latency_ms === null ? null : `${row.last_latency_ms.toLocaleString()}ms`}
               </ReadField>
@@ -126,8 +124,8 @@ export function ConnectionDetailSheet({ row, onClose }: ConnectionDetailSheetPro
           <section className="space-y-2.5 border-t pt-5">
             <h3 className={groupLabel}>등록 정보</h3>
             <dl className={grid}>
-              <ReadField label="생성">{formatWhen(row.created_at, { seconds: true })}</ReadField>
-              <ReadField label="수정">{formatWhen(row.updated_at, { seconds: true })}</ReadField>
+              <ReadField label="생성">{formatWhen(row.created_at)}</ReadField>
+              <ReadField label="수정">{formatWhen(row.updated_at)}</ReadField>
             </dl>
           </section>
         </div>
