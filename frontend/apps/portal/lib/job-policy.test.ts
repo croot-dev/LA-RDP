@@ -4,19 +4,20 @@ import {
   canDeleteJob,
   canHoldJob,
   canReleaseJob,
-  canRetryJob,
+  canRerunJob,
   canStartJob,
   isJobHeld,
   shouldPollJob,
 } from "./job-policy";
 
 describe("Job business conditions", () => {
-  it("starts drafts and retries every non-draft state", () => {
+  it("starts drafts and reruns only finished Jobs", () => {
     expect(canStartJob({ status: "DRAFT" })).toBe(true);
-    expect(canRetryJob({ status: "DRAFT" })).toBe(false);
-    for (const status of ["RUNNING", "DONE", "FAILED", "CANCELED"] as const) {
+    expect(canRerunJob({ status: "DRAFT" })).toBe(false);
+    expect(canRerunJob({ status: "RUNNING" })).toBe(false);
+    for (const status of ["DONE", "FAILED", "CANCELED"] as const) {
       expect(canStartJob({ status })).toBe(false);
-      expect(canRetryJob({ status })).toBe(true);
+      expect(canRerunJob({ status })).toBe(true);
     }
   });
 

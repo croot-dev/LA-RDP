@@ -12,6 +12,7 @@ import {
   getJobOutputs,
   getStageOutputs,
   listJobs,
+  rerunJob,
   startJob,
   toJobListQuery,
   toJobErrorsQuery,
@@ -66,6 +67,22 @@ describe("startJob", () => {
   it("rejects an invalid id without sending a request", async () => {
     await expect(startJob(0)).rejects.toThrow("Job 번호");
     expect(post).not.toHaveBeenCalled();
+  });
+});
+
+describe("rerunJob", () => {
+  it("creates and starts a new Job through the rerun endpoint", async () => {
+    post.mockResolvedValue({ data: { job_id: 43, supersedes_job_id: 42, status: "RUNNING" } });
+    await expect(rerunJob(42)).resolves.toBe(43);
+    expect(post).toHaveBeenCalledWith("/api/v1/jobs/definitions/jobs/{job_id}/rerun", {
+      params: { path: { job_id: 42 } },
+      body: {},
+    });
+  });
+
+  it("reports a rerun failure", async () => {
+    post.mockResolvedValue({ error: { detail: "끝난 Job만 재실행할 수 있습니다." } });
+    await expect(rerunJob(42)).rejects.toThrow("끝난 Job만 재실행할 수 있습니다.");
   });
 });
 

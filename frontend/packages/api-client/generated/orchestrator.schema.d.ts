@@ -416,6 +416,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/definitions/jobs/{job_id}/rerun": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Job 재시작 (새 버전으로 다시 만들어 바로 시작)
+         * @description 옛 Job 과 같은 대상으로 새 Job 을 만들고 바로 시작합니다 — 새 버전입니다.
+         *
+         *     - 새 Job 은 `RUNNING` 으로 응답합니다. 등록과 시작이 한 트랜잭션이라, 등록만 되고
+         *       시작되지 않은 Job 이 남지 않습니다. 실제 전송은 다음 센서 주기부터입니다.
+         *     - 새 Job 의 `supersedes_job_id` 가 옛 Job 입니다. `GET /jobs/{job_id}/versions`
+         *       사슬에 이어집니다.
+         *     - 대상은 스캔이 아니라 옛 Job 이 실제로 돌린 1단계 run 의 입력 목록입니다.
+         *       접속 정보도 옛 Job 의 사본을 그대로 복사합니다. 그사이 스캔이나 Connection 이
+         *       바뀌었어도 같은 원천을 다시 돌립니다. 원천이 바뀐 것을 반영하려면 스캔부터
+         *       다시 하고 `POST /jobs` 로 등록합니다.
+         *     - 성공한 산출물도 다시 계산합니다. 실패분만 다시 돌리려면 같은 Job 에서
+         *       `POST /jobs/{job_id}/steps/{stage_id}/retry` 를 씁니다.
+         *     - 바꿀 수 있는 것은 이름(`job_name`)뿐입니다. 실행 옵션과 우선순위는 옛 Job 의
+         *       값을 그대로 씁니다. 본문을 비우면 이름도 옛 Job 그대로입니다.
+         *     - 옛 Job 과 산출물은 그대로 남습니다.
+         *     - 끝난 Job(`DONE` · `FAILED` · `CANCELED`)만 받습니다. 진행 중인 Job 을 대체하면
+         *       같은 데이터의 두 판이 동시에 돕니다.
+         */
+        post: operations["rerun_job_jobs__job_id__rerun_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/definitions/jobs/{job_id}/runs": {
         parameters: {
             query?: never;
@@ -1815,6 +1851,44 @@ export interface components {
             queues: components["schemas"]["QueueRowOut"][];
         };
         /**
+         * RerunIn
+         * @description `POST /jobs/{job_id}/rerun` 본문. 이름만 바꿀 수 있다.
+         *
+         *     실행 옵션(`parameters`)과 우선순위는 옛 Job 의 값을 그대로 쓴다. 옵션을 받으려면
+         *     키를 검증할 스키마가 먼저 있어야 하는데, 아직 없다 — 모르는 키가 조용히 실린다.
+         * @example {}
+         */
+        RerunIn: {
+            /**
+             * Job Name
+             * @description 새 Job 이름. 없으면 옛 Job 이름을 그대로 쓴다
+             */
+            job_name?: string | null;
+        };
+        /**
+         * RerunOut
+         * @description `POST /jobs/{job_id}/rerun` 의 응답.
+         */
+        RerunOut: {
+            /**
+             * File Count
+             * @description 새 Job 에 등록한 대상 수
+             */
+            file_count: number;
+            /**
+             * Job Id
+             * @description 새로 만든 Job 번호
+             */
+            job_id: number;
+            /** @description 늘 `RUNNING` — 만들면서 바로 시작한다 */
+            status: components["schemas"]["JobStatus"];
+            /**
+             * Supersedes Job Id
+             * @description 이 Job 이 대체하는 옛 Job — 요청 경로의 번호
+             */
+            supersedes_job_id: number;
+        };
+        /**
          * RetryOut
          * @description `POST /jobs/{job_id}/steps/{stage_id}/retry` 의 응답 — 한 일의 수.
          */
@@ -2890,6 +2964,69 @@ export interface operations {
                 };
             };
             /** @description 끝나지 않은 Job · 발행된 적 없는 Job · 이미 열린 발행 시도가 있다 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 모듈 카탈로그가 비었다 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    rerun_job_jobs__job_id__rerun_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 다시 만들 «옛» Job 번호 */
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RerunIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RerunOut"];
+                };
+            };
+            /** @description 모르는 job */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description 끝나지 않은 Job · 목적지 사본이 없다 · 다시 돌릴 대상이 없다 */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -93,6 +93,17 @@ function renderCard(
 }
 
 describe("JobCard views", () => {
+  it.each([true, false])("stops progress motion when the Job is held in expanded=%s", (open) => {
+    const active = renderCard(runningJob, { open, seeded: pipelineDetails });
+    const held = renderCard({ ...runningJob, held: true }, { open, seeded: pipelineDetails });
+
+    expect(active).toContain("ardp-scan-sweep");
+    expect(held).toContain("중지");
+    expect(held).toContain('aria-valuenow="42"');
+    expect(held).not.toContain("ardp-scan-sweep");
+    expect(held).not.toContain("animate-spin");
+  });
+
   it.each([true, false])("preserves queue counts and failure guidance in expanded=%s", (open) => {
     const seeded = {
       ...pipelineDetails,
