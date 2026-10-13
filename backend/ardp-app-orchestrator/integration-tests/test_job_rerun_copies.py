@@ -1,12 +1,13 @@
-"""Job 재실행 — 실제 Postgres 에서 사본 · 대상 복사와 `run_id` 재계산.
+"""Job 재시작 — 실제 Postgres 에서 사본 · 대상 복사와 `run_id` 재계산.
 
 `POST /jobs` 로 옛 Job 을 등록하고 끝난 상태로 둔 뒤 `POST /jobs/{id}/rerun` 을 부른다.
-지키려는 것은 넷이다.
+지키려는 것은 다섯이다.
 
     ① 새 Job 의 1단계 run 은 옛 Job 의 대상과 같고, `run_id` 는 새 `job_id` 로 다시 계산된다
     ② 접속 정보는 «옛 사본»에서 온다 — 그사이 Connection 을 고치거나 스캔을 지워도 같다
     ③ 새 Job 은 옛 Job 을 잇는다 (`supersedes_job_id`, `/versions` 사슬)
     ④ 옛 Job 의 행은 하나도 바뀌지 않는다
+    ⑤ 새 Job 은 이미 `RUNNING` 이다 — run 을 대기열로 옮기는 것은 `activate_jobs` 센서
 """
 
 from __future__ import annotations
@@ -110,10 +111,12 @@ def test_a_rerun_copies_the_targets_and_recomputes_their_ids(db, postgres_dsn) -
     new_job = body["job_id"]
     assert body == {
         "job_id": new_job,
-        "status": "DRAFT",
+        "status": "RUNNING",
         "file_count": 3,
         "supersedes_job_id": old_job,
     }
+    #: ⑤ 응답만이 아니라 표도 RUNNING 이다. run 은 센서가 옮기기 전까지 REGISTERED.
+    assert Transitions(db).job(new_job).status.value == "RUNNING"
 
     new_targets = _targets(db, new_job)
     #: ① 같은 대상 · 같은 이름 · 같은 원천, REGISTERED.

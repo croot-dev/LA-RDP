@@ -1,4 +1,4 @@
-"""Job 재실행 — 끝난 Job 만, 새 Job 은 옛 Job 을 잇고, 대상이 없으면 남기지 않는다.
+"""Job 재시작 — 끝난 Job 만, 새 Job 은 옛 Job 을 잇고 바로 시작하며, 대상이 없으면 남기지 않는다.
 
 DB 없이 판정과 호출 순서만 본다. 사본 복사와 `run_id` 재계산(SQL)은
 `integration-tests/test_job_rerun_copies.py` 가 실제 Postgres 에서 본다.
@@ -34,6 +34,7 @@ class _Repo:
         self._destination = destination
         self.created: list[dict] = []
         self.registered: list[dict] = []
+        self.started: list[int] = []
         self.committed = self.rolled_back = 0
 
     def job(self, job_id):
@@ -55,6 +56,10 @@ class _Repo:
     def register_rerun_targets(self, **values):
         self.registered.append(values)
         return self._targets
+
+    def start_job(self, job_id):
+        self.started.append(job_id)
+        return True
 
     def commit(self):
         self.committed += 1
@@ -82,15 +87,16 @@ def _job(status: JobStatus) -> Job:
 
 
 @pytest.mark.parametrize("status", SETTLED)
-def test_a_settled_job_becomes_a_new_draft_that_supersedes_it(status: JobStatus) -> None:
+def test_a_settled_job_becomes_a_new_running_job_that_supersedes_it(status: JobStatus) -> None:
     repo = _Repo(_job(status))
 
     response = _client(repo).post("/jobs/42/rerun")
 
     assert response.status_code == 201, response.text
+    assert repo.started == [57], "만들기만 하고 시작하지 않았다"
     assert response.json() == {
         "job_id": 57,
-        "status": "DRAFT",
+        "status": "RUNNING",
         "file_count": 3,
         "supersedes_job_id": 42,
     }
@@ -106,6 +112,21 @@ def test_a_settled_job_becomes_a_new_draft_that_supersedes_it(status: JobStatus)
     assert (registered["from_job_id"], registered["job_id"]) == (42, 57)
     assert registered["connection_map"] == {11: 21, 12: 22}
     assert repo.committed == 1
+
+
+def test_an_empty_body_keeps_the_old_name() -> None:
+    repo = _Repo(_job(JobStatus.DONE))
+
+    assert _client(repo).post("/jobs/42/rerun", json={}).status_code == 201
+    assert repo.created[0]["title"] == "v1"
+
+
+def test_swagger_prefills_an_empty_body() -> None:
+    """Swagger 는 예시로 본문 칸을 채운다 — 이름 예시면 그대로 실행돼 그 이름이 붙는다."""
+    schema = _client(_Repo(None)).get("/openapi.json").json()["components"]["schemas"]["RerunIn"]
+
+    assert schema["examples"] == [{}]
+    assert "examples" not in schema["properties"]["job_name"]
 
 
 def test_only_the_name_can_change() -> None:
@@ -161,3 +182,4 @@ def test_no_targets_leaves_no_job_behind() -> None:
 
     assert response.status_code == 409
     assert repo.rolled_back == 1 and repo.committed == 0
+    assert repo.started == []
