@@ -561,13 +561,14 @@ class RerunIn(BaseModel):
     키를 검증할 스키마가 먼저 있어야 하는데, 아직 없다 — 모르는 키가 조용히 실린다.
     """
 
-    model_config = ConfigDict(extra="forbid")
+    #: Swagger 는 본문 칸을 예시로 미리 채운다. 이름 예시를 두면 그대로 실행돼 그 이름의
+    #: Job 이 생기므로, 기본 예시는 빈 본문(옛 이름 그대로)이다.
+    model_config = ConfigDict(extra="forbid", json_schema_extra={"examples": [{}]})
 
     job_name: str | None = Field(
         default=None,
         min_length=1,
-        description="새 Job 이름. 없으면 옛 Job 이름",
-        examples=["2026-09 VOC 적재 (재실행)"],
+        description="새 Job 이름. 없으면 옛 Job 이름을 그대로 쓴다",
     )
 
 
@@ -575,7 +576,7 @@ class RerunOut(BaseModel):
     """`POST /jobs/{job_id}/rerun` 의 응답."""
 
     job_id: int = Field(description="새로 만든 Job 번호")
-    status: JobStatus
+    status: JobStatus = Field(description="늘 `RUNNING` — 만들면서 바로 시작한다")
     file_count: int = Field(description="새 Job 에 등록한 대상 수")
     supersedes_job_id: int = Field(description="이 Job 이 대체하는 옛 Job — 요청 경로의 번호")
 
@@ -1726,7 +1727,7 @@ def create_app(
         "/jobs/{job_id}/rerun",
         status_code=201,
         tags=["job"],
-        summary="Job 재실행 (새 버전으로 다시 만들기)",
+        summary="Job 재시작 (새 버전으로 다시 만들어 바로 시작)",
         response_model=RerunOut,
         responses=_errors(
             (404, "모르는 job"),
@@ -1738,8 +1739,10 @@ def create_app(
         job_id: int = Path(description="다시 만들 «옛» Job 번호"),
         body: RerunIn | None = None,
     ) -> RerunOut | JSONResponse:
-        """옛 Job 과 같은 대상으로 새 Job 을 `DRAFT` 로 만듭니다 — 새 버전입니다.
+        """옛 Job 과 같은 대상으로 새 Job 을 만들고 바로 시작합니다 — 새 버전입니다.
 
+        - 새 Job 은 `RUNNING` 으로 응답합니다. 등록과 시작이 한 트랜잭션이라, 등록만 되고
+          시작되지 않은 Job 이 남지 않습니다. 실제 전송은 다음 센서 주기부터입니다.
         - 새 Job 의 `supersedes_job_id` 가 옛 Job 입니다. `GET /jobs/{job_id}/versions`
           사슬에 이어집니다.
         - 대상은 스캔이 아니라 옛 Job 이 실제로 돌린 1단계 run 의 입력 목록입니다.
@@ -1750,7 +1753,7 @@ def create_app(
           `POST /jobs/{job_id}/steps/{stage_id}/retry` 를 씁니다.
         - 바꿀 수 있는 것은 이름(`job_name`)뿐입니다. 실행 옵션과 우선순위는 옛 Job 의
           값을 그대로 씁니다. 본문을 비우면 이름도 옛 Job 그대로입니다.
-        - 옛 Job 과 산출물은 그대로 남습니다. 시작은 `POST /jobs/{job_id}/start` 입니다.
+        - 옛 Job 과 산출물은 그대로 남습니다.
         - 끝난 Job(`DONE` · `FAILED` · `CANCELED`)만 받습니다. 진행 중인 Job 을 대체하면
           같은 데이터의 두 판이 동시에 돕니다.
         """
@@ -1787,9 +1790,11 @@ def create_app(
                 #: 대상 없는 Job 을 남기면 시작한 뒤에야 닫힌다 (`start_jobs` 의 OR-103).
                 repo.rollback()
                 return _refuse(409, "옛 Job 에 다시 돌릴 1단계 대상이 없다")
+            started = repo.start_job(new_job_id)
+            assert started, f"방금 만든 Job {new_job_id} 이 DRAFT 가 아니다"
             repo.commit()
         return RerunOut(
-            job_id=new_job_id, status=JobStatus.DRAFT, file_count=made, supersedes_job_id=job_id
+            job_id=new_job_id, status=JobStatus.RUNNING, file_count=made, supersedes_job_id=job_id
         )
 
     @app.get(
