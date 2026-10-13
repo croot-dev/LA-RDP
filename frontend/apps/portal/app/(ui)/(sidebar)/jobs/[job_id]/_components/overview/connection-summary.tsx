@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import { ChevronRight } from "lucide-react";
+import { MoveRight, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -64,8 +64,9 @@ export function ConnectionSummary({
             className={cn("size-4 shrink-0 transition-transform", open && "rotate-90")}
           />
           <h2 className="text-sm font-semibold">Source · Destination</h2>
-          <span className="text-muted-foreground ml-auto text-xs">
-            {pending ? "원천 조회 중" : error ? "원천 조회 실패" : `원천 ${sources.length}개`} · →{" "}
+          <span className="text-muted-foreground ml-auto flex gap-1 text-xs">
+            {pending ? "Source 조회 중" : error ? "Source 조회 실패" : `Source ${sources.length}개`}
+            <MoveRight size="16" />
             {destination?.connection_nm ?? typeLabel}
           </span>
         </CollapsibleTrigger>

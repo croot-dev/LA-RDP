@@ -23,15 +23,119 @@ jobs:
           set -euo pipefail
           previous=$(git rev-parse HEAD)
           git pull --ff-only origin main
-          files=$(git diff --name-only "$previous" HEAD)
-          if grep -q '^frontend/' <<<"$files"; then
-            echo "web=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "web=false" >> "$GITHUB_OUTPUT"
+          changed_file=$(mktemp)
+          trap 'rm -f "$changed_file"' EXIT
+          git diff --name-only -z "$previous" HEAD > "$changed_file"
+
+          full=false
+          frontend=false
+          app_api=false
+          connector=false
+          orchestrator=false
+          governance=false
+          packager=false
+          stub=false
+
+          while IFS= read -r -d '' file; do
+            echo "Changed: $file"
+            case "$file" in
+              frontend/*) frontend=true ;;
+              backend/ardp-app-api/*|build/Dockerfile.api) app_api=true ;;
+              backend/ardp-connector/*) connector=true ;;
+              backend/ardp-app-orchestrator/*|build/Dockerfile.orchestrator) orchestrator=true ;;
+              backend/ardp-governance/*|build/Dockerfile.governance) governance=true ;;
+              backend/ardp-packager/*|build/Dockerfile.packager) packager=true ;;
+              tools/fake_processor.py|tools/samples/*|build/Dockerfile.stub) stub=true ;;
+              deploy/dagster/dagster-local.yaml) orchestrator=true ;;
+              pyproject.toml|uv.lock)
+                app_api=true
+                orchestrator=true
+                governance=true
+                packager=true
+                ;;
+              # 이 개발서버의 Compose가 빌드하지 않는 이미지와 문서·검사 파일.
+              backend/ardp-extractor/*|build/Dockerfile.web|build/Dockerfile.engine|build/README.md|docs/*|tests/*|contracts/*|deploy/*|.gitea/*|README.md|Makefile|.env.example|.gitignore|.gitattributes) ;;
+              # Compose 또는 인프라 설정 변경과 새 경로는 전체 배포로 처리한다.
+              *) full=true ;;
+            esac
+          done < "$changed_file"
+
+          # 선택 대상이 아직 설치되지 않았다면 의존 서비스까지 올리는 전체 배포가 필요하다.
+          existing=$(docker compose ps -a --services)
+          has_service() { grep -qx "$1" <<< "$existing"; }
+          if [ "$frontend" = true ] && ! has_service frontend; then full=true; fi
+          if [ "$app_api" = true ] && ! has_service app-api; then full=true; fi
+          if [ "$connector" = true ] && ! has_service connector; then full=true; fi
+          if [ "$orchestrator" = true ] && { ! has_service orchestrator-api || ! has_service orchestrator-ui; }; then full=true; fi
+          if [ "$governance" = true ] && ! has_service governance; then full=true; fi
+          if [ "$packager" = true ] && ! has_service packager; then full=true; fi
+          if [ "$stub" = true ] && ! has_service stub; then full=true; fi
+
+          deploy=false
+          for flag in "$full" "$frontend" "$app_api" "$connector" "$orchestrator" "$governance" "$packager" "$stub"; do
+            if [ "$flag" = true ]; then deploy=true; fi
+          done
+          echo "Deploy plan: deploy=$deploy full=$full frontend=$frontend app_api=$app_api connector=$connector orchestrator=$orchestrator governance=$governance packager=$packager stub=$stub"
+
+          {
+            echo "deploy=$deploy"
+            echo "full=$full"
+            echo "frontend=$frontend"
+            echo "app_api=$app_api"
+            echo "connector=$connector"
+            echo "orchestrator=$orchestrator"
+            echo "governance=$governance"
+            echo "packager=$packager"
+            echo "stub=$stub"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Deploy changed services
+        if: steps.update.outputs.deploy == 'true'
+        env:
+          FULL: ${{ steps.update.outputs.full }}
+          FRONTEND: ${{ steps.update.outputs.frontend }}
+          APP_API: ${{ steps.update.outputs.app_api }}
+          CONNECTOR: ${{ steps.update.outputs.connector }}
+          ORCHESTRATOR: ${{ steps.update.outputs.orchestrator }}
+          GOVERNANCE: ${{ steps.update.outputs.governance }}
+          PACKAGER: ${{ steps.update.outputs.packager }}
+          STUB: ${{ steps.update.outputs.stub }}
+        run: |
+          set -euo pipefail
+
+          if [ "$FULL" = true ]; then
+            docker compose up -d --build --wait --wait-timeout 600
+            if [ "$FRONTEND" = true ]; then
+              docker compose up -d --force-recreate --no-deps --wait --wait-timeout 600 frontend
+            fi
+            exit 0
           fi
-      - run: docker compose up -d --build --wait --wait-timeout 600
-      - if: steps.update.outputs.web == 'true'
-        run: docker compose up -d --force-recreate --no-deps --wait --wait-timeout 600 frontend
+
+          deploy_service() {
+            docker compose up -d --build --force-recreate --no-deps --wait --wait-timeout 600 "$@"
+          }
+          deploy_with_migration() {
+            local migration=$1
+            shift
+            docker compose build "$1"
+            docker compose run --rm --no-deps "$migration"
+            docker compose up -d --force-recreate --no-deps --wait --wait-timeout 600 "$@"
+          }
+
+          if [ "$CONNECTOR" = true ]; then deploy_with_migration connector-migrate connector; fi
+          if [ "$ORCHESTRATOR" = true ]; then
+            docker compose build orchestrator-api
+            docker compose run --rm --no-deps orchestrator-migrate
+            docker compose up -d --force-recreate --no-deps --wait --wait-timeout 600 orchestrator-api
+            docker compose up -d --force-recreate --no-deps --wait --wait-timeout 600 orchestrator-ui
+          fi
+          if [ "$GOVERNANCE" = true ]; then deploy_with_migration governance-migrate governance; fi
+          if [ "$PACKAGER" = true ]; then deploy_service packager; fi
+          if [ "$STUB" = true ]; then deploy_service stub; fi
+          if [ "$APP_API" = true ]; then deploy_service app-api; fi
+          if [ "$FRONTEND" = true ]; then
+            docker compose up -d --force-recreate --no-deps --wait --wait-timeout 600 frontend
+          fi
       - if: failure()
         run: |
           docker compose ps -a

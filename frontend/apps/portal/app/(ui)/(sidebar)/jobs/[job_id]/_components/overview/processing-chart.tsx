@@ -2,7 +2,8 @@
 import type { EChartsOption } from "echarts";
 import { EChart } from "@/components/ardp/echarts";
 import day from "@/lib/dayjs";
-import { formatDuration } from "@/lib/format";
+import { escapeHtml } from "@/lib/escape-html";
+import { formatDuration, formatWhen } from "@/lib/format";
 import { STAGE_LABEL } from "../../../_components/job-ui";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -33,7 +34,34 @@ export function ProcessingChart({ stages, mode }: { stages: any[]; mode: "volume
   }
   const option: EChartsOption = {
     aria: { enabled: true },
-    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, renderMode: "richText" },
+    tooltip: {
+      trigger: "axis",
+      axisPointer: { type: "shadow" },
+      renderMode: volume ? "richText" : "html",
+      ...(volume
+        ? {}
+        : {
+            formatter: (params: any) => {
+              const point = Array.isArray(params) ? params[0] : params;
+              const stage = stages[point?.dataIndex];
+              if (!stage) return "";
+
+              const label = escapeHtml(STAGE_LABEL[stage.id] ?? stage.id);
+              const elapsed = escapeHtml(
+                stage.elapsed_seconds == null ? "미집계" : formatDuration(stage.elapsed_seconds),
+              );
+              const started = escapeHtml(formatWhen(stage.started_at));
+              const finished = escapeHtml(formatWhen(stage.finished_at));
+
+              return `<div style="font-size: 12px; line-height: 1.5;">
+                <div style="font-size:1.2em"><strong>${label}</strong></div>
+                <div style="margin-bottom: 0.5em;"><strong>${elapsed}</strong></div>
+                <div>시작 시각 : ${started}</div>
+                <div>종료 시각 : ${finished}</div>
+              </div>`;
+            },
+          }),
+    },
     legend: {
       bottom: 0,
       itemWidth: 9,

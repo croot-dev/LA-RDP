@@ -1,6 +1,7 @@
 import type { EChartsOption, GraphSeriesOption, TooltipComponentOption } from "echarts";
 
 import type { Expression, TermDetail } from "@/lib/api/terms";
+import { escapeHtml } from "@/lib/escape-html";
 
 import { getExpressionTypeLabel, getStatusLabel, STATUS_STYLE } from "../term-ui";
 
@@ -113,14 +114,6 @@ type GraphNode = Extract<NonNullable<GraphSeriesOption["data"]>[number], { id?: 
 
 const HUB_COLOR = "#174e73";
 const LINE = "#cbd5e1";
-
-function escapeHtml(value: string) {
-  return value.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!,
-  );
-}
 
 /** 노드·관계의 상세 정보를 같은 구조로 표시하고 긴 값과 줄바꿈을 보존한다. */
 function detailTooltip(title: string, rows: [string, string][]) {

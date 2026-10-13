@@ -25,9 +25,7 @@ export function JobDetailView({ jobId }: { jobId: string }) {
     queryKey: ["job-overview", jobId],
     queryFn: () => getJobOverview(jobId),
     refetchInterval: (query) =>
-      query.state.data && shouldPollJob(query.state.data)
-        ? JOB_DETAILS_POLL_MS
-        : false,
+      query.state.data && shouldPollJob(query.state.data) ? JOB_DETAILS_POLL_MS : false,
   });
 
   if (query.isPending)
@@ -46,7 +44,7 @@ export function JobDetailView({ jobId }: { jobId: string }) {
     <div className="space-y-5">
       <PageHeader
         title="Job 상세"
-        description={job.title}
+        description={`#${jobId}`}
         path={[{ label: "Job" }, { label: "Job 목록", href: "/jobs" }, { label: "Job 상세" }]}
         actions={
           <>
