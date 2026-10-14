@@ -17,11 +17,8 @@ describe("confidence threshold control", () => {
     expect(markup).toContain('aria-label="주의 분류 시작 임계값"');
     expect(markup).toContain('aria-label="높음 분류 시작 임계값"');
     expect(markup).toContain('tabindex="0"');
-    expect(markup).toContain("주의 시작 0.50");
-    expect(markup).toContain("높음 시작 0.85");
     expect(markup).toContain("10개");
-    expect(markup).toContain("점수 없음");
-    expect(markup).toContain("화면 설정 · 원본 판정과 별도");
+    expect(markup).toContain("미정");
   });
 
   it("disables the slider until block data can be classified", () => {

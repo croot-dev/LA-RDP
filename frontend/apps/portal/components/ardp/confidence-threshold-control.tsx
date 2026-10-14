@@ -36,7 +36,6 @@ export function ConfidenceThresholdControl({
     >
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-semibold">신뢰도 표시 기준</h3>
-        <span className="text-muted-foreground">화면 설정 · 원본 판정과 별도</span>
         <Button
           type="button"
           size="xs"
@@ -50,10 +49,6 @@ export function ConfidenceThresholdControl({
       </div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <div className="min-w-48 max-w-sm flex-1 space-y-2">
-          <div className="flex justify-between tabular-nums">
-            <span>주의 시작 {value.yellowMin.toFixed(2)}</span>
-            <span>높음 시작 {value.greenMin.toFixed(2)}</span>
-          </div>
           <Slider
             value={[value.yellowMin, value.greenMin]}
             min={0}
@@ -83,7 +78,7 @@ export function ConfidenceThresholdControl({
             <dd className="font-semibold">{counts.red.toLocaleString()}개</dd>
           </div>
           <div>
-            <dt className="text-muted-foreground">점수 없음</dt>
+            <dt className="text-muted-foreground">미정</dt>
             <dd className="font-semibold">{counts.unknown.toLocaleString()}개</dd>
           </div>
         </dl>
