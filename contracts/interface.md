@@ -311,8 +311,24 @@ dispatch 센서가 여느 시도처럼 보내고 콜백이 정산하며, 그 시
 | publishing 이 성공한 적 없다 (run 이 없거나 최신 시도가 `COMPLETED` 가 아니다) | 409 |
 | 이미 열린 시도가 있다 | 409 |
 
-패키저의 publishing 은 같은 목적지에 같은 이름의 팩을 **덮어써야** 복원이 성립한다 — 그것은
-패키저의 계약이지 오케스트레이터가 확인하는 것이 아니다. **미정: 패키저 쪽 명세.**
+패키저의 publishing 은 같은 목적지에 같은 이름의 팩을 **덮어써야** 복원이 성립한다. 그것은
+패키저의 계약이지 오케스트레이터가 확인하는 것이 아니다. 패키저는 목적지 FTP 의 `base_path` 밑에
+기존 `.sha256` 과 tar.gz 를 지운 뒤 `{job_id}_{run_id}.tar.gz` 를 정식 이름으로 올리고 크기를 확인한 다음
+`.sha256` 을 마지막에 올린다. 수신 측은 `.sha256` 이 있을 때만 완성으로 본다 (2026-10-14, `docs/superpowers/specs/2026-10-13-packager-publishing-design.md` §2).
+
+### 패키저 봉인 산출물 (2026-10-13)
+
+bundling 은 run 경로에 아래 4개 파일을 쓴다. 콜백 `output_uri` 는 tar.gz 이고, publishing 의
+`input_uri` 가 된다.
+
+| 파일 | 내용 |
+|---|---|
+| `{job_id}_{run_id}.tar.gz` | 팩 본체. semantic 까지 성공한 문서의 raw · extract · semantic 파일과 메타 파일 3개 |
+| `manifest.json` | `dataset_id`(=job_id) · `dataset_name` · `version`(=bundling run_id) · `components` · `files[]` |
+| `checksums.txt` | `sha256sum -c` 형식 |
+| `metadata/lineage.jsonl` | Job 의 모든 run 한 줄씩. `packaged` 가 팩 포함 여부 |
+
+상세 규격은 `docs/superpowers/specs/2026-10-13-packager-bundling-design.md` §2 다.
 
 ---
 
@@ -340,6 +356,6 @@ dispatch 센서가 여느 시도처럼 보내고 콜백이 정산하며, 그 시
 - 팩을 목적지로 보내는 것은 커넥터가 아니라 **`ardp-packager` 의 `publishing`** 이다
   (2026-09-07, 옛 `connector/deliver` 는 카탈로그에서 내렸다). 같은 4개 필드를 받고
   `parameters.job_connection_id` 가 `direction_type = 'destination'` 인 사본을 가리킨다.
-  `input_uri` 는 `bundling` 이 실제로 쓴 번들 파일이다. **`publishing` 은 미구현이다.**
+  `input_uri` 는 `bundling` 이 실제로 쓴 tar.gz 다.
 
 설계는 [`docs/design/0001-job-registration-and-collection.md`](../docs/design/0001-job-registration-and-collection.md) 에 있다.

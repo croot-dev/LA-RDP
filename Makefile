@@ -161,7 +161,7 @@ test-orchestrator:  ## 실패 분류 · Job 종료 경로 (워크플로우 엔�
 	  uv run --package ardp-app-orchestrator --with pytest pytest \
 	  backend/ardp-app-orchestrator/tests backend/ardp-app-orchestrator/integration-tests -q
 
-test-packager:  ## 계보 → 팩 봉인 · 서비스 표면 (DB · S3 · HTTP 없이) — 자기 환경에서
+test-packager:  ## 팩 봉인 · 서비스 API. 통합 테스트는 DB · S3 가 없으면 skip — 자기 환경에서
 	UV_PROJECT_ENVIRONMENT="backend/ardp-packager/.venv" \
 	  uv run --package ardp-packager --with pytest pytest backend/ardp-packager/tests -q
 

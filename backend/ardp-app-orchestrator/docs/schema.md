@@ -137,3 +137,13 @@ uv run --package ardp-app-orchestrator python -m src migrate
 | `run_type` 값을 늘린다 | `ddl/` | `ardp.orc_run_type` 에 INSERT 한 줄 (CLAUDE.md §3) |
 
 새 표는 처음부터 `orc_` 로 만든다 — rename 은 이행기의 장치였지 규약이 아니다.
+
+## 이 테이블을 직접 읽는 다른 컴포넌트
+
+| 컴포넌트 | 테이블 · 컬럼 | 정본 |
+|---|---|---|
+| `ardp-connector` | `orc_job_connection` | 커넥터 `repositories/collect_runs.py` |
+| `ardp-packager` | `orc_job(job_id, title)` · `orc_run(run_id, attempt_seq, job_id, module_id, status, input_uri, output_uri, component_version, status_msg, requested_at, completed_at)` · `orc_component_module(module_id, component_id, module_nm)` · `orc_component(component_id, component_nm)` · `orc_run_edge(parent_run_id, child_run_id, child_attempt_seq)` · `orc_job_connection(job_connection_id, connection_type, config, secret)` | 패키저 `src/db.py` 의 `REQUIRED_COLUMNS` |
+
+위 컬럼의 이름이나 테이블 이름을 바꾸면 해당 컴포넌트도 같은 배포에서 함께 고친다.
+패키저의 로컬 통합 테스트(`backend/ardp-packager/tests/integration`, 실행 방법은 `.env.test` 주석)가 이 DDL 로 테이블을 만들어 확인한다.
