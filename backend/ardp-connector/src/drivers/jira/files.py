@@ -161,20 +161,16 @@ def _fit(name: str) -> str:
     return stem[: MAX_NAME - len(suffix) - 1] + "." + suffix
 
 
-#: 첨부를 내려받지 않는 기준이다. jira-collector 의 기본값을 그대로 가져왔다.
-#: 값이 하나뿐인 설정을 만들지 않는다. 필요해지면 그때 .env 로 올린다(설계서 6.5).
-SKIP_LARGER_THAN = 10 * 1024 * 1024
-SKIP_EXTENSIONS = frozenset({"exe", "msi", "zip", "7z", "rar", "iso"})
+def download_exts_of(raw: str) -> frozenset[str]:
+    """쉼표로 구분한 확장자 목록을 집합으로 만든다. 점과 대소문자는 무시한다."""
+    parts = (part.strip().lstrip(".").lower() for part in raw.split(","))
+    return frozenset(part for part in parts if part)
 
 
-def should_skip(attachment: dict[str, Any]) -> bool:
-    """크기나 확장자가 기준에 걸리면 내려받지 않는다.
+def should_skip(attachment: dict[str, Any], download_exts: frozenset[str]) -> bool:
+    """받을 확장자 목록에 없으면 내려받지 않는다. 크기는 따지지 않는다.
 
-    본문과 댓글에 삽입된 이미지에는 적용하지 않는다. 부르는 쪽이 순수 첨부일 때만
-    부른다.
+    본문과 댓글에 삽입된 파일에도 적용한다. 본문에 삽입된 대용량 동영상을 막기 위해서다.
     """
-    size = attachment.get("size")
-    if isinstance(size, int) and size > SKIP_LARGER_THAN:
-        return True
     suffix = PurePosixPath(attachment.get("filename") or "").suffix
-    return suffix.lstrip(".").lower() in SKIP_EXTENSIONS
+    return suffix.lstrip(".").lower() not in download_exts

@@ -21,6 +21,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from src.config import Settings, get_settings
 from src.drivers.base import Column, ConnectionInfo, Option, ProbeResult, ScannedItem, Session
 from src.drivers.jira.config import (
     PROJECT_KEY,
@@ -31,6 +32,7 @@ from src.drivers.jira.config import (
     item_of,
     jql_of,
 )
+from src.drivers.jira.files import download_exts_of
 from src.drivers.jira.session import JiraSession
 from src.enums import ProbeCode
 from src.errors import (
@@ -85,9 +87,17 @@ class JiraDriver:
     #: 이슈를 수집해 오기만 한다. 파일을 받을 수 없으므로 목적지가 될 수 없다.
     supported_directions: frozenset[str] = frozenset({"source"})
 
-    def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
-        """`transport` 는 테스트가 `MockTransport` 를 끼우는 자리다. 운영에서는 None 이다."""
+    def __init__(
+        self,
+        transport: httpx.AsyncBaseTransport | None = None,
+        settings: Settings | None = None,
+    ) -> None:
+        """`transport` 와 `settings` 는 테스트가 끼우는 자리다. 운영에서는 둘 다 None 이다.
+
+        설정은 세션을 열 때 읽는다. 레지스트리가 import 시점에 드라이버를 만들기 때문이다.
+        """
         self._transport = transport
+        self._settings = settings
 
     def _client(
         self, config: JiraConnectConfig, timeout_seconds: int, secret: str | None
@@ -433,5 +443,11 @@ class JiraDriver:
         를 만들기만 하고 실제 요청은 전부 `copy_all` 안에서 일어난다.
         """
         assert isinstance(config, JiraConnectConfig)
+        settings = self._settings or get_settings()
         async with self._client(config, timeout_seconds, secret) as client:
-            yield JiraSession(client, base_url_of(config))
+            yield JiraSession(
+                client,
+                base_url_of(config),
+                download_exts=download_exts_of(settings.jira_download_attachment_ext),
+                save_raw=settings.jira_save_raw,
+            )

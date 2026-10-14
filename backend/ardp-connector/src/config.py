@@ -16,7 +16,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,6 +31,10 @@ def _env_files(here: Path = Path(__file__)) -> tuple[Path | str, ...]:
     if len(parents) > 3:
         return (parents[3] / ".env", ".env")
     return (".env",)
+
+
+#: 받을 첨부 확장자의 기본값이다. 키를 비워 두어도 이 값을 쓴다.
+_JIRA_DOWNLOAD_EXT = "png,jpg,jpeg"
 
 
 class Settings(BaseSettings):
@@ -117,9 +121,24 @@ class Settings(BaseSettings):
     #: 종료 신호를 받은 뒤 진행 중인 전송을 기다리는 시간.
     collect_shutdown_grace_seconds: int = Field(default=30, ge=1)
 
+    # ── JIRA 수집 ───────────────────────────────────────────────────
+    #: 이 확장자의 첨부만 받는다. 나머지는 issue.md 에 원본 주소로만 남긴다. 쉼표로 구분한다.
+    #: 크기는 따지지 않는다. 본문·댓글에 삽입된 파일에도 똑같이 적용한다.
+    jira_download_attachment_ext: str = _JIRA_DOWNLOAD_EXT
+
+    #: 켜면 raw/issue.json 을 낸다. 끄면 커스텀 필드 값과 위키 마크업 원문은
+    #: issue.md 에 없으므로 어디에도 남지 않는다.
+    jira_save_raw: bool = False
+
     #: 0 이면 `math.ceil(total / 0)` 이 되어 모든 목록 요청이 500 이 된다.
     page_size_default: int = Field(default=10, ge=1)
     page_size_max: int = Field(default=200, ge=1)
+
+    @field_validator("jira_download_attachment_ext")
+    @classmethod
+    def _blank_ext_means_default(cls, value: str) -> str:
+        """`KEY=` 처럼 비워 두면 기본값을 쓴다. 빈 목록이면 아무 첨부도 받지 않게 된다."""
+        return value.strip() or _JIRA_DOWNLOAD_EXT
 
     @model_validator(mode="after")
     def _bounds_make_sense_together(self) -> Settings:
