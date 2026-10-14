@@ -1,0 +1,179 @@
+"""봉인 대상 고르기. run 분류, 문서 사슬, `lineage.jsonl` 한 줄을 만든다.
+
+DB 와 S3 를 모르는 순수 로직이다. 규칙은 설계서 §2.3 · §2.6 에 있다.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+COMPLETED = "COMPLETED"
+FAILED = "FAILED"
+RAW, EXTRACT, SEMANTIC = "raw", "extract", "semantic"
+
+#: `(component_nm, module_nm)` → 팩 안 폴더. 여기 없는 run 은 lineage 에만 기록한다.
+FOLDERS: dict[tuple[str, str], str] = {
+    ("ardp-connector", "main"): RAW,
+    ("ardp-extractor", "main"): EXTRACT,
+    ("ardp-domain-agent", "semantic_analysis"): SEMANTIC,
+}
+
+
+@dataclass(frozen=True)
+class RunRow:
+    """오케스트레이터 run 하나의 최신 시도. `db.Database.runs` 가 한 줄씩 만든다."""
+
+    run_id: str
+    component_nm: str
+    module_nm: str
+    status: str
+    attempt_seq: int
+    input_uri: str
+    output_uri: str | None
+    component_version: str | None
+    status_msg: str | None
+    requested_at: datetime | None
+    completed_at: datetime | None
+    parent_run_ids: tuple[str, ...]
+
+
+def lineage_info(status_msg: str | None) -> dict[str, Any] | None:
+    """콜백 `status_msg` 가 JSON 객체일 때만 푼다.
+
+    오케스트레이터 `_lineage_info` 와 같은 규칙이다.
+    """
+    if not status_msg:
+        return None
+    try:
+        value = json.loads(status_msg)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+@dataclass(frozen=True, eq=False)
+class Indexed:
+    """선택에 필요한 값만 남긴 run. 수만 건을 메모리에 둘 수 있게 작게 유지한다."""
+
+    run_id: str
+    component: str
+    folder: str | None
+    status: str
+    output_uri: str | None
+    parents: tuple[str, ...]
+    roles: dict[str, str | None] = field(default_factory=dict)
+
+
+def index_entry(run: RunRow) -> Indexed:
+    info = lineage_info(run.status_msg) or {}
+    outputs = info.get("outputs")
+    roles = {
+        o["name"]: o.get("role")
+        for o in (outputs if isinstance(outputs, list) else [])
+        if isinstance(o, dict) and isinstance(o.get("name"), str)
+    }
+    return Indexed(
+        run_id=run.run_id,
+        component=run.component_nm,
+        folder=FOLDERS.get((run.component_nm, run.module_nm)),
+        status=run.status,
+        output_uri=run.output_uri,
+        parents=run.parent_run_ids,
+        roles=roles,
+    )
+
+
+@dataclass(frozen=True, eq=False)
+class Document:
+    """팩에 넣을 문서 하나. 세 run 이 모두 `COMPLETED` 다."""
+
+    raw: Indexed
+    extract: Indexed
+    semantic: Indexed
+
+    @property
+    def runs(self) -> tuple[Indexed, Indexed, Indexed]:
+        return (self.raw, self.extract, self.semantic)
+
+
+def select_documents(entries: Iterable[Indexed]) -> list[Document]:
+    """커넥터 → extractor → semantic 이 모두 성공한 문서를 루트 run_id 순으로 돌려준다."""
+    by_id = {e.run_id: e for e in entries}
+    children: dict[str, list[Indexed]] = {}
+    for entry in by_id.values():
+        for parent in entry.parents:
+            children.setdefault(parent, []).append(entry)
+
+    def completed_child(parent: Indexed, folder: str) -> Indexed | None:
+        found = sorted(
+            (
+                c
+                for c in children.get(parent.run_id, [])
+                if c.folder == folder and c.status == COMPLETED
+            ),
+            key=lambda c: c.run_id,
+        )
+        return found[0] if found else None
+
+    documents: list[Document] = []
+    roots = sorted(
+        (e for e in by_id.values() if e.folder == RAW and e.status == COMPLETED),
+        key=lambda e: e.run_id,
+    )
+    for raw in roots:
+        extract = completed_child(raw, EXTRACT)
+        semantic = completed_child(extract, SEMANTIC) if extract else None
+        if extract and semantic:
+            documents.append(Document(raw, extract, semantic))
+    return documents
+
+
+def lineage_record(run: RunRow, job_id: int) -> dict[str, Any]:
+    """`metadata/lineage.jsonl` 한 줄. `packaged` 는 선택이 끝난 뒤 `pack` 이 채운다."""
+    info = lineage_info(run.status_msg) or {}
+
+    def listed(key: str, fallback: list[Any]) -> list[Any]:
+        value = info.get(key)
+        return value if isinstance(value, list) else fallback
+
+    return {
+        "run_id": run.run_id,
+        "job_id": job_id,
+        "component": run.component_nm,
+        "module": run.module_nm,
+        "status": run.status,
+        "attempt": run.attempt_seq,
+        "version": run.component_version,
+        "input_refs": listed("inputs", [{"uri": run.input_uri}]),
+        "output_refs": listed("outputs", [{"uri": run.output_uri}] if run.output_uri else []),
+        "method_refs": listed("steps", []),
+        "depends_on_run_ids": list(run.parent_run_ids),
+        "started_at": _iso(run.requested_at),
+        "ended_at": _iso(run.completed_at),
+        "error": run.status_msg if run.status == FAILED else None,
+        "stub": info.get("stub") is True,
+    }
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat(timespec="seconds") if value else None
+
+
+__all__ = [
+    "COMPLETED",
+    "EXTRACT",
+    "FOLDERS",
+    "RAW",
+    "SEMANTIC",
+    "Document",
+    "Indexed",
+    "RunRow",
+    "index_entry",
+    "lineage_info",
+    "lineage_record",
+    "select_documents",
+]

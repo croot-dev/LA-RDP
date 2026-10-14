@@ -1,94 +1,131 @@
-"""`python -m src` — `doctor` · `demo` 는 눈으로 보는 것, `serve` 는 서비스로 서는 것.
+"""`python -m src` 진입점. `doctor` · `demo` · `serve` 를 제공한다.
 
-목차만 있는 팩은 신뢰의 대상이 아니라 «믿어 달라는 부탁»이다. 이 명령은 구획마다
-digest 가 실제로 박히는지, 그리고 그 구획들이 매니페스트와 본문에 «둘 다» 있는지
-보여준다 — 둘이 어긋나면 받는 쪽이 무결성을 확인할 수 없다.
+`doctor` 는 DB · 오케스트레이터 테이블 · S3 멀티파트에 하나씩 접속해 본다.
+`demo` 는 DB 와 S3 없이 샘플 run 으로 팩을 만들어 파일 목록을 보여준다.
 """
 
 from __future__ import annotations
 
+import io
 import json
-from types import SimpleNamespace
+import tarfile
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from urllib.parse import urlparse
 
-from .bundle import BundlePackager
+from pydantic import ValidationError
+
 from .console import line, run
+from .contents import RunRow
+from .db import Database
+from .pack import Target, seal
+from .settings import PackagerSettings
+from .storage import MemoryStorage, S3Storage
 
-SAMPLE_SECTIONS = {
-    "documents": [
-        {
-            "source_id": "spec-demo/report.pdf",
-            "source_uri": "sources/spec-demo/report.pdf",
-            "source_hash": "sha256:" + "ab" * 32,
-            "collected_at": "2026-08-13T02:00:00+00:00",
-            "producer": "spec",
-            "object_key": "sources/spec-demo/report.pdf",
-            "byte_size": 393365,
-        }
-    ],
-    "chunks": [
-        {
-            "chunk_id": "c-1",
-            "source_id": "spec-demo/report.pdf",
-            "ordinal": 0,
-            "text": "분기 매출 요약",
-        }
-    ],
-    "decisions": [
-        {
-            "subject_id": "c-1",
-            "subject_kind": "chunk",
-            "classification": "internal",
-            "action": "allow",
-            "rule_id": "default.allow",
-            "rationale": "규칙 미해당",
-            "policy_version": "demo-1",
-        }
-    ],
-}
-
-
-def _packed():
-    packager = BundlePackager(pretty=True, publish_prefix="datapacks")
-    #: 봉인에 필요한 것은 «어느 실행의 어느 파티션인가» 둘뿐이다.
-    #: 옛 `StepRequest` 를 만들지 않는다 — 그 계약은 ADR 0012 로 사라졌다.
-    request = SimpleNamespace(run_id="run-demo", partition="2026-08-13|spec-demo")
-    return packager.pack(
-        {
-            "request": request,
-            # 제품 오버레이 계층은 ADR 0004 로 사라졌다. packager 는 전부 기본값과
-            # 함께 읽으므로 없으면 없는 대로 봉인된다.
-            "product": None,
-            "sections": SAMPLE_SECTIONS,
-            "operations": [],
-            "embedding": {},
-        }
-    )
+_DEMO_JOB = 81
+_DEMO_RUN = "7c1e9a02-0000-4000-8000-000000000000"
+_DEMO_AT = datetime(2026, 10, 13, 1, 0, tzinfo=UTC)
 
 
 def doctor() -> int:
-    pack = _packed()
-    sealed = all(str(d).startswith("sha256:") for d in pack.manifest.sections.values())
-    line("봉인", f"{len(pack.manifest.sections)}개 구획", sealed)
-    line("발행 대상", "bind(context) 전에는 발행하지 않는다", True)
-    print("  ─ 설 수 있다" if sealed else "  ─ 설 수 없다")
-    return 0 if sealed else 1
+    try:
+        settings = PackagerSettings()
+    except ValidationError as exc:
+        line("설정", f"루트 .env 를 확인한다: {exc.error_count()}개 오류", False)
+        return 1
+
+    ok = True
+    dsn = urlparse(settings.pg_dsn)
+    where = f"{dsn.hostname}:{dsn.port}{dsn.path}"
+    try:
+        missing = Database(settings.pg_dsn).missing_columns()
+    except Exception as exc:  # noqa: BLE001  무엇이 안 되는지 항목별로 보여준다
+        line("DB 접속", f"{where}  {type(exc).__name__}: {exc}", False)
+        ok = False
+    else:
+        line("DB 접속", where, True)
+        line(
+            "오케스트레이터 테이블·컬럼",
+            "누락: " + ", ".join(missing) if missing else "전부 있음",
+            not missing,
+        )
+        ok = ok and not missing
+
+    store = S3Storage(
+        endpoint=settings.s3_endpoint,
+        access_key=settings.s3_access_key,
+        secret_key=settings.s3_secret_key,
+        region=settings.s3_region,
+    )
+    probe = f"s3://{settings.s3_bucket}/_doctor/ardp-packager"
+    try:
+        store.abort_multipart(probe, store.start_multipart(probe))
+    except Exception as exc:  # noqa: BLE001
+        line("S3 멀티파트", f"{settings.s3_endpoint}  {type(exc).__name__}: {exc}", False)
+        ok = False
+    else:
+        line("S3 멀티파트", f"{settings.s3_endpoint} 버킷 {settings.s3_bucket}", True)
+
+    print("  설 수 있다" if ok else "  설 수 없다")
+    return 0 if ok else 1
+
+
+def _demo_row(
+    run_id: str, component: str, module: str, folder: str, parents: tuple[str, ...]
+) -> RunRow:
+    return RunRow(
+        run_id=run_id,
+        component_nm=component,
+        module_nm=module,
+        status="COMPLETED",
+        attempt_seq=1,
+        input_uri="/upload/report.pdf",
+        output_uri=f"s3://ardp/job/{_DEMO_JOB}/{folder}/{run_id}/result.json",
+        component_version="demo",
+        status_msg=None,
+        requested_at=_DEMO_AT,
+        completed_at=_DEMO_AT,
+        parent_run_ids=parents,
+    )
+
+
+class _DemoSource:
+    rows = (
+        _demo_row("raw-demo", "ardp-connector", "main", "1", ()),
+        _demo_row("ext-demo", "ardp-extractor", "main", "2", ("raw-demo",)),
+        _demo_row("sem-demo", "ardp-domain-agent", "semantic_analysis", "3", ("ext-demo",)),
+    )
+
+    def job_title(self, job_id: int) -> str:
+        return "demo 보고서"
+
+    def runs(self, job_id: int) -> Iterator[RunRow]:
+        yield from self.rows
 
 
 def demo() -> int:
-    pack = _packed()
-    document = json.loads(pack.body.decode("utf-8"))
-    print(f"  pack_id      {pack.manifest.pack_id}")
-    print(f"  레코드        {pack.record_count}")
-    print("  구획 digest:")
-    for name, digest in sorted(pack.manifest.sections.items()):
-        present = "본문에 있음" if name in document else "**본문에 없다**"
-        print(f"    {name:12} {str(digest)[:26]}…  {present}")
-    print(f"  provenance   {len(pack.manifest.provenance)}건 (원본 해시가 뿌리)")
+    store = MemoryStorage()
+    for row in _DemoSource.rows:
+        store.put(row.output_uri or "", f"{row.run_id} 산출물".encode())
+    target = Target.of(f"s3://ardp/job/{_DEMO_JOB}/7/{_DEMO_RUN}/")
+    sealed = seal(target, _DemoSource(), store, version="demo", clock=lambda: _DEMO_AT)
+
+    with tarfile.open(fileobj=io.BytesIO(store.objects[sealed.tar_uri]), mode="r:gz") as tar:
+        names = tar.getnames()
+        manifest = json.load(tar.extractfile(f"{target.root}/manifest.json"))
+    print(f"  팩          {sealed.tar_uri}")
+    print(f"  문서        {sealed.documents}건, run {sealed.runs}개")
+    print("  tar 안 파일:")
+    for name in names:
+        print(f"    {name[len(target.root) + 1 :]}")
+    print("  components:")
+    for key, value in manifest["components"].items():
+        print(f"    {key:12} {value}")
     return 0
 
 
 def serve() -> int:
-    """`python -m src serve` — HTTP 로 선다 (:8104). 봉인은 오케스트레이터 계보를 읽어 한다."""
+    """HTTP 서비스 기동 (`ARDP_PACKAGER_PORT`, 기본 8104)."""
     from .service import main
 
     main()
