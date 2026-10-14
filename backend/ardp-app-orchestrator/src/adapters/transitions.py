@@ -846,7 +846,10 @@ class Transitions:
         return int(row["n"])
 
     def stage_output(self, job_id: int, module_id: int) -> str | None:
-        """그 Job 의 그 단계가 «실제로 쓴» 마지막 산출물 — `delivered_uri` 의 재료."""
+        """그 Job 의 그 단계가 «실제로 쓴» 마지막 산출물.
+
+        `delivered_uri` · `package_artifact_uri` 의 재료다.
+        """
         row = self._conn.execute(
             "SELECT output_uri FROM ardp.orc_run"
             " WHERE job_id = %s AND module_id = %s AND status = %s"

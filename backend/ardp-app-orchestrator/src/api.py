@@ -724,6 +724,9 @@ class JobOut(BaseModel):
     delivered_uri: str | None = Field(
         description="발행 run 이 실제로 쓴 산출물 주소. 발행 전이면 `null`"
     )
+    package_artifact_uri: str | None = Field(
+        description="봉인(bundling) run 이 만든 팩(tar.gz) 주소. 봉인 전이면 `null`"
+    )
     status_msg: str | None = Field(description="Job 을 닫은 사유. 대상 0건 · 목적지 없음")
     supersedes_job_id: int | None = Field(description="이 Job 이 대체하는 이전 Job. 뿌리면 `null`")
     pipeline: list[JobPipelineRowOut] = Field(
@@ -1379,6 +1382,10 @@ def create_app(
             delivered = (
                 repo.stage_output(job_id, deliver.module_id) if deliver is not None else None
             )
+            bundling = repo.module("ardp-packager", "bundling")
+            package_artifact = (
+                repo.stage_output(job_id, bundling.module_id) if bundling is not None else None
+            )
             holds = _holds_out(repo, repo.holds(job_id))
             times = repo.job_times(job_id)
             destination = repo.destination_of(job_id)
@@ -1389,6 +1396,7 @@ def create_app(
             file_count=sum(counts.get((stage.component_nm, stage.module_nm), {}).values()),
             parameters=job.parameters,
             delivered_uri=delivered,
+            package_artifact_uri=package_artifact,
             status_msg=job.status_msg,
             supersedes_job_id=job.supersedes_job_id,
             pipeline=[JobPipelineRowOut(**row) for row in _progress(counts)],

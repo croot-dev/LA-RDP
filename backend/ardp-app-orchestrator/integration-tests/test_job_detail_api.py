@@ -362,3 +362,49 @@ def test_outputs_carry_the_same_page_envelope(db, client, make_job, make_runs) -
     assert body["page"] == 2
     assert body["size"] == 10
     assert body["total_pages"] == 2
+
+
+def test_the_package_artifact_is_null_before_bundling(db, client, make_job, make_runs) -> None:
+    """봉인이 성공하기 전에는 팩이 없다. 실패한 봉인 run 도 팩이 아니다."""
+    job_id = make_job("고객 상담 데이터 분석")
+    make_runs(job_id, *CONNECTOR, status="COMPLETED")
+    make_runs(
+        job_id,
+        "ardp-packager",
+        "bundling",
+        status="FAILED",
+        run_type="n-file",
+        output_uri="s3://ardp/job/1/7/b/1_b.tar.gz",
+    )
+    db.commit()
+
+    assert client.get(f"/jobs/{job_id}").json()["package_artifact_uri"] is None
+
+
+def test_the_package_artifact_is_the_bundling_output(db, client, make_job, make_runs) -> None:
+    """팩 주소는 봉인 run 의 output_uri 다. 발행 run 의 기록 파일이 아니다."""
+    job_id = make_job("고객 상담 데이터 분석")
+    make_runs(
+        job_id,
+        "ardp-packager",
+        "bundling",
+        status="COMPLETED",
+        run_type="n-file",
+        output_uri="s3://ardp/job/1/7/b/1_b.tar.gz",
+        completed_at="2026-10-14T10:00:00+09:00",
+    )
+    make_runs(
+        job_id,
+        "ardp-packager",
+        "publishing",
+        status="COMPLETED",
+        run_type="n-file",
+        output_uri="s3://ardp/job/1/7/p/published.json",
+        completed_at="2026-10-14T10:05:00+09:00",
+    )
+    db.commit()
+
+    body = client.get(f"/jobs/{job_id}").json()
+
+    assert body["package_artifact_uri"] == "s3://ardp/job/1/7/b/1_b.tar.gz"
+    assert body["delivered_uri"] == "s3://ardp/job/1/7/p/published.json"
