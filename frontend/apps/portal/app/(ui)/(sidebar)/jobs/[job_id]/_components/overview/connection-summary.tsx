@@ -162,7 +162,7 @@ export function ConnectionSummary({
                   </dl>
                 </div>
                 <div className="@min-[640px]/destination:border-l @min-[640px]/destination:border-t-0 @min-[640px]/destination:pl-4 @min-[640px]/destination:pt-0 min-w-0 space-y-2.5 border-t pt-4">
-                  <h4 className={groupLabel}>패키징</h4>
+                  <h4 className={groupLabel}>패키징 설정</h4>
                   <dl className={detailGrid}>
                     <DetailRow
                       label="원본파일"

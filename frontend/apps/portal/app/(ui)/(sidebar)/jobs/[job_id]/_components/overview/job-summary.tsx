@@ -2,8 +2,15 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { Download, Loader2 } from "lucide-react";
+import { useState } from "react";
+
 import { detailGrid, DetailRow } from "@/components/ardp/connection-detail";
+import { TruncatedFilename } from "@/components/ardp/truncated-filename";
+import { Button } from "@/components/ui/button";
+import { detailOf } from "@/lib/api/client";
 import dayjs from "@/lib/dayjs";
+import { downloadStorageFile } from "@/lib/download";
 import { cn } from "@/lib/utils";
 
 import { format, panel } from "./panel";
@@ -39,10 +46,26 @@ export interface JobSummaryProps {
 
 /** Job 한 건의 식별 정보와 실행 시각. */
 export function JobSummary({ job, statusLabel }: JobSummaryProps) {
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  async function downloadArtifact() {
+    if (downloading || !job.package_artifact_uri) return;
+    setDownloading(true);
+    setDownloadError(null);
+    try {
+      await downloadStorageFile(job.package_artifact_uri);
+    } catch (error) {
+      setDownloadError(detailOf(error));
+    } finally {
+      setDownloading(false);
+    }
+  }
+
   const times = {
     createdAt: job.timestamps?.created_at ?? job.created_at,
     startedAt: job.timestamps?.started_at ?? job.started_at,
-    endedAt: job.timestamps?.ended_at ?? job.ended_at,
+    finishedAt: job.timestamps?.finished_at ?? job.finished_at,
   };
   return (
     <section className={cn(panel, "flex flex-col gap-3")} aria-label="Job 개요">
@@ -63,7 +86,7 @@ export function JobSummary({ job, statusLabel }: JobSummaryProps) {
           ["대상 파일", job.file_count == null ? "—" : `${format(job.file_count)}건`],
           ["생성 시간", formatJobTime(times.createdAt)],
           ["실행 시간", formatJobTime(times.startedAt)],
-          ["종료 시간", times.endedAt ? formatJobTime(times.endedAt) : "—"],
+          ["종료 시간", formatJobTime(times.finishedAt)],
           job.supersedes_job_id == null ? null : ["이전 판", `#${job.supersedes_job_id} 대체`],
           Object.keys(job.parameters ?? {}).length === 0
             ? null
@@ -77,10 +100,37 @@ export function JobSummary({ job, statusLabel }: JobSummaryProps) {
             </div>
           ))}
       </dl>
-      {job.delivered_uri ? (
-        <dl className={cn(detailGrid, "border-t pt-3")}>
-          <DetailRow label="Job 산출물" value={job.delivered_uri} copyable />
-        </dl>
+      {job.package_artifact_uri ? (
+        <div className="space-y-2 border-t pt-3">
+          <div className="flex items-center gap-2">
+            <dl className={cn(detailGrid, "min-w-0 flex-1")}>
+              <DetailRow label="Job 산출물" value={job.package_artifact_uri} copyable>
+                <TruncatedFilename name={job.package_artifact_uri} />
+              </DetailRow>
+            </dl>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="shrink-0"
+              disabled={downloading}
+              onClick={() => void downloadArtifact()}
+              aria-label="Job 산출물 다운로드"
+            >
+              {downloading ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Download className="size-3.5" />
+              )}
+              {downloading ? "준비 중" : "다운로드"}
+            </Button>
+          </div>
+          {downloadError ? (
+            <p role="alert" className="text-destructive break-all text-xs">
+              {downloadError}
+            </p>
+          ) : null}
+        </div>
       ) : null}
     </section>
   );

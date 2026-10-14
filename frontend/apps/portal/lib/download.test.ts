@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getRunFileResponse } from "./api/artifacts";
-import { downloadRunFile } from "./download";
+import { getRunFileResponse, getStorageDownloadUrl } from "./api/artifacts";
+import { downloadRunFile, downloadStorageFile } from "./download";
 
-vi.mock("./api/artifacts", () => ({ getRunFileResponse: vi.fn() }));
+vi.mock("./api/artifacts", () => ({ getRunFileResponse: vi.fn(), getStorageDownloadUrl: vi.fn() }));
 
-const anchor = { href: "", download: "", rel: "", click: vi.fn(), remove: vi.fn() };
+const anchor = { href: "", download: "", target: "", rel: "", click: vi.fn(), remove: vi.fn() };
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -21,6 +21,32 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.resetAllMocks();
+});
+
+describe("downloadStorageFile", () => {
+  beforeEach(() => {
+    vi.mocked(getStorageDownloadUrl).mockResolvedValue({
+      url: "signed-file",
+      expires_in: 300,
+    });
+  });
+
+  it("hands the signed URL to the browser without buffering a Blob", async () => {
+    await downloadStorageFile("s3://bucket/job/7/package.tar.gz");
+    expect(getStorageDownloadUrl).toHaveBeenCalledWith("s3://bucket/job/7/package.tar.gz");
+    expect(anchor.href).toBe("signed-file");
+    expect(anchor.target).toBe("_blank");
+    expect(anchor.rel).toBe("noopener noreferrer");
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(anchor.download).toBe("package.tar.gz");
+    expect(anchor.click).toHaveBeenCalledOnce();
+  });
+
+  it("does not start a download when URL issuance fails", async () => {
+    vi.mocked(getStorageDownloadUrl).mockRejectedValue(new Error("403"));
+    await expect(downloadStorageFile("s3://bucket/package.tar.gz")).rejects.toThrow("403");
+    expect(anchor.click).not.toHaveBeenCalled();
+  });
 });
 
 describe("downloadRunFile", () => {

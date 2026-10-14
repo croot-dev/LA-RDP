@@ -4,6 +4,7 @@ import {
   getRunArtifactUrl,
   getRunFileResponse,
   getRunFileUrl,
+  getStorageDownloadUrl,
 } from "./artifacts";
 import { artifactApiClient, fetchPresignedFile } from "./client";
 vi.mock("./client", () => ({
@@ -21,6 +22,17 @@ beforeEach(() => {
   });
 });
 describe("API artifact downloads", () => {
+  it("passes the complete S3 URI to the storage download API", async () => {
+    const uri = "s3://bucket/job/7/package.tar.gz";
+    await expect(getStorageDownloadUrl(uri)).resolves.toEqual({
+      url: "signed-file",
+      expires_in: 300,
+    });
+    expect(getUrl).toHaveBeenCalledWith("/api/v1/jobs/definitions/storage/download", {
+      params: { query: { uri } },
+      signal: undefined,
+    });
+  });
   it("loads MD through the restored download API with the extraction directory", async () => {
     getFile.mockResolvedValue(new Response("markdown"));
     const controller = new AbortController();

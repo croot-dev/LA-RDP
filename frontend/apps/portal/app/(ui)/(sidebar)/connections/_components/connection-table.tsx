@@ -24,8 +24,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { useAlert, useConfirm } from "@/hooks/use-confirm";
 import { messageOf } from "@/hooks/use-form-submit";
 import { type ConnectionRow } from "@/lib/api/connections";
-import { connectionUriOf } from "@/lib/connection-uri";
-import { formatWhen } from "@/lib/format";
+import { connectionUriOf, formatWhen } from "@/lib/format";
 import { DEFAULT_PAGE_SIZE, pageCount } from "@/lib/pagination";
 import {
   connectionTypesQueryOptions,

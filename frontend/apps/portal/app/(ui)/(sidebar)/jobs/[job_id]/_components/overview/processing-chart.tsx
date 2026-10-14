@@ -2,8 +2,8 @@
 import type { EChartsOption } from "echarts";
 import { EChart } from "@/components/ardp/echarts";
 import day from "@/lib/dayjs";
-import { escapeHtml } from "@/lib/escape-html";
 import { formatDuration, formatWhen } from "@/lib/format";
+import { escapeHtml } from "@/lib/utils";
 import { STAGE_LABEL } from "../../../_components/job-ui";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
