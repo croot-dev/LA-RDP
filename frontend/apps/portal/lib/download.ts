@@ -4,7 +4,21 @@
  * @packageDocumentation
  */
 
-import { getRunFileResponse } from "./api/artifacts";
+import { getRunFileResponse, getStorageDownloadUrl } from "./api/artifacts";
+
+/** 패키지 산출물 다운로드를 브라우저에 위임한다. 완료 여부는 브라우저에서 확인한다. */
+export async function downloadStorageFile(uri: string): Promise<void> {
+  const { url } = await getStorageDownloadUrl(uri);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = uri.split("/").pop() || "artifact";
+  // 다른 출처에서는 download 속성이 무시될 수 있어 현재 화면을 보호한다.
+  anchor.target = "_blank";
+  anchor.rel = "noopener noreferrer";
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+}
 
 /**
  * Blob 의 파일 저장. 브라우저의 다운로드 처리 경유.

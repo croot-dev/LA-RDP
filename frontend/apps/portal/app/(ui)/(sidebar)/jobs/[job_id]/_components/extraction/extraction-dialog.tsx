@@ -34,7 +34,7 @@ export function ExtractionDialog({
   inputName,
 }: ExtractionDialogProps) {
   const content = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState<"both" | "extract" | "semantic">("both");
+  const [view, setView] = useState<"both" | "extract" | "semantic">("extract");
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent

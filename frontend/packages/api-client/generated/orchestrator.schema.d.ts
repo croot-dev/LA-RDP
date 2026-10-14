@@ -708,6 +708,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/definitions/storage/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * S3 URI 다운로드 URL
+         * @description S3 URI 하나의 다운로드용 Presigned URL 을 발급합니다.
+         *
+         *     - `s3://` 가 아니거나 버킷 · 키가 비었으면 400 을 반환합니다.
+         *     - 키에 `..` · `.` · 빈 칸이 있으면 400, 없는 객체는 404 를 반환합니다.
+         *     - URL 은 발급 시점부터 `expires_in` 초 동안 유효합니다.
+         */
+        get: operations["read_storage_download_storage_download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -822,7 +846,7 @@ export interface components {
         };
         /**
          * DownloadUrlOut
-         * @description `GET /jobs/{job_id}/runs/{run_id}/download` 의 응답입니다.
+         * @description `GET /jobs/{job_id}/runs/{run_id}/download` · `GET /storage/download` 의 응답입니다.
          */
         DownloadUrlOut: {
             /**
@@ -1288,6 +1312,11 @@ export interface components {
             holds?: components["schemas"]["HoldOut"][];
             /** Job Id */
             job_id: number;
+            /**
+             * Package Artifact Uri
+             * @description 봉인(bundling) run 이 만든 팩(tar.gz) 주소. 봉인 전이면 `null`
+             */
+            package_artifact_uri: string | null;
             /**
              * Parameters
              * @description 등록 때 받은 실행 옵션 그대로. 오케스트레이터는 해석하지 않고 컴포넌트에 그대로 넘긴다 — 키의 목록을 아는 곳은 받는 컴포넌트뿐이다
@@ -3503,6 +3532,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_storage_download_storage_download_get: {
+        parameters: {
+            query: {
+                /** @description 객체의 완전한 S3 URI 입니다. 버킷은 제한하지 않습니다 */
+                uri: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadUrlOut"];
+                };
+            };
+            /** @description s3:// 가 아니거나 버킷 · 키가 비었거나 `..` 를 포함한 uri */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description 그 위치에 객체가 없다 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description `ARDP_S3_PRESIGNED_URL_HOST` 가 없다 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };

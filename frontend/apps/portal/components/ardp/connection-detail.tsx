@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import { CopyButton } from "@/components/ardp/copy-button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -20,18 +22,21 @@ export const groupLabel = "text-muted-foreground text-xs font-medium";
 /** {@link DetailRow} 의 props. */
 export interface DetailRowProps {
   label: string;
+  /** 원본 값. `children` 지정 시 표시 없이 복사에만 사용 */
   value: string;
   /** 복사 버튼 표시 여부. Host·경로처럼 다른 곳에 옮겨 적는 값에만 사용 */
   copyable?: boolean;
+  /** 표시 모양. 미지정 시 `value` 그대로 표시 */
+  children?: ReactNode;
 }
 
 /** 접속 정보 한 줄. 열 정의는 {@link detailGrid} 가 진다. */
-export function DetailRow({ label, value, copyable = false }: DetailRowProps) {
+export function DetailRow({ label, value, copyable = false, children }: DetailRowProps) {
   return (
     <>
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="group/copy flex min-w-0 items-start gap-1 overflow-hidden">
-        <span className="min-w-0 break-all">{value}</span>
+        <span className="min-w-0 break-all">{children ?? value}</span>
         {/* 18px 버튼과 20px 줄 높이의 차. 없으면 첫 줄보다 살짝 올라붙는다. */}
         {copyable ? <CopyButton value={value} label={label} className="mt-px" /> : null}
       </dd>
