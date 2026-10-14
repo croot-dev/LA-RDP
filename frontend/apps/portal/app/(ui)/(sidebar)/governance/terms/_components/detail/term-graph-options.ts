@@ -1,7 +1,7 @@
 import type { EChartsOption, GraphSeriesOption, TooltipComponentOption } from "echarts";
 
 import type { Expression, TermDetail } from "@/lib/api/terms";
-import { escapeHtml } from "@/lib/escape-html";
+import { escapeHtml } from "@/lib/utils";
 
 import { getExpressionTypeLabel, getStatusLabel, STATUS_STYLE } from "../term-ui";
 

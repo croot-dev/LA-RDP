@@ -10,8 +10,7 @@ import { StatusBadge } from "@/components/ardp/status-badge";
 import { Button } from "@/components/ui/button";
 import { messageOf } from "@/hooks/use-form-submit";
 import type { ConnectionRow } from "@/lib/api/connections";
-import { connectionUriOf } from "@/lib/connection-uri";
-import { formatWhen } from "@/lib/format";
+import { connectionUriOf, formatWhen } from "@/lib/format";
 import { useConnectionTypeLabel } from "@/lib/queries/connection-types";
 import { useRetestConnection } from "@/lib/queries/connections";
 
