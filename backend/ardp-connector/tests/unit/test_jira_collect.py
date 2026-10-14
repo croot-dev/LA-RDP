@@ -211,7 +211,7 @@ async def _outputs_of(driver, issue_key: str) -> tuple[list[str], str]:  # type:
 
 @pytest.mark.asyncio
 async def test_raw_is_not_written_by_default() -> None:
-    """기본값에서는 raw/issue.json 을 내지 않는다. `CONNECTOR_JIRA_SAVE_RAW=true` 일 때만 낸다."""
+    """기본값에서는 raw/issue.json 을 내지 않는다. `ARDP_CONNECTOR_JIRA_SAVE_RAW=true` 면 낸다."""
     names, _ = await _outputs_of(_driver(_transport()), "XM-1452")
 
     assert "raw/issue.json" not in names

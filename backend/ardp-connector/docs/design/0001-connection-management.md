@@ -172,18 +172,18 @@ backend/ardp-connector/
 | 키 | 기본 | 무엇 |
 |---|---|---|
 | `CONNECTOR_PG_DSN` | **없음** | 이 서비스의 저장소. 계정과 호스트가 전부 여기 실린다 |
-| `CONNECTOR_PG_POOL_MIN` · `_MAX` | `1` · `10` | 커넥션 풀 |
-| `CONNECTOR_PORT` | `8110` | 기존 `ardp-connector`(8100)와 겹치지 않게 |
-| `CONNECTOR_LOG_LEVEL` | `INFO` | |
-| `CONNECTOR_SOURCE_TIMEOUT_SECONDS` | `10` | 연결 테스트와 스캔이 원천에 붙잡고 있는 최대 시간 |
-| `CONNECTOR_PROBE_WARN_LATENCY_MS` | `1000` | **이 값을 넘으면 `status = warning`** 이다. 목업의 `응답 지연 1.8s` (§6) |
-| `CONNECTOR_MAX_CONCURRENT_SCANS` | `4` | 동시에 도는 스캔 수 (§12) |
-| `CONNECTOR_SCAN_BATCH_SIZE` | `500` | 배치 크기 (§12) |
-| `CONNECTOR_SCAN_FLUSH_SECONDS` | `5` | **취소 버튼의 최대 반응 시간이기도 하다** (§12) |
-| `CONNECTOR_SCAN_MAX_ITEMS` | `200000` | 넘으면 스캔을 `failed` 로 끊는다. 아래 참고 |
-| `CONNECTOR_SCAN_MAX_DEPTH` | `20` | 디렉터리 깊이 상한 |
-| `CONNECTOR_PAGE_SIZE_DEFAULT` | `10` | 목업의 페이지당 10개 |
-| `CONNECTOR_PAGE_SIZE_MAX` | `200` | 상한이 없으면 목록 하나가 메모리를 정한다 |
+| `ARDP_CONNECTOR_PG_POOL_MIN` · `_MAX` | `1` · `10` | 커넥션 풀 |
+| `ARDP_CONNECTOR_PORT` | `8110` | 기존 `ardp-connector`(8100)와 겹치지 않게 |
+| `ARDP_CONNECTOR_LOG_LEVEL` | `INFO` | |
+| `ARDP_CONNECTOR_SOURCE_TIMEOUT_SECONDS` | `10` | 연결 테스트와 스캔이 원천에 붙잡고 있는 최대 시간 |
+| `ARDP_CONNECTOR_PROBE_WARN_LATENCY_MS` | `1000` | **이 값을 넘으면 `status = warning`** 이다. 목업의 `응답 지연 1.8s` (§6) |
+| `ARDP_CONNECTOR_MAX_CONCURRENT_SCANS` | `4` | 동시에 도는 스캔 수 (§12) |
+| `ARDP_CONNECTOR_SCAN_BATCH_SIZE` | `500` | 배치 크기 (§12) |
+| `ARDP_CONNECTOR_SCAN_FLUSH_SECONDS` | `5` | **취소 버튼의 최대 반응 시간이기도 하다** (§12) |
+| `ARDP_CONNECTOR_SCAN_MAX_ITEMS` | `200000` | 넘으면 스캔을 `failed` 로 끊는다. 아래 참고 |
+| `ARDP_CONNECTOR_SCAN_MAX_DEPTH` | `20` | 디렉터리 깊이 상한 |
+| `ARDP_CONNECTOR_PAGE_SIZE_DEFAULT` | `10` | 목업의 페이지당 10개 |
+| `ARDP_CONNECTOR_PAGE_SIZE_MAX` | `200` | 상한이 없으면 목록 하나가 메모리를 정한다 |
 
 **전용 스키마 이름(`connector`)은 설정이 아니라 결정이다.** §8 이 이미 그렇게
 정했고, 아무도 바꾸지 않을 값을 위해 식별자 보간(SQL 문자열 조립)의 비용을
@@ -229,7 +229,7 @@ Source 설정 표에 **경로가 `/` 인 줄이 실제로 있다**(`백업 NAS`)
 | 미확인 | `unverified` | `last_tested_at is null` 이며 목업의 연결 테스트 전 상태다 |
 | 정상 | `ok` | 마지막 테스트 성공 |
 | 오류 | `error` | 마지막 테스트 실패 + `last_error` (목업의 `401 Unauthorized`) |
-| 확인 필요 | `warning` | 성공했지만 **응답이 `CONNECTOR_PROBE_WARN_LATENCY_MS` 초과** (목업의 `응답 지연 1.8s`) |
+| 확인 필요 | `warning` | 성공했지만 **응답이 `ARDP_CONNECTOR_PROBE_WARN_LATENCY_MS` 초과** (목업의 `응답 지연 1.8s`) |
 
 **목업의 `Credential 만료 예정`은 첫 판에서 만들지 않는다.** 만료일을 어디서도
 받지 않으므로 서버가 알 방법이 없다. **모르는 것을 화면에 채우지 않는 것**이
@@ -1000,7 +1000,7 @@ walk() 이 파일을 하나씩 뱉는다
 | **취소 확인이 배치 경계에 있다** | 파일마다 확인하면 그것도 왕복이다. **취소 반응이 최대 5초**이며, 그것이 이 숫자의 실제 의미다 |
 | **재실행은 새 행에 넣는다** | 옛 행을 갈아엎으면 그것을 쓴 Job 의 작업내역이 사라진다 (§7). 새 행의 항목은 전부 선택된 상태로 시작한다 |
 
-`CONNECTOR_SCAN_BATCH_SIZE`(기본 500) · `CONNECTOR_SCAN_FLUSH_SECONDS`(기본 5).
+`ARDP_CONNECTOR_SCAN_BATCH_SIZE`(기본 500) · `ARDP_CONNECTOR_SCAN_FLUSH_SECONDS`(기본 5).
 **둘 다 설정이다.** 원천의 성격에 따라 조절할 값이지 코드에 박을 값이 아니다.
 
 ### 브라우저를 닫아도 스캔은 돈다
@@ -1032,7 +1032,7 @@ walk() 이 파일을 하나씩 뱉는다
 
 ### 동시에 도는 스캔의 수를 제한한다
 
-`CONNECTOR_MAX_CONCURRENT_SCANS`(기본 4). 세마포어로 잡는다.
+`ARDP_CONNECTOR_MAX_CONCURRENT_SCANS`(기본 4). 세마포어로 잡는다.
 Source 를 열 개 추가하면 열 개가 동시에 원천을 두드리고, 그 원천이 고객의 운영 FTP 다.
 
 ---

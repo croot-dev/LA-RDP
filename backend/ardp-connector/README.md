@@ -121,11 +121,11 @@ ARDP_S3_REGION=us-east-1
 이렇게 계산합니다.
 
 ```
-필요한 임시 디스크 = CONNECTOR_COLLECT_MAX_CONCURRENT_TRANSFERS × 가장 큰 파일 크기
+필요한 임시 디스크 = ARDP_CONNECTOR_COLLECT_MAX_CONCURRENT_TRANSFERS × 가장 큰 파일 크기
 ```
 
 기본값이 8이므로 원천에 1GB 짜리 파일이 있으면 최악의 경우 8GB 가 필요합니다. 놓이는
-곳은 `CONNECTOR_COLLECT_TEMP_DIR` 이고, 비우면 시스템 임시 디렉터리를 씁니다.
+곳은 `ARDP_CONNECTOR_COLLECT_TEMP_DIR` 이고, 비우면 시스템 임시 디렉터리를 씁니다.
 `python -m src doctor` 가 그 경로에 쓸 수 있는지와 남은 공간을 알려 줍니다.
 
 ### 3. 스키마를 적용합니다
@@ -211,7 +211,7 @@ curl http://localhost:8110/ready    # {"status":"ready"}
 `/health` 는 프로세스가 살아 있는지만 답하고, `/ready` 는 DB 까지 닿는지 확인합니다.
 `/ready` 가 503 이면 `.env` 의 `ARDP_PG_DSN` 을 확인합니다.
 
-포트를 바꾸려면 `.env` 에 `CONNECTOR_PORT=8111` 을 적습니다.
+포트를 바꾸려면 `.env` 에 `ARDP_CONNECTOR_PORT=8111` 을 적습니다.
 **이미 쓰는 포트면 서비스가 다른 포트로 옮겨 뜨지 않고 그대로 실패합니다.**
 
 ---
@@ -323,7 +323,7 @@ docker run --rm --env-file .env -p 8110:8110 ardp-connector
 | 증상 | 원인 | 어떻게 하나 |
 |---|---|---|
 | 기동하자마자 `ValidationError` 로 죽습니다 | `.env` 가 없거나 `ARDP_PG_DSN` 이 비었습니다 | `.env.example` 을 복사하고 DSN 을 채웁니다. **조용히 뜨는 것보다 낫습니다** |
-| `address already in use` | 8110 을 이미 다른 프로세스가 쓰고 있습니다 | 그 프로세스를 끄거나 `.env` 에 `CONNECTOR_PORT` 를 다르게 적습니다 |
+| `address already in use` | 8110 을 이미 다른 프로세스가 쓰고 있습니다 | 그 프로세스를 끄거나 `.env` 에 `ARDP_CONNECTOR_PORT` 를 다르게 적습니다 |
 | `/ready` 가 503 입니다 | DB 에 못 닿습니다 | DSN 의 host · port · 비밀번호를 확인합니다. 로컬이면 `docker compose ps` 로 컨테이너가 떠 있는지 봅니다 |
 | 연결 테스트가 `reachable: false` 입니다 | 원천에 못 닿는 것이지 서버 오류가 아닙니다 | 응답의 `detail` 에 이유가 있습니다. **HTTP 상태는 200 이 맞습니다** |
 | 테스트가 `RuntimeError` 로 시작도 안 합니다 | 테스트 DSN 이 로컬이 아닙니다 | `.env.test` 의 주소를 로컬로 되돌립니다. 그 검사가 개발서버 데이터를 지키고 있습니다 |
@@ -332,7 +332,7 @@ docker run --rm --env-file .env -p 8110:8110 ardp-connector
 | `POST /main/execute` 가 503 입니다 | 오브젝트 스토리지 설정이 비어 있거나 오케스트레이터의 `job_connection` 표를 읽지 못합니다 | `.env` 에 `ARDP_S3_*` 를 채우고 `doctor` 로 확인합니다. 표가 없으면 오케스트레이터 `migrate` 를 먼저 돌립니다. **접수를 막는 것이 맞습니다** — 옮길 곳이 없는데 받아 두면 전부 실패로 기록됩니다 |
 | 접수는 됐는데 아무것도 안 옮겨집니다 | 서비스가 뜰 때 스토리지가 비어 있어서 전송 워커를 안 띄웠습니다 | 설정을 채우고 서비스를 다시 띄웁니다. 로그에 그 사실이 경고로 남아 있습니다 |
 | 항목이 `unknown` 으로 실패합니다 | 임시 디렉터리에 못 씁니다 | `doctor` 의 임시 디렉터리 줄을 봅니다. **`unknown` 은 재시도 대상이 아니라서** 이 실수 하나로 많은 항목이 한 번에 죽습니다 |
-| 항목이 `disk_full` 로 실패합니다 | 임시 디스크가 모자랍니다 | 동시 전송 수 × 가장 큰 파일 크기만큼 필요합니다. `CONNECTOR_COLLECT_MAX_CONCURRENT_TRANSFERS` 를 낮추거나 `CONNECTOR_COLLECT_TEMP_DIR` 을 여유 있는 디스크로 옮깁니다 |
+| 항목이 `disk_full` 로 실패합니다 | 임시 디스크가 모자랍니다 | 동시 전송 수 × 가장 큰 파일 크기만큼 필요합니다. `ARDP_CONNECTOR_COLLECT_MAX_CONCURRENT_TRANSFERS` 를 낮추거나 `ARDP_CONNECTOR_COLLECT_TEMP_DIR` 을 여유 있는 디스크로 옮깁니다 |
 | 한국어 로그가 깨집니다 | Windows 콘솔이 cp949 입니다 | 서비스는 UTF-8 로 다시 설정하므로 대부분 괜찮습니다. `curl` 출력이 깨지면 `chcp 65001` 을 실행합니다 |
 
 ---

@@ -345,7 +345,7 @@ class ScanRunner:
                     # 조용히 잘라내지 않는다 (설계 ① §5).
                     raise RuntimeError(
                         f"항목 상한({self._settings.scan_max_items})을 넘었다. "
-                        f"경로를 좁히거나 CONNECTOR_SCAN_MAX_ITEMS 를 올린다"
+                        f"경로를 좁히거나 ARDP_CONNECTOR_SCAN_MAX_ITEMS 를 올린다"
                     )
 
                 buffer.append(item)

@@ -3,7 +3,7 @@
 환경변수 직접 조회 금지. 설정 조회가 흩어지면 어느 값이 실제로 쓰이는지
 코드를 다 읽어야 알 수 있기 때문.
 
-키는 두 갈래다. 커넥터 고유 키는 `CONNECTOR_` 접두사이고, DB 와 오브젝트
+키는 두 갈래다. 커넥터 고유 키는 `ARDP_CONNECTOR_` 접두사이고, DB 와 오브젝트
 스토리지처럼 컴포넌트가 공용으로 쓰는 인프라는 루트 `.env` 와 같은 `ARDP_` 이름을
 그대로 쓴다. 같은 값을 두 이름으로 적으면 한쪽만 고쳐진다.
 
@@ -39,7 +39,7 @@ _JIRA_DOWNLOAD_EXT = "png,jpg,jpeg"
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_prefix="CONNECTOR_",
+        env_prefix="ARDP_CONNECTOR_",
         env_file=_env_files(),
         extra="ignore",
         #: 테스트가 `Settings(pg_dsn=…)` 처럼 필드 이름으로 넣을 수 있게 한다.

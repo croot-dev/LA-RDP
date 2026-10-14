@@ -85,7 +85,7 @@ def test_nobody_reads_the_environment_directly():
     assert offenders == [], f"pydantic-settings 로만 읽는다: {offenders}"
 
 
-#: 루트 `.env` 와 이름을 같이 쓰는 공용 인프라 키다. 이 밖의 키는 CONNECTOR_ 접두사다.
+#: 루트 `.env` 와 이름을 같이 쓰는 공용 인프라 키다. 이 밖의 키는 ARDP_CONNECTOR_ 접두사다.
 SHARED_ENV_KEYS = frozenset(
     {
         "ARDP_PG_DSN",
@@ -99,15 +99,15 @@ SHARED_ENV_KEYS = frozenset(
 
 
 def test_shared_infra_keys_use_the_root_names_and_nothing_else_does():
-    """공용 인프라(DB · 오브젝트 스토리지)만 루트 `.env` 의 `ARDP_` 이름을 쓴다.
+    """공용 인프라(DB · 오브젝트 스토리지)만 컴포넌트 이름 없는 `ARDP_` 이름을 쓴다.
 
-    커넥터 고유 키까지 `ARDP_` 로 두면 루트 `.env` 에서 어느 컴포넌트의 포트인지
-    알 수 없게 된다. 반대로 공용 키를 `CONNECTOR_` 로 두면 같은 값을 두 이름으로
-    적게 되고 한쪽만 고쳐진다 (2026-09-03 결정).
+    커넥터 고유 키는 `ARDP_CONNECTOR_` 로 둔다. 루트 `.env` 에서 어느 컴포넌트의 값인지
+    보이고, 다른 컴포넌트의 `ARDP_` 키와 같은 형식이 된다 (2026-10-14 결정). 공용 키를
+    커넥터 이름으로 두면 같은 값을 두 이름으로 적게 되고 한쪽만 고쳐진다.
     """
     config = read(SRC / "config.py")
 
-    assert 'env_prefix="CONNECTOR_"' in config
+    assert 'env_prefix="ARDP_CONNECTOR_"' in config
     aliases = set(re.findall(r'validation_alias="([A-Z0-9_]+)"', config))
     assert aliases == SHARED_ENV_KEYS, (
         f"ARDP_ 별칭이 목록과 다르다. 실제={sorted(aliases)} 목록={sorted(SHARED_ENV_KEYS)}"

@@ -198,7 +198,7 @@ class Driver(Protocol):
         """붙는가. path 가 있으면 그 경로까지 확인한다.
 
         **타임아웃을 드라이버가 정하지 않는다.** 드라이버가 자기 상수를 가지면
-        `.env` 의 `CONNECTOR_SOURCE_TIMEOUT_SECONDS` 가 실제와 달라진다. 선언은
+        `.env` 의 `ARDP_CONNECTOR_SOURCE_TIMEOUT_SECONDS` 가 실제와 달라진다. 선언은
         되어 있는데 바꿔도 아무 일이 일어나지 않는 설정이 되는 것이다.
         """
         ...

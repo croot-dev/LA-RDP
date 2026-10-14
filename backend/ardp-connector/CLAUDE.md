@@ -9,7 +9,7 @@
 | # | 규칙 | 어겼는지 어떻게 아나 |
 |---|---|---|
 | 1 | **루트 워크스페이스 멤버가 아니다** | 루트 `members` 나 `MODULES` 에 이 폴더가 있다 |
-| 2 | **설정은 `.env` 로만 읽는다.** `os.getenv` 금지. 공용 인프라(DB · 오브젝트 스토리지)는 루트 `.env` 의 `ARDP_` 이름을 그대로 쓰고, 나머지는 `CONNECTOR_` 접두사다 | `grep -r os.getenv src/` 가 뭔가 찾는다. `ARDP_` 별칭이 `test_rules.py` 의 목록과 다르다 |
+| 2 | **설정은 `.env` 로만 읽는다.** `os.getenv` 금지. 공용 인프라(DB · 오브젝트 스토리지)는 루트 `.env` 의 `ARDP_` 이름을 그대로 쓰고, 나머지는 `ARDP_CONNECTOR_` 접두사다 | `grep -r os.getenv src/` 가 뭔가 찾는다. `ARDP_` 별칭이 `test_rules.py` 의 목록과 다르다 |
 | 3 | **DDL 은 `schema/NNN_*.sql`.** 파이썬 문자열 금지 | `CREATE TABLE` 이 `.py` 에 있다 |
 | 4 | **ORM 을 두지 않는다.** SQL 은 `repositories/` 안 상수로 | `services/` 나 `api/` 에 SQL 이 있다 |
 | 5 | **유형별 분기는 `drivers/` 안에서 끝난다** | `if connection_type ==` 이 그 밖에 있다 |
