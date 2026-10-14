@@ -22,7 +22,7 @@ SELECT connection_type, config, secret
  WHERE job_connection_id = %(job_connection_id)s
 """
 
-#: run 마다 최신 시도 하나와, 그 시도에 연결된 부모 run 목록. 엣지은 시도별로 기록되므로
+#: run 마다 최신 시도 하나와, 그 시도에 연결된 부모 run 목록. 엣지는 시도별로 기록되므로
 #: `child_attempt_seq` 조건이 없으면 실패한 이전 시도의 부모가 섞인다.
 RUNS_SQL = """
 WITH latest AS (
