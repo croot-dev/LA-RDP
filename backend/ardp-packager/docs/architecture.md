@@ -1,0 +1,326 @@
+# ardp-packager 아키텍처
+
+## 개요
+
+| 항목 | 내용 |
+|---|---|
+| 대상 | `ardp-packager` (HTTP 서비스, 포트 8104) |
+| 기능 | 봉인(bundling): Job 산출물을 tar.gz 팩으로 생성<br/>발행(publishing): 팩을 Job 의 목적지 FTP 로 전송 |
+| 버전 | 0.2.0 |
+| 관련 문서 | 인터페이스 정본: `contracts/interface.md`<br/>봉인 설계: `docs/superpowers/specs/2026-10-13-packager-bundling-design.md`<br/>발행 설계: `docs/superpowers/specs/2026-10-13-packager-publishing-design.md` |
+
+---
+
+## 1. 시스템 구성
+
+패키저는 오케스트레이터의 작업 요청을 HTTP 로 수신하고, 처리 결과를 콜백으로 반환한다.
+봉인 대상 조회에 한해 오케스트레이터 테이블을 직접 SELECT 한다
+(`contracts/component-surface.md` §6 예외 조항).
+
+```mermaid
+flowchart LR
+    ORC["ardp-app-orchestrator<br/>Dagster 센서 · 콜백 수신 :3071"]
+    PKG["ardp-packager :8104"]
+    DB[("Postgres<br/>ardp.orc_* 테이블")]
+    S3[("SeaweedFS S3<br/>s3://ardp/job/…")]
+    FTP[("목적지 FTP<br/>Job 에 등록된 base_path")]
+
+    ORC -- "POST /bundling/execute<br/>POST /publishing/execute" --> PKG
+    PKG -- "POST callback_url" --> ORC
+    PKG -- "SELECT 전용" --> DB
+    PKG -- "원본 조회 · tar.gz 업로드" --> S3
+    PKG -- "tar.gz · .sha256 업로드" --> FTP
+```
+
+| 연동 대상 | 방식 | 용도 |
+|---|---|---|
+| 오케스트레이터 | HTTP (요청 수신, 콜백 발신) | 작업 요청과 결과 보고 |
+| Postgres | psycopg, SELECT 전용 | 봉인 대상 run 조회, 목적지 접속 정보 조회 |
+| S3 | boto3 | 원본 산출물 조회, 팩 및 메타 파일 저장 |
+| 목적지 FTP | ftplib, 바이너리 모드 | 팩 전송 |
+
+## 2. 파이프라인 내 위치
+
+봉인과 발행은 파이프라인의 5단계와 6단계이며, 둘 다 `n-file` 배리어 단계다. Job 당 각각 run 1건이 생성된다.
+
+```mermaid
+flowchart LR
+    C["1 수집<br/>connector/main"] --> E["2 추출<br/>extractor/main"]
+    E --> S["3 의미 분석<br/>domain-agent/semantic_analysis"]
+    S --> R["4 관계 분석<br/>domain-agent/relation_extraction<br/>배리어"]
+    R --> B["5 봉인<br/>packager/bundling<br/>배리어"]
+    B --> P["6 발행<br/>packager/publishing<br/>배리어 · 목적지"]
+```
+
+| run | 생성 시점 | 미생성 조건 |
+|---|---|---|
+| bundling | 관계 분석 run 의 `COMPLETED` 콜백 처리 트랜잭션에서 `REQUESTED` 로 생성. 1~4단계에 미종료 run 이 없어야 함 | 앞 단계 성공 run 이 0건이면 생성하지 않고 Job 을 실패 처리 |
+| publishing | bundling run 의 `COMPLETED` 콜백 처리 시 생성. Job 의 목적지 `job_connection_id` 를 함께 기록 | 목적지 커넥션이 없으면 Job 을 실패 처리 |
+
+Dagster 센서가 30초 주기로 `REQUESTED` 행을 조회하고, 패키저 `/health` 응답이 200 이면 요청을 전송한다.
+동시 전송 건수는 모듈별로 `ARDP_IN_FLIGHT_LIMIT_PACKAGER` 값으로 제한된다.
+
+## 3. 봉인 처리 흐름
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant O as 오케스트레이터
+    participant P as 패키저
+    participant D as Postgres
+    participant S as S3
+
+    O->>P: POST /bundling/execute {output_uri, callback_url}
+    P-->>O: 202 accepted
+    Note over P: 이후 처리는 백그라운드 스레드에서 수행
+    P->>D: Job 제목 · run 목록 SELECT (서버 측 커서)
+    Note over P: run 별 lineage 레코드를 임시 파일에 기록<br/>semantic 단계까지 성공한 문서 선택
+    P->>S: 미완료 멀티파트 업로드 정리 (abort_stale)
+    loop 문서 run 별
+        P->>S: 원본 파일 스트리밍 조회
+        P->>S: 64MB 단위 멀티파트 업로드 · sha256 계산
+    end
+    P->>S: lineage.jsonl → manifest.json → checksums.txt 추가 · 업로드 완료
+    P->>S: 동일 경로에 manifest.json · checksums.txt · metadata/lineage.jsonl 저장
+    P->>O: 콜백 COMPLETED {output_uri: …/{job}_{run}.tar.gz}
+```
+
+- 동일 run_id 의 요청이 재수신되면 진행 중인 봉인을 중단하고, 새 요청의 결과만 저장한다.
+- 메타 파일 저장에 실패하면 tar.gz 도 삭제한다. 메타 파일 없는 tar.gz 가 정상 팩으로 오인되는 것을 방지하기 위함이다.
+- 콜백은 연결 오류와 5xx 응답에 한해 최대 3회 재전송한다.
+
+### 3.1 문서 선택 규칙
+
+`orc_run` 은 run 별 최신 시도만 조회하며, 엣지(`orc_run_edge`)도 해당 시도에 연결된 것만 사용한다.
+수집 run 을 루트로 엣지를 추적하여 세 단계가 모두 `COMPLETED` 인 문서만 팩에 포함한다.
+
+```mermaid
+flowchart TD
+    A["수집 run<br/>COMPLETED"] --> B{"하위 추출 run<br/>COMPLETED?"}
+    B -- 아니오 --> X["팩 제외<br/>lineage.jsonl 에만 기록"]
+    B -- 예 --> C{"하위 의미 분석 run<br/>COMPLETED?"}
+    C -- 아니오 --> X
+    C -- 예 --> IN["팩 포함<br/>data/raw · extract · semantic"]
+```
+
+관계 분석, 봉인, 발행 run 은 `data/` 에 포함하지 않고 `lineage.jsonl` 에만 기록한다.
+포함 대상 문서가 0건이면 `봉인 실패: NothingToPack` 사유로 실패 콜백을 전송한다.
+
+### 3.2 스트리밍 업로드 구조
+
+원본 파일을 로컬 디스크나 메모리에 전부 내려받지 않는다. S3 GET 응답 본문을 읽는 즉시 tar 에 기록하고,
+gzip 으로 압축된 결과가 64MB 에 도달할 때마다 멀티파트 업로드의 조각(part) 하나로 전송한다.
+읽기, 압축, 업로드가 하나의 연속된 스트림으로 연결되어 있어 팩 크기와 관계없이 메모리 사용량이 일정하다.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    box rgb(235,242,255) DB 영역
+        participant DB as Postgres<br/>orc_run
+    end
+    box rgb(255,248,225) 패키저 컨테이너
+        participant P as 봉인 처리<br/>pack.py · tarfile w|gz
+        participant M as MultipartUpload<br/>메모리 버퍼 최대 64MB
+        participant L as lineage 임시 파일<br/>로컬 디스크
+    end
+    box rgb(232,245,233) S3 영역
+        participant SI as 원본 run 폴더
+        participant SO as 결과 경로<br/>{job}_{run}.tar.gz
+    end
+
+    P->>DB: SELECT run 목록 · output_uri
+    P->>L: run 별 lineage 레코드 기록
+    P->>SO: 미완료 업로드 취소 (abort_stale)
+    P->>M: 업로드 객체 생성
+    M->>SO: CreateMultipartUpload (Bucket · Key 만 전달)
+    SO-->>M: UploadId (오브젝트는 아직 없음)
+    loop 포함 문서의 run 폴더마다
+        P->>SI: ListObjectsV2 (output_uri 폴더)
+        SI-->>P: 파일 Key · 크기 목록
+        loop 폴더 안 파일마다
+            P->>SI: GetObject
+            SI-->>P: 응답 본문 스트림 (16KB 씩 읽음)
+            P->>M: tar 기록 · gzip 압축 바이트 write
+            opt 버퍼가 64MB 초과
+                M->>SO: UploadPart (UploadId · 조각 번호 · 64MB)
+                SO-->>M: ETag
+            end
+        end
+    end
+    L->>P: lineage.jsonl 읽기
+    P->>M: lineage.jsonl · manifest.json · checksums.txt 기록
+    M->>SO: UploadPart (남은 버퍼 = 마지막 조각)
+    M->>SO: CompleteMultipartUpload (UploadId · ETag 목록)
+    Note over SO: 이 시점에 tar.gz 오브젝트가 생성됨
+    P->>SO: manifest.json · checksums.txt · metadata/lineage.jsonl 별도 저장
+```
+
+| 영역 | 머무는 데이터 | 크기 | 수명 |
+|---|---|---|---|
+| S3 원본 | 수집 · 추출 · 의미 분석 run 의 산출물 | 원본 전체 | 변경 없음. 읽기만 함 |
+| 패키저 메모리 | 읽기 청크(16KB), gzip 압축 상태, 업로드 버퍼(최대 64MB), 전송 중인 조각 복사본(64MB) | 팩 크기와 무관하게 약 130MB 내외 (4.5GB 팩 실측 138MB) | 조각 전송이 끝나면 해제 |
+| 패키저 로컬 디스크 | `lineage.jsonl` 임시 파일(run 레코드 기록용, `packaged` 반영본) | Job 의 run 수에 비례. 수만 건 기준 수백 MB | 봉인 종료 시 자동 삭제 (`tempfile.TemporaryFile`) |
+| S3 결과 | 전송된 조각(part)과 메타 파일 3종. 조각은 완료 전에는 일반 오브젝트로 보이지 않음 | 압축된 팩 크기 | `CompleteMultipartUpload` 시 하나의 tar.gz 로 합쳐짐. 실패 시 `AbortMultipartUpload` 로 폐기 |
+
+원본 파일과 tar.gz 전체는 패키저 메모리와 로컬 디스크 어디에도 저장되지 않는다.
+로컬 디스크에 쓰는 것은 `lineage.jsonl` 임시 파일뿐이다.
+
+`w|gz` 는 Python `tarfile` 의 모드 문자열이다. `w` 는 쓰기, `|` 는 되감기(seek) 없이 앞으로만 쓰는 스트림 모드,
+`gz` 는 gzip 압축을 뜻한다. 이미 전송한 조각을 수정할 수 없는 멀티파트 업로드에 기록하기 위해 스트림 모드를 사용한다.
+스트림 모드는 tar 헤더에 파일 크기를 먼저 기록하므로, S3 목록의 크기를 미리 전달하고 실제로 읽은 크기와 비교한다.
+
+처리 단계는 다음과 같다.
+
+| 단계 | 처리 | 코드 |
+|---|---|---|
+| 1. 대상 조회 | DB `orc_run` 에서 포함할 문서 run(수집, 추출, 의미 분석)의 `output_uri` 를 조회. `output_uri` 가 파일이면 그 파일이 있는 폴더를 원본 위치로 사용 | `db.py` `RUNS_SQL`, `pack.prefix_of` |
+| 2. 업로드 시작 | 대상 키에 남은 미완료 업로드를 취소한 뒤 `CreateMultipartUpload` 로 UploadId 발급. 이 호출은 Bucket 과 Key(최종 오브젝트 이름)만 전달하며 오브젝트를 생성하지 않음. 원본 조회 전에 1회 수행 | `storage.abort_stale`, `MultipartUpload.__init__` |
+| 3. 파일 목록 | run 폴더마다 `ListObjectsV2` 로 파일 Key 와 크기를 조회. 1,000건 초과 시 다음 페이지까지 조회. 파일이 없으면 `MissingOutput` 으로 중단 | `S3Storage.list` |
+| 4. 원본 조회 | 목록의 파일마다 `GetObject` 를 호출하고 응답 본문을 파일 객체로 사용. 본문 전체를 미리 읽지 않음 | `S3Storage.open` |
+| 5. tar 기록 | `tarfile` 이 원본 본문을 16KB 씩 읽어 tar 항목으로 기록. 헤더의 크기는 3단계의 목록 크기를 사용하고, 읽는 동안 원본 sha256 과 바이트 수를 계산 | `TarWriter.add_stream`, `_Hashing` |
+| 6. 압축 | `w\|gz` 스트림 모드로 열린 `tarfile` 이 기록과 동시에 gzip 압축하여 `MultipartUpload.write` 로 전달 | `tarfile.open(mode="w\|gz")` |
+| 7. 조각 전송 | 압축 바이트를 버퍼에 누적하고, 64MB 이상이 되면 앞쪽 64MB 를 잘라 2단계의 UploadId 로 `UploadPart` 전송. 응답 ETag 를 순서대로 보관 | `MultipartUpload.write`, `_send` |
+| 8. 업로드 완료 | `lineage.jsonl`, `manifest.json`, `checksums.txt` 까지 기록한 뒤 남은 버퍼를 마지막 조각으로 전송하고 `CompleteMultipartUpload` 호출 | `MultipartUpload.complete` |
+| 9. 메타 파일 저장 | tar.gz 와 같은 경로에 메타 파일 3종을 별도 오브젝트로 저장. 실패 시 tar.gz 도 삭제 | `pack.seal` |
+| 실패 처리 | 2~8단계 중 예외가 발생하면 `AbortMultipartUpload` 로 전송된 조각을 모두 폐기 | `MultipartUpload.abort` |
+
+설계상 제약과 검증 항목은 다음과 같다.
+
+| 항목 | 내용 |
+|---|---|
+| 조각 단위 | 원본 파일 단위가 아니라 압축된 tar.gz 스트림 전체를 64MB (`archive.PART_SIZE`) 씩 나눈다 |
+| 조각 1개 (팩 64MB 이하) | 업로드 완료 시 버퍼 전체를 조각 1개로 전송한다. 이 조각이 마지막 조각이므로 크기 하한이 없다. 예: 1MB 파일 2개짜리 팩 |
+| 조각 2개 이상 (팩 64MB 초과) | 마지막을 제외한 조각은 모두 64MB 로 전송되어 S3 하한(5MB 이상)을 충족한다. 마지막 조각은 남은 바이트 전부이며 크기 하한이 없다 |
+| 최대 크기 | S3 조각 수 상한 10,000 개 기준 약 640GB |
+| 메모리 | 버퍼 1개(최대 64MB 와 마지막 write 분량)와 전송용 조각 복사본 1개. 4.5GB 팩 기준 실측 약 138MB |
+| 크기 검증 | S3 목록의 크기와 실제로 읽은 바이트 수가 다르면 `SizeMismatch` 로 중단. 원본이 봉인 도중 변경된 경우를 차단 |
+| 해시 | 원본 파일별 sha256 은 `manifest.json` 과 `checksums.txt` 에, 압축 결과 전체의 sha256 은 콜백 `status_msg` 에 기록 |
+| 순차 처리 | `w\|gz` 는 되감기(seek) 없는 순차 스트림이다. 따라서 tar 내부 파일 순서가 곧 기록 순서이며, `checksums.txt` 를 마지막에 둘 수 있음 |
+
+`lineage.jsonl` 은 조회 단계에서 임시 파일에 먼저 기록한다. 문서 수만 건 규모에서 수백 MB 에 이를 수 있어 메모리에 보관하지 않는다.
+
+## 4. 팩 구조
+
+저장 경로는 `s3://ardp/job/{job_id}/{packager component_id}/{bundling run_id}/` 이다.
+
+```mermaid
+flowchart LR
+    subgraph RUN["bundling run 경로"]
+        T["{job}_{run}.tar.gz"]
+        M1["manifest.json"]
+        C1["checksums.txt"]
+        L1["metadata/lineage.jsonl"]
+    end
+    subgraph TAR["tar.gz 내부 · {job}_{run}/"]
+        D1["data/raw/{수집 run_id}/…"]
+        D2["data/extract/{추출 run_id}/…"]
+        D3["data/semantic/{의미 분석 run_id}/…"]
+        L2["metadata/lineage.jsonl"]
+        M2["manifest.json"]
+        C2["checksums.txt"]
+        D1 --> D2 --> D3 --> L2 --> M2 --> C2
+    end
+    T -. 압축 해제 .-> TAR
+```
+
+- tar 내부 순서는 `data/…`, `lineage.jsonl`, `manifest.json`, `checksums.txt` 이며, `checksums.txt` 가 마지막에 위치한다.
+- tar.gz 와 같은 경로에 저장되는 메타 파일 3종은 tar 내부 파일과 내용이 동일하다. 압축 해제 없이 내용을 확인하기 위한 용도다.
+
+| 파일 | 내용 |
+|---|---|
+| `manifest.json` | `dataset_id`(job_id), `dataset_name`(Job 제목), `version`(bundling run_id), `components`, `dependencies`(빈 배열), `files[]`(path · role · component · run_id · bytes · sha256) |
+| `checksums.txt` | `sha256sum -c` 형식. 자기 자신을 제외한 tar 내부 파일 전체 |
+| `metadata/lineage.jsonl` | Job 의 run 별 레코드 1행. 필드 정의는 봉인 설계서 §2.6. `packaged` 는 팩 포함 여부, `stub` 은 테스트용 컴포넌트 처리 여부 |
+
+## 5. 발행 처리 흐름
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant O as 오케스트레이터
+    participant P as 패키저
+    participant D as Postgres
+    participant S as S3
+    participant F as 목적지 FTP
+
+    O->>P: POST /publishing/execute {input_uri: tar.gz, parameters.job_connection_id}
+    P-->>O: 202 accepted
+    P->>S: tar.gz 크기 조회
+    P->>D: orc_job_connection 복사본 SELECT
+    P->>F: 접속 · 로그인 · passive 설정 · cwd(base_path)
+    P->>F: DELE {이름}.tar.gz.sha256 (미존재 시 무시)
+    P->>F: DELE {이름}.tar.gz (미존재 시 무시)
+    P->>S: tar.gz 스트리밍 조회 · sha256 계산
+    P->>F: STOR {이름}.tar.gz (바이너리)
+    P->>F: SIZE 검증 (불일치 시 삭제 후 실패 처리)
+    P->>F: STOR {이름}.tar.gz.sha256
+    P->>S: published.json 기록 (비밀번호 제외)
+    P->>O: 콜백 COMPLETED {output_uri: …/published.json}
+```
+
+- 파일명 변경(RNFR/RNTO)은 사용하지 않는다. pure-ftpd 기본 이미지의 `-G` 옵션이 이를 금지하기 때문이다.
+- 수신 측은 `.sha256` 이 존재할 때만 tar.gz 를 완성본으로 판단한다. 따라서 `.sha256` 을 가장 먼저 삭제하고 가장 마지막에 업로드한다.
+- 패키저는 내부 재시도를 하지 않는다. 실패는 `FAILED` 콜백으로 보고하며, 재시도 여부는 오케스트레이터가 결정한다.
+
+### 5.1 실패 사유 목록
+
+실패 시 콜백 `status_msg` 는 아래 문구로 시작한다.
+
+| 사유 | 원인 |
+|---|---|
+| `입력 팩 없음` | `input_uri` 가 tar.gz 형식이 아니거나 S3 에 존재하지 않음 |
+| `목적지 접속 정보 없음` | `job_connection_id` 누락, 정수가 아님, 또는 DB 에 존재하지 않음 |
+| `지원하지 않는 목적지` | `connection_type` 이 `ftp` 가 아니거나 필수 설정 누락 |
+| `목적지 접속 실패` · `목적지 인증 실패` | FTP 서버 접속 불가 또는 로그인 실패(530) |
+| `목적지 쓰기 실패` | `base_path` 미존재 또는 쓰기 · 삭제 권한 없음 |
+| `전송 크기 확인 실패` · `전송 크기 불일치` | SIZE 응답 오류 또는 전송 크기 불일치 |
+| `입력 팩 읽기 실패` | 전송 중 S3 조회 중단. 목적지에 남은 불완전 파일은 삭제 |
+
+## 6. 모듈 구성
+
+경로는 `backend/ardp-packager/src/` 기준이다.
+
+```mermaid
+flowchart TD
+    SVC["service.py<br/>HTTP · 백그라운드 실행 · 콜백"]
+    PACK["pack.py<br/>봉인 절차 · manifest · checksums"]
+    CONT["contents.py<br/>run 분류 · 문서 선택 · lineage 레코드"]
+    ARC["archive.py<br/>tar.gz 스트림 · 멀티파트 업로드"]
+    PUB["publish.py<br/>발행 절차 · published.json"]
+    DEST["destination.py<br/>목적지 설정 해석"]
+    FTPM["ftp.py<br/>FTP 전송"]
+    DBM["db.py<br/>오케스트레이터 테이블 SELECT"]
+    STO["storage.py<br/>S3 접근"]
+
+    SVC --> PACK
+    SVC --> PUB
+    PACK --> CONT
+    PACK --> ARC
+    PACK --> DBM
+    PACK --> STO
+    ARC --> STO
+    PUB --> DEST
+    PUB --> FTPM
+    PUB --> DBM
+    PUB --> STO
+```
+
+| 변경 항목 | 수정 위치 |
+|---|---|
+| 팩 내부 폴더명, 단계와 폴더의 대응 | `contents.py` 의 `FOLDERS` |
+| 파일 경로 형식, tar 내부 순서 | `pack.py` 의 `_add_documents`, `seal` |
+| manifest 필드 | `pack.py` 의 `build_manifest` |
+| 조회 테이블과 컬럼 | `db.py` 의 `RUNS_SQL`, `REQUIRED_COLUMNS` (`doctor` 에서 검증) |
+| FTP 업로드 순서 | `publish.py` 의 `publish`, `ftp.py` 의 `put` |
+| 목적지 유형 추가 (S3 등) | 발행 설계서 §6.1 참조 |
+
+팩 구조 또는 manifest 필드를 변경하면 `contracts/interface.md` 의 봉인 산출물 절도 함께 수정한다. 수신 측은 해당 절을 기준으로 팩을 해석한다.
+
+## 7. 동시성
+
+| 항목 | 내용 |
+|---|---|
+| 전송 한도 | 오케스트레이터가 bundling, publishing 을 모듈별로 `ARDP_IN_FLIGHT_LIMIT_PACKAGER` 건까지 동시 전송 |
+| 처리 방식 | 요청별로 FastAPI `BackgroundTasks` 스레드 1개에서 처리. 패키저 자체 한도 없음 |
+| 측정치 | 4.5GB 팩 1건 봉인 시 약 6분, 메모리 약 138MB (2026-10-14) |
+| 장애 복구 | 처리 중 작업은 메모리에만 존재. 컨테이너 재시작 시 콜백이 전송되지 않으며, 오케스트레이터의 타임아웃 스윕이 재전송 |
