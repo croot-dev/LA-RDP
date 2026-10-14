@@ -126,7 +126,7 @@ export function OutputBrowser({ jobId, scenario, held }: OutputBrowserProps) {
                 <Button
                   variant="link"
                   className="h-auto max-w-full justify-start p-0 text-left text-xs hover:no-underline [&>span>span]:underline-offset-4 hover:[&>span>span]:underline [&_span]:cursor-pointer"
-                  aria-label={`${item.input_name} 추출 결과 보기`}
+                  aria-label={`${item.input_name} 추출·분석 결과 보기`}
                   aria-haspopup="dialog"
                   onClick={() => setExtraction(item)}
                 >

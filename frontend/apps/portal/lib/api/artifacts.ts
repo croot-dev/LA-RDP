@@ -64,8 +64,24 @@ export async function getRunFileUrl(
   return data;
 }
 
-/** 서명 만료가 확인된 파일 요청만 한 번 재발급한다. */
+/** 추출 산출물 파일 응답. 경로 접두사는 {@link getRunArtifactUrl} 과 같음. */
 export async function getRunArtifactResponse(
+  jobId: number,
+  runId: string,
+  filename: string,
+  signal?: AbortSignal,
+): Promise<Response> {
+  assertArtifact(jobId, runId, filename);
+  return getRunFileResponse(jobId, runId, `${EXTRACTION_PATH_PREFIX}${filename}`, signal);
+}
+
+/**
+ * run 폴더 기준 경로의 파일 응답.
+ *
+ * @remarks
+ * 서명 만료가 확인된 요청만 한 번 재발급. 그 밖의 401·403 은 권한 문제라 재시도 무의미.
+ */
+export async function getRunFileResponse(
   jobId: number,
   runId: string,
   filename: string,
@@ -74,7 +90,7 @@ export async function getRunArtifactResponse(
   for (let attempt = 0; attempt < 2; attempt += 1) {
     signal?.throwIfAborted();
     const issuedAt = Date.now();
-    const { url, expires_in: expiresIn } = await getRunArtifactUrl(jobId, runId, filename, signal);
+    const { url, expires_in: expiresIn } = await getRunFileUrl(jobId, runId, filename, signal);
     const response = await fetchPresignedFile(url, signal);
     if (response.ok) return response;
     const body = await response.text();

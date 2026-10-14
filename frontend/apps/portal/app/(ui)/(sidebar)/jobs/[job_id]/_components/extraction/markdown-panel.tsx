@@ -176,10 +176,10 @@ export function MarkdownPanel({
     return <p className="text-muted-foreground p-4 text-sm">표시할 MD 내용이 없습니다.</p>;
   if (mode === "text")
     return (
-      <div ref={container}>
+      <div ref={container} className="p-3">
         <pre
           aria-label="Markdown 원문"
-          className="m-0 whitespace-pre-wrap break-words p-3 font-mono text-xs leading-6"
+          className="bg-muted/50 m-0 whitespace-pre-wrap break-words rounded-md border p-3 font-mono text-xs leading-6"
         >
           {model.markdown.slice(0, model.segments[0]?.start ?? 0)}
           {model.segments.map((segment, index) => (

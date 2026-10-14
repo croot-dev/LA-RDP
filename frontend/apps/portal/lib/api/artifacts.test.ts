@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getRunArtifactResponse, getRunArtifactUrl, getRunFileUrl } from "./artifacts";
+import {
+  getRunArtifactResponse,
+  getRunArtifactUrl,
+  getRunFileResponse,
+  getRunFileUrl,
+} from "./artifacts";
 import { artifactApiClient, fetchPresignedFile } from "./client";
 vi.mock("./client", () => ({
   artifactApiClient: { GET: vi.fn() },
@@ -63,6 +68,16 @@ describe("API artifact downloads", () => {
       missing: false,
       status: 404,
     });
+  });
+  it("reads run files without the extraction prefix", async () => {
+    getFile.mockResolvedValue(new Response("pdf"));
+    expect(await (await getRunFileResponse(7, "run-1", "manual.pdf")).text()).toBe("pdf");
+    expect(getUrl).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        params: { path: { job_id: 7, run_id: "run-1" }, query: { filename: "manual.pdf" } },
+      }),
+    );
   });
   it("renews an expired signature once", async () => {
     getFile

@@ -8,7 +8,7 @@ import { TableCell, TableHead } from "@/components/ui/table";
 import { pageSlice } from "@/lib/pagination";
 import { cn } from "@/lib/utils";
 
-import { AutoStatusBadge, formatConfidence } from "./badges";
+import { AutoStatusChip } from "./badges";
 import type { BlockView } from "./model";
 
 /** {@link BlockList} 의 props. */
@@ -50,7 +50,7 @@ export function BlockList({
       <DataTable
         rows={rows}
         rowKey={(block) => block.id}
-        columnCount={4}
+        columnCount={3}
         empty={empty}
         className="[&_table]:table-fixed [&_table]:text-xs [&_td]:py-2"
         rowProps={(block) => ({
@@ -60,10 +60,9 @@ export function BlockList({
         })}
         head={
           <>
-            <TableHead className="w-24">블록 ID</TableHead>
+            <TableHead className="w-20">Block ID</TableHead>
             <TableHead>추출 내용 요약</TableHead>
-            <TableHead className="w-32">상태</TableHead>
-            <TableHead className="w-20 text-right">Confidence</TableHead>
+            <TableHead className="w-20">판정</TableHead>
           </>
         }
         renderRow={(block) => (
@@ -98,12 +97,7 @@ export function BlockList({
               ) : null}
             </TableCell>
             <TableCell>
-              <div className="flex flex-col items-start gap-1">
-                <AutoStatusBadge auto={block.auto} />
-              </div>
-            </TableCell>
-            <TableCell className="text-right tabular-nums">
-              {formatConfidence(block.confidence)}
+              <AutoStatusChip auto={block.auto} confidence={block.confidence} />
             </TableCell>
           </>
         )}
