@@ -171,8 +171,12 @@ QA 로 대조한다. 실패(`FAILED`)면 사유 문자열이어도 된다.
 
 ## 6. 하지 않아도 되는 것 · 하면 안 되는 것
 
-- DB 를 열지 않는다. `orc_*` · `con_*` 표를 읽지 않는다 — 계보가 필요하면 `GET /jobs/{job_id}/lineage/…`
-  (OR-IF-014) 를 HTTP 로 읽는다 (packager 가 그렇게 한다).
+- DB 를 열지 않는다. `orc_*` · `con_*` 테이블을 읽지 않는다. 계보가 필요하면 `GET /jobs/{job_id}/lineage/…`
+  (OR-IF-014) 를 HTTP 로 읽는다.
+- 예외는 `ardp-packager` 다. 봉인 대상이 수만 건이라 계보 API 의 상한을 넘으므로 `ardp.orc_job` ·
+  `orc_run` · `orc_component_module` · `orc_component` · `orc_run_edge` 를, 발행할 때는 `orc_job_connection` 을 읽기 전용으로 직접 조회한다
+  (`docs/superpowers/specs/2026-10-13-packager-bundling-design.md` §3). 읽는 컬럼은
+  `backend/ardp-packager/src/db.py` 의 `REQUIRED_COLUMNS` 이고, 패키저 `doctor` 가 그 존재를 확인한다.
 - `callback_url` 의 `a` · `t` 를 만들거나 바꾸지 않는다. 경로의 마지막 세그먼트가 `run_id` 라는 것만 안다.
 - `input_uri` 밖을 읽지 않는다. `output_uri` 밖에 쓰지 않는다.
 - 같은 `output_uri` 로 두 번 와도 안전해야 한다 — 스윕이 재제출한다. 멱등키는 없다, 자리가 곧 키다.

@@ -1,0 +1,352 @@
+"""봉인. 대상 run 을 골라 tar.gz 하나와 메타 파일 3개를 만든다 (설계서 §2 · §4)."""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import tempfile
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import IO, Any, Protocol
+
+from .archive import PART_SIZE, MultipartUpload, TarWriter, digest_of
+from .contents import (
+    EXTRACT,
+    RAW,
+    SEMANTIC,
+    Document,
+    RunRow,
+    index_entry,
+    lineage_record,
+    select_documents,
+)
+from .storage import Storage
+
+_RUN_PREFIX = re.compile(
+    r"^s3://[^/]+/job/(?P<job>\d+)/(?P<component>\d+)/(?P<run>[0-9a-f-]{36})/$"
+)
+_PACKAGER = "ardp-packager"
+log = logging.getLogger(_PACKAGER)
+
+
+class Source(Protocol):
+    """봉인 대상 run 을 읽는 쪽. 운영은 `db.Database`, 테스트와 `demo` 는 메모리 구현이다."""
+
+    def job_title(self, job_id: int) -> str: ...
+    def runs(self, job_id: int) -> Iterator[RunRow]: ...
+
+
+@dataclass(frozen=True)
+class Target:
+    """`output_uri` 에서 읽은 봉인 대상. 요청 본문에 job_id · run_id 가 없어 경로에서 읽는다."""
+
+    job_id: int
+    component_id: int
+    run_id: str
+    prefix: str
+
+    @classmethod
+    def of(cls, output_uri: str) -> Target:
+        m = _RUN_PREFIX.match(output_uri)
+        if not m:
+            raise ValueError(
+                "output_uri 가 run 프리픽스 모양(s3://…/job/{job}/{component}/{run}/)이 "
+                f"아니다: {output_uri!r}"
+            )
+        return cls(int(m["job"]), int(m["component"]), m["run"], output_uri)
+
+    @property
+    def root(self) -> str:
+        return f"{self.job_id}_{self.run_id}"
+
+    @property
+    def job_prefix(self) -> str:
+        return self.prefix.split("/job/", 1)[0] + f"/job/{self.job_id}/"
+
+
+class NothingToPack(RuntimeError):
+    """semantic 까지 성공한 문서가 없다."""
+
+
+class Superseded(RuntimeError):
+    """같은 run 의 새 시도가 들어와 이 봉인을 중단한다. 콜백은 새 시도가 보낸다."""
+
+
+class MissingOutput(RuntimeError):
+    """성공한 run 인데 산출물 위치가 없거나 그 폴더가 비어 있다."""
+
+
+@dataclass(frozen=True)
+class Sealed:
+    """봉인 결과. 콜백 `status_msg` 의 재료다."""
+
+    tar_uri: str
+    outputs: list[dict[str, Any]]
+    documents: int
+    runs: int
+    steps: list[dict[str, Any]]
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def seal(
+    target: Target,
+    source: Source,
+    storage: Storage,
+    *,
+    version: str,
+    clock: Callable[[], datetime] = _now,
+    part_size: int = PART_SIZE,
+    cancelled: Callable[[], bool] = lambda: False,
+) -> Sealed:
+    """대상 run 을 조회하고 선택한 문서의 파일을 tar.gz 로 봉인한다.
+
+    Raises:
+        NothingToPack: 포함할 문서가 0건이다.
+        MissingOutput: 포함할 run 의 산출물이 없다. 업로드는 취소된다.
+        SizeMismatch: S3 목록과 실제 읽은 크기가 다르다. 업로드는 취소된다.
+        Superseded: `cancelled()` 가 참이 되었다. 업로드는 취소되고 메타 파일은 쓰지 않는다.
+    """
+    tool = f"{_PACKAGER}/{version}"
+    query_started = clock()
+    title = source.job_title(target.job_id)
+    entries = []
+    with tempfile.TemporaryFile() as pending, tempfile.TemporaryFile() as lineage:
+        for run in source.runs(target.job_id):
+            if run.run_id == target.run_id:
+                continue  # 봉인 중인 자기 run 은 기록하지 않는다
+            entries.append(index_entry(run))
+            pending.write(_line(lineage_record(run, target.job_id)))
+        steps = [_step("query", tool, query_started, clock())]
+
+        documents = select_documents(entries)
+        if not documents:
+            raise NothingToPack("봉인 대상 문서 없음")
+        packaged = {r.run_id for d in documents for r in d.runs}
+        lineage_size = _mark_packaged(pending, lineage, packaged)
+
+        archive_started = clock()
+        tar_uri = f"{target.prefix}{target.root}.tar.gz"
+        storage.abort_stale(tar_uri)
+        upload = MultipartUpload(storage, tar_uri, part_size=part_size)
+        try:
+            tar = TarWriter(upload, target.root, mtime=archive_started.timestamp())
+            files = _add_documents(tar, storage, documents, cancelled)
+            lineage_sha = tar.add_stream("metadata/lineage.jsonl", lineage_size, lineage)
+            files.append(
+                _file(
+                    "metadata/lineage.jsonl",
+                    "lineage",
+                    _PACKAGER,
+                    target.run_id,
+                    lineage_size,
+                    lineage_sha,
+                )
+            )
+            manifest = _json(build_manifest(target, title, archive_started, files))
+            manifest_sha = tar.add_bytes("manifest.json", manifest)
+            checksums = checksums_text(
+                [(f["sha256"], f["path"]) for f in files] + [(manifest_sha, "manifest.json")]
+            )
+            tar.add_bytes("checksums.txt", checksums)
+            tar.close()
+            _check(cancelled)
+            tar_sha = upload.complete()
+        except BaseException:
+            try:
+                upload.abort()
+            except Exception:  # noqa: BLE001  원래 실패 원인을 가리지 않는다
+                log.exception("업로드 취소 실패 %s", tar_uri)
+            raise
+        steps.append(_step("archive", tool, archive_started, clock()))
+
+        seal_started = clock()
+        try:
+            lineage.seek(0)
+            storage.upload(target.prefix + "metadata/lineage.jsonl", lineage)
+            storage.put(target.prefix + "manifest.json", manifest)
+            storage.put(target.prefix + "checksums.txt", checksums)
+        except BaseException:
+            # 메타 파일 없이 완료된 tar 만 남으면 정상 팩처럼 보이므로 함께 지운다.
+            try:
+                storage.delete(tar_uri)
+            except Exception:  # noqa: BLE001
+                log.exception("tar 삭제 실패 %s", tar_uri)
+            raise
+        steps.append(_step("seal", tool, seal_started, clock()))
+
+    outputs = [
+        _output(tar_uri, f"{target.root}.tar.gz", upload.bytes, tar_sha, "primary"),
+        _output(
+            target.prefix + "manifest.json",
+            "manifest.json",
+            len(manifest),
+            manifest_sha,
+            "artifact",
+        ),
+        _output(
+            target.prefix + "checksums.txt",
+            "checksums.txt",
+            len(checksums),
+            digest_of(checksums),
+            "artifact",
+        ),
+        _output(
+            target.prefix + "metadata/lineage.jsonl",
+            "metadata/lineage.jsonl",
+            lineage_size,
+            lineage_sha,
+            "artifact",
+        ),
+    ]
+    return Sealed(tar_uri, outputs, len(documents), len(entries), steps)
+
+
+def build_manifest(
+    target: Target, title: str, created_at: datetime, files: list[dict[str, Any]]
+) -> dict[str, Any]:
+    def component(folder: str) -> dict[str, int]:
+        mine = [f for f in files if f["path"].startswith(f"data/{folder}/")]
+        return {"runs": len({f["run_id"] for f in mine}), "files": len(mine)}
+
+    return {
+        "dataset_id": target.job_id,
+        "dataset_name": title,
+        "version": target.run_id,
+        "job_id": target.job_id,
+        "created_at": created_at.isoformat(timespec="seconds"),
+        "components": {
+            RAW: component(RAW),
+            EXTRACT: component(EXTRACT),
+            SEMANTIC: component(SEMANTIC),
+            "relation": "not_included",
+            "ground_truth": "not_run",
+            "splits": "not_run",
+        },
+        "dependencies": [],
+        "files": files,
+    }
+
+
+def checksums_text(entries: Iterable[tuple[str, str]]) -> bytes:
+    """`sha256sum -c` 형식. 해시는 접두사 없이 64자, 공백 2칸, 경로 순서다."""
+    return "".join(f"{sha.removeprefix('sha256:')}  {path}\n" for sha, path in entries).encode(
+        "utf-8"
+    )
+
+
+def callback_status(sealed: Sealed, target: Target) -> str:
+    """콜백 `status_msg` (LINEAGE_INFO). `inputs` 는 목록 대신 요약만 포함한다 (설계서 §4.2)."""
+    return json.dumps(
+        {
+            "outputs": sealed.outputs,
+            "inputs": [
+                {"uri": target.job_prefix, "documents": sealed.documents, "runs": sealed.runs}
+            ],
+            "steps": sealed.steps,
+        },
+        ensure_ascii=False,
+    )
+
+
+def prefix_of(output_uri: str | None) -> str | None:
+    """run 의 S3 폴더. 콜백 `output_uri` 는 대표 파일 하나라 그 파일의 폴더를 쓴다."""
+    if not output_uri or not output_uri.startswith("s3://"):
+        return None
+    return output_uri if output_uri.endswith("/") else output_uri.rsplit("/", 1)[0] + "/"
+
+
+def _check(cancelled: Callable[[], bool]) -> None:
+    if cancelled():
+        raise Superseded("같은 run 의 새 시도가 들어와 봉인을 중단했다")
+
+
+def _add_documents(
+    tar: TarWriter,
+    storage: Storage,
+    documents: list[Document],
+    cancelled: Callable[[], bool],
+) -> list[dict[str, Any]]:
+    files: list[dict[str, Any]] = []
+    for document in documents:
+        for run in document.runs:
+            prefix = prefix_of(run.output_uri)
+            if prefix is None:
+                raise MissingOutput(f"{run.run_id}: 성공한 run 에 output_uri 가 없다")
+            objects = sorted(storage.list(prefix), key=lambda o: o.name)
+            if not objects:
+                raise MissingOutput(f"{run.run_id}: {prefix} 에 파일이 없다")
+            for obj in objects:
+                _check(cancelled)
+                path = f"data/{run.folder}/{run.run_id}/{obj.name}"
+                with closing(storage.open(obj.uri)) as body:
+                    sha = tar.add_stream(path, obj.size, body)
+                role = "source" if run.folder == RAW else run.roles.get(obj.name)
+                files.append(_file(path, role, run.component, run.run_id, obj.size, sha))
+    return files
+
+
+def _mark_packaged(pending: IO[bytes], out: IO[bytes], packaged: set[str]) -> int:
+    """조회 중에 쓴 lineage 를 다시 읽어 `packaged` 를 채운다. 최종 파일 크기를 돌려준다."""
+    pending.seek(0)
+    for raw in pending:
+        record = json.loads(raw)
+        record["packaged"] = record["run_id"] in packaged
+        out.write(_line(record))
+    size = out.tell()
+    out.seek(0)
+    return size
+
+
+def _file(
+    path: str, role: str | None, component: str, run_id: str, size: int, sha: str
+) -> dict[str, Any]:
+    return {
+        "path": path,
+        "role": role,
+        "component": component,
+        "run_id": run_id,
+        "bytes": size,
+        "sha256": sha,
+    }
+
+
+def _output(uri: str, name: str, size: int, sha: str, role: str) -> dict[str, Any]:
+    return {"uri": uri, "name": name, "bytes": size, "sha256": sha, "role": role}
+
+
+def _step(name: str, tool: str, started: datetime, ended: datetime) -> dict[str, Any]:
+    return {
+        "name": name,
+        "tool": tool,
+        "started_at": started.isoformat(timespec="seconds"),
+        "ended_at": ended.isoformat(timespec="seconds"),
+    }
+
+
+def _line(record: dict[str, Any]) -> bytes:
+    return (json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")
+
+
+def _json(value: Any) -> bytes:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2).encode("utf-8")
+
+
+__all__ = [
+    "MissingOutput",
+    "NothingToPack",
+    "Sealed",
+    "Source",
+    "Superseded",
+    "Target",
+    "build_manifest",
+    "callback_status",
+    "checksums_text",
+    "prefix_of",
+    "seal",
+]

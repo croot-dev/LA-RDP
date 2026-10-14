@@ -1,7 +1,7 @@
-"""패키저가 «직접» 읽는 설정. 소스는 루트 `.env` 하나 (규칙 2).
+"""패키저가 직접 읽는 설정. 소스는 루트 `.env` 하나다 (규칙 1).
 
-키 이름 = `env_prefix="ARDP_"` + 필드명. `.env.example` 이 목차이고,
-`test_02_config` 가 「코드가 읽는데 예시에 없는 키」를 잡는다.
+키 이름은 `ARDP_` + 필드명이다. 코드가 읽는데 `.env.example` 에 없는 키는
+`test_02_config` 가 잡는다.
 """
 
 from __future__ import annotations
@@ -12,19 +12,18 @@ _ENV = SettingsConfigDict(env_prefix="ARDP_", env_file=".env", extra="ignore")
 
 
 class PackagerSettings(BaseSettings):
-    """어디서 계보를 읽고(오케스트레이터), 어디에 팩을 놓고(S3), 어디서 듣나(포트)."""
+    """어느 DB 에서 대상을 읽고, 어느 S3 에 팩을 놓고, 어느 포트로 받는가."""
 
     model_config = _ENV
 
-    #: 우리가 **듣는** 포트. 오케스트레이터가 `POST /bundling/execute` 를 여기로 보낸다.
+    #: 오케스트레이터가 `POST /bundling/execute` 를 보내는 포트다.
     packager_port: int = 8104
 
-    #: 오케스트레이터 REST(:3071). 콜백을 «받는» 그 프로세스가 계보도 «답한다» —
-    #: 키를 하나 더 만들지 않고 같은 주소를 읽는다 (OR-IF-014).
-    orchestrator_callback_url: str
+    #: 오케스트레이터 테이블을 읽기 전용으로 조회한다 (설계서 §3). 커넥터와 같은 키다.
+    pg_dsn: str
 
-    #: 산출물이 사는 곳. 컴포넌트는 S3 게이트웨이에 직접 읽고 쓴다 (interface.md §2.2).
     s3_endpoint: str
+    #: `doctor` 가 멀티파트 업로드를 시험할 버킷이다. 봉인 자체는 `output_uri` 의 버킷을 쓴다.
     s3_bucket: str = "ardp"
     s3_access_key: str = ""
     s3_secret_key: str = ""

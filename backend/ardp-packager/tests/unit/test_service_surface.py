@@ -1,82 +1,245 @@
-"""서비스 표면 — interface.md §2.2 의 모양을 지키는가 (오케스트레이터 없이)"""
+"""서비스 API. interface.md §2.2 의 모양과 콜백 재시도 규칙을 확인한다."""
 
 from __future__ import annotations
 
 import json
 
+import httpx
 from ardp_packager import service
 from ardp_packager.settings import PackagerSettings
-from ardp_packager.storage import Obj
 from fastapi.testclient import TestClient
+from packager_rows import FakeFtp, FakeSource, chain, store_for
+
+OUTPUT = "s3://ardp/job/81/7/7c1e9a02-0000-4000-8000-000000000000/"
 
 
-class FakeStorage:
-    def __init__(self) -> None:
-        self.objects: dict[str, bytes] = {}
-
-    def list(self, prefix):
-        return [
-            Obj(uri=u, name=u[len(prefix) :], size=len(b))
-            for u, b in self.objects.items()
-            if u.startswith(prefix)
-        ]
-
-    def get(self, uri):
-        return self.objects[uri]
-
-    def put(self, uri, data):
-        self.objects[uri] = data
-
-
-def _client(store):
+def _client(store, source=None) -> TestClient:
     settings = PackagerSettings(
-        orchestrator_callback_url="http://orchestrator.test:3071",
-        s3_endpoint="http://s3.test",
-        _env_file=None,
+        pg_dsn="postgresql://u@db.test:5432/ardp", s3_endpoint="http://s3.test", _env_file=None
     )
-    return TestClient(service.create_app(settings, storage=store))
+    return TestClient(service.create_app(settings, storage=store, source=source or FakeSource([])))
+
+
+def _execute(client: TestClient, path: str, **extra) -> httpx.Response:
+    body = {
+        "input_uri": "s3://ardp/job/81/",
+        "output_uri": OUTPUT,
+        "callback_url": "http://cb",
+        **extra,
+    }
+    return client.post(path, json=body)
+
+
+def _capture(monkeypatch) -> list[tuple[str, dict]]:
+    sent: list[tuple[str, dict]] = []
+    monkeypatch.setattr(service, "_callback", lambda url, body: sent.append((url, body)))
+    return sent
 
 
 def test_health_names_the_runs_it_opens() -> None:
-    body = _client(FakeStorage()).get("/health").json()
-    assert body["component"] == "ardp-packager" and body["runs"] == ["bundling", "publishing"]
-    assert body["status"] == "ok" and body["component_version"]
+    body = _client(store_for([])).get("/health").json()
+
+    assert body == {
+        "status": "ok",
+        "component": "ardp-packager",
+        "component_version": "0.2.0",
+        "runs": ["bundling", "publishing"],
+    }
 
 
 def test_bundling_refuses_an_output_uri_that_is_not_a_run_prefix() -> None:
-    r = _client(FakeStorage()).post(
-        "/bundling/execute",
-        json={
-            "input_uri": "s3://ardp/job/1/",
-            "output_uri": "s3://ardp/job/1/",
-            "callback_url": "http://cb",
-        },
-    )
+    r = _execute(_client(store_for([])), "/bundling/execute", output_uri="s3://ardp/job/81/")
+
     assert r.status_code == 422 and r.json()["accepted"] is False
 
 
-def test_publishing_leaves_a_pointer_and_calls_back(monkeypatch) -> None:
-    store = FakeStorage()
-    manifest = json.dumps({"pack_id": "pack-x"}).encode()
-    store.put("s3://ardp/job/1/7/aaaa/manifest.json", manifest)
-    sent: list[tuple[str, dict]] = []
-    monkeypatch.setattr(service, "_callback", lambda url, body: sent.append((url, body)))
+def test_bundling_seals_and_calls_back(monkeypatch) -> None:
+    rows = chain(1)
+    sent = _capture(monkeypatch)
 
-    r = _client(store).post(
-        "/publishing/execute",
-        json={
-            "input_uri": "s3://ardp/job/1/7/aaaa/manifest.json",
-            "output_uri": "s3://ardp/job/1/7/bbbb/",
-            "callback_url": "http://cb",
-            "parameters": {"destination_connection_id": 5},
-        },
-    )
-    assert r.status_code == 202 and r.json()["accepted"] is True
+    r = _execute(_client(store_for(rows), FakeSource(rows)), "/bundling/execute")
+
+    assert r.status_code == 202 and r.json() == {"accepted": True, "component_version": "0.2.0"}
     ((url, body),) = sent
     assert url == "http://cb" and body["status"] == "COMPLETED"
-    assert body["output_uri"] == "s3://ardp/job/1/7/bbbb/published.json"
-    pointer = json.loads(store.get(body["output_uri"]))
-    assert pointer["pack_id"] == "pack-x" and pointer["delivered"] is False, (
-        "전송 안 했는데 «됐다»로 꾸몄다"
+    assert body["output_uri"] == OUTPUT + "81_7c1e9a02-0000-4000-8000-000000000000.tar.gz"
+    assert body["component_version"] == "0.2.0"
+    assert json.loads(body["status_msg"])["outputs"][0]["role"] == "primary"
+
+
+def test_bundling_failure_is_reported(monkeypatch) -> None:
+    rows = chain(1, semantic_status="FAILED")
+    sent = _capture(monkeypatch)
+
+    _execute(_client(store_for(rows), FakeSource(rows)), "/bundling/execute")
+
+    ((_, body),) = sent
+    assert body["status"] == "FAILED" and body["output_uri"] is None
+    assert "봉인 대상 문서 없음" in body["status_msg"]
+
+
+def test_callback_retries_5xx_then_stops_on_success(monkeypatch) -> None:
+    calls: list[str] = []
+
+    def post(url, json, timeout):  # noqa: A002
+        calls.append(url)
+        return httpx.Response(503 if len(calls) < 3 else 200)
+
+    monkeypatch.setattr(service.httpx, "post", post)
+    monkeypatch.setattr(service, "_sleep", lambda seconds: None)
+
+    service._callback("http://cb", {})
+
+    assert len(calls) == 3
+
+
+def test_callback_does_not_retry_4xx(monkeypatch) -> None:
+    calls: list[str] = []
+
+    def post(url, json, timeout):  # noqa: A002
+        calls.append(url)
+        return httpx.Response(422)
+
+    monkeypatch.setattr(service.httpx, "post", post)
+    monkeypatch.setattr(service, "_sleep", lambda seconds: None)
+
+    service._callback("http://cb", {})
+
+    assert len(calls) == 1
+
+
+def test_callback_gives_up_quietly_when_unreachable(monkeypatch) -> None:
+    calls: list[str] = []
+
+    def post(url, json, timeout):  # noqa: A002
+        calls.append(url)
+        raise httpx.ConnectError("연결 거부")
+
+    monkeypatch.setattr(service.httpx, "post", post)
+    monkeypatch.setattr(service, "_sleep", lambda seconds: None)
+
+    service._callback("http://cb", {})
+
+    assert len(calls) == 3
+
+
+def test_a_new_request_supersedes_the_running_seal(monkeypatch) -> None:
+    rows = chain(1)
+    sent = _capture(monkeypatch)
+    run_id = OUTPUT.rstrip("/").rsplit("/", 1)[1]
+
+    class LateSource(FakeSource):
+        def runs(self, job_id):
+            service._running[run_id].set()  # 봉인 도중 같은 run 의 새 시도가 들어왔다
+            yield from self.rows
+
+    _execute(_client(store_for(rows), LateSource(rows)), "/bundling/execute")
+
+    assert sent == [], "대체된 봉인이 콜백을 보냈다"
+    assert run_id not in service._running
+
+
+def test_a_new_request_signals_the_previous_seal(monkeypatch) -> None:
+    import threading
+
+    rows = chain(1)
+    _capture(monkeypatch)
+    run_id = OUTPUT.rstrip("/").rsplit("/", 1)[1]
+    previous = threading.Event()
+    monkeypatch.setitem(service._running, run_id, previous)
+
+    _execute(_client(store_for(rows), FakeSource(rows)), "/bundling/execute")
+
+    assert previous.is_set()
+
+
+def test_callback_with_an_invalid_url_is_logged_not_raised(monkeypatch) -> None:
+    calls: list[str] = []
+
+    def post(url, json, timeout):  # noqa: A002
+        calls.append(url)
+        raise httpx.InvalidURL("잘못된 주소")
+
+    monkeypatch.setattr(service.httpx, "post", post)
+    monkeypatch.setattr(service, "_sleep", lambda seconds: None)
+
+    service._callback("not a url", {})
+
+    assert len(calls) == 1
+
+
+def test_an_error_after_being_superseded_sends_no_callback(monkeypatch) -> None:
+    rows = chain(1)
+    sent = _capture(monkeypatch)
+    run_id = OUTPUT.rstrip("/").rsplit("/", 1)[1]
+
+    class LateSource(FakeSource):
+        def runs(self, job_id):
+            service._running[run_id].set()
+            raise OSError("새 시도가 업로드를 정리했다")
+            yield  # pragma: no cover
+
+    _execute(_client(store_for(rows), LateSource(rows)), "/bundling/execute")
+
+    assert sent == []
+
+
+PACK = OUTPUT + "81_7c1e9a02-0000-4000-8000-000000000000.tar.gz"
+PUBLISH_OUT = "s3://ardp/job/81/7/bbbbbbbb-0000-4000-8000-000000000000/"
+
+
+def _publishing(monkeypatch, ftp: FakeFtp) -> tuple[list[tuple[str, dict]], object]:
+    store = store_for([])
+    store.put(PACK, b"pack")
+    source = FakeSource(
+        [], connections={12: ("ftp", {"host": "h", "base_path": "/in", "username": "u"}, "pw")}
     )
-    assert pointer["destination_connection_id"] == 5
+    sent = _capture(monkeypatch)
+    monkeypatch.setattr(service, "_connect", ftp)
+    r = _execute(
+        _client(store, source),
+        "/publishing/execute",
+        input_uri=PACK,
+        output_uri=PUBLISH_OUT,
+        parameters={"job_connection_id": 12},
+    )
+    assert r.status_code == 202
+    return sent, store
+
+
+def test_publishing_delivers_and_calls_back(monkeypatch) -> None:
+    ftp = FakeFtp()
+    sent, store = _publishing(monkeypatch, ftp)
+
+    ((_, body),) = sent
+    assert body["status"] == "COMPLETED"
+    assert body["output_uri"] == PUBLISH_OUT + "published.json"
+    assert json.loads(store.objects[body["output_uri"]])["destination"].startswith("ftp://h:21/in/")
+    assert set(ftp.files) == {
+        "81_7c1e9a02-0000-4000-8000-000000000000.tar.gz",
+        "81_7c1e9a02-0000-4000-8000-000000000000.tar.gz.sha256",
+    }
+
+
+def test_publishing_failure_is_reported(monkeypatch) -> None:
+    from ardp_packager.ftp import DeliveryError
+
+    sent, _ = _publishing(
+        monkeypatch, FakeFtp(fail=DeliveryError("목적지 접속 실패: ftp://h:21/in"))
+    )
+
+    ((_, body),) = sent
+    assert body["status"] == "FAILED" and body["output_uri"] is None
+    assert body["status_msg"] == "목적지 접속 실패: ftp://h:21/in"
+
+
+def test_failure_callback_never_carries_the_secret(monkeypatch) -> None:
+    from ardp_packager.ftp import DeliveryError
+
+    sent, _ = _publishing(monkeypatch, FakeFtp(fail=OSError("unexpected")))
+    sent2, _ = _publishing(
+        monkeypatch, FakeFtp(fail=DeliveryError("목적지 인증 실패: ftp://h:21/in"))
+    )
+
+    for _, body in sent + sent2:
+        assert "pw" not in json.dumps(body)
