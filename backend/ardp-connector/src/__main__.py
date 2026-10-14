@@ -175,7 +175,7 @@ def _check_temp_dir(settings: Settings) -> _Check:
     name = "임시 디렉터리"
     configured = bool(settings.collect_temp_dir)
     path = Path(settings.collect_temp_dir) if configured else Path(gettempdir())
-    source = "CONNECTOR_COLLECT_TEMP_DIR" if configured else "시스템 임시 디렉터리"
+    source = "ARDP_CONNECTOR_COLLECT_TEMP_DIR" if configured else "시스템 임시 디렉터리"
 
     probe = path / f"connector-doctor-{uuid4().hex}.tmp"
     try:

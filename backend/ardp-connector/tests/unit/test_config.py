@@ -82,8 +82,8 @@ def test_per_connection_limit_cannot_exceed_the_global_one(monkeypatch):
     자기가 아무것도 안 바꿨다는 것을 모르게 만듭니다.
     """
     monkeypatch.setenv("ARDP_PG_DSN", "postgresql://x:y@127.0.0.1:5432/z")
-    monkeypatch.setenv("CONNECTOR_COLLECT_MAX_CONCURRENT_TRANSFERS", "4")
-    monkeypatch.setenv("CONNECTOR_COLLECT_MAX_TRANSFERS_PER_CONNECTION", "8")
+    monkeypatch.setenv("ARDP_CONNECTOR_COLLECT_MAX_CONCURRENT_TRANSFERS", "4")
+    monkeypatch.setenv("ARDP_CONNECTOR_COLLECT_MAX_TRANSFERS_PER_CONNECTION", "8")
 
     with pytest.raises(ValidationError, match="MAX_TRANSFERS_PER_CONNECTION"):
         Settings()
@@ -95,8 +95,8 @@ def test_claim_refresh_must_be_shorter_than_requeue(monkeypatch):
     그러면 오래 걸리는 파일이 전부 중복 전송됩니다.
     """
     monkeypatch.setenv("ARDP_PG_DSN", "postgresql://x:y@127.0.0.1:5432/z")
-    monkeypatch.setenv("CONNECTOR_COLLECT_CLAIM_REFRESH_SECONDS", "600")
-    monkeypatch.setenv("CONNECTOR_COLLECT_REQUEUE_AFTER_MINUTES", "5")
+    monkeypatch.setenv("ARDP_CONNECTOR_COLLECT_CLAIM_REFRESH_SECONDS", "600")
+    monkeypatch.setenv("ARDP_CONNECTOR_COLLECT_REQUEUE_AFTER_MINUTES", "5")
 
     with pytest.raises(ValidationError, match="CLAIM_REFRESH_SECONDS"):
         Settings()
@@ -135,3 +135,17 @@ def test_a_source_checkout_reads_the_repo_root_env_first():
     # Windows 는 resolve() 가 드라이브를 붙이므로 같은 방식으로 계산한 값과 비교한다.
     assert files == (here.resolve().parents[3] / ".env", ".env")
     assert files[0].parent.name == "repo"
+
+
+def test_jira_download_ext_defaults_to_images(monkeypatch):
+    """기본은 그림만 받는다. 키를 비워 두어도 기본값이다. 빈 목록이면 아무것도 안 받는다."""
+    assert Settings(**_BASE, _env_file=None).jira_download_attachment_ext == "png,jpg,jpeg"  # type: ignore[arg-type]
+    monkeypatch.setenv("ARDP_CONNECTOR_JIRA_DOWNLOAD_ATTACHMENT_EXT", " ")
+    blank = Settings(**_BASE, _env_file=None)  # type: ignore[arg-type]
+    assert blank.jira_download_attachment_ext == "png,jpg,jpeg"
+
+
+def test_jira_save_raw_is_off_unless_turned_on(monkeypatch):
+    assert Settings(**_BASE, _env_file=None).jira_save_raw is False  # type: ignore[arg-type]
+    monkeypatch.setenv("ARDP_CONNECTOR_JIRA_SAVE_RAW", "true")
+    assert Settings(**_BASE, _env_file=None).jira_save_raw is True  # type: ignore[arg-type]

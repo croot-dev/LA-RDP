@@ -34,6 +34,7 @@ def rewrite_image_sources(html: str | None, local_paths: dict[str, str]) -> str:
     `src` 와 `href` 를 모두 본다. JIRA 는 이미지가 아닌 첨부(PDF 등)를
     `<a href>` 로 그려 주므로 src 만 보면 그 링크가 서버 경로로 남는다.
     썸네일 경로도 원본 이미지의 로컬 경로로 바꾼다. 썸네일을 따로 저장하지 않는다.
+    값이 절대주소(받지 않은 첨부의 원본 주소)면 이미 인코딩된 것이라 그대로 쓴다.
     목록에 없는 ID 는 건드리지 않고 원래 URL 을 남긴다.
     """
     if not html:
@@ -43,7 +44,9 @@ def rewrite_image_sources(html: str | None, local_paths: dict[str, str]) -> str:
         local = local_paths.get(match.group("id"))
         if not local:
             return match.group(0)
-        return '{}="{}"'.format(match.group("attr"), quote(local, safe="/"))
+        if not local.startswith(("http://", "https://")):
+            local = quote(local, safe="/")
+        return '{}="{}"'.format(match.group("attr"), local)
 
     return _SRC_REF.sub(replace, html)
 

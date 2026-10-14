@@ -529,19 +529,17 @@ async def test_a_real_jira_driver_classifies_failures_through_drain(
             config={"host": "jira.test", "project": "XM", "username": "docbot"},
             secret="pw",  # noqa: S106 (MockTransport 가 검증하는 실제 값이 아니다)
         )
-        driver = JiraDriver(transport=httpx.MockTransport(handle))
+        settings = _settings(
+            postgres_dsn,
+            tmp_path,
+            collect_max_concurrent_transfers=1,
+            collect_max_transfers_per_connection=1,
+        )
+        driver = JiraDriver(transport=httpx.MockTransport(handle), settings=settings)
         monkeypatch.setattr(collect_service, "get_driver", lambda _type: driver)
         await _accept(repository, jc, ["XM-1"])
 
-        runner = CollectRunner(
-            pool,
-            _settings(
-                postgres_dsn,
-                tmp_path,
-                collect_max_concurrent_transfers=1,
-                collect_max_transfers_per_connection=1,
-            ),
-        )
+        runner = CollectRunner(pool, settings)
 
         await runner.tick_once()
         await runner.wait_idle()
@@ -588,19 +586,18 @@ async def test_a_real_jira_driver_places_three_outputs_in_real_storage(
             config={"host": "jira.test", "project": "XM", "username": "docbot"},
             secret="pw",  # noqa: S106 (MockTransport 가 검증하는 실제 값이 아니다)
         )
-        driver = JiraDriver(transport=httpx.MockTransport(handle))
+        settings = _settings(
+            postgres_dsn,
+            tmp_path,
+            collect_max_concurrent_transfers=1,
+            collect_max_transfers_per_connection=1,
+            jira_save_raw=True,
+        )
+        driver = JiraDriver(transport=httpx.MockTransport(handle), settings=settings)
         monkeypatch.setattr(collect_service, "get_driver", lambda _type: driver)
         (run_id,) = await _accept(repository, jc, ["XM-7"])
 
-        runner = CollectRunner(
-            pool,
-            _settings(
-                postgres_dsn,
-                tmp_path,
-                collect_max_concurrent_transfers=1,
-                collect_max_transfers_per_connection=1,
-            ),
-        )
+        runner = CollectRunner(pool, settings)
         await runner.tick_once()
         await runner.wait_idle()
 

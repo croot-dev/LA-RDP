@@ -478,7 +478,7 @@ s3://ardp/job/{job_id}/bundle.tar.gz               ← Job 단위 번들 (packag
 | `deploy/chart/` | 없다. `make deploy` 는 죽는다 |
 | ADR | `0003` 하나. CLAUDE.md 가 인용하는 0004 · 0006 · 0015 는 파일이 없다 |
 | 옛 스키마 `governance.*` · `ardp_bak.*` | DB 에 남아 있다. 정리 대상 |
-| 컴포넌트 주소의 이중성 | CLAUDE.md 지도는 connector 를 `:8100` 이라 적고 서비스는 `:8110` 에서 듣는다. `.env` 의 `ARDP_CONNECTOR_PORT=8100` 은 아무도 안 읽는다 |
+| 컴포넌트 주소의 이중성 | CLAUDE.md 지도는 connector 를 `:8100` 이라 적고 서비스는 `:8110` 에서 듣는다. 커넥터는 2026-10-14 부터 `ARDP_CONNECTOR_PORT` 를 읽으므로 `.env` 에 8100 이 남아 있으면 그 포트로 뜬다 |
 
 ---
 

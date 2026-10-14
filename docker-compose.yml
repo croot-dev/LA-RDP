@@ -229,7 +229,7 @@ services:
     <<: *connector
     command: ["python", "-m", "src", "serve"]
     ports:
-      - "${CONNECTOR_PORT:-8110}:8110"
+      - "${ARDP_CONNECTOR_PORT:-8110}:8110"
     restart: unless-stopped
     depends_on:
       connector-migrate:

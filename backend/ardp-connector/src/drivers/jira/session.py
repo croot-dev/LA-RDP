@@ -9,8 +9,6 @@ import httpx
 
 from src.drivers.base import SinkFactory
 from src.drivers.jira.files import (
-    CATEGORY_ATTACHMENT,
-    SKIP_LARGER_THAN,
     Slot,
     classify_attachments,
     file_records,
@@ -58,9 +56,18 @@ class JiraSession:
     (설계서 6.4).
     """
 
-    def __init__(self, client: httpx.AsyncClient, base_url: str) -> None:
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        base_url: str,
+        *,
+        download_exts: frozenset[str],
+        save_raw: bool,
+    ) -> None:
         self._client = client
         self._base_url = base_url
+        self._download_exts = download_exts
+        self._save_raw = save_raw
 
     async def copy_all(self, source_path: str, open_sink: SinkFactory) -> dict[str, object]:
         """이슈 하나를 파일 여럿으로 낸다. 실패는 분류를 붙여 낸다."""
@@ -74,8 +81,9 @@ class JiraSession:
     async def _collect(self, source_path: str, open_sink: SinkFactory) -> dict[str, object]:
         issue = await self._issue(source_path)
 
-        async with open_sink("raw/issue.json") as sink:
-            sink.write(json.dumps(issue, ensure_ascii=False, indent=2).encode() + b"\n")
+        if self._save_raw:
+            async with open_sink("raw/issue.json") as sink:
+                sink.write(json.dumps(issue, ensure_ascii=False, indent=2).encode() + b"\n")
 
         fields = issue.get("fields") or {}
         rendered = issue.get("renderedFields") or {}
@@ -89,10 +97,12 @@ class JiraSession:
 
         local_paths, skipped_links = await self._place_attachments(attachments, slots, open_sink)
 
-        body_md = to_markdown(rendered.get("description"), local_paths)
-        env_md = to_markdown(rendered.get("environment"), local_paths)
+        # 받은 첨부는 로컬 경로로, 받지 않은 첨부는 원본 주소로 참조를 바꾼다
+        links = {**local_paths, **skipped_links}
+        body_md = to_markdown(rendered.get("description"), links)
+        env_md = to_markdown(rendered.get("environment"), links)
         files = file_records(attachments, slots, local_paths, skipped_links)
-        text = self._issue_md(issue, body_md, env_md, files, local_paths)
+        text = self._issue_md(issue, body_md, env_md, files, links)
 
         async with open_sink("issue.md", role="primary") as sink:
             sink.write(text.encode())
@@ -134,7 +144,7 @@ class JiraSession:
             slot = slots.get(attachment_id)
             if slot is None:
                 continue
-            if slot.category == CATEGORY_ATTACHMENT and should_skip(attachment):
+            if should_skip(attachment, self._download_exts):
                 skipped_links[attachment_id] = attachment.get("content") or ""
                 continue
 
@@ -158,7 +168,7 @@ class JiraSession:
         body_md: str,
         env_md: str,
         files: list[dict[str, Any]],
-        local_paths: dict[str, str],
+        links: dict[str, str],
     ) -> str:
         """제목과 Issue Info 표와 본문, 그 뒤에 내용이 있는 절만 잇는다.
 
@@ -177,7 +187,7 @@ class JiraSession:
         sections = (
             ("Environment", env_md),
             (f"Attachments ({stored})", render_attachments(files)),
-            ("Comments", render_comments(issue, local_paths)),
+            ("Comments", render_comments(issue, links)),
             ("Work Log", render_worklog(issue)),
         )
         for heading, body in sections:
@@ -203,19 +213,11 @@ def _skipped_attachments(
             {
                 "name": attachment.get("filename") or "",
                 "bytes": attachment.get("size"),
-                "reason": _skip_reason(attachment),
+                "reason": "extension",
                 "url": skipped_links[attachment_id],
             }
         )
     return result
-
-
-def _skip_reason(attachment: dict[str, Any]) -> str:
-    """크기 초과와 확장자 차단 중 먼저 걸리는 쪽을 고른다. `should_skip` 과 판정 순서를 맞춘다."""
-    size = attachment.get("size")
-    if isinstance(size, int) and size > SKIP_LARGER_THAN:
-        return "size"
-    return "extension"
 
 
 def _truncations(issue: dict[str, Any]) -> list[str]:

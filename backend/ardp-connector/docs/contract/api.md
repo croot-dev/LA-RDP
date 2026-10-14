@@ -1342,7 +1342,7 @@ Content-Type: application/json
 ### 콜백 — POST {callback_url}
 
 전송이 끝나면 접수할 때 받은 `callback_url` 로 결과를 보냅니다. run 마다 1번이고,
-2xx 를 받을 때까지 보고 주기(`CONNECTOR_COLLECT_REPORT_INTERVAL_SECONDS`)마다 다시 보냅니다.
+2xx 를 받을 때까지 보고 주기(`ARDP_CONNECTOR_COLLECT_REPORT_INTERVAL_SECONDS`)마다 다시 보냅니다.
 
 **성공**
 

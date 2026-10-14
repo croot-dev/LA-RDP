@@ -240,8 +240,8 @@ SELECT i.ticket_id, i.source_path, i.output_uri
 
 | 층 | 설정 | 목적 |
 |---|---|---|
-| 전체 | `CONNECTOR_COLLECT_MAX_CONCURRENT_TRANSFERS` | 우리 프로세스를 보호합니다 |
-| 커넥션당 | `CONNECTOR_COLLECT_MAX_TRANSFERS_PER_CONNECTION` | 고객 원천을 보호합니다 |
+| 전체 | `ARDP_CONNECTOR_COLLECT_MAX_CONCURRENT_TRANSFERS` | 우리 프로세스를 보호합니다 |
+| 커넥션당 | `ARDP_CONNECTOR_COLLECT_MAX_TRANSFERS_PER_CONNECTION` | 고객 원천을 보호합니다 |
 
 두 번째 층이 없으면 문제가 됩니다. 요청 상한이 1000 이므로 파일 10만 개는 요청
 100 건으로 나뉘어 오는데, 그 100 건이 전부 같은 커넥션입니다. 커넥션당 제한이 없으면
@@ -256,7 +256,7 @@ SELECT i.ticket_id, i.source_path, i.output_uri
 워커가 파일을 옮기다가 죽으면 그 행은 `running` 인 채로 남습니다. 아무도 옮기지 않는데
 상태는 진행 중입니다. 오케스트레이터는 영원히 기다리고 아무도 그 사실을 모릅니다.
 
-그것을 막기 위해 `claimed_at` 이 `CONNECTOR_COLLECT_REQUEUE_AFTER_MINUTES` 보다
+그것을 막기 위해 `claimed_at` 이 `ARDP_CONNECTOR_COLLECT_REQUEUE_AFTER_MINUTES` 보다
 오래된 `running` 항목을 대기로 되돌립니다. 같은 `output_uri` 에 다시 써도 안전하므로
 중복 전송이 문제되지 않습니다.
 
@@ -300,10 +300,10 @@ next_attempt_at = now() + 대기시간
 claimed_at = NULL, claimed_by = NULL
 ```
 
-대기 시간은 `CONNECTOR_COLLECT_RETRY_DELAY_SECONDS` 에서 시작해 재시도마다 3배씩
+대기 시간은 `ARDP_CONNECTOR_COLLECT_RETRY_DELAY_SECONDS` 에서 시작해 재시도마다 3배씩
 늘어납니다. 기본값 5 이면 5초, 15초입니다.
 
-`retry_count` 가 `CONNECTOR_COLLECT_MAX_RETRIES` 를 넘으면 `failed` 로 기록하고
+`retry_count` 가 `ARDP_CONNECTOR_COLLECT_MAX_RETRIES` 를 넘으면 `failed` 로 기록하고
 보고합니다. 그 뒤에 다시 시도할지는 오케스트레이터가 정합니다. **재시도 횟수의 정본은
 오케스트레이터입니다.** 커넥터가 하는 것은 일시적 오류를 흡수하는 것까지입니다.
 
@@ -420,10 +420,10 @@ class Session(Protocol):
 
 | 항목 | 결정 |
 |---|---|
-| 위치 | `CONNECTOR_COLLECT_TEMP_DIR`. 기본값은 시스템 임시 디렉터리입니다 |
+| 위치 | `ARDP_CONNECTOR_COLLECT_TEMP_DIR`. 기본값은 시스템 임시 디렉터리입니다 |
 | 이름 | `collect-{ticket_id}-{난수 8자}.tmp`. 6장이 중복 전송을 허용하므로 티켓 하나에 파일 하나가 아닙니다. 같은 이름을 두 워커가 열면 한 파일에 두 스트림이 섞여 쓰이고, 각자 자기가 쓴 바이트로 센 크기·해시가 실제 객체와 달라집니다. 시도마다 다른 이름을 씁니다 |
 | 정리 | `try/finally` 로 반드시 지웁니다 |
-| 프로세스가 죽어 남은 것 | 기동할 때(`CollectRunner.start`) mtime 이 `CONNECTOR_COLLECT_REQUEUE_AFTER_MINUTES` 보다 오래된 `collect-*.tmp` 를 지웁니다 |
+| 프로세스가 죽어 남은 것 | 기동할 때(`CollectRunner.start`) mtime 이 `ARDP_CONNECTOR_COLLECT_REQUEUE_AFTER_MINUTES` 보다 오래된 `collect-*.tmp` 를 지웁니다 |
 
 **필요한 디스크 공간은 전체 동시 전송 수 곱하기 가장 큰 파일 크기입니다.** 전체 상한이
 8 이고 원천에 1GB 파일이 있으면 최악의 경우 8GB 가 필요합니다. 이 계산식을
@@ -629,7 +629,7 @@ POST {callback_url}
 
 ## 11. 설정
 
-수집이 `CONNECTOR_COLLECT_*` 11개와 공용 인프라 키 5개를 더합니다. 값을 채워야 하는
+수집이 `ARDP_CONNECTOR_COLLECT_*` 11개와 공용 인프라 키 5개를 더합니다. 값을 채워야 하는
 것은 `ARDP_S3_ENDPOINT` · `ACCESS_KEY` · `SECRET_KEY` 3개이고, 나머지는
 기본값으로 동작합니다.
 
@@ -640,17 +640,17 @@ POST {callback_url}
 
 | 설정 | 기본값 | 의미 |
 |---|---|---|
-| `CONNECTOR_COLLECT_MAX_CONCURRENT_TRANSFERS` | 8 | 프로세스 전체의 동시 전송 수입니다 |
-| `CONNECTOR_COLLECT_MAX_TRANSFERS_PER_CONNECTION` | 2 | 원천 하나에 대한 동시 전송 수입니다 |
-| `CONNECTOR_COLLECT_MAX_RETRIES` | 2 | 일시적 오류를 몇 번까지 다시 시도할지입니다 |
-| `CONNECTOR_COLLECT_RETRY_DELAY_SECONDS` | 5 | 첫 재시도까지의 대기입니다. 이후 3배씩 늘어납니다 |
-| `CONNECTOR_COLLECT_QUEUE_POLL_SECONDS` | 1 | 디스패처가 큐를 확인하는 주기입니다 |
-| `CONNECTOR_COLLECT_CLAIM_REFRESH_SECONDS` | 60 | 진행 중인 run 의 `claimed_at` 을 갱신하는 주기입니다 |
-| `CONNECTOR_COLLECT_REQUEUE_AFTER_MINUTES` | 5 | 갱신이 이 시간 동안 없으면 대기로 되돌립니다 |
-| `CONNECTOR_COLLECT_TEMP_DIR` | 시스템 임시 디렉터리 | 전송 중인 파일이 잠시 놓이는 곳입니다 |
-| `CONNECTOR_COLLECT_REPORT_INTERVAL_SECONDS` | 5 | 콜백 보고 주기입니다 |
-| `CONNECTOR_COLLECT_REPORT_BATCH_SIZE` | 200 | 보고 한 주기에 보내는 콜백 수의 상한입니다 |
-| `CONNECTOR_COLLECT_SHUTDOWN_GRACE_SECONDS` | 30 | 종료 신호를 받은 뒤 진행 중인 전송을 기다리는 시간입니다 |
+| `ARDP_CONNECTOR_COLLECT_MAX_CONCURRENT_TRANSFERS` | 8 | 프로세스 전체의 동시 전송 수입니다 |
+| `ARDP_CONNECTOR_COLLECT_MAX_TRANSFERS_PER_CONNECTION` | 2 | 원천 하나에 대한 동시 전송 수입니다 |
+| `ARDP_CONNECTOR_COLLECT_MAX_RETRIES` | 2 | 일시적 오류를 몇 번까지 다시 시도할지입니다 |
+| `ARDP_CONNECTOR_COLLECT_RETRY_DELAY_SECONDS` | 5 | 첫 재시도까지의 대기입니다. 이후 3배씩 늘어납니다 |
+| `ARDP_CONNECTOR_COLLECT_QUEUE_POLL_SECONDS` | 1 | 디스패처가 큐를 확인하는 주기입니다 |
+| `ARDP_CONNECTOR_COLLECT_CLAIM_REFRESH_SECONDS` | 60 | 진행 중인 run 의 `claimed_at` 을 갱신하는 주기입니다 |
+| `ARDP_CONNECTOR_COLLECT_REQUEUE_AFTER_MINUTES` | 5 | 갱신이 이 시간 동안 없으면 대기로 되돌립니다 |
+| `ARDP_CONNECTOR_COLLECT_TEMP_DIR` | 시스템 임시 디렉터리 | 전송 중인 파일이 잠시 놓이는 곳입니다 |
+| `ARDP_CONNECTOR_COLLECT_REPORT_INTERVAL_SECONDS` | 5 | 콜백 보고 주기입니다 |
+| `ARDP_CONNECTOR_COLLECT_REPORT_BATCH_SIZE` | 200 | 보고 한 주기에 보내는 콜백 수의 상한입니다 |
+| `ARDP_CONNECTOR_COLLECT_SHUTDOWN_GRACE_SECONDS` | 30 | 종료 신호를 받은 뒤 진행 중인 전송을 기다리는 시간입니다 |
 | `ARDP_S3_ENDPOINT` | 없음 | 오브젝트 스토리지 주소입니다 |
 | `ARDP_S3_BUCKET` | `ardp` | 전송에는 쓰지 않습니다. `doctor` 가 있는지 확인하고 `demo` 가 씁니다 |
 | `ARDP_S3_ACCESS_KEY` | 없음 | |
