@@ -5,6 +5,7 @@ import { LoaderCircle, Plus, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 
 import { ConnectionInfo } from "@/components/ardp/connection-info";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -25,8 +26,10 @@ import {
 } from "@/components/ui/select";
 import { useFormSubmit } from "@/hooks/use-form-submit";
 import { testSavedConnection, type ConnectionRow } from "@/lib/api/connections";
+import { useConnectionTypeLabel } from "@/lib/queries/connection-types";
 import { connectionsQueryOptions } from "@/lib/queries/connections";
 
+import { badgeOf } from "../../../connections/_components/connection-ui";
 import { ConnectionCreateSheet } from "../../../connections/_components/create/create-sheet";
 
 /** 마지막 연결 테스트 실패 여부. 현재 연결 가능 여부와 상이. */
@@ -87,6 +90,7 @@ export function ConnectionAddDialog({
 }) {
   // Source 와 Destination 의 대화상자가 함께 마운트되므로 id 가 겹치면 안 된다.
   const selectId = useId();
+  const labelOfType = useConnectionTypeLabel();
   const [connectionId, setConnectionId] = useState("");
   /** 연결 테스트 실패 사유. 요청 예외와 구분해 별도 보관. */
   const [probeFailure, setProbeFailure] = useState("");
@@ -199,6 +203,9 @@ export function ConnectionAddDialog({
                   {connections.map((row) => (
                     <SelectItem key={row.connection_id} value={String(row.connection_id)}>
                       <span className="flex items-center gap-2">
+                        <Badge variant="outline" className={badgeOf(row.connection_type)}>
+                          {labelOfType(row.connection_type)}
+                        </Badge>
                         {row.name}
                         {lastAttemptFailed(row) ? (
                           <span className="text-status-review text-xs">최근 연결 실패</span>

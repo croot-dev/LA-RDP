@@ -37,7 +37,7 @@ export function JobErrorsDialog({
             #{jobId} · {jobTitle}
           </DialogDescription>
         </DialogHeader>
-        <div className="min-h-0 overflow-y-auto">
+        <div className="min-h-0 min-w-0 overflow-y-auto">
           {open ? (
             <JobErrorsPanel
               key={jobId + ":" + initialStageId}

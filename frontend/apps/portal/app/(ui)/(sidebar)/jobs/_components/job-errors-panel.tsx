@@ -7,7 +7,6 @@ import { useEffect, useState } from "react";
 import { DataTable } from "@/components/ardp/data-table";
 import { ErrorRetry } from "@/components/ardp/error-retry";
 import { Pagination } from "@/components/ardp/pagination";
-import { TruncatedFilename } from "@/components/ardp/truncated-filename";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TableCell, TableHead } from "@/components/ui/table";
@@ -74,7 +73,7 @@ export function JobErrorsPanel({ jobId, initialStageId = "", live = false }: Job
     setPage(1);
   };
   return (
-    <section aria-label="현재 오류 내역" className="space-y-3">
+    <section aria-label="현재 오류 내역" className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold">현재 오류 내역</h2>
@@ -157,24 +156,24 @@ export function JobErrorsPanel({ jobId, initialStageId = "", live = false }: Job
             columnCount={5}
             isPending={query.isPending}
             empty={filtered ? "조건에 맞는 현재 오류가 없습니다." : "현재 실패한 run이 없습니다."}
-            className="overflow-x-auto [&_table]:min-w-[700px] [&_table]:table-fixed [&_table]:text-xs"
+            className="min-w-0 [&_table]:table-fixed [&_table]:text-xs [&_td]:whitespace-normal [&_th]:whitespace-normal"
             head={
               <>
-                <TableHead>단계</TableHead>
-                <TableHead className="w-1/4">원본</TableHead>
-                <TableHead className="w-2/5">오류 메시지</TableHead>
-                <TableHead className="text-right">재시도</TableHead>
-                <TableHead>발생시간</TableHead>
+                <TableHead className="w-[12%]">단계</TableHead>
+                <TableHead className="w-[24%]">원본</TableHead>
+                <TableHead className="w-[36%]">오류 메시지</TableHead>
+                <TableHead className="w-[10%] text-right">재시도</TableHead>
+                <TableHead className="w-[18%]">발생시간</TableHead>
               </>
             }
             renderRow={(row) => (
               <>
-                <TableCell className="whitespace-nowrap">
+                <TableCell className="break-all">
                   {STAGE_LABEL[row.stage_id] ?? row.stage_id}
                 </TableCell>
                 <TableCell className="min-w-0">
                   {row.file_name ? (
-                    <TruncatedFilename name={row.file_name} />
+                    <span className="break-all">{row.file_name}</span>
                   ) : (
                     <span className="text-muted-foreground block truncate">중복 or 이름 없음</span>
                   )}
@@ -182,8 +181,10 @@ export function JobErrorsPanel({ jobId, initialStageId = "", live = false }: Job
                 <TableCell>
                   <ErrorMessage row={row} />
                 </TableCell>
-                <TableCell className="text-right tabular-nums">{row.retry_count}회</TableCell>
-                <TableCell className="whitespace-nowrap tabular-nums">
+                <TableCell className="break-all text-right tabular-nums">
+                  {row.retry_count}회
+                </TableCell>
+                <TableCell className="break-words tabular-nums">
                   {formatWhen(row.completed_at, { fallback: "시각 정보 없음" })}
                 </TableCell>
               </>
