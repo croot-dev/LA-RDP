@@ -628,7 +628,7 @@ def row(
 def chain(
     n: int, *, extract_status: str = "COMPLETED", semantic_status: str = "COMPLETED", job: int = 81
 ) -> list[RunRow]:
-    """문서 하나의 run 3개. 커넥터 → extractor → semantic 순서로 엣지이 있다."""
+    """문서 하나의 run 3개. 커넥터 → extractor → semantic 순서로 엣지가 있다."""
     base = f"s3://ardp/job/{job}"
     raw = row(f"raw-{n}", "ardp-connector", "main", output_uri=f"{base}/1/raw-{n}/doc{n}.pdf")
     ext = row(
@@ -1200,7 +1200,7 @@ def make_run(db):
 
 @pytest.fixture()
 def link(db):
-    """부모 run 1번 시도에서 자식 run 의 한 시도로 엣지을 놓는다."""
+    """부모 run 1번 시도에서 자식 run 의 한 시도로 엣지를 놓는다."""
 
     def _link(job_id: int, parent: str, child: str, child_attempt_seq: int = 1) -> None:
         db.execute(
@@ -1317,7 +1317,7 @@ from .contents import RunRow
 
 TITLE_SQL = "SELECT title FROM ardp.orc_job WHERE job_id = %(job_id)s"
 
-#: run 마다 최신 시도 하나와, 그 시도에 연결된 부모 run 목록. 엣지은 시도별로 기록되므로
+#: run 마다 최신 시도 하나와, 그 시도에 연결된 부모 run 목록. 엣지는 시도별로 기록되므로
 #: `child_attempt_seq` 조건이 없으면 실패한 이전 시도의 부모가 섞인다.
 RUNS_SQL = """
 WITH latest AS (
@@ -2198,7 +2198,7 @@ __all__ = ["PackagerSettings"]
 `backend/ardp-packager/src/service.py`:
 
 ```python
-"""패키저 HTTP 서비스 (:8104). interface.md §2.2 의 컨테이너 쪽 API이다.
+"""패키저 HTTP 서비스 (:8104). interface.md §2.2 의 컨테이너 쪽 API 다.
 
     GET  /health               200 {status, component, component_version, runs}
     POST /bundling/execute     202 → 봉인 후 callback_url 로 결과 전송

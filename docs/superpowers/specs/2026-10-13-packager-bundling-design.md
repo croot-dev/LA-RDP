@@ -80,7 +80,7 @@ s3://ardp/job/{job_id}/{component_id}/{run_id}/       ← bundling run 의 outpu
 
 ### 2.3 포함 대상
 
-문서의 루트는 커넥터 run 이다. 엣지을 따라 커넥터 run → extractor run → semantic_analysis run 이
+문서의 루트는 커넥터 run 이다. 엣지를 따라 커넥터 run → extractor run → semantic_analysis run 이
 모두 `COMPLETED` 인 문서만 포함한다. 셋 중 하나라도 아니면 그 문서의 raw, extract 도 넣지 않는다.
 
 | component_nm / module_nm | 팩 안 위치 |
@@ -209,7 +209,7 @@ SELECT l.run_id, c.component_nm, m.module_nm, l.status, l.attempt_seq,
 ```
 
 - run 마다 최신 시도 하나만 가져온다.
-- 엣지은 시도별로 기록되어 있으므로 자식의 최신 시도에 연결된 엣지만 붙인다. 이 조건이 없으면
+- 엣지는 시도별로 기록되어 있으므로 자식의 최신 시도에 연결된 엣지만 붙인다. 이 조건이 없으면
   실패한 이전 시도의 부모가 섞인다.
 - 서버 측 커서(이름 있는 커서)로 한 줄씩 읽는다. 수만 건이어도 메모리가 일정하다.
 - 드라이버는 `psycopg`(3) 이다. 오케스트레이터와 같은 드라이버이고 봉인 코드는 동기 방식이다.

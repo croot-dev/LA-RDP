@@ -1,4 +1,4 @@
-"""패키저 HTTP 서비스 (:8104). interface.md §2.2 의 컨테이너 쪽 API이다.
+"""패키저 HTTP 서비스 (:8104). interface.md §2.2 의 컨테이너 쪽 API 다.
 
     GET  /health               200 {status, component, component_version, runs}
     POST /bundling/execute     202 → 봉인 후 callback_url 로 결과 전송

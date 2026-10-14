@@ -140,7 +140,7 @@ def make_run(db):
 
 @pytest.fixture()
 def link(db):
-    """부모 run 1번 시도에서 자식 run 의 한 시도로 엣지을 놓는다."""
+    """부모 run 1번 시도에서 자식 run 의 한 시도로 엣지를 놓는다."""
 
     def _link(job_id: int, parent: str, child: str, child_attempt_seq: int = 1) -> None:
         db.execute(

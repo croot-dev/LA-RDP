@@ -43,7 +43,7 @@ def row(
 def chain(
     n: int, *, extract_status: str = "COMPLETED", semantic_status: str = "COMPLETED", job: int = 81
 ) -> list[RunRow]:
-    """문서 하나의 run 3개. 커넥터 → extractor → semantic 순서로 엣지이 있다."""
+    """문서 하나의 run 3개. 커넥터 → extractor → semantic 순서로 엣지가 있다."""
     base = f"s3://ardp/job/{job}"
     raw = row(f"raw-{n}", "ardp-connector", "main", output_uri=f"{base}/1/raw-{n}/doc{n}.pdf")
     ext = row(
