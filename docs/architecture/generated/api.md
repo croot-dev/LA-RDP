@@ -48,6 +48,7 @@
 | `GET` | `/queues` |
 | `GET` | `/runs/{run_id}` |
 | `GET` | `/runs/{run_id}/lineage` |
+| `GET` | `/storage/download` |
 
 ## ardp-connector — `ARDP_CONNECTOR_URL` (:8110)
 
