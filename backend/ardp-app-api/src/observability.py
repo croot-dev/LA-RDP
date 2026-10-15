@@ -2,7 +2,7 @@
 
 `ardp-core` 는 OpenTelemetry **API** 만 안다. API 는 SDK 가 없으면 no-op 이므로
 계측 코드는 어디에나 둘 수 있지만, exporter·샘플러·리소스를 «고르는» 일은
-설정을 읽는 곳의 일이다. ADR 0004 로 그 자리가 `ardp-autoconfigure` 에서
+설정을 읽는 곳의 일이다. 구조 축소로 그 자리가 `ardp-autoconfigure` 에서
 여기(`ardp-app-api`)로 옮겨 왔다 — `test_11_observability` 가 그것을 검사한다.
 
 설정은 루트 `.env` 하나다. 값이 여기 없으면 그 값은 «존재하지 않는다».

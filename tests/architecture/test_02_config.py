@@ -1,4 +1,4 @@
-"""규칙 2 — **설정의 소스는 루트 `.env` 하나다** (ADR 0004).
+"""규칙 2 — **설정의 소스는 루트 `.env` 하나다**.
 
 예전에는 넷이었다 — 모듈 리소스 → `config/application.yaml` →
 `application-<profile>.yaml` → 환경변수. 겹치면 «어느 쪽이 이겼는지»를
@@ -50,8 +50,8 @@ def test_configuration_is_read_only_through_the_env_file() -> None:
             for label, pattern in PATTERNS.items():
                 if pattern.search(code):
                     offenders.append(f"{path.relative_to(REPO)}:{i}  [{label}]")
-    assert not offenders, (
-        "설정은 루트 `.env` 에서 pydantic-settings 로만 읽는다 (ADR 0004):\n" + "\n".join(offenders)
+    assert not offenders, "설정은 루트 `.env` 에서 pydantic-settings 로만 읽는다:\n" + "\n".join(
+        offenders
     )
 
 
@@ -69,7 +69,7 @@ def test_the_configuration_layers_do_not_come_back() -> None:
     assert not strays, "모듈 로컬 설정 계층이 되살아났다 — 값은 `.env` 에 둔다:\n" + "\n".join(
         strays
     )
-    assert not (REPO / "config").exists(), "config/ 계층은 ADR 0004 로 사라졌다 — `.env` 를 쓴다"
+    assert not (REPO / "config").exists(), "config/ 계층은 사라졌다 — `.env` 를 쓴다"
 
 
 #: `from ardp.autoconfigure import …` · `import ardp.autoconfigure`
@@ -87,7 +87,7 @@ def python_files():
 
 
 def test_nothing_calls_the_old_autoconfigure() -> None:
-    """**조건부 조립을 부르는 곳은 «한 군데도» 없어야 한다** (ADR 0004).
+    """**조건부 조립을 부르는 곳은 «한 군데도» 없어야 한다**.
 
     모듈은 지웠는데 부르는 쪽이 남으면 그 파일은 import 조차 되지 않는다.
     그런 파일은 「아직 안 고친 것」이 아니라 「죽은 것」이고, 죽은 채로 몇 달을
@@ -99,8 +99,7 @@ def test_nothing_calls_the_old_autoconfigure() -> None:
         if AUTOCONFIGURE_IMPORT.search(p.read_text(encoding="utf-8"))
     ]
     assert not callers, (
-        "`ardp.autoconfigure` 를 부르는 곳이 남아 있다 — 모듈은 ADR 0004 로 사라졌다:\n"
-        + "\n".join(callers)
+        "`ardp.autoconfigure` 를 부르는 곳이 남아 있다 — 모듈은 사라졌다:\n" + "\n".join(callers)
     )
 
 
@@ -168,5 +167,5 @@ def test_every_key_the_code_reads_is_documented_in_the_example() -> None:
 
     assert not undocumented, (
         f"코드가 읽는데 `.env.example` 에 없는 키: {sorted(undocumented)} — "
-        "예시 파일이 설정의 목차다 (ADR 0004)"
+        "예시 파일이 설정의 목차다"
     )

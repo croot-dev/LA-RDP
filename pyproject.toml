@@ -5,7 +5,7 @@
 #   · 모듈 목록   → [tool.uv.workspace] members
 #   · 버전 고정   → [tool.uv] constraint-dependencies
 #
-# ADR 0004 로 모듈이 17개 → 6개가 됐고, 2026-09-01 에 `ardp-core` 와 옛 커넥터(v1)
+# 구조 축소로 모듈이 17개 → 6개가 됐고, 2026-09-01 에 `ardp-core` 와 옛 커넥터(v1)
 # 까지 지워 워크스페이스 «안»은 넷이다. 수집은 워크스페이스 밖의
 # `ardp-connector` 가, 파싱은 외주 `ardp-extractor` 가 맡는다 — 둘 다 자기
 # uv.lock 을 갖는다. 설정은 루트 `.env` 하나다 (`.env.example` 참고).
@@ -55,7 +55,7 @@ otel = [
 ]
 
 # 구현 조합 extras(local · pgvector · milvus · qdrant · typedb · onnx · k8s · dlt · s3)는
-# ADR 0004 로 사라졌다. 교체 단위가 파이썬 모듈이 아니라 «컨테이너»이기 때문이다.
+# 사라졌다. 교체 단위가 파이썬 모듈이 아니라 «컨테이너»이기 때문이다.
 
 [tool.uv.workspace]
 members = [

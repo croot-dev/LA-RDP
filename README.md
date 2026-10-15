@@ -17,8 +17,8 @@ make dev                                           # `ardp-app-api`(:8000) + 화
 > [`contracts/interface.md`](contracts/interface.md) — **인터페이스 명세** (외주가 읽는 계약)
 > [`docs/adr/`](docs/adr/) — 왜 그렇게 정했는가. 각 결정은 그것을 집행하는 테스트를 갖는다
 >
-> 구조 축소(모듈 17개 → 6개, 설정 4겹 → `.env` 하나)는 적용이 끝났다 —
-> [ADR 0004](docs/adr/0004-structure-reduction.md). 파싱·임베딩·도메인 분석은
+> 구조 축소(모듈 17개 → 6개, 설정 4겹 → `.env` 하나)는 적용이 끝났다.
+> 파싱·임베딩·도메인 분석은
 > **외주 컨테이너**의 몫이라 아직 붙지 않았다 —
 > [인터페이스 명세](contracts/interface.md).
 

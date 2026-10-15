@@ -35,7 +35,7 @@ from tests.architecture.test_01_boundary import MODULES, package_dir, python_sou
 REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "backend"
 
-#: 설정을 읽고 SDK 를 고르는 유일한 자리 (ADR 0004 · ADR 0009).
+#: 설정을 읽고 SDK 를 고르는 유일한 자리 (ADR 0009).
 API_SRC = BACKEND / "ardp-app-api"
 WIRING = API_SRC / "src" / "observability.py"
 

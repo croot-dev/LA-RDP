@@ -1,4 +1,4 @@
-"""`ardp-app-api` 가 «직접» 읽는 설정. 소스는 루트 `.env` 하나다 (ADR 0004).
+"""`ardp-app-api` 가 «직접» 읽는 설정. 소스는 루트 `.env` 하나다.
 
 중계 대상의 주소는 `gateway.config.GatewaySettings`, 관측은
 `observability.ObservabilitySettings` 가 갖는다. 여기 있는 것은 **`ardp-app-api`
