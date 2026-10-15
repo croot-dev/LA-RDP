@@ -62,7 +62,7 @@ describe("signed Markdown assets", () => {
         createElement(MarkdownPanel, {
           model: buildExtractionModel({
             run_id: "run",
-            markdown: "![figure](images/a.png)\n\n[document](../a.pdf)",
+            markdown: "![figure](images/a.png)\n\n[document](a.pdf)",
           }),
           mode: "rendered",
           jobId: 7,
@@ -74,7 +74,7 @@ describe("signed Markdown assets", () => {
     );
     expect(html).toContain("이미지 로딩 대기");
     expect(html).not.toContain("<img");
-    expect(html).not.toContain('href="../a.pdf"');
+    expect(html).not.toContain('href="a.pdf"');
     expect(html).toContain('type="button"');
     expect(html).toContain("document");
     expect(

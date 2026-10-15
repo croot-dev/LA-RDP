@@ -1,7 +1,5 @@
 import type { components } from "@ardp/api-client";
 
-import { EXTRACTION_PATH_PREFIX } from "./artifact-paths";
-
 import { artifactApiClient, detailOf, fetchPresignedFile } from "./client";
 
 export type RunArtifactUrl = components["schemas"]["Orchestrator_DownloadUrlOut"];
@@ -44,7 +42,7 @@ function assertArtifact(jobId: number, runId: string, filename: string) {
   }
 }
 
-/** 설정한 경로 접두사를 붙여 추출 산출물을 조회한다. */
+/** run 폴더 기준 경로로 추출 산출물을 조회한다. */
 export async function getRunArtifactUrl(
   jobId: number,
   runId: string,
@@ -52,7 +50,7 @@ export async function getRunArtifactUrl(
   signal?: AbortSignal,
 ): Promise<RunArtifactUrl> {
   assertArtifact(jobId, runId, filename);
-  return getRunFileUrl(jobId, runId, `${EXTRACTION_PATH_PREFIX}${filename}`, signal);
+  return getRunFileUrl(jobId, runId, filename, signal);
 }
 
 /** run 폴더 기준 파일 경로로 실제 다운로드 API에서 서명 URL을 발급받는다. */
@@ -82,7 +80,7 @@ export async function getRunFileUrl(
   return data;
 }
 
-/** 추출 산출물 파일 응답. 경로 접두사는 {@link getRunArtifactUrl} 과 같음. */
+/** 추출 산출물 파일 응답. run 폴더 기준 경로를 사용한다. */
 export async function getRunArtifactResponse(
   jobId: number,
   runId: string,
@@ -90,7 +88,7 @@ export async function getRunArtifactResponse(
   signal?: AbortSignal,
 ): Promise<Response> {
   assertArtifact(jobId, runId, filename);
-  return getRunFileResponse(jobId, runId, `${EXTRACTION_PATH_PREFIX}${filename}`, signal);
+  return getRunFileResponse(jobId, runId, filename, signal);
 }
 
 /**

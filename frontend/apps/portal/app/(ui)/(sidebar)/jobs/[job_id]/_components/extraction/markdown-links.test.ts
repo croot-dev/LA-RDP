@@ -3,15 +3,15 @@ import { resolveMarkdownFile } from "./markdown-links";
 describe("Markdown relative file references", () => {
   it("resolves paths against the downloaded MD directory", () => {
     expect(resolveMarkdownFile("./images/a%20b.png")).toEqual({
-      filename: "data/extract/images/a b.png",
+      filename: "images/a b.png",
       fragment: "",
     });
-    expect(resolveMarkdownFile("../images/한글.png")).toEqual({
-      filename: "data/images/한글.png",
+    expect(resolveMarkdownFile("images/한글.png")).toEqual({
+      filename: "images/한글.png",
       fragment: "",
     });
-    expect(resolveMarkdownFile("/data/extract/a.pdf#page=2")).toEqual({
-      filename: "data/extract/a.pdf",
+    expect(resolveMarkdownFile("/a.pdf#page=2")).toEqual({
+      filename: "a.pdf",
       fragment: "#page=2",
     });
   });
