@@ -376,14 +376,17 @@ bundling 은 run 경로에 아래 4개 파일을 쓴다. 콜백 `output_uri` 는
   "input_uri":  "s3://ardp/job/24/",                     ← Job 프리픽스. 읽지 않는다 (run 신원의 재료)
   "output_uri": "s3://ardp/job/24/7/{run_id}/",          ← 자기 run 폴더. gov.json 이 여기 놓인다
   "callback_url": "…",
-  "parameters": { …job.parameters, "policy_version": "gov-2026-10-12.2" }   ← 선택. 없으면 가장 최근에 봉인된 판
+  "parameters": { …job.parameters, "policy_version": "gov-2026-10-12.2" }   ← 선택. 없으면 지금의 ACTIVE 기준을 봉인
 }
 → 202 { "accepted": true, "component_version": "…" }
 → 콜백 { "status": "COMPLETED", "output_uri": "s3://ardp/job/24/7/{run_id}/gov.json",
          "status_msg": "{outputs, inputs, steps, policy_version, digest}" }
 ```
 
-- 실패 콜백의 `error_code`: `policy_not_found`(봉인된 판이 없다) · `policy_digest_unverified`(지문이 사본과
+- **판을 지정하지 않으면 그 순간의 ACTIVE 기준을 봉인한다** (2026-10-15). 내용이 이미 봉인된 판과 같으면
+  그 판을 그대로 쓰므로 판은 내용이 바뀔 때만 는다. 화면에서 승인한 것이 다음 Job 부터 반영된다.
+- 실패 콜백의 `error_code`: `policy_not_sealable`(ACTIVE 규칙이 0건이라 봉인할 것이 없다) ·
+  `policy_not_found`(지정한 판이 없다) · `policy_digest_unverified`(지문이 사본과
   맞지 않는 판 — 쓰지 않는다) · `storage_unconfigured` · `snapshot_failed`.
 - **gov.json 을 의미 분석 run 폴더에 놓는 것은 오케스트레이터다.** 의미 분석 run 을 보내기 직전에
   `…/7/{run}/gov.json` 을 `…/5/{의미 분석 run}/gov.json` 으로 서버 쪽 복사하고, 판 스냅샷 run →

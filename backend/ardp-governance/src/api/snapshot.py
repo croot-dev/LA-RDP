@@ -40,7 +40,7 @@ class ExecuteIn(BaseModel):
     callback_url: str
     parameters: dict[str, Any] = Field(
         default_factory=dict,
-        description="`policy_version` 이 있으면 그 판, 없으면 가장 최근에 봉인된 판",
+        description="`policy_version` 이 있으면 그 판, 없으면 지금의 ACTIVE 기준을 봉인한 판",
     )
 
 
