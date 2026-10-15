@@ -1,10 +1,8 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ListTree } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { detailGrid, DetailRow } from "@/components/ardp/connection-detail";
 import { DataTable } from "@/components/ardp/data-table";
 import { ErrorRetry } from "@/components/ardp/error-retry";
 import { Pagination } from "@/components/ardp/pagination";

@@ -1,12 +1,11 @@
 "use client";
-/* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { ErrorRetry } from "@/components/ardp/error-retry";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { JobState } from "@/lib/api/jobs";
+import type { JobState, JobOverview } from "@/lib/api/jobs";
 import { isJobHeld, shouldPollJob } from "@/lib/job-policy";
 import { jobConnectionsQueryOptions, jobDetailsQueryOptions } from "@/lib/queries/jobs";
 
@@ -18,7 +17,8 @@ import { JobSummary } from "./job-summary";
 import { OutputBrowser } from "./output-browser";
 import { StageProgress } from "./stage-progress";
 
-export function JobProcessingStatus({ jobId, job }: { jobId: number; job: any }) {
+export function JobProcessingStatus({ job }: { job: JobOverview }) {
+  const jobId = job.job_id;
   const live = shouldPollJob(job);
   const [errorStage, setErrorStage] = useState<string | null>(null);
   const details = useQuery(jobDetailsQueryOptions(jobId, { enabled: true, live }));
@@ -33,7 +33,7 @@ export function JobProcessingStatus({ jobId, job }: { jobId: number; job: any })
         <GovernanceSummary scenario={job.status} />
       </div>
       <ConnectionSummary
-        job={job}
+        destination={job.destination}
         sources={connections.data?.items ?? []}
         pending={connections.isPending}
         error={connections.isError ? connections.error.message : null}

@@ -1,5 +1,4 @@
 "use client";
-/* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { MoveRight, ChevronRight } from "lucide-react";
 import { useState } from "react";
@@ -16,20 +15,20 @@ import { DataTable } from "@/components/ardp/data-table";
 import { ErrorRetry } from "@/components/ardp/error-retry";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { TableCell, TableHead } from "@/components/ui/table";
-import type { JobConnectionRow } from "@/lib/api/jobs";
+import type { JobConnectionRow, JobOverview } from "@/lib/api/jobs";
 import { cn } from "@/lib/utils";
 
 import { format, panel } from "./panel";
 
 export function ConnectionSummary({
-  job,
+  destination,
   sources,
   pending,
   error,
   onRetry,
   onExpand,
 }: {
-  job: any;
+  destination: JobOverview["destination"];
   sources: JobConnectionRow[];
   pending: boolean;
   error: string | null;
@@ -37,17 +36,11 @@ export function ConnectionSummary({
   onExpand: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const destination = job.destination;
-  const config = destination?.config ?? destination ?? {};
-  const packaging = {
-    include_original: job.packaging?.include_original ?? false,
-    compress: job.packaging?.compress ?? true,
-    format: job.packaging?.format ?? "tar",
-  };
+  const config: Record<string, unknown> = destination?.config ?? {};
   const type = destination?.connection_type;
   const typeLabel = type === "postgres" ? "PostgreSQL" : type === "ftp" ? "FTP" : (type ?? "—");
-  const display = (value: any) => (value == null ? "—" : String(value));
-  const toggle = (value: any) => (value == null ? "—" : value ? "사용" : "미사용");
+  const display = (value: unknown) => (value == null ? "—" : String(value));
+  const toggle = (value: unknown) => (value == null ? "—" : value ? "사용" : "미사용");
   return (
     <Collapsible
       open={open}
@@ -129,7 +122,7 @@ export function ConnectionSummary({
               )}
             </div>
             <div className="@container/destination min-w-0 border-t pt-4">
-              <div className="@min-[640px]/destination:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] grid min-w-0 gap-4">
+              <div className="grid min-w-0 gap-4">
                 <div className="@container/details min-w-0 space-y-2.5">
                   <h3 className={groupLabel}>Destination</h3>
                   <dl
@@ -153,28 +146,7 @@ export function ConnectionSummary({
                     />
                     <DetailRow
                       label={type === "ftp" ? "Passive 모드" : "SSL"}
-                      value={toggle(
-                        type === "ftp"
-                          ? (config.is_passive ?? destination?.options?.passive)
-                          : (config.is_ssl ?? destination?.options?.ssl),
-                      )}
-                    />
-                  </dl>
-                </div>
-                <div className="@min-[640px]/destination:border-l @min-[640px]/destination:border-t-0 @min-[640px]/destination:pl-4 @min-[640px]/destination:pt-0 min-w-0 space-y-2.5 border-t pt-4">
-                  <h4 className={groupLabel}>패키징 설정</h4>
-                  <dl className={detailGrid}>
-                    <DetailRow
-                      label="원본파일"
-                      value={packaging.include_original ? "포함" : "미포함"}
-                    />
-                    <DetailRow
-                      label="압축"
-                      value={
-                        packaging.compress
-                          ? `사용${packaging.format ? ` (${packaging.format})` : ""}`
-                          : "미사용"
-                      }
+                      value={toggle(type === "ftp" ? config.is_passive : config.is_ssl)}
                     />
                   </dl>
                 </div>

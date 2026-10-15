@@ -45,7 +45,7 @@ const SAMPLE_JOB_LOG = `10:24:00.000  INFO   [Job] 실행 요청을 받았습니
 10:29:13.820  INFO   [패키징] 목적지 발행이 완료되었습니다.
 10:29:13.942  INFO   [Job] 모든 STEP의 처리가 완료되었습니다.`;
 
-export function JobLogDialog({ jobId, stepLabel }: { jobId: string; stepLabel: string }) {
+export function JobLogDialog({ jobId, stepLabel }: { jobId: number; stepLabel: string }) {
   const title = `${stepLabel} 처리 이력`;
   return (
     <Dialog>
@@ -79,7 +79,7 @@ export function JobLogDialog({ jobId, stepLabel }: { jobId: string; stepLabel: s
   );
 }
 
-export function JobLogPanel({ jobId }: { jobId: string }) {
+export function JobLogPanel({ jobId }: { jobId: number }) {
   return (
     <Card className="gap-0 overflow-hidden py-0 shadow-none">
       <CardHeader className="gap-1.5 px-6 py-5">

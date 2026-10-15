@@ -48,7 +48,7 @@ export function DetailRow({ label, value, copyable = false, children }: DetailRo
 export interface JsonBlockProps {
   /** 스크린리더용 대상 이름. 복사 버튼이 읽는다 */
   label: string;
-  /** 표시할 값. 그대로 직렬화 */
+  /** 문자열은 그대로 표시하고, 나머지 값은 JSON으로 직렬화 */
   value: unknown;
   className?: string;
 }
@@ -65,7 +65,7 @@ export interface JsonBlockProps {
  * 비밀번호는 어떤 응답의 `config` 에도 미포함이라 그대로 노출해도 무방.
  */
 export function JsonBlock({ label, value, className }: JsonBlockProps) {
-  const text = JSON.stringify(value, null, 2);
+  const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
   return (
     <pre
       className={cn(
