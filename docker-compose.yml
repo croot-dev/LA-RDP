@@ -417,7 +417,9 @@ services:
       - "${ARDP_DOMAIN_CONTEXT_SEMANTIC_PORT:-8102}:8102"
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8102/health', timeout=3)"]
+      # 외주 이미지(prod-20261014)에 /health 가 없다(404) — 있는 것(/openapi.json)으로 «떠 있는가»만 본다.
+      # 배포의 `compose up --wait` 가 healthy 를 기다리므로 /health 를 보면 배포가 멈춘다. 외주가 /health 를 열면 되돌린다.
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8102/openapi.json', timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 6
