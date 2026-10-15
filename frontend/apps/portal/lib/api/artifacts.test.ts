@@ -33,7 +33,7 @@ describe("API artifact downloads", () => {
       signal: undefined,
     });
   });
-  it("loads MD through the restored download API with the extraction directory", async () => {
+  it("loads MD through the download API from the run folder", async () => {
     getFile.mockResolvedValue(new Response("markdown"));
     const controller = new AbortController();
     expect(
@@ -44,7 +44,7 @@ describe("API artifact downloads", () => {
       {
         params: {
           path: { job_id: 7, run_id: "run-1" },
-          query: { filename: "data/extract/extracted.md" },
+          query: { filename: "extracted.md" },
         },
         signal: controller.signal,
       },
