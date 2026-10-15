@@ -1,7 +1,5 @@
 "use client";
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 import { Download, Loader2 } from "lucide-react";
 import { useState } from "react";
 
@@ -9,6 +7,7 @@ import { detailGrid, DetailRow } from "@/components/ardp/connection-detail";
 import { TruncatedFilename } from "@/components/ardp/truncated-filename";
 import { Button } from "@/components/ui/button";
 import { detailOf } from "@/lib/api/client";
+import type { JobOverview } from "@/lib/api/jobs";
 import dayjs from "@/lib/dayjs";
 import { downloadStorageFile } from "@/lib/download";
 import { cn } from "@/lib/utils";
@@ -38,7 +37,7 @@ function formatJobTime(value: unknown): string {
 
 /** {@link JobSummary} 의 props. */
 export interface JobSummaryProps {
-  job: any;
+  job: JobOverview;
 
   /** 상태의 표시 이름. 미수행과 대기를 가르는 판단이 호출부에 있음 */
   statusLabel: string;
@@ -48,6 +47,12 @@ export interface JobSummaryProps {
 export function JobSummary({ job, statusLabel }: JobSummaryProps) {
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  const times = {
+    createdAt: job.created_at,
+    startedAt: job.started_at,
+    finishedAt: job.finished_at,
+  };
 
   async function downloadArtifact() {
     if (downloading || !job.package_artifact_uri) return;
@@ -62,11 +67,6 @@ export function JobSummary({ job, statusLabel }: JobSummaryProps) {
     }
   }
 
-  const times = {
-    createdAt: job.timestamps?.created_at ?? job.created_at,
-    startedAt: job.timestamps?.started_at ?? job.started_at,
-    finishedAt: job.timestamps?.finished_at ?? job.finished_at,
-  };
   return (
     <section className={cn(panel, "flex flex-col gap-3")} aria-label="Job 개요">
       <div className="flex items-baseline justify-between gap-2">
@@ -74,7 +74,7 @@ export function JobSummary({ job, statusLabel }: JobSummaryProps) {
         <span className="text-muted-foreground shrink-0 text-xs">#{job.job_id}</span>
       </div>
       {/*
-        항목은 값이 있는 것만 — 실제 응답은 `parameters` 가 `{}`, `supersedes_job_id`
+        항목은 값이 있는 것만 — 실제 응답은 `job.parameters` 가 `{}`, `supersedes_job_id`
         가 `null` 인 경우가 흔해 고정 칸으로 두면 「기본값」·「최초 등록」이 자리만 차지.
         카드 안에 상자를 또 두지 않고 세로 구분선으로만 나눈다.
       */}
@@ -100,38 +100,61 @@ export function JobSummary({ job, statusLabel }: JobSummaryProps) {
             </div>
           ))}
       </dl>
-      {job.package_artifact_uri ? (
-        <div className="space-y-2 border-t pt-3">
-          <div className="flex items-center gap-2">
-            <dl className={cn(detailGrid, "min-w-0 flex-1")}>
-              <DetailRow label="Job 산출물" value={job.package_artifact_uri} copyable>
-                <TruncatedFilename name={job.package_artifact_uri} />
-              </DetailRow>
+      {job.status === "DONE" && (
+        <section className="space-y-2 border-t pt-3" aria-label="Job 산출물">
+          <h3 className="text-xs font-semibold">Job 산출물</h3>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <h4 className="text-xs font-medium">패키징 옵션</h4>
+              <p className="text-muted-foreground text-xs">기본값이 적용되며 변경할 수 없습니다.</p>
+            </div>
+            <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+              <div className="space-y-0.5">
+                <dt className="text-xs font-medium">원본파일 포함</dt>
+                <dd className="text-muted-foreground text-xs">수집 원본을 산출물에 포함</dd>
+              </div>
+              <div className="space-y-0.5">
+                <dt className="text-xs font-medium">압축</dt>
+                <dd className="text-muted-foreground text-xs">산출물을 tar 패키지로 압축</dd>
+              </div>
             </dl>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="shrink-0"
-              disabled={downloading}
-              onClick={() => void downloadArtifact()}
-              aria-label="Job 산출물 다운로드"
-            >
-              {downloading ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <Download className="size-3.5" />
-              )}
-              {downloading ? "준비 중" : "다운로드"}
-            </Button>
           </div>
+          {job.package_artifact_uri ? (
+            <div className="flex items-center gap-2">
+              <dl className={cn(detailGrid, "min-w-0 flex-1")}>
+                <DetailRow label="결과 파일" value={job.package_artifact_uri} copyable>
+                  <TruncatedFilename name={job.package_artifact_uri} />
+                </DetailRow>
+              </dl>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="shrink-0"
+                disabled={downloading}
+                onClick={() => void downloadArtifact()}
+                aria-label="Job 산출물 다운로드"
+              >
+                {downloading ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Download className="size-3.5" />
+                )}
+                {downloading ? "준비 중" : "다운로드"}
+              </Button>
+            </div>
+          ) : (
+            <dl className={detailGrid}>
+              <DetailRow label="결과 파일" value="생성 전" />
+            </dl>
+          )}
           {downloadError ? (
             <p role="alert" className="text-destructive break-all text-xs">
               {downloadError}
             </p>
           ) : null}
-        </div>
-      ) : null}
+        </section>
+      )}
     </section>
   );
 }

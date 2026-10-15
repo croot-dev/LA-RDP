@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Activity, ChartNoAxesCombined } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import { ErrorRetry } from "@/components/ardp/error-retry";
@@ -15,11 +16,31 @@ import { JOB_DETAILS_POLL_MS } from "@/lib/queries/jobs";
 
 import { JobExecutionMenu } from "../../_components/job-execution-actions";
 import { STATE_VIEW } from "../../_components/job-ui";
+import { AnalyzeView } from "./analyze/analyze-view";
 import { JobLogPanel } from "./job-logs";
 import { JobProcessingStatus } from "./overview/processing-status";
 
+/** URL 의 `tab` 으로 열 수 있는 탭. Analyze 의 직접 링크(`?tab=analyze&doc=…`)가 쓴다 */
+const TABS = ["status", "analyze"] as const;
+
 export function JobDetailView({ jobId }: { jobId: string }) {
-  const [activeTab, setActiveTab] = useState("status");
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const requested = params.get("tab");
+  const [activeTab, setActiveTab] = useState<string>(
+    TABS.find((tab) => tab === requested) ?? "status",
+  );
+
+  // 탭을 URL 에 남겨 새로고침·링크 공유 시 같은 탭으로 복원. 다른 검색 파라미터는 보존
+  const changeTab = (tab: string) => {
+    setActiveTab(tab);
+    const next = new URLSearchParams(params.toString());
+    if (tab === "status") next.delete("tab");
+    else next.set("tab", tab);
+    const search = next.toString();
+    router.replace(search ? `${pathname}?${search}` : pathname, { scroll: false });
+  };
 
   const query = useQuery({
     queryKey: ["job-overview", jobId],
@@ -39,6 +60,8 @@ export function JobDetailView({ jobId }: { jobId: string }) {
     return <ErrorRetry message={query.error.message} onRetry={() => void query.refetch()} />;
 
   const job = query.data;
+  // 개요 조회에서 검증한 URL의 Job 번호를 하위 컴포넌트에는 숫자로 전달한다.
+  const numericJobId = Number(jobId);
   const jobState = STATE_VIEW[job.status as keyof typeof STATE_VIEW];
   return (
     <div className="space-y-5">
@@ -56,7 +79,7 @@ export function JobDetailView({ jobId }: { jobId: string }) {
               </StatusBadge>
             )}
             <JobExecutionMenu
-              jobId={Number(jobId)}
+              jobId={numericJobId}
               title={job.title}
               status={job.status}
               held={isJobHeld(job)}
@@ -64,7 +87,7 @@ export function JobDetailView({ jobId }: { jobId: string }) {
           </>
         }
       />
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="min-w-0 gap-5">
+      <Tabs value={activeTab} onValueChange={changeTab} className="min-w-0 gap-5">
         <div className="overflow-x-auto border-b">
           <TabsList
             variant="line"
@@ -89,9 +112,11 @@ export function JobDetailView({ jobId }: { jobId: string }) {
         </div>
         <TabsContent value={activeTab} className="min-w-0 space-y-5">
           {activeTab === "status" ? (
-            <JobProcessingStatus job={job} jobId={Number(jobId)} />
+            <JobProcessingStatus job={job} />
+          ) : activeTab === "analyze" ? (
+            <AnalyzeView jobId={numericJobId} />
           ) : activeTab === "logs" ? (
-            <JobLogPanel jobId={jobId} />
+            <JobLogPanel jobId={numericJobId} />
           ) : null}
         </TabsContent>
       </Tabs>

@@ -194,7 +194,10 @@ export function useJobPresenter({ job, presentation, compact, onAction }: JobPre
     />
   ) : (
     <JobPipeline
-      job={job}
+      stages={job.stages}
+      status={job.status}
+      held={job.held}
+      fileCount={job.file_count}
       details={details}
       compact={compact}
       pending={query.isLoading}

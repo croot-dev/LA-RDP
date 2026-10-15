@@ -26,34 +26,40 @@ import { PipelineLine, PipelineStageIcon, PIPELINE_TONE as TONE } from "./pipeli
  * @param onInspect - 단계 popover 열림·닫힘 통지
  */
 export function JobPipeline({
-  job,
+  stages,
+  status: jobStatus,
+  held,
+  fileCount,
   details,
   compact = false,
   pending = false,
   onInspect,
 }: {
-  job: JobRow;
+  stages: JobRow["stages"];
+  status: JobRow["status"];
+  held: JobRow["held"];
+  fileCount: JobRow["file_count"];
   details?: JobPipelineDetails;
   compact?: boolean;
   pending?: boolean;
   onInspect?: (open: boolean) => void;
 }) {
-  if (job.stages.length === 0)
+  if (stages.length === 0)
     return <p className="text-muted-foreground text-xs">파이프라인 준비 중</p>;
   return (
     <ol
       className={cn("flex items-center", compact ? "w-max py-2" : "w-full overflow-x-auto py-2")}
       aria-label="파이프라인 단계"
     >
-      {job.stages.map((stage, index) => {
+      {stages.map((stage, index) => {
         const detail = details?.stages.find((item) => item.id === stage.id);
         const status = detail?.status ?? stage.status;
-        const badge = stageBadge(stage, job.status, detail, job.held);
+        const badge = stageBadge(stage, jobStatus, detail, held);
         const label = STAGE_LABEL[stage.id] ?? stage.id;
         const count = detail?.counts;
         const failed = count?.failed ?? stage.failed ?? 0;
         const description = `${label}: ${badge.label}${detail ? `, 진행률 ${detail.percent}%` : ""}${count?.total != null ? `, 완료 ${count.completed.toLocaleString()} / ${count.total.toLocaleString()}` : ""}${failed > 0 ? `, 실패 ${failed.toLocaleString()}건` : ""}`;
-        const previous = job.stages[index - 1];
+        const previous = stages[index - 1];
         const previousStatus = previous
           ? (details?.stages.find((item) => item.id === previous.id)?.status ?? previous.status)
           : undefined;
@@ -61,15 +67,13 @@ export function JobPipeline({
           <Fragment key={stage.id}>
             {!compact && stage.id === "ingest" ? (
               <li
-                aria-label={`전체 파일 ${job.file_count.toLocaleString()}개`}
+                aria-label={`전체 파일 ${fileCount.toLocaleString()}개`}
                 className="bg-muted/30 flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2"
               >
                 <Files aria-hidden="true" className="text-muted-foreground size-4" />
                 <div className="whitespace-nowrap">
                   {/* <p className="text-muted-foreground text-[11px]">전체 파일</p> */}
-                  <p className="text-sm font-semibold tabular-nums">
-                    {job.file_count.toLocaleString()}
-                  </p>
+                  <p className="text-sm font-semibold tabular-nums">{fileCount.toLocaleString()}</p>
                 </div>
               </li>
             ) : null}
@@ -79,7 +83,7 @@ export function JobPipeline({
                 count={count?.requested ?? null}
                 compact={compact}
                 label={label}
-                running={job.status === "RUNNING" && !job.held && status === "RUNNING"}
+                running={jobStatus === "RUNNING" && !held && status === "RUNNING"}
               />
             ) : null}
             <li className={compact ? "shrink-0" : "min-w-max flex-1"}>
@@ -100,7 +104,7 @@ export function JobPipeline({
                       tone={badge.tone}
                       compact={compact}
                       failed={failed}
-                      suspended={job.held && status === "RUNNING"}
+                      suspended={held && status === "RUNNING"}
                     />
                     {!compact ? (
                       <div className="min-w-0 space-y-0.5">
@@ -120,7 +124,7 @@ export function JobPipeline({
                           ) : null}
                         </div>
                         <div className="flex items-center gap-1.5">
-                          {job.held && status === "RUNNING" ? (
+                          {held && status === "RUNNING" ? (
                             <p className="text-muted-foreground text-[11px]">중지</p>
                           ) : count?.total != null ? (
                             <p className="text-muted-foreground whitespace-nowrap text-[11px] tabular-nums">

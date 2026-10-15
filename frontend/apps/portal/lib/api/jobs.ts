@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 import type { components, paths } from "@ardp/api-client";
 
 import { apiClient, detailOf, requestPendingContract } from "@/lib/api/client";
@@ -29,6 +27,7 @@ export type JobCreate = components["schemas"]["Orchestrator_JobIn"];
 
 export type JobPage = components["schemas"]["Orchestrator_JobPageOut"];
 export type JobRow = JobPage["items"][number];
+export type JobOverview = components["schemas"]["Orchestrator_JobOut"];
 export type JobCounts = JobPage["counts"];
 export type JobStageSummary = JobRow["stages"][number];
 export type JobPipelineDetails = components["schemas"]["Orchestrator_JobDetailsOut"];
@@ -130,10 +129,9 @@ export async function listJobs(filter: JobFilter): Promise<JobPage> {
  * Job 개요.
  *
  * @remarks
- * Destination·시각 필드가 `openapi.json` 에 미포함이라 반환 타입이 `any`.
- * `ardp-app-api` 가 응답 모델을 선언하면 생성 타입으로 교체 필요.
+ * 생성된 JobOut 계약을 사용하며 기존 선택 필드는 호환 타입으로 유지한다.
  */
-export async function getJobOverview(jobId: string): Promise<any> {
+export async function getJobOverview(jobId: string): Promise<JobOverview> {
   const id = Number(jobId);
   assertJobId(id);
   const { data, error } = await apiClient.GET("/api/v1/jobs/definitions/jobs/{job_id}", {
