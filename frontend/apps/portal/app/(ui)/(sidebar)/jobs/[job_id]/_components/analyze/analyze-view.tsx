@@ -14,7 +14,7 @@ import { lineageDocumentQueryOptions, lineageDocumentsQueryOptions } from "@/lib
 import { cn } from "@/lib/utils";
 
 import { Explorer } from "./explorer";
-import { LineageCanvas } from "./lineage-canvas";
+import { LineageCanvas } from "./lineage/lineage-canvas";
 import { toDocumentView } from "./model";
 import { RunDetail } from "./run-detail";
 
@@ -113,7 +113,7 @@ export function AnalyzeView({ jobId }: AnalyzeViewProps) {
       ref={workspace}
       aria-label="Analyze 작업 영역"
       className={cn(
-        "bg-card flex h-[clamp(640px,calc(100dvh-280px),960px)] min-w-0 flex-col overflow-hidden rounded-xl border",
+        "bg-card flex h-[clamp(640px,calc(100dvh-120px),1400px)] min-w-0 flex-col overflow-hidden rounded-xl border",
         expanded && "h-dvh w-screen rounded-none",
       )}
     >
@@ -204,7 +204,7 @@ export function AnalyzeView({ jobId }: AnalyzeViewProps) {
             </Button>
             {mode === "lineage" && view ? (
               <div className="text-muted-foreground ml-auto flex min-w-0 flex-wrap items-center text-xs">
-                <span>처리 순서 · 단계를 선택하면 상세를 확인할 수 있습니다.</span>
+                <span>처리 순서 · run을 선택하고 내부 작업을 눌러 하위 흐름을 펼치세요.</span>
                 {!view.explicit ? <Notice>일부 연결 기록이 없습니다.</Notice> : null}
                 {edgesTruncated ? <Notice>일부 처리 흐름만 표시됩니다.</Notice> : null}
               </div>
@@ -213,7 +213,7 @@ export function AnalyzeView({ jobId }: AnalyzeViewProps) {
           <div className={cn("min-h-0 flex-1", mode !== "lineage" && "hidden")}>
             {view ? (
               <ResizablePanelGroup orientation="vertical">
-                <ResizablePanel id="lineage-canvas" defaultSize="25%" minSize="25%">
+                <ResizablePanel id="lineage-canvas" defaultSize="60%" minSize="35%">
                   <div className="flex h-full min-h-0 flex-col">
                     <div className="bg-muted/20 min-h-0 flex-1">
                       {view.runs.length ? (
@@ -234,7 +234,7 @@ export function AnalyzeView({ jobId }: AnalyzeViewProps) {
                 {selectedRun ? (
                   <>
                     <ResizableHandle withHandle aria-label="그래프와 상세 높이 조절" />
-                    <ResizablePanel id="lineage-detail" defaultSize="35%" minSize="20%">
+                    <ResizablePanel id="lineage-detail" defaultSize="40%" minSize="20%">
                       <div
                         key={selectedRun.runId}
                         className="h-full overflow-y-auto overscroll-contain p-4 [scrollbar-gutter:stable]"

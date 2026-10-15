@@ -14,7 +14,7 @@ export interface RunDetailProps {
 }
 
 /**
- * 선택 단계 상세. 실행 정보와 status_msg 코드 뷰.
+ * 선택 단계 상세. 실행 정보와 lineage_info 코드 뷰.
  *
  * @remarks
  * `requested_at` 은 요청 시각이라 처리 시작 시각으로 표시하지 않음.
@@ -39,77 +39,31 @@ export function RunDetail({ run }: RunDetailProps) {
 
       <dl className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-xs leading-5 xl:grid-cols-[72px_minmax(0,1fr)_72px_minmax(0,1fr)]">
         <dt className="text-muted-foreground">요청 시각</dt>
-        <dd className="tabular-nums">{formatWhen(run.requestedAt, { fallback: "기록 없음" })}</dd>
+        <dd className="tabular-nums">{formatWhen(run.requestedAt)}</dd>
         <dt className="text-muted-foreground">완료 시각</dt>
-        <dd className="tabular-nums">{formatWhen(run.completedAt, { fallback: "기록 없음" })}</dd>
-        {run.models.length ? (
-          <>
-            <dt className="text-muted-foreground">사용 모델</dt>
-            <dd className="space-y-0.5">
-              {run.models.map((item, index) => (
-                <p key={`${item.task}:${index}`} className="break-all">
-                  <span className="font-medium">{item.models.join(", ")}</span>
-                  <span className="text-muted-foreground"> · {item.task}</span>
-                </p>
-              ))}
-            </dd>
-          </>
-        ) : null}
-        {run.methods.length ? (
-          <>
-            <dt className="text-muted-foreground">처리 방식</dt>
-            <dd className="space-y-0.5">
-              {run.methods.map((item, index) => (
-                <p key={`${item.task}:${index}`} className="break-all">
-                  {item.label} <span className="font-medium">{item.value}</span>
-                  <span className="text-muted-foreground"> · {item.task}</span>
-                </p>
-              ))}
-            </dd>
-          </>
-        ) : null}
+        <dd className="tabular-nums">{formatWhen(run.completedAt)}</dd>
       </dl>
 
-      {run.fallbacks.length ? (
-        <div
-          role="note"
-          className="border-status-review-border bg-status-review-subtle/50 space-y-1 rounded-md border px-3 py-2 text-xs"
-        >
-          <p className="text-status-review flex items-center gap-1.5 font-medium">
-            <TriangleAlert aria-hidden="true" className="size-3.5" />
-            일부 처리에 대체 방식을 사용했습니다
-          </p>
-          <ul className="space-y-0.5">
-            {run.fallbacks.map((item, index) => (
-              <li key={`${item.task}:${index}`}>
-                {item.task} · {item.reason ? fallbackLabel(item.reason) : "사유 기록 없음"}
-                {item.reason && fallbackLabel(item.reason) !== item.reason ? (
-                  <span className="text-muted-foreground"> ({item.reason})</span>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-
-      <StatusMessage value={run.statusMessage} />
+      <LineageInfo value={run.lineageInfo} />
     </section>
   );
 }
 
-/** JSON이면 들여쓰기하고, 평문·잘못된 JSON은 받은 문자열 그대로 표시한다. */
-function StatusMessage({ value }: { value: string | null }) {
-  let text = value ?? "";
-  try {
-    text = JSON.stringify(JSON.parse(text), null, 2);
-  } catch {
-    // 실패 메시지는 일반 텍스트일 수 있다.
-  }
+/**
+ * API에서 파싱한 lineage_info 객체의 JSON 뷰.
+ *
+ * @remarks
+ * `steps` 는 작업 목록에서 따로 표시하므로 제외.
+ */
+function LineageInfo({ value }: { value: RunView["lineageInfo"] }) {
+  const rest = value
+    ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== "steps"))
+    : null;
   return (
     <div className="space-y-2">
-      <h4 className="text-xs font-medium">처리 기록 · status_msg</h4>
-      {value ? (
-        <JsonBlock label="처리 기록" value={text} className="max-h-none" />
+      <h4 className="text-xs font-medium">Lineage 상세</h4>
+      {rest && Object.keys(rest).length ? (
+        <JsonBlock label="처리 기록" value={JSON.stringify(rest, null, 2)} className="max-h-none" />
       ) : (
         <p className="text-muted-foreground text-xs">처리 기록이 없습니다.</p>
       )}
