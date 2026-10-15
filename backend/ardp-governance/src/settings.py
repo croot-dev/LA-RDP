@@ -23,6 +23,17 @@ class GovernanceSettings(BaseSettings):
     #: 우리가 **듣는** 포트. 넷이 여기로 판정을 물으러 온다.
     governance_port: int = 8103
 
+    # ── S3 — 판 스냅샷(gov.json)을 run 의 output_uri 밑에 쓴다 ──────────
+    #
+    # 다른 컴포넌트와 같은 루트 키(ARDP_S3_*)를 읽는다. 값이 없어도 기동하고,
+    # 스냅샷 요청이 올 때 실패로 콜백한다 — 판정 API 까지 같이 못 뜨게 하지 않는다.
+    s3_endpoint: str = ""
+    s3_access_key: str = ""
+    s3_secret_key: str = ""
+    s3_region: str = "us-east-1"
+    #: `doctor` 가 닿아 볼 버킷. 스냅샷은 요청의 output_uri 에 쓰므로 이 값을 쓰지 않는다.
+    s3_bucket: str = "ardp"
+
     #: 로그 레벨. 여기서 읽어 이 컴포넌트의 로거에 넘긴다 —
     #: core 는 `.env` 를 안 읽으므로(규칙 2) 넘겨 주는 쪽이 컴포넌트다.
     log_level: str = "INFO"

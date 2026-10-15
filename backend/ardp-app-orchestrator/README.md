@@ -53,8 +53,8 @@ integration-tests/         실제 Postgres 가 필요한 검사 — 없으면 sk
 ```
 1  ardp-connector     / main                 1-file   수집
 2  ardp-extractor     / main                 1-file   파싱·구조·청크
-3  ardp-domain-agent  / semantic_analysis    1-file   파일별 의미 분석
-4  ardp-domain-agent  / relation_extraction  n-file   관계 추출          ← 배리어
+3  ardp-domain-context-semantic  / semantic_analysis   1-file   파일별 의미 분석
+4  ardp-domain-context-relation  / relation_analysis   n-file   관계 분석          ← 배리어
 5  ardp-packager      / bundling             n-file   팩 봉인            ← 배리어
 6  ardp-packager      / publishing           n-file   목적지로 발행      ← 배리어 · 목적지
 ```

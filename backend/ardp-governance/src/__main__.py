@@ -76,12 +76,29 @@ def doctor() -> int:
     """
     governance = BundleGovernance(strict=False)
     empty = not governance.load_bundle()
-    line("정책 번들", "출처 없음 — ADR 0004 이후 미정" if empty else "적재됨", not empty)
+    line("정책 번들", "출처 없음 — 미정" if empty else "적재됨", not empty)
     line("판정 엔진", "규칙 없이도 default 로 떨어진다", True)
 
     ok = _check_storage()
+    ok = _check_snapshot_store() and ok
     print("  ─ 설 수 있다" if ok else "  ─ 설 수 없다")
     return 0 if ok else 1
+
+
+def _check_snapshot_store() -> bool:
+    """판 스냅샷(gov.json)을 쓸 S3. 닿지 않으면 `policy_snapshot` 이 전부 실패로 콜백한다."""
+    from .storage import S3Storage
+
+    try:
+        settings = GovernanceSettings()
+        store = S3Storage(settings)
+        bucket = settings.s3_bucket
+        store.check(bucket)
+    except Exception as exc:  # noqa: BLE001 — 무엇이 틀렸는지 그대로 보인다
+        line("S3 (스냅샷)", f"{type(exc).__name__}: {exc} — 루트 `.env` 의 ARDP_S3_*", False)
+        return False
+    line("S3 (스냅샷)", f"{settings.s3_endpoint} 의 버킷 `{bucket}` 에 닿는다", True)
+    return True
 
 
 def _check_storage() -> bool:

@@ -31,15 +31,21 @@ from ..adapters.component import (
 from ..adapters.protocol import ExecuteRequest
 from ..adapters.transitions import ModuleRef, Transitions, connect
 from ..settings import OrchestratorSettings
-from ..state import JobStatus, Run, RunStatus, RunType
+from ..state import RUN_OPEN, JobStatus, Run, RunStatus, RunType
+from ..storage import ObjectStore
 from .runner import run_stage
 from .table import (
     PIPELINE,
+    POLICY,
     Stage,
     StageResult,
+    first_stage,
     next_stage,
     stage_of,
 )
+
+#: 판 스냅샷이 의미 분석 run 폴더에 놓이는 이름 (interface.md `DC-IF-001`).
+POLICY_FILENAME = "gov.json"
 
 # ── ① Job 시작 ──────────────────────────────────────────────────────
 
@@ -59,6 +65,8 @@ def start_jobs() -> int:
         repo = Transitions(conn)
         for job_id in repo.jobs_to_activate(limit=settings.chunk_size):
             moved += repo.activate(job_id)
+            #: Job 의 판을 지금 고정한다 (ddl/015). 의미 분석은 이 run 이 끝나야 나간다.
+            _open_policy(repo, settings, job_id)
             repo.commit()
         for job_id in repo.jobs_without_runs(limit=settings.chunk_size):
             #: 사용자가 대상 없이 「시작」을 누름. 성공도 실패도 아니지만
@@ -131,7 +139,7 @@ def run_submit(component_nm: str, module_nm: str, *, run_ref: str) -> StageResul
         return run_stage(
             stage,
             repo,
-            _sender(repo, client, settings, stage),
+            _sender(repo, client, settings, stage, ObjectStore(settings)),
             module=module,
             limit=size,
             stale_claim_minutes=settings.stale_claim_minutes,
@@ -181,6 +189,7 @@ def _sender(
     client: ComponentClient,
     settings: OrchestratorSettings,
     stage: Stage,
+    store: ObjectStore,
 ):
     """`run_stage(work=…)` 에 넘길 물건. 결과는 보냈다(None) / 못 보냈다(예외) 2개뿐."""
 
@@ -195,6 +204,8 @@ def _sender(
                 yield run, Transient(f"{run.run_id}: 보류 중 — 보내지 않음")
                 continue
             try:
+                if stage.needs_policy:
+                    _deliver_policy(repo, store, settings, run)
                 token = identity.callback_token(
                     run.run_id, settings.callback_secret, run.attempt_seq
                 )
@@ -253,7 +264,89 @@ def _parameters(repo: Transitions, run: Run) -> dict:
         #: 원천에 접속하는 커넥터 단계(CN-IF-002)와 목적지로 보내는 단계만 채워진다.
         #: 사용자 키와 겹치면 우리 값이 이긴다 — 어느 사본인지는 등록이 정한 것이다.
         parameters["job_connection_id"] = run.job_connection_id
+    if stage is not None and stage.documents:
+        parameters["documents"] = _documents(repo, run)
     return parameters
+
+
+def _documents(repo: Transitions, run: Run) -> list[dict[str, str]]:
+    """이 시도가 읽을 문서들 — `[{document_id, uri}]` (ddl/014).
+
+    재료는 이 시도의 **입력 간선** 중 바로 앞 단계에서 온 것이다. 간선의 `input_uri` 가
+    부모가 보고한 `output_uri` 이고, 부모를 거슬러 올라간 뿌리(수집 run)의 `run_id` 가
+    `document_id` 다. 판 스냅샷에서 온 간선(`POLICY`)은 문서가 아니라 뺀다. 프리픽스를
+    훑지 않는 이유 — 거기에는 실패하거나 재시도된 run 의 흔적도 있다.
+
+    간선이 없으면 보내지 않는다. 빈 목록으로 보내면 컴포넌트는 할 일 없이 성공한다.
+    """
+    edges = [
+        e
+        for e in repo.run_edges(run.run_id)
+        if e.child_run_id == run.run_id and e.child_attempt_seq == run.attempt_seq
+    ]
+    previous = _previous_stage(run)
+    parents = {
+        p.run_id
+        for p in repo.runs_by_ids(run.job_id, [e.parent_run_id for e in edges])
+        if (p.component_nm, p.module_nm) == (previous.component_nm, previous.module_nm)
+    }
+    edges = [e for e in edges if e.parent_run_id in parents]
+    if not edges:
+        raise ValueError(f"{run.run_id}: 입력 간선이 없다 — 읽을 문서를 정할 수 없다")
+    root = _module_of(repo, first_stage())
+    roots = repo.roots_of([e.parent_run_id for e in edges], root_module_id=root.module_id)
+    return [
+        {"document_id": roots[e.parent_run_id], "uri": e.input_uri}
+        for e in sorted(edges, key=lambda e: roots[e.parent_run_id])
+    ]
+
+
+def _previous_stage(run: Run) -> Stage:
+    """사슬에서 이 run 바로 앞 단계. 첫 단계나 사슬 밖 단계에는 «앞»이 없다."""
+    for before, after in zip(PIPELINE, PIPELINE[1:], strict=False):
+        if (after.component_nm, after.module_nm) == (run.component_nm, run.module_nm):
+            return before
+    raise ValueError(f"{run.run_id}: {run.component_nm}/{run.module_nm} 에는 앞 단계가 없다")
+
+
+def _deliver_policy(
+    repo: Transitions, store: ObjectStore, settings: OrchestratorSettings, run: Run
+) -> None:
+    """의미 분석을 보내기 «전»에 Job 의 판(gov.json)을 그 run 폴더에 놓는다 (ddl/015).
+
+    - 판 스냅샷 run 이 없으면 연다 — 배포 전에 시작된 Job 이다. 이번 건은 보내지 않는다
+    - 아직 열려 있으면 기다린다 (`Transient` — 선점만 풀고 시도로 안 센다)
+    - 성공했으면 서버 쪽 복사로 놓고 간선을 쓴다 — 계보에 「이 분석은 이 판으로」가 남는다.
+      같은 원본을 같은 자리에 다시 복사해도 결과가 같다
+    - 실패·중단으로 끝났으면 판 없이 보낸다. 의미 분석은 gov.json 이 없으면 정책 없이 진행하고
+      그렇다고 남긴다 (`DC-IF-001`). 스냅샷의 실패 사유는 그 run 에 있다
+    """
+    module = _module_of(repo, POLICY)
+    snapshot = next(iter(repo.stage_runs(run.job_id, module.module_id)), None)
+    if snapshot is None:
+        _open_policy(repo, settings, run.job_id)
+        raise Transient(f"{run.run_id}: Job 의 판 스냅샷이 없어 열었다 — 끝나면 보낸다")
+    if snapshot.status in RUN_OPEN:
+        raise Transient(f"{run.run_id}: 판 스냅샷 {snapshot.run_id} 가 아직 «{snapshot.status}»")
+    if snapshot.status is not RunStatus.COMPLETED or not snapshot.output_uri:
+        return
+    target = uri.run_prefix(settings.s3_bucket, run.job_id, run.component_id, run.run_id)
+    try:
+        store.copy(snapshot.output_uri, target + POLICY_FILENAME)
+    except Exception as exc:  # noqa: BLE001 — 스토리지 사정이다. 다음 주기에 다시 놓는다
+        raise Transient(f"{run.run_id}: gov.json 을 놓지 못했다 — {exc}") from exc
+    repo.link_inputs(run, [snapshot])
+
+
+def _open_policy(repo: Transitions, settings: OrchestratorSettings, job_id: int) -> str | None:
+    """Job 의 판 스냅샷 run 을 연다 — Job 당 1건. 입력은 Job 프리픽스(신원 재료일 뿐이다)."""
+    return _open(
+        repo,
+        _module_of(repo, POLICY),
+        POLICY,
+        job_id=job_id,
+        input_uri=uri.job_prefix(settings.s3_bucket, job_id),
+    )
 
 
 # ── ③ run 이 끝났다 — 콜백 · 회수 · 제출 실패가 부름 ─────────────────
@@ -389,6 +482,11 @@ def _barrier_input(
     if stage.to_destination:
         (bundle,) = parents  # 봉인 단계는 Job 당 1건 — 둘이면 표가 바뀐 것이다
         return bundle.output_uri or uri.bundle_uri(settings.s3_bucket, job_id)
+    if stage.documents:
+        #: 앞 단계의 문서별 산출물을 모아 읽는 단계 — 그 컴포넌트의 프리픽스를 준다.
+        #: 부모는 전부 같은 단계라 컴포넌트가 하나다. 무엇을 읽을지는 `documents` 가 정한다.
+        (component_id,) = {parent.component_id for parent in parents}
+        return uri.component_prefix(settings.s3_bucket, job_id, component_id)
     return uri.job_prefix(settings.s3_bucket, job_id)
 
 

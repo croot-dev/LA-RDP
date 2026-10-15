@@ -17,8 +17,8 @@ from ardp_app_orchestrator.adapters.transitions import Transitions
 
 CONNECTOR = ("ardp-connector", "main")
 EXTRACTOR = ("ardp-extractor", "main")
-SEMANTIC = ("ardp-domain-agent", "semantic_analysis")
-RELATION = ("ardp-domain-agent", "relation_extraction")
+SEMANTIC = ("ardp-domain-context-semantic", "semantic_analysis")
+RELATION = ("ardp-domain-context-relation", "relation_analysis")
 BUNDLING = ("ardp-packager", "bundling")
 PUBLISHING = ("ardp-packager", "publishing")
 

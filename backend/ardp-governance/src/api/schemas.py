@@ -15,3 +15,7 @@ class HealthOut(BaseModel):
     status: str = Field(description="프로세스가 살아 있으면 `ok`")
     component: str = Field(description="계약이 사용하는 이름. 패키지 이름과 상이")
     component_version: str
+    runs: list[str] = Field(
+        default_factory=list,
+        description="여는 실행 모듈(`POST /v1/{module}/execute`). 오케스트레이터가 보내기 전 본다",
+    )

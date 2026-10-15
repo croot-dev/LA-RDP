@@ -55,7 +55,7 @@ MODULE = package_dir(ORCHESTRATOR)
 FORBIDDEN_PREFIXES = ("governance", "packager", "connector")
 
 #: 컴포넌트 목록의 출처는 `pyproject.toml` 이다. 예전에는 `component.yaml` 이었는데
-#: ADR 0004 로 그 파일들이 전부 사라져 **이 집합이 빈 채로 통과하고 있었다** —
+#: 구조 축소로 그 파일들이 전부 사라져 **이 집합이 빈 채로 통과하고 있었다** —
 #: 즉 「오케스트레이터가 컴포넌트를 import 하지 않는다」를 아무도 검사하지 않았다.
 COMPONENT_PACKAGES = {
     f"ardp.{p.parent.name.removeprefix('ardp-').replace('-', '.')}"
@@ -277,8 +277,8 @@ def test_transitions_are_carried_by_rows_not_by_return_values() -> None:
 
     #: 순서와 담당 — 이 표가 갖는 전부다.
     #: 단계 신원은 `(component_nm, module_nm)` 짝이고, `sequence_no` 는 표시·정렬용이다.
-    #: 짝이어야 하는 이유는 `ardp-domain-agent` · `ardp-packager` 가
-    #: 모듈 둘씩으로 표에 두 번 나오기 때문이다.
+    #: 짝이어야 하는 이유는 `ardp-packager` 가
+    #: 모듈 둘로 표에 두 번 나오기 때문이다.
     assert {"sequence_no", "component_nm", "module_nm"} <= names, (
         "단계가 순서·담당으로 정의되지 않았다"
     )

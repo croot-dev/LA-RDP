@@ -50,10 +50,10 @@ def activate_jobs(context) -> None:
     context.add_output_metadata({"opened": made})
 
 
-# ── ② 단계별 제출 — 표(PIPELINE)의 여섯 줄과 1:1 ────────────────────
+# ── ② 단계별 제출 — 표(PIPELINE)의 여섯 줄 + 판 스냅샷(POLICY) ────────────────────
 #
-# `pool` 이 컴포넌트별로 갈리는 것이 이 여섯을 나눈 이유. 하나로 묶으면 가장 느린
-# 컴포넌트가 나머지를 굶긴다. 도메인 에이전트와 패키저가 둘씩인 것은 모듈이 다르기 때문.
+# `pool` 이 컴포넌트별로 갈리는 것이 이 일곱을 나눈 이유. 하나로 묶으면 가장 느린
+# 컴포넌트가 나머지를 굶긴다. 패키저가 둘인 것은 모듈이 다르기 때문.
 
 
 @dg.op(
@@ -79,23 +79,38 @@ def dispatch_extractor_main(context) -> None:
 
 
 @dg.op(
-    name="dispatch_domain_agent_semantic_analysis_op",
-    pool="domain_agent",
-    description="REQUESTED 인 domain-agent/semantic_analysis run 을 보낸다",
+    name="dispatch_domain_context_semantic_analysis_op",
+    pool="domain_context_semantic",
+    description="REQUESTED 인 domain-context-semantic/semantic_analysis run 을 보낸다",
 )
-def dispatch_domain_agent_semantic_analysis(context) -> None:
-    result = external.run_submit("ardp-domain-agent", "semantic_analysis", run_ref=context.run_id)
+def dispatch_domain_context_semantic_analysis(context) -> None:
+    result = external.run_submit(
+        "ardp-domain-context-semantic", "semantic_analysis", run_ref=context.run_id
+    )
     context.log.info(str(result))
     context.add_output_metadata({"claimed": result.claimed, "ok": result.succeeded})
 
 
 @dg.op(
-    name="dispatch_domain_agent_relation_extraction_op",
-    pool="domain_agent",
-    description="REQUESTED 인 domain-agent/relation_extraction run 을 보낸다",
+    name="dispatch_domain_context_relation_analysis_op",
+    pool="domain_context_relation",
+    description="REQUESTED 인 domain-context-relation/relation_analysis run 을 보낸다",
 )
-def dispatch_domain_agent_relation_extraction(context) -> None:
-    result = external.run_submit("ardp-domain-agent", "relation_extraction", run_ref=context.run_id)
+def dispatch_domain_context_relation_analysis(context) -> None:
+    result = external.run_submit(
+        "ardp-domain-context-relation", "relation_analysis", run_ref=context.run_id
+    )
+    context.log.info(str(result))
+    context.add_output_metadata({"claimed": result.claimed, "ok": result.succeeded})
+
+
+@dg.op(
+    name="dispatch_governance_policy_snapshot_op",
+    pool="governance",
+    description="REQUESTED 인 governance/policy_snapshot run 을 보낸다 — Job 의 판(gov.json)",
+)
+def dispatch_governance_policy_snapshot(context) -> None:
+    result = external.run_submit("ardp-governance", "policy_snapshot", run_ref=context.run_id)
     context.log.info(str(result))
     context.add_output_metadata({"claimed": result.claimed, "ok": result.succeeded})
 
@@ -158,21 +173,30 @@ def dispatch_extractor_main_job() -> None:
 
 
 @dg.job(
-    name="dispatch_domain_agent_semantic_analysis",
+    name="dispatch_domain_context_semantic_analysis",
     description="의미 분석 요청을 보낸다",
     executor_def=_executor,
 )
-def dispatch_domain_agent_semantic_analysis_job() -> None:
-    dispatch_domain_agent_semantic_analysis()
+def dispatch_domain_context_semantic_analysis_job() -> None:
+    dispatch_domain_context_semantic_analysis()
 
 
 @dg.job(
-    name="dispatch_domain_agent_relation_extraction",
-    description="관계 추출 요청을 보낸다",
+    name="dispatch_domain_context_relation_analysis",
+    description="관계 분석 요청을 보낸다",
     executor_def=_executor,
 )
-def dispatch_domain_agent_relation_extraction_job() -> None:
-    dispatch_domain_agent_relation_extraction()
+def dispatch_domain_context_relation_analysis_job() -> None:
+    dispatch_domain_context_relation_analysis()
+
+
+@dg.job(
+    name="dispatch_governance_policy_snapshot",
+    description="판 스냅샷 요청을 보낸다 — 의미 분석이 이것을 기다린다",
+    executor_def=_executor,
+)
+def dispatch_governance_policy_snapshot_job() -> None:
+    dispatch_governance_policy_snapshot()
 
 
 @dg.job(name="dispatch_packager_bundling", description="봉인 요청을 보낸다", executor_def=_executor)
@@ -266,34 +290,50 @@ def extractor_main_sensor(context: dg.SensorEvaluationContext) -> dg.RunRequest 
 
 
 @dg.sensor(
-    job=dispatch_domain_agent_semantic_analysis_job,
+    job=dispatch_domain_context_semantic_analysis_job,
     minimum_interval_seconds=_INTERVAL,
     default_status=dg.DefaultSensorStatus.STOPPED,
-    description="domain-agent/semantic_analysis 대기열이 비지 않았을 때만",
+    description="domain-context-semantic/semantic_analysis 대기열이 비지 않았을 때만",
 )
-def domain_agent_semantic_analysis_sensor(
+def domain_context_semantic_analysis_sensor(
     context: dg.SensorEvaluationContext,
 ) -> dg.RunRequest | dg.SkipReason:
-    if _already_waiting(context, dispatch_domain_agent_semantic_analysis_job):
+    if _already_waiting(context, dispatch_domain_context_semantic_analysis_job):
         return dg.SkipReason(_ALREADY_WAITING)
-    if not external.has_work("ardp-domain-agent", "semantic_analysis"):
-        return dg.SkipReason("REQUESTED 인 domain-agent/semantic_analysis run 이 없다")
+    if not external.has_work("ardp-domain-context-semantic", "semantic_analysis"):
+        return dg.SkipReason("REQUESTED 인 domain-context-semantic/semantic_analysis run 이 없다")
     return dg.RunRequest()
 
 
 @dg.sensor(
-    job=dispatch_domain_agent_relation_extraction_job,
+    job=dispatch_domain_context_relation_analysis_job,
     minimum_interval_seconds=_INTERVAL,
     default_status=dg.DefaultSensorStatus.STOPPED,
-    description="domain-agent/relation_extraction 대기열이 비지 않았을 때만",
+    description="domain-context-relation/relation_analysis 대기열이 비지 않았을 때만",
 )
-def domain_agent_relation_extraction_sensor(
+def domain_context_relation_analysis_sensor(
     context: dg.SensorEvaluationContext,
 ) -> dg.RunRequest | dg.SkipReason:
-    if _already_waiting(context, dispatch_domain_agent_relation_extraction_job):
+    if _already_waiting(context, dispatch_domain_context_relation_analysis_job):
         return dg.SkipReason(_ALREADY_WAITING)
-    if not external.has_work("ardp-domain-agent", "relation_extraction"):
-        return dg.SkipReason("REQUESTED 인 domain-agent/relation_extraction run 이 없다")
+    if not external.has_work("ardp-domain-context-relation", "relation_analysis"):
+        return dg.SkipReason("REQUESTED 인 domain-context-relation/relation_analysis run 이 없다")
+    return dg.RunRequest()
+
+
+@dg.sensor(
+    job=dispatch_governance_policy_snapshot_job,
+    minimum_interval_seconds=_INTERVAL,
+    default_status=dg.DefaultSensorStatus.STOPPED,
+    description="governance/policy_snapshot 대기열이 비지 않았을 때만",
+)
+def governance_policy_snapshot_sensor(
+    context: dg.SensorEvaluationContext,
+) -> dg.RunRequest | dg.SkipReason:
+    if _already_waiting(context, dispatch_governance_policy_snapshot_job):
+        return dg.SkipReason(_ALREADY_WAITING)
+    if not external.has_work("ardp-governance", "policy_snapshot"):
+        return dg.SkipReason("REQUESTED 인 governance/policy_snapshot run 이 없다")
     return dg.RunRequest()
 
 
@@ -453,18 +493,18 @@ def extractor_main(context):
 
 
 @dg.asset(
-    name="3_ardp_domain_agent",
+    name="3_ardp_domain_context_semantic",
     key_prefix=["ardp"],
     deps=[extractor_main],
     partitions_def=JOB_PARTITIONS,
     output_required=False,
     group_name=_GROUP,
     pool="orchestrator",
-    description="3. ardp-domain-agent/semantic_analysis — 파일별 의미 분석",
+    description="3. ardp-domain-context-semantic/semantic_analysis — 파일별 의미 분석",
 )
-def domain_agent_semantic_analysis(context):
+def domain_context_semantic_analysis(context):
     done = assets.resume_stage(
-        "ardp-domain-agent",
+        "ardp-domain-context-semantic",
         "semantic_analysis",
         job_id=int(context.partition_key),
         backfill_engine_run_id=context.run_id,
@@ -473,19 +513,19 @@ def domain_agent_semantic_analysis(context):
 
 
 @dg.asset(
-    name="4_ardp_domain_agent",
+    name="4_ardp_domain_context_relation",
     key_prefix=["ardp"],
-    deps=[domain_agent_semantic_analysis],
+    deps=[domain_context_semantic_analysis],
     partitions_def=JOB_PARTITIONS,
     output_required=False,
     group_name=_GROUP,
     pool="orchestrator",
-    description="4. ardp-domain-agent/relation_extraction — 관계 추출 (배리어)",
+    description="4. ardp-domain-context-relation/relation_analysis — 관계 분석 (배리어)",
 )
-def domain_agent_relation_extraction(context):
+def domain_context_relation_analysis(context):
     done = assets.resume_stage(
-        "ardp-domain-agent",
-        "relation_extraction",
+        "ardp-domain-context-relation",
+        "relation_analysis",
         job_id=int(context.partition_key),
         backfill_engine_run_id=context.run_id,
     )
@@ -495,7 +535,7 @@ def domain_agent_relation_extraction(context):
 @dg.asset(
     name="5_ardp_packager",
     key_prefix=["ardp"],
-    deps=[domain_agent_relation_extraction],
+    deps=[domain_context_relation_analysis],
     partitions_def=JOB_PARTITIONS,
     output_required=False,
     group_name=_GROUP,
@@ -535,8 +575,8 @@ def packager_publishing(context):
 PIPELINE_ASSETS = [
     connector_main,
     extractor_main,
-    domain_agent_semantic_analysis,
-    domain_agent_relation_extraction,
+    domain_context_semantic_analysis,
+    domain_context_relation_analysis,
     packager_bundling,
     packager_publishing,
 ]
@@ -575,8 +615,9 @@ defs = dg.Definitions(
         activate_jobs_job,
         dispatch_connector_main_job,
         dispatch_extractor_main_job,
-        dispatch_domain_agent_semantic_analysis_job,
-        dispatch_domain_agent_relation_extraction_job,
+        dispatch_domain_context_semantic_analysis_job,
+        dispatch_domain_context_relation_analysis_job,
+        dispatch_governance_policy_snapshot_job,
         dispatch_packager_bundling_job,
         dispatch_packager_publishing_job,
         sweep_runs_job,
@@ -586,8 +627,9 @@ defs = dg.Definitions(
         activate_jobs_sensor,
         connector_main_sensor,
         extractor_main_sensor,
-        domain_agent_semantic_analysis_sensor,
-        domain_agent_relation_extraction_sensor,
+        domain_context_semantic_analysis_sensor,
+        domain_context_relation_analysis_sensor,
+        governance_policy_snapshot_sensor,
         packager_bundling_sensor,
         packager_publishing_sensor,
         asset_events_sensor,

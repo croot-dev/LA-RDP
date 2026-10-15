@@ -13,7 +13,7 @@
 | 항목 | 값 |
 |---|---|
 | 컴포넌트 | `ardp-extractor` (소유: 로렌) |
-| 파이프라인 단계 | 2단계 `extract` — connector(1) 다음, domain-agent(3) 앞 (`stages/table.py`) |
+| 파이프라인 단계 | 2단계 `extract` — connector(1) 다음, domain-context-semantic(3) 앞 (`stages/table.py`) |
 | 여는 모듈 | `main` 하나 · `run_type = 1-file` (문서 1건 = run 1건) |
 | 포트 · 주소 | `8101` · `.env` 의 `ARDP_EXTRACTOR_URL` |
 | 작성 | 2026-09-17 · 샘플 구현 `stub+extract-sample-0.1.0` 으로 검증 |

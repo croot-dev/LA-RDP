@@ -1,14 +1,14 @@
-# 거버넌스 정책 교환 형식 — ardp-governance ↔ ardp-domain-agent
+# 거버넌스 정책 교환 형식 — ardp-governance ↔ ardp-domain-context-semantic
 
-> 상태: 초안 (2026-10-12). 파일로 주고받는 형식이다. 파이프라인 안에서 실행 중에
-> 주고받는 경로(HTTP)는 아직 **미정**이다 — §4.
+> 상태: 초안 (2026-10-12). 파일로 주고받는 형식이다. 정책 판이 파이프라인 안에서 놓이는
+> 자리와 방법은 정했다(2026-10-15, §4.1). 제안의 경로는 아직 **미정**이다 — §4.2.
 
 두 문서를 주고받는다.
 
 | 방향 | 형식 이름 | 무엇 | 만드는 명령 |
 |---|---|---|---|
-| governance → domain-agent | `ardp.governance.policy/1` | 봉인된 판 하나: 표준용어 · 규칙 · 변형표현 | `python -m src export` |
-| domain-agent → governance | `ardp.governance.proposals/1` | 제안 묶음: 새 용어 · 표현 · 규칙과 각각의 근거 | (domain-agent 가 작성) → `python -m src import` |
+| governance → domain-context-semantic | `ardp.governance.policy/1` | 봉인된 판 하나: 표준용어 · 규칙 · 변형표현 | `python -m src export` |
+| domain-context-semantic → governance | `ardp.governance.proposals/1` | 제안 묶음: 새 용어 · 표현 · 규칙과 각각의 근거 | (의미 분석이 작성) → `python -m src import` |
 
 제안은 전부 **후보(`CANDIDATE`)** 로 들어간다. 판정 기준이 되는 것은 사람이 화면에서
 승인하고 새 판을 봉인한 뒤다. 제안 묶음으로 기존 데이터를 고치거나 지울 수는 없다.
@@ -44,7 +44,7 @@
 | `format` | ✓ | `"ardp.governance.proposals/1"` |
 | `batch_id` | ✓ | UUID. 묶음마다 새로. 근거의 `run_id` 와 후보의 `source_ref` 로 저장된다. 파이프라인 안에서 만든 묶음이면 그 run 의 `run_id` 를 쓴다 |
 | `base_policy_version` | | 이 제안의 기준이 된 판. 우리 DB 에 없으면 경고만 한다 |
-| `proposed_by` | ✓ | 만든 쪽과 버전. 예: `ardp-domain-agent 0.1.0` |
+| `proposed_by` | ✓ | 만든 쪽과 버전. 예: `ardp-domain-context-semantic 0.1.0` |
 | `terms[]` · `expressions[]` · `rules[]` | | 비어도 된다. 셋 다 비면 할 일이 없다 |
 
 ### 2.2 용어를 가리키는 법 — `TermRef`
@@ -95,9 +95,29 @@
 - `--report` 결과 파일은 항목마다 `{kind, label, result: created|skipped|rejected, id, reason}`
   이다. 보낸 쪽에 돌려줘 고칠 곳을 알린다.
 
-## 4. 미정
+## 4. 파이프라인 안에서
 
-- 파이프라인 안에서의 전달 경로. 정책 판: Job 시작 시 판을 고정하고 `execute` 의
-  `parameters` 로 주소를 넘길지, governance HTTP 로 받아 갈지. 제안: 실행 중에 HTTP 로
-  보낼지(지금 `POST /candidates/terms` 는 용어 · 표현만 받고 규칙은 없다).
+### 4.1 정한 것 (2026-10-15)
+
+- **정책 판은 의미 분석 run 의 `output_uri` 바로 밑에 `gov.json` 이라는 이름으로 놓인다.**
+  의미 분석을 보내기 «전»에 놓이고, 의미 분석은 그 자리에서 읽는다
+  ([`interface.md`](interface.md) `DC-IF-001`). 주소를 `parameters` 로 따로 넘기지 않는다 —
+  카탈로그의 옛 `governance_uri` 선언은 지웠다 (오케스트레이터 `schema/ddl/014`).
+- **문서를 만드는 것은 governance 다.** 형식(§1)과 `digest` 검증이 거기 있다. 다른 컴포넌트가
+  governance 의 표를 읽어 조립하지 않는다.
+- **Job 하나는 판 하나로 분석한다.** Job 이 도는 사이에 새 판이 봉인돼도 같은 Job 의 문서는
+  같은 판을 받는다.
+- 관계 분석에는 정책 판을 주지 않는다.
+- 없으면 의미 분석은 정책 없이 진행하고 그렇다고 남긴다 — 실패가 아니다.
+
+- **놓는 방법** (2026-10-15). governance 는 다른 컴포넌트와 같은 표면을 연다 —
+  `POST /v1/policy_snapshot/execute`(202) → 자기 run 폴더(`job/{id}/7/{run}/gov.json`)에 쓰고 콜백
+  ([`interface.md`](interface.md) `GV-IF-001`). Job 이 시작될 때 1건 열리고, 그 run 의 결과가 곧
+  Job 의 판이다. 의미 분석 run 을 보내기 직전에 오케스트레이터가 그 파일을 의미 분석
+  `output_uri` 밑으로 서버 쪽 복사한다.
+
+### 4.2 미정
+
+- 제안의 경로. 지금은 의미 분석 산출물(`candidates.json`)로 남는다. 실행 중에 HTTP 로 보낼지,
+  파이프라인 단계로 `import` 할지 (지금 `POST /candidates/terms` 는 용어 · 표현만 받고 규칙은 없다).
 - 기존 항목의 수정 · 비활성화 제안. 지금은 새로 만드는 제안만 받는다.

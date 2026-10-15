@@ -19,7 +19,7 @@ RAW, EXTRACT, SEMANTIC = "raw", "extract", "semantic"
 FOLDERS: dict[tuple[str, str], str] = {
     ("ardp-connector", "main"): RAW,
     ("ardp-extractor", "main"): EXTRACT,
-    ("ardp-domain-agent", "semantic_analysis"): SEMANTIC,
+    ("ardp-domain-context-semantic", "semantic_analysis"): SEMANTIC,
 }
 
 

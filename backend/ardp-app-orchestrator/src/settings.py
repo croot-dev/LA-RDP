@@ -70,8 +70,10 @@ class OrchestratorSettings(BaseSettings):
     # 하나로 묶으면 가장 느린 컴포넌트가 나머지를 굶김.
     in_flight_limit_connector: int | None = None
     in_flight_limit_extractor: int | None = None
-    in_flight_limit_domain_agent: int | None = None
+    in_flight_limit_domain_context_semantic: int | None = None
+    in_flight_limit_domain_context_relation: int | None = None
     in_flight_limit_packager: int | None = None
+    in_flight_limit_governance: int | None = None
 
     #: 죽은 런이 쥐고 있던 선점을 회수하는 기준.
     stale_claim_minutes: int = 30
@@ -107,8 +109,11 @@ class OrchestratorSettings(BaseSettings):
     # 대신 «쓰는 순간» 시끄럽게 멈춤 — 담당이 없으면 조용히 안 넘어감.
     connector_url: str = ""
     extractor_url: str = ""
-    domain_agent_url: str = ""
+    domain_context_semantic_url: str = ""
+    domain_context_relation_url: str = ""
     packager_url: str = ""
+    #: 판 스냅샷(`policy_snapshot`)을 보낼 곳. app-api 와 같은 키(ARDP_GOVERNANCE_URL)다.
+    governance_url: str = ""
 
     #: 로그 레벨. **여기서 읽어 이 컴포넌트의 로거에 넘김** —
     #: core 는 `.env` 를 안 읽으므로(규칙 2) 넘겨 주는 쪽이 컴포넌트.

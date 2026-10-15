@@ -93,7 +93,9 @@ class _DemoSource:
     rows = (
         _demo_row("raw-demo", "ardp-connector", "main", "1", ()),
         _demo_row("ext-demo", "ardp-extractor", "main", "2", ("raw-demo",)),
-        _demo_row("sem-demo", "ardp-domain-agent", "semantic_analysis", "3", ("ext-demo",)),
+        _demo_row(
+            "sem-demo", "ardp-domain-context-semantic", "semantic_analysis", "3", ("ext-demo",)
+        ),
     )
 
     def job_title(self, job_id: int) -> str:

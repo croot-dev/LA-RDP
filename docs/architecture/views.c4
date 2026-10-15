@@ -72,7 +72,7 @@ views {
     group '④ 외주 컨테이너 — 계약으로만 만난다' {
       color secondary
       opacity 10%
-      include ardp.extractor, ardp.domainAgent
+      include ardp.extractor, ardp.domainContextSemantic, ardp.domainContextRelation
     }
     group '⑤ 상태 있는 것 — 앱보다 오래 산다' {
       color muted
@@ -111,10 +111,10 @@ views {
       opacity 10%
       include ardp.appApi
     }
-    group '일을 받는 컨테이너 — 넷 다 같은 표면(execute · callback)' {
+    group '일을 받는 컨테이너 — 다섯 다 같은 표면(execute · callback)' {
       color green
       opacity 10%
-      include ardp.connector, ardp.extractor, ardp.domainAgent, ardp.packager
+      include ardp.connector, ardp.extractor, ardp.domainContextSemantic, ardp.domainContextRelation, ardp.packager
     }
     group '두 프로세스가 만나는 표' {
       color muted
@@ -150,7 +150,7 @@ views {
     group '판정을 받는 쪽 — 넷' {
       color green
       opacity 10%
-      include ardp.connector, ardp.extractor, ardp.domainAgent, ardp.packager
+      include ardp.connector, ardp.extractor, ardp.domainContextSemantic, ardp.packager
     }
     group '승인은 화면에서' {
       color primary

@@ -350,7 +350,9 @@ name = "ardp-governance"
 version = "0.1.0"
 source = { editable = "backend/ardp-governance" }
 dependencies = [
+    { name = "boto3" },
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "psycopg", extra = ["binary", "pool"] },
     { name = "pydantic-settings" },
     { name = "uvicorn" },
@@ -358,7 +360,9 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "boto3" },
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "psycopg", extras = ["binary", "pool"] },
     { name = "pydantic-settings" },
     { name = "uvicorn" },

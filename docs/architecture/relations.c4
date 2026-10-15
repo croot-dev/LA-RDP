@@ -21,6 +21,6 @@ model {
   // 거버넌스의 방향 — 판정은 «조건»이지 단계가 아니다. 아직 아무도 못 보낸다 (표면 없음)
   ardp.connector -[decision]-> ardp.governance '판정 요청'
   ardp.extractor -[decision]-> ardp.governance '판정 요청'
-  ardp.domainAgent -[decision]-> ardp.governance '판정 요청 · 후보 규칙 제안'
+  ardp.domainContextSemantic -[decision]-> ardp.governance '판정 요청 · 후보 규칙 제안'
   ardp.packager -[decision]-> ardp.governance '판정 요청'
 }

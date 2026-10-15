@@ -18,8 +18,6 @@
 | [0003](0003-orchestrator.md) | orchestrator 정의 — 지휘는 여기, 처리는 컴포넌트. 관리 ID 는 `job_id` · `component_id` · `run_id` | 채택 |
 | [0005](0005-run-lineage-and-asset-layer.md) | 실행 계보는 행(`orc_run_edge`)이고, Dagster 에셋은 기록·재개 층이다 — 실행은 그대로 센서·콜백 | 채택 |
 
-**0004 는 비어 있다** — 구조 정리(ADR 0004, `chore/adr-0004-structure-reduction`)가 그 번호를
-쓰기로 되어 있어 건너뛰었다.
 
 ## 없어진 번호에 대하여
 

@@ -56,7 +56,7 @@ def chain(
     )
     sem = row(
         f"sem-{n}",
-        "ardp-domain-agent",
+        "ardp-domain-context-semantic",
         "semantic_analysis",
         status=semantic_status,
         parents=(ext.run_id,),

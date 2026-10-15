@@ -9,7 +9,7 @@ __pycache__/
 # 생성물 — 손으로 고쳐지면 안 되는 것들
 dist/
 build/nuitka/*.build/
-
+tmp/
 # 로컬 실행 산출물 (오브젝트 스토리지 · sqlite · 워크플로우 엔진 홈)
 .ardp/
 *.local.*
@@ -34,7 +34,7 @@ next-env.d.ts
 # `backend/ardp-connector/.env.test` 가 이미 그렇게 들어와 있다.
 !backend/*/.env.test
 
-# ADR 0004 정리 대기함. 확인 후 통째로 지운다
+# 구조 축소 때 옮겨 둔 삭제 대기분. 확인 후 통째로 지운다
 _to_delete/
 
 # 아키텍처 모델의 생성물 — `make arch-model` · `make arch-site` 가 만든다

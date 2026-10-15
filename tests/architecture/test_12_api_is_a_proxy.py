@@ -1,10 +1,10 @@
-"""규칙 10 — **`ardp-app-api` 는 문이지 두뇌가 아니다** (ADR 0004).
+"""규칙 10 — **`ardp-app-api` 는 문이지 두뇌가 아니다**.
 
 `ardp-app-api` 를 하나로 모은 값은 「인증 · 관측 · 레이트리밋 · 에러 형식이 한 곳에서
 정해진다」이다. 그 값은 `ardp-app-api` 가 **얇을 때만** 유지된다. 두꺼워지면 `ardp-app-api` 는
 「모든 것이 지나가는 곳」이 되고, 그때부터 아무것도 `ardp-app-api` 없이 바뀌지 않는다.
 
-ADR 0004 는 이 결정이 틀렸을 때 무엇이 보이는지를 이렇게 적었다.
+이 결정이 틀렸다면 보이는 신호는 이것이다.
 
     외주 컨테이너를 호출하는 코드가 `ardp-app-api` 안에서 분기하기 시작한다
     (`if provider == …`) → `ardp-app-api` 가 프록시를 넘어 로직을 갖기 시작한 것이다.
@@ -107,7 +107,7 @@ def test_outsourced_calls_go_through_one_http_client() -> None:
 
 
 def test_the_api_does_not_branch_on_the_provider() -> None:
-    """**ADR 0004 가 «이 결정이 틀렸다면 보인다»고 적은 바로 그 신호.**"""
+    """**«이 결정이 틀렸다면 보인다»의 바로 그 신호.**"""
     offenders = [
         f"{p.relative_to(REPO)}:{i}  {line.strip()}"
         for p in sources()

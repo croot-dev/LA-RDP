@@ -5,7 +5,7 @@
 늦게 끝나므로 실패가 섞인 Job 은 거의 항상 실패가 마지막이고, 그러면
 
     semantic_analysis 5건 중 4건 COMPLETED · 1건 FAILED(마지막)
-    → relation_extraction run 이 생기지 않은 채 Job 이 DONE
+    → relation_analysis run 이 생기지 않은 채 Job 이 DONE
 
 이제 terminal 이 되는 모든 경로가 `external.close_run` 하나를 지난다. 이 파일은
 그 함수를 가짜 저장소로 확인한다. 실제 SQL(잠금 · 집계)은 통합 테스트가 본다.
@@ -26,10 +26,10 @@ JOB = 42
 _CATALOG = {
     ("ardp-connector", "main"): (3, 3),
     ("ardp-extractor", "main"): (4, 4),
-    ("ardp-domain-agent", "semantic_analysis"): (5, 5),
-    ("ardp-domain-agent", "relation_extraction"): (6, 5),
-    ("ardp-packager", "bundling"): (7, 6),
-    ("ardp-packager", "publishing"): (8, 6),
+    ("ardp-domain-context-semantic", "semantic_analysis"): (5, 5),
+    ("ardp-domain-context-relation", "relation_analysis"): (6, 6),
+    ("ardp-packager", "bundling"): (7, 8),
+    ("ardp-packager", "publishing"): (8, 8),
 }
 
 
@@ -85,7 +85,7 @@ class BarrierRepo:
     def completed_runs_in_stage(self, job_id: int, module_id: int) -> list[Run]:
         """성공한 형제들 — 배리어가 여는 자식의 부모. 수만 맞으면 된다."""
         component_nm, module_nm = (
-            ("ardp-domain-agent", "semantic_analysis")
+            ("ardp-domain-context-semantic", "semantic_analysis")
             if module_id == 5
             else ("ardp-extractor", "main")
         )
@@ -98,6 +98,7 @@ class BarrierRepo:
                 run_type=RunType.ONE_FILE,
                 input_uri=f"s3://ardp/job/{job_id}/x/{i}.pdf",
                 output_uri=f"s3://ardp/job/{job_id}/{module_id}/018f-parent-{i}/{i}.json",
+                component_id=module_id,
                 component_nm=component_nm,
                 module_nm=module_nm,
             )
@@ -169,7 +170,7 @@ def _run(
 def test_a_failed_last_semantic_run_opens_relation_when_siblings_succeeded() -> None:
     """의미 분석 4건 성공, 마지막 1건 실패여도 관계 추출 배리어가 열린다."""
     repo = BarrierRepo(open_left=0, completed=4)
-    run = _run("ardp-domain-agent", "semantic_analysis", status=RunStatus.FAILED)
+    run = _run("ardp-domain-context-semantic", "semantic_analysis", status=RunStatus.FAILED)
 
     external.close_run(repo, _settings(), run, completed=False)
 
@@ -177,7 +178,8 @@ def test_a_failed_last_semantic_run_opens_relation_when_siblings_succeeded() -> 
     (opened,) = repo.opened
     assert opened["module_id"] == 6
     assert opened["run_type"] == RunType.N_FILE
-    assert opened["input_uri"] == f"s3://ardp/job/{JOB}/"
+    #: 관계 분석은 의미 분석 컴포넌트(5)의 프리픽스를 받는다. 무엇을 읽을지는 `documents` 다.
+    assert opened["input_uri"] == f"s3://ardp/job/{JOB}/5/"
     assert repo.settle_calls == 1
     assert repo.job_status is JobStatus.RUNNING, "다음 단계 run 이 열렸으니 Job 은 아직이다"
     #: 계보 — 배리어의 자식은 성공한 형제 «넷»을 부모로 갖는다. 실패한 하나는 없다.
@@ -246,7 +248,7 @@ def test_the_barrier_does_not_open_with_a_partial_set_while_collection_runs() ->
     """수집이 남아 있으면 완료된 의미 분석 일부만으로 관계 추출을 열지 않는다."""
     repo = BarrierRepo(open_left=0, completed=3, upstream_left=5)
     run = _run(
-        "ardp-domain-agent",
+        "ardp-domain-context-semantic",
         "semantic_analysis",
         status=RunStatus.COMPLETED,
         output_uri=f"s3://ardp/job/{JOB}/5/x/a.json",
@@ -309,7 +311,7 @@ def test_a_completed_run_still_opens_the_next_one_file_stage() -> None:
 def test_a_completed_last_semantic_run_opens_relation_barrier() -> None:
     repo = BarrierRepo(open_left=0, completed=5)
     run = _run(
-        "ardp-domain-agent",
+        "ardp-domain-context-semantic",
         "semantic_analysis",
         status=RunStatus.COMPLETED,
         output_uri=f"s3://ardp/job/{JOB}/5/x/a.json",

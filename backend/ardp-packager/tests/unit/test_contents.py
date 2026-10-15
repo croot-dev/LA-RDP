@@ -20,7 +20,11 @@ def test_a_document_needs_all_three_runs_completed() -> None:
 
 def test_relation_failure_does_not_drop_a_document() -> None:
     relation = row(
-        "rel-1", "ardp-domain-agent", "relation_extraction", status="FAILED", parents=("sem-1",)
+        "rel-1",
+        "ardp-domain-context-relation",
+        "relation_analysis",
+        status="FAILED",
+        parents=("sem-1",),
     )
 
     docs = _docs(chain(1) + [relation])
@@ -32,7 +36,9 @@ def test_relation_failure_does_not_drop_a_document() -> None:
 
 def test_runs_outside_the_three_folders_are_not_classified() -> None:
     assert index_entry(row("bnd", "ardp-packager", "bundling")).folder is None
-    assert index_entry(row("rel", "ardp-domain-agent", "relation_extraction")).folder is None
+    assert (
+        index_entry(row("rel", "ardp-domain-context-relation", "relation_analysis")).folder is None
+    )
 
 
 def test_a_raw_run_without_children_is_not_a_document() -> None:

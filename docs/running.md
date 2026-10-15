@@ -11,7 +11,7 @@
 
 ```bash
 git clone http://10.240.1.10:3030/sslee/AIRDP.git lardp && cd lardp
-git checkout chore/adr-0004-structure-reduction
+git checkout main
 cp .env.example .env                 # 비밀번호는 예시에 이미 채워져 있다
 sed -i 's/^ARDP_API_HOST=.*/ARDP_API_HOST=localhost/' .env     # 로컬은 이 한 줄만 다르다 (§5)
 docker compose --env-file .env up -d --build                    # 첫 빌드 + frontend pnpm install — 몇 분
@@ -37,7 +37,7 @@ docker compose ps                                               # 전부 Up (hea
 | orchestrator-ui | 3070 | Dagster — 센서가 보낸다 | **센서는 기본 STOPPED** (§3) |
 | governance(-migrate) | 8103 | 판정 | |
 | **extractor** | 8101 | 문서 추출 — **샘플 구현** (`backend/ardp-extractor`) | PDF 텍스트 레이어 → 산출물 6종, 그림 캡션은 ollama. `stub+extract-sample-…` 로 콜백. 명세 `contracts/extractor-interface.md` |
-| **stub** | (호스트 포트 없음) | domain-agent **대역** | `stub.json` 을 S3 에 놓고 `stub+…` 로 콜백 |
+| **stub** | (호스트 포트 없음) | domain-context-relation **대역** | `stub.json` 을 S3 에 놓고 `stub+…` 로 콜백 |
 | **packager** | 8104 | bundling(팩 봉인) · publishing(포인터) | 계보 API 를 되짚어 봉인 |
 | app-api | 8000 | 유일한 문 — 중계 · CORS · Swagger 취합 | |
 | frontend | 3000 | 포털 | `next dev`, 첫 기동은 pnpm install 로 느리다 |
@@ -113,7 +113,7 @@ docker compose logs -f --tail 50 <서비스>
 
    ```bash
    for s in activate_jobs_sensor connector_main_sensor extractor_main_sensor \
-            domain_agent_semantic_analysis_sensor domain_agent_relation_extraction_sensor \
+            domain_context_semantic_analysis_sensor domain_context_relation_analysis_sensor \
             packager_bundling_sensor packager_publishing_sensor asset_events_sensor; do
      python3 tools/dagsterctl.py sensor on $s
    done
@@ -150,11 +150,11 @@ docker compose logs -f --tail 50 <서비스>
 | `ARDP_API_HOST` | `10.240.1.10` | `localhost` | **브라우저가** app-api 를 부르는 주소 (`NEXT_PUBLIC_API_HOST`) |
 | `ARDP_PG_DSN` 등 비밀번호 | 서버 값 | 로컬 값 | |
 
-그 밖의 URL(`ARDP_CONNECTOR_URL` · `ARDP_EXTRACTOR_URL=http://stub:9101` · `ARDP_DOMAIN_AGENT_URL` ·
+그 밖의 URL(`ARDP_CONNECTOR_URL` · `ARDP_EXTRACTOR_URL` · `ARDP_DOMAIN_CONTEXT_SEMANTIC_URL` · `ARDP_DOMAIN_CONTEXT_RELATION_URL=http://stub:9101` ·
 `ARDP_GOVERNANCE_URL=http://governance:8103` · `ARDP_PACKAGER_URL=http://packager:8104` ·
 `ARDP_ORCHESTRATOR_CALLBACK_URL`)은 전부 compose 서비스
 이름이라 양쪽이 같다. `ARDP_FTP_HOST` 는 «FTP 클라이언트가 보는 IP» 라 로컬 ftp 를 소스로 쓸 때만
-`host.docker.internal` 로 바꾼다. 진짜 extractor · domain-agent 가 서면 두 URL 을 되돌리고 compose 의
+`host.docker.internal` 로 바꾼다. 관계 분석 이미지가 오면 그 URL 을 `http://domain-context-relation:8106` 으로 바꾸고 compose 의
 `stub` 서비스를 지운다 — 다른 곳은 손대지 않는다.
 
 ## 6. 내리기

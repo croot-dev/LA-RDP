@@ -240,7 +240,7 @@ def demo() -> int:
     print("  관리 ID 넷 — job_id · component_id · module_id · run_id.")
     print("  run_id = uuid5(job_id : module_id : input_uri)   ← 재료 셋, 만들기 «전»에 정해진다")
     print("  run_type 은 축이지만 key 가 아니다 — PK·FK·UK·run_id 재료 어디에도 안 쓴다.")
-    print("  단계 신원은 (component_nm, module_nm) 짝 — domain-agent · packager 가 두 번씩 나온다.")
+    print("  단계 신원은 (component_nm, module_nm) 짝 — packager 가 두 번 나온다.")
     print("  상태: REGISTERED → REQUESTED → RUNNING → COMPLETED | FAILED | ABORTED")
     print("  **재시도는 새 행이다** — (run_id, attempt_seq) 가 PK 라 사유가 시도마다 남는다.")
     print()

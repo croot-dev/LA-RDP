@@ -142,7 +142,8 @@ def test_the_callback_url_carries_the_attempt_and_its_token() -> None:
         component_nm="ardp-extractor",
         module_nm="main",
     )
-    work = external._sender(repo, client, _settings(), stage_of("ardp-extractor", "main"))
+    #: 추출은 판을 기다리지 않으므로 저장소를 쓰지 않는다.
+    work = external._sender(repo, client, _settings(), stage_of("ardp-extractor", "main"), None)
 
     outcomes = list(work([run]))
 
@@ -301,7 +302,7 @@ def _edge(parent: str, child: str) -> RunEdge:
 
 def test_lineage_says_created_when_a_child_exists(monkeypatch) -> None:
     repo = _CallbackRepo()
-    #: 중간 단계 run — 부모(connector)와 자식(domain-agent) 양쪽이 기록돼 있어야 EXPLICIT 이다.
+    #: 중간 단계 run — 부모(connector)와 자식(의미 분석) 양쪽이 기록돼 있어야 EXPLICIT 이다.
     repo.edges = [_edge("a" * 36, RUN), _edge(RUN, NEXT)]
     client = _app(repo, monkeypatch)
 
@@ -310,7 +311,7 @@ def test_lineage_says_created_when_a_child_exists(monkeypatch) -> None:
     assert body["downstream_run_ids"] == [NEXT]
     assert body["upstream_run_ids"] == ["a" * 36]
     assert body["next_stage"] == {
-        "component_nm": "ardp-domain-agent",
+        "component_nm": "ardp-domain-context-semantic",
         "module_nm": "semantic_analysis",
     }
     assert body["next_runs_state"] == "CREATED"
@@ -325,7 +326,7 @@ def test_lineage_says_not_created_while_the_barrier_waits(monkeypatch) -> None:
     body = client.get(f"/runs/{RUN}/lineage").json()
 
     assert body["next_runs_state"] == "NOT_CREATED"
-    assert body["next_stage"]["component_nm"] == "ardp-domain-agent"
+    assert body["next_stage"]["component_nm"] == "ardp-domain-context-semantic"
     #: 간선이 하나도 없는 중간 단계 run 은 007 이전의 것일 수 있다 — 추정하지 않는다.
     assert body["lineage_coverage"] == "UNRECORDED"
 

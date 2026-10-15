@@ -1,5 +1,5 @@
 # ARDP. 여기 있는 타겟은 전부 검증 수단과 짝을 이룬다 — 편의 스크립트가 아니다.
-# 설정은 루트 `.env` 하나다 (ADR 0004). ARDP_PROFILE 은 없다.
+# 설정은 루트 `.env` 하나다. ARDP_PROFILE 은 없다.
 SHELL   := /bin/bash
 # compose 파일은 루트 docker-compose.yml «하나»다 — 앱과 인프라가 같이 있다 (2026-09-14).
 # 인프라만 다루는 타겟은 서비스 이름을 골라 부른다. `--env-file .env` 는 루트에서 돌면
@@ -263,7 +263,7 @@ demo:  ## 컴포넌트마다 대표 동작을 한 번 — 눈으로 「맞다/�
 # (`.ardp/` 는 make clean 이 지운다). 손으로 고친 것이 살아남으면 그것이 정본이 된다.
 #
 # `.env` 를 export 하는 이유: yaml 의 `env:` 는 프로세스 환경을 읽고 `.env` 파일을
-# 모른다. set -a 로 실어 주면 설정의 소스는 여전히 `.env` 하나다 (ADR 0004).
+# 모른다. set -a 로 실어 주면 설정의 소스는 여전히 `.env` 하나다.
 ui: env  ## 워크플로우 엔진 UI (오케스트레이터를 «켤» 때만)
 	@mkdir -p .ardp/dagster
 	@cp deploy/dagster/dagster-local.yaml .ardp/dagster/dagster.yaml
@@ -277,7 +277,7 @@ ui: env  ## 워크플로우 엔진 UI (오케스트레이터를 «켤» 때만)
 	   -m $(PKG_ardp-app-orchestrator).definitions
 
 # ── 아티팩트 — 개발 언어와 배포 형식은 다르다 ────────────────────
-# AOT 레지스트리 단계는 자동조립과 함께 사라졌다 (ADR 0004).
+# AOT 레지스트리 단계는 자동조립과 함께 사라졌다.
 build-engine:  ## Python → Nuitka → Native Executable
 	uv run python -m nuitka @build/nuitka/engine.args
 

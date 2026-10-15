@@ -484,10 +484,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/governance/v1/policy_snapshot/execute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 판 스냅샷(gov.json) 쓰기
+         * @description 봉인된 판 하나를 `output_uri` 밑 `gov.json` 으로 쓰고 결과를 콜백으로 보냅니다.
+         */
+        post: operations["execute_v1_policy_snapshot_execute_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AcceptedOut */
+        AcceptedOut: {
+            /**
+             * Accepted
+             * @default true
+             */
+            accepted: boolean;
+            /** Component Version */
+            component_version: string;
+        };
         /**
          * CandidateExpressionCreate
          * @description 후보 변형표현 등록 요청입니다. 고정되는 값은 후보 용어와 같습니다.
@@ -578,6 +608,31 @@ export interface components {
             ref_type: string;
         };
         /**
+         * ExecuteIn
+         * @description 공통 본문 4필드 (interface.md §2.2).
+         */
+        ExecuteIn: {
+            /** Callback Url */
+            callback_url: string;
+            /**
+             * Input Uri
+             * @description Job 프리픽스. 읽지 않는다 — run 의 신원 재료일 뿐이다
+             */
+            input_uri: string;
+            /**
+             * Output Uri
+             * @description run 프리픽스. 슬래시로 끝난다. gov.json 이 여기 놓인다
+             */
+            output_uri: string;
+            /**
+             * Parameters
+             * @description `policy_version` 이 있으면 그 판, 없으면 가장 최근에 봉인된 판
+             */
+            parameters?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
          * ExpressionCreate
          * @description 표현 등록 요청입니다. 출처는 LEGACY, 기본 상태는 ACTIVE입니다.
          */
@@ -642,6 +697,11 @@ export interface components {
             component: string;
             /** Component Version */
             component_version: string;
+            /**
+             * Runs
+             * @description 여는 실행 모듈(`POST /v1/{module}/execute`). 오케스트레이터가 보내기 전 본다
+             */
+            runs?: string[];
             /**
              * Status
              * @description 프로세스가 살아 있으면 `ok`
@@ -1831,6 +1891,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TermDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    execute_v1_policy_snapshot_execute_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExecuteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptedOut"];
                 };
             };
             /** @description Validation Error */

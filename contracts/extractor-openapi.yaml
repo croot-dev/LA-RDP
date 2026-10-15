@@ -7,7 +7,7 @@ info:
   description: |-
     ARDP(AI Ready Data Platform) 의 추출 컴포넌트(`ardp-extractor`)가 여는 HTTP 표면이다.
 
-    추출기는 파이프라인 2단계다. 커넥터가 S3 에 옮겨 놓은 **원본 문서 1건**을 읽어 구조(블록 · 절 · 요약)를 뽑고, 같은 run 의 `output_uri` 밑에 **산출물 6종**(`document.json` 대표)을 놓은 뒤 `callback_url` 로 결과를 알린다. 산출물을 해석해 의미 · 관계를 만드는 것은 다음 단계(domain-agent)의 일이다.
+    추출기는 파이프라인 2단계다. 커넥터가 S3 에 옮겨 놓은 **원본 문서 1건**을 읽어 구조(블록 · 절 · 요약)를 뽑고, 같은 run 의 `output_uri` 밑에 **산출물 6종**(`document.json` 대표)을 놓은 뒤 `callback_url` 로 결과를 알린다. 산출물을 해석해 의미 · 관계를 만드는 것은 다음 단계(domain-context)의 일이다.
 
     ### 부르는 쪽
 

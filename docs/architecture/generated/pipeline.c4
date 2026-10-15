@@ -1,19 +1,22 @@
 // 생성물 — 손으로 고치지 않는다. `uv run python tools/arch_from_code.py` 가 코드에서 다시 쓴다.
 
-// 실행 경로 — stages/table.py 의 PIPELINE 6단계: connector/main → extractor/main → domain-agent/semantic_analysis → domain-agent/relation_extraction → packager/bundling → packager/publishing
+// 실행 경로 — stages/table.py 의 PIPELINE 6단계: connector/main → extractor/main → domain-context-semantic/semantic_analysis → domain-context-relation/relation_analysis → packager/bundling → packager/publishing
 model {
   ardp.orchestrator.ui -[execute]-> ardp.connector 'POST /main/execute' { technology 'ARDP_CONNECTOR_URL' }
   ardp.orchestrator.ui -[execute]-> ardp.extractor 'POST /main/execute' { technology 'ARDP_EXTRACTOR_URL' }
-  ardp.orchestrator.ui -[execute]-> ardp.domainAgent 'POST /semantic_analysis/execute · /relation_extraction/execute' { technology 'ARDP_DOMAIN_AGENT_URL' }
+  ardp.orchestrator.ui -[execute]-> ardp.domainContextSemantic 'POST /semantic_analysis/execute' { technology 'ARDP_DOMAIN_CONTEXT_SEMANTIC_URL' }
+  ardp.orchestrator.ui -[execute]-> ardp.domainContextRelation 'POST /relation_analysis/execute' { technology 'ARDP_DOMAIN_CONTEXT_RELATION_URL' }
   ardp.orchestrator.ui -[execute]-> ardp.packager 'POST /bundling/execute · /publishing/execute' { technology 'ARDP_PACKAGER_URL' }
 
   ardp.connector -[callback]-> ardp.orchestrator.api 'POST /callback/{run_id}?a=&t='
   ardp.extractor -[callback]-> ardp.orchestrator.api 'POST /callback/{run_id}?a=&t='
-  ardp.domainAgent -[callback]-> ardp.orchestrator.api 'POST /callback/{run_id}?a=&t='
+  ardp.domainContextSemantic -[callback]-> ardp.orchestrator.api 'POST /callback/{run_id}?a=&t='
+  ardp.domainContextRelation -[callback]-> ardp.orchestrator.api 'POST /callback/{run_id}?a=&t='
   ardp.packager -[callback]-> ardp.orchestrator.api 'POST /callback/{run_id}?a=&t='
 
   ardp.orchestrator.ui -[reads]-> ardp.connector 'GET /health — 보내기 «전» 1회'
   ardp.orchestrator.ui -[reads]-> ardp.extractor 'GET /health — 보내기 «전» 1회'
-  ardp.orchestrator.ui -[reads]-> ardp.domainAgent 'GET /health — 보내기 «전» 1회'
+  ardp.orchestrator.ui -[reads]-> ardp.domainContextSemantic 'GET /health — 보내기 «전» 1회'
+  ardp.orchestrator.ui -[reads]-> ardp.domainContextRelation 'GET /health — 보내기 «전» 1회'
   ardp.orchestrator.ui -[reads]-> ardp.packager 'GET /health — 보내기 «전» 1회'
 }
