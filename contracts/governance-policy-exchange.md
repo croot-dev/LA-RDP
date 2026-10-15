@@ -113,7 +113,8 @@
 - **놓는 방법** (2026-10-15). governance 는 다른 컴포넌트와 같은 표면을 연다 —
   `POST /v1/policy_snapshot/execute`(202) → 자기 run 폴더(`job/{id}/7/{run}/gov.json`)에 쓰고 콜백
   ([`interface.md`](interface.md) `GV-IF-001`). Job 이 시작될 때 1건 열리고, 그 run 의 결과가 곧
-  Job 의 판이다. 의미 분석 run 을 보내기 직전에 오케스트레이터가 그 파일을 의미 분석
+  Job 의 판이다 — 판을 지정하지 않으면 그 순간의 ACTIVE 기준을 봉인한다(내용이 같으면 이미 있는 판).
+  의미 분석 run 을 보내기 직전에 오케스트레이터가 그 파일을 의미 분석
   `output_uri` 밑으로 서버 쪽 복사한다.
 
 ### 4.2 미정
