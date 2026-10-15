@@ -16,6 +16,9 @@ import { STAGE_LABEL } from "../../../_components/job-ui";
 /** 내부 작업 하나. `children` 은 `parent_sequence` 가 유효할 때만 채움 */
 export interface StepView {
   key: string;
+  /** API에서 받은 step 원문. 상세 JSON 표시에 사용 */
+  raw: Record<string, unknown>;
+  sequence: number | null;
   name: string;
   tool: string | null;
   models: string[];
@@ -45,7 +48,7 @@ export interface RunView {
   componentNm: string;
   componentVersion: string | null;
   status: LineageRun["status"];
-  statusMessage: string | null;
+  lineageInfo: LineageRun["lineage_info"];
   requestedAt: string | null;
   completedAt: string | null;
   /** 대표 산출물 이름(`output_uri` 의 마지막 조각). 경로 전체는 표시하지 않음 */
@@ -139,6 +142,8 @@ function readStep(raw: Record<string, unknown>, index: number): RawStep {
   return {
     view: {
       key: sequence === null ? `index-${index}` : `sequence-${sequence}`,
+      raw,
+      sequence,
       name,
       tool: text(raw.tool),
       models,
@@ -202,7 +207,7 @@ function toRunView(run: LineageRun, repeated: boolean): RunView {
     componentNm: run.component_nm,
     componentVersion: run.component_version,
     status: run.status,
-    statusMessage: run.status_msg,
+    lineageInfo: run.lineage_info,
     requestedAt: run.requested_at,
     completedAt: run.completed_at,
     outputName: text(run.output_uri?.split("/").filter(Boolean).pop()),

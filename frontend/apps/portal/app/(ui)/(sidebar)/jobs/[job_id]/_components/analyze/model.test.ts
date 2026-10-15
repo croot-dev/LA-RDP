@@ -114,6 +114,14 @@ describe("toDocumentView", () => {
     });
   });
 
+  it("passes parsed lineage info through instead of status message", () => {
+    const lineageInfo = { source_hash: "abc", size_bytes: 42 };
+    const view = toDocumentView(
+      doc([run({ status_msg: "failure text", lineage_info: lineageInfo })]),
+    );
+    expect(view.runs[0].lineageInfo).toEqual(lineageInfo);
+  });
+
   it("nests steps by parent sequence and collects models, methods and fallbacks", () => {
     const view = toDocumentView(
       doc([
@@ -152,6 +160,11 @@ describe("toDocumentView", () => {
     );
     const [extract] = view.runs;
     expect(extract.nested).toBe(true);
+    expect(extract.steps[0].sequence).toBe(1);
+    expect(extract.steps[0].raw).toMatchObject({
+      name: "block_extraction",
+      tool: "extractor/0.1.0",
+    });
     expect(
       extract.steps.map((item) => [item.name, item.children.map((child) => child.name)]),
     ).toEqual([
@@ -200,6 +213,7 @@ describe("toDocumentView", () => {
       doc([run({ lineage_info: { steps: [{ name: "fetch" }, { name: "parse" }] } })]),
     );
     expect(view.runs[0]).toMatchObject({ nested: false, orderBroken: false });
+    expect(view.runs[0].steps.map((step) => step.name)).toEqual(["fetch", "parse"]);
   });
 
   it("reports unrecorded lineage coverage", () => {
