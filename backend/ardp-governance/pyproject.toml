@@ -4,12 +4,21 @@ version = "0.1.0"
 requires-python = ">=3.11"
 
 # 이 모듈이 «직접» 쓰는 것만 적는다. 버전은 부모가 관리한다 (dependencyManagement).
-# 구현 조합 extra 와 entry point 조립은 ADR 0004 로 사라졌다 — 설정은 `.env` 하나다.
+# 구현 조합 extra 와 entry point 조립은 사라졌다 — 설정은 `.env` 하나다.
 #
 # psycopg          — 소유 테이블(표준용어 · 기준 · 제안) 조회·변경과 DDL 적용
 # pydantic-settings — 루트 `.env` 를 읽는 유일한 길 (규칙 2)
 # fastapi·uvicorn   — HTTP 수신. 판정을 조회하는 컴포넌트가 이 포트로 접근한다
-dependencies = ["psycopg[binary,pool]", "pydantic-settings", "fastapi", "uvicorn"]
+# boto3             — 판 스냅샷(gov.json)을 run 의 output_uri 밑에 쓴다 (interface.md §2.2)
+# httpx             — callback_url 로 결과를 보낸다
+dependencies = [
+    "psycopg[binary,pool]",
+    "pydantic-settings",
+    "fastapi",
+    "uvicorn",
+    "boto3",
+    "httpx",
+]
 
 [project.scripts]
 ardp-governance = "src.api.app:main"

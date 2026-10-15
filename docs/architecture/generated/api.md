@@ -107,6 +107,7 @@
 | `POST` | `/terms/{term_id}/expressions` |
 | `GET` | `/terms/{term_id}/history` |
 | `POST` | `/terms/{term_id}/status` |
+| `POST` | `/v1/{MODULE}/execute` |
 
 ## ardp-packager — `ARDP_PACKAGER_URL` (:8104)
 

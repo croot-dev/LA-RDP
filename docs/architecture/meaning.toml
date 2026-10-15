@@ -63,10 +63,15 @@ id = "extractor"
 owner = "outsourced"
 description = "파싱 · 청크. 벤더링 — 우리는 service/ 만 얹었다"
 
-[elements."ardp-domain-agent"]
-id = "domainAgent"
+[elements."ardp-domain-context-semantic"]
+id = "domainContextSemantic"
 owner = "outsourced"
-description = "의미 분석(semantic_analysis) · 관계 추출(relation_extraction). 계약만 있다"
+description = "의미 분석(semantic_analysis) — 문서별. 외주 이미지만 받는다 (소스 없음)"
+
+[elements."ardp-domain-context-relation"]
+id = "domainContextRelation"
+owner = "outsourced"
+description = "관계 분석(relation_analysis) — Job 단위. 외주 이미지만 받는다 (소스 없음 · 이미지 대기)"
 
 [elements."ardp-governance"]
 id = "governance"

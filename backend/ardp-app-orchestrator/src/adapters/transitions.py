@@ -2176,6 +2176,37 @@ class Transitions:
         ).fetchall()
         return [to_edge(r) for r in rows]
 
+    def roots_of(self, run_ids: Sequence[str], *, root_module_id: int) -> dict[str, str]:
+        """run 마다 계보의 뿌리 — 간선을 거슬러 올라가 닿는 1단계 run. 문서의 신원이다.
+
+        뿌리는 1단계(수집, `root_module_id`) run 이고 그 `run_id` 가 `document_id` 가 된다.
+        부모가 없는 run 이 다 뿌리는 아니다 — 판 스냅샷 run 도 의미 분석의 부모지만
+        문서가 아니다. 시도마다 간선이 복사돼 있어도 run 단위로 접으므로 뿌리는 하나다.
+        둘 이상이면 배리어를 지나온 run 이라 «한 문서»가 아니다 — 조용히 하나를 고르지 않고 멈춘다.
+        """
+        if not run_ids:
+            return {}
+        rows = self._conn.execute(
+            """
+            WITH RECURSIVE up(start_id, run_id) AS (
+                SELECT id, id FROM unnest(%(ids)s::uuid[]) AS id
+                UNION
+                SELECT up.start_id, e.parent_run_id
+                  FROM up JOIN ardp.orc_run_edge e ON e.child_run_id = up.run_id
+            )
+            SELECT DISTINCT up.start_id::text AS start_id, up.run_id::text AS root_id
+              FROM up
+              JOIN ardp.orc_run r ON r.run_id = up.run_id AND r.module_id = %(root)s
+            """,
+            {"ids": list(run_ids), "root": root_module_id},
+        ).fetchall()
+        roots: dict[str, str] = {}
+        for row in rows:
+            start, root = row["start_id"], row["root_id"]
+            if roots.setdefault(start, root) != root:
+                raise ValueError(f"{start}: 뿌리가 둘 이상이다 — 한 문서의 run 이 아니다")
+        return roots
+
     def job_edges(self, job_id: int, *, limit: int) -> list[RunEdge]:
         """Job 의 간선 전부 — `limit + 1` 을 달라고 하면 잘렸는지를 호출자가 안다."""
         rows = self._conn.execute(

@@ -25,12 +25,12 @@ SENSORS = [
     (definitions.connector_main_sensor, definitions.dispatch_connector_main_job),
     (definitions.extractor_main_sensor, definitions.dispatch_extractor_main_job),
     (
-        definitions.domain_agent_semantic_analysis_sensor,
-        definitions.dispatch_domain_agent_semantic_analysis_job,
+        definitions.domain_context_semantic_analysis_sensor,
+        definitions.dispatch_domain_context_semantic_analysis_job,
     ),
     (
-        definitions.domain_agent_relation_extraction_sensor,
-        definitions.dispatch_domain_agent_relation_extraction_job,
+        definitions.domain_context_relation_analysis_sensor,
+        definitions.dispatch_domain_context_relation_analysis_job,
     ),
     (definitions.packager_bundling_sensor, definitions.dispatch_packager_bundling_job),
     (definitions.packager_publishing_sensor, definitions.dispatch_packager_publishing_job),

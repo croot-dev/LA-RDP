@@ -109,7 +109,7 @@ def components() -> dict[str, str]:
 
     procs: list[subprocess.Popen] = []
     urls: dict[str, str] = {}
-    #: `runs` 는 그 컴포넌트가 «여는» 모듈. domain-agent · packager 는 둘씩 연다.
+    #: `runs` 는 그 컴포넌트가 «여는» 모듈. packager 는 둘을 연다.
     opens: dict[str, list[str]] = {}
     for stage in PIPELINE:
         opens.setdefault(stage.component, []).append(stage.module_nm)
@@ -171,7 +171,8 @@ def settings(dsn: str, components: dict[str, str], callback_url: str) -> Orchest
         callback_secret=SECRET,
         connector_url=components["connector"],
         extractor_url=components["extractor"],
-        domain_agent_url=components["domain_agent"],
+        domain_context_semantic_url=components["domain_context_semantic"],
+        domain_context_relation_url=components["domain_context_relation"],
         packager_url=components["packager"],
         max_attempt_count=3,
         chunk_size=50,
@@ -307,15 +308,15 @@ def test_the_pipeline_runs_end_to_end(settings, listening, job, monkeypatch) -> 
     확인하는 것 넷:
 
     - `1-file` 단계는 **파일 수만큼**, `n-file` 단계는 **Job 당 1건**
-    - 의미 분석은 파일별 3건, 관계 추출 배리어는 의미 분석 3건이 끝난 뒤 열린다
+    - 의미 분석은 파일별 3건, 관계 분석 배리어는 의미 분석 3건이 끝난 뒤 열린다
     - `publishing` 이 끝나면 「팩이 어디로 갔나」가 그 run 의 `output_uri` 로 남는다
     - 모든 `run_id` 가 재료 셋으로 «재현»된다 — 계보가 계산으로 검증된다
     """
     expected = {
         ("ardp-connector", "main"): 3,
         ("ardp-extractor", "main"): 3,
-        ("ardp-domain-agent", "semantic_analysis"): 3,
-        ("ardp-domain-agent", "relation_extraction"): 1,
+        ("ardp-domain-context-semantic", "semantic_analysis"): 3,
+        ("ardp-domain-context-relation", "relation_analysis"): 1,
         ("ardp-packager", "bundling"): 1,
         ("ardp-packager", "publishing"): 1,
     }
@@ -375,7 +376,7 @@ def test_each_extracted_file_opens_a_semantic_run(settings, listening, job, monk
     ), f"수집 3건이 추출 3건으로 안 이어졌다: {_summary(settings, job)}"
 
     #: 추출 전에는 의미 분석 run 이 없다.
-    assert not [r for r in _runs(settings, job) if r.component_nm == "ardp-domain-agent"]
+    assert not [r for r in _runs(settings, job) if r.component_nm == "ardp-domain-context-semantic"]
 
     _dispatch(settings, monkeypatch, "ardp-extractor", "main")
     analyze = _wait_until(
@@ -385,7 +386,8 @@ def test_each_extracted_file_opens_a_semantic_run(settings, listening, job, monk
                 runs := [
                     r
                     for r in _runs(settings, job)
-                    if (r.component_nm, r.module_nm) == ("ardp-domain-agent", "semantic_analysis")
+                    if (r.component_nm, r.module_nm)
+                    == ("ardp-domain-context-semantic", "semantic_analysis")
                 ]
             )
             == 3
@@ -432,19 +434,21 @@ def test_simultaneous_semantic_callbacks_still_open_relation_barrier(
             sum(
                 1
                 for r in _runs(settings, job)
-                if (r.component_nm, r.module_nm) == ("ardp-domain-agent", "semantic_analysis")
+                if (r.component_nm, r.module_nm)
+                == ("ardp-domain-context-semantic", "semantic_analysis")
                 and r.status is RunStatus.REQUESTED
             )
             == 3
         )
     ), f"의미 분석 3건이 안 생겼다: {_summary(settings, job)}"
-    _dispatch(settings, monkeypatch, "ardp-domain-agent", "semantic_analysis")
+    _dispatch(settings, monkeypatch, "ardp-domain-context-semantic", "semantic_analysis")
 
     relation = _wait_until(
         lambda: [
             r
             for r in _runs(settings, job)
-            if (r.component_nm, r.module_nm) == ("ardp-domain-agent", "relation_extraction")
+            if (r.component_nm, r.module_nm)
+            == ("ardp-domain-context-relation", "relation_analysis")
         ]
     )
     extract_done = [

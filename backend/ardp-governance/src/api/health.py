@@ -13,6 +13,9 @@ router = APIRouter(tags=["system"])
 #: 계약(`contracts/interface.md`)이 사용하는 이름. 패키지 이름과 상이.
 COMPONENT = "ardp-governance"
 
+#: 여는 실행 모듈. `api/snapshot.py` 의 경로와 같아야 한다 — 오케스트레이터가 보내기 전에 본다.
+RUNS = ("policy_snapshot",)
+
 
 def component_version() -> str:
     """설치된 배포판의 버전. 배포명이 `COMPONENT` 와 다르면 `"unknown"`."""
@@ -31,4 +34,6 @@ def health() -> HealthOut:
     프로세스가 재시작 대상으로 오인됩니다. 의존 자원을 항목별로 확인하려면
     `python -m src doctor` 를 사용합니다.
     """
-    return HealthOut(status="ok", component=COMPONENT, component_version=component_version())
+    return HealthOut(
+        status="ok", component=COMPONENT, component_version=component_version(), runs=list(RUNS)
+    )

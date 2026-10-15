@@ -1,8 +1,8 @@
 """파이프라인 표 — `(component_nm, module_nm)` 의 순서열
 
 - `state.py` = 「어떤 상태가 있나」, 이 파일 = 「순서와 담당」
-- 단계 신원은 **`(component_nm, module_nm)` 짝**. `ardp-domain-agent` 가 3·4번,
-  `ardp-packager` 가 5·6번에 두 번 나옴 — 컴포넌트 하나가 모듈 둘을 연다
+- 단계 신원은 **`(component_nm, module_nm)` 짝**. `ardp-packager` 가 5·6번에
+  두 번 나옴 — 컴포넌트 하나가 모듈 둘을 연다
 - `sequence_no` 는 표시·정렬용. PK·FK·`run_id` 재료 어디에도 안 씀
 - run 이 실제로 가리키는 것은 `module_id`(카탈로그 `ardp.orc_component_module`)다 —
   bigserial 이라 여기 박아 둘 수 없고, `Transitions.module()` 이 이름 짝으로 찾는다
@@ -13,6 +13,11 @@
 `ardp-connector/deliver` 가 사라지고 `ardp-packager/publishing` 이 그 자리를 잇는다 —
 팩을 목적지로 보내는 것은 봉인한 쪽의 일이다. 도메인 에이전트는 의미 분석과 관계
 추출로, 패키저는 봉인과 발행으로 갈라졌다. 카탈로그 씨앗은 `schema/ddl/008` 이다.
+
+── 2026-10-15 — 도메인 에이전트가 컴포넌트 둘로 ──────────────────────
+의미 분석과 관계 분석은 이미지가 따로 온다. 교체 단위는 컨테이너라 각자
+컴포넌트가 됐다 — `ardp-domain-context-semantic`(5) · `ardp-domain-context-relation`(6).
+관계 추출 모듈 이름도 `relation_analysis` 로 바꿨다. 카탈로그는 `schema/ddl/014` 다.
 """
 
 from __future__ import annotations
@@ -31,7 +36,8 @@ COMPONENT_NAMES: tuple[str, ...] = (
     "ardp-app-orchestrator",
     "ardp-connector",
     "ardp-extractor",
-    "ardp-domain-agent",
+    "ardp-domain-context-semantic",
+    "ardp-domain-context-relation",
     "ardp-governance",
     "ardp-packager",
 )
@@ -67,31 +73,43 @@ class Stage:
     #: 목적지 사본이 없으면 열지 않고 Job 을 닫는다 (`OR-203`) — 팩을 만들어 놓고
     #: 안 보내면 화면은 DONE 인데 고객에게는 아무것도 안 간다.
     to_destination: bool = False
+    #: **앞 단계의 문서별 산출물을 읽는 단계인가.** 참이면 요청의 `parameters.documents`
+    #: 에 `[{document_id, uri}]` 를 싣는다 — `document_id` 는 수집 run_id(계보의 뿌리),
+    #: `uri` 는 앞 run 이 보고한 `output_uri` 다. `n-file` 이면 `input_uri` 는 Job
+    #: 프리픽스가 아니라 앞 단계 컴포넌트의 프리픽스다.
+    documents: bool = False
+    #: **보내기 전에 판(gov.json)이 run 폴더에 있어야 하는 단계인가.** 참이면 Job 의
+    #: 판 스냅샷(`POLICY`)이 끝날 때까지 보내지 않고, 끝났으면 그 파일을 이 run 의
+    #: `output_uri` 밑으로 복사한 뒤 보낸다. 스냅샷이 실패했으면 판 없이 보낸다.
+    needs_policy: bool = False
 
 
 #: 파이프라인 전부. 여기 없는 단계는 안 일어남.
 #:
-#: 한 컴포넌트가 두 번 나오는 것이 이 표의 핵심 — 도메인 에이전트는 의미 분석과
-#: 관계 추출, 패키저는 봉인과 발행. 같은 컴포넌트의 다른 모듈이고 `module_nm` 이 가름.
+#: 한 컴포넌트가 두 번 나올 수 있다 — 패키저는 봉인과 발행. 같은 컴포넌트의
+#: 다른 모듈이고 `module_nm` 이 가름.
 #: 마지막 단계(`publishing`)만 목적지를 갖는다 — 그것이 없으면 팩이 고객에게 안 간다.
 PIPELINE: tuple[Stage, ...] = (
     Stage(1, "ardp-connector", "main", "connector", RunType.ONE_FILE, stage_id="ingest"),
     Stage(2, "ardp-extractor", "main", "extractor", RunType.ONE_FILE, stage_id="extract"),
     Stage(
         3,
-        "ardp-domain-agent",
+        "ardp-domain-context-semantic",
         "semantic_analysis",
-        "domain_agent",
+        "domain_context_semantic",
         RunType.ONE_FILE,
         stage_id="semantic",
+        documents=True,
+        needs_policy=True,
     ),
     Stage(
         4,
-        "ardp-domain-agent",
-        "relation_extraction",
-        "domain_agent",
+        "ardp-domain-context-relation",
+        "relation_analysis",
+        "domain_context_relation",
         RunType.N_FILE,
         stage_id="relation",
+        documents=True,
     ),
     Stage(5, "ardp-packager", "bundling", "packager", RunType.N_FILE, stage_id="package"),
     Stage(
@@ -105,7 +123,14 @@ PIPELINE: tuple[Stage, ...] = (
     ),
 )
 
-_BY_KEY: dict[tuple[str, str], Stage] = {(s.component_nm, s.module_nm): s for s in PIPELINE}
+#: **판 스냅샷 — 사슬 «밖»의 단계.** Job 이 시작될 때 1건 열리고(`n-file`, 입력은 Job
+#: 프리픽스), `needs_policy` 인 단계가 보내기 전에 그 결과를 기다린다. 문서의 앞 단계가
+#: 아니라 Job 의 조건이라 `PIPELINE` 에 없다 — `next_stage` 가 `None` 이고 화면 칸도 없다.
+POLICY = Stage(0, "ardp-governance", "policy_snapshot", "governance", RunType.N_FILE)
+
+_BY_KEY: dict[tuple[str, str], Stage] = {
+    (s.component_nm, s.module_nm): s for s in (*PIPELINE, POLICY)
+}
 
 #: 화면 카드의 칸 순서. `PIPELINE` 에서 «처음 나온 순서»를 그대로 따른다 —
 #: 따로 적으면 단계를 끼워 넣을 때 두 곳을 고쳐야 한다.
@@ -188,6 +213,7 @@ class StageResult:
 __all__ = [
     "COMPONENT_NAMES",
     "PIPELINE",
+    "POLICY",
     "SCREEN_STAGES",
     "Stage",
     "StageResult",

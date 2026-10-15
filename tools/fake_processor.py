@@ -20,7 +20,7 @@
 진짜 extractor 가 오기 전에 리니지를 끝까지 보려면 S3 에 무언가가 «실제로» 있어야 한다.
 `--sample-dir` 를 주면 `main` 은 입력 파일의 확장자에 맞는 샘플(로렌이 준 실제 산출물 —
 plan.json · document.json · blocks.jsonl · 구성명세.json …)을 `output_uri` 밑에 그대로 올리고,
-그 밖의 모듈(semantic_analysis · relation_extraction …)은 `stub.json` 한 장을 올린다.
+그 밖의 모듈(semantic_analysis · relation_analysis …)은 `stub.json` 한 장을 올린다.
 콜백의 `component_version` 은 `stub+extract-0.5.3` 처럼 **대역임을 숨기지 않는다** —
 팩의 execution 에 그대로 남아야 한다 (docs/architecture: #stubbed).
 S3 자격증명은 `.env` 의 ARDP_S3_* 를 환경으로 읽는다 (interface.md §2.2). boto3 가 이때만 필요하다.
@@ -169,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
 
         - `main`(extractor 대역): 입력 확장자에 맞는 샘플 폴더의 파일 전부. 이름 그대로.
           `component_version` 은 구성명세의 pipeline_version 앞에 `stub+` 를 붙인다.
-        - 그 밖(domain-agent 대역): `stub.json` 한 장 — 무엇을 받았고 아무것도 안 했다는 기록.
+        - 그 밖(domain-context 대역): `stub.json` 한 장 — 무엇을 받았고 아무것도 안 했다는 기록.
         - `status_msg` 는 LINEAGE_INFO 를 JSON 문자열로 (contracts/component-surface.md §4):
           outputs(uri · bytes · sha256 · role) · inputs · steps. 받는 쪽은 text 로 둔다.
         """
@@ -320,7 +320,7 @@ def _openapi(options: argparse.Namespace) -> dict:
     return {
         "openapi": "3.1.0",
         "info": {
-            "title": f"ardp-extractor · domain-agent {mode}",
+            "title": f"ardp-extractor · domain-context {mode}",
             "version": VERSION,
             "description": (
                 "contracts/interface.md §2.2 의 컨테이너 쪽 표면. "
@@ -351,7 +351,7 @@ def _openapi(options: argparse.Namespace) -> dict:
                             "required": True,
                             "schema": {"type": "string", "enum": list(options.runs)},
                             "description": "모듈 이름 "
-                            "(main · semantic_analysis · relation_extraction)",
+                            "(main · semantic_analysis · relation_analysis)",
                         }
                     ],
                     "requestBody": {

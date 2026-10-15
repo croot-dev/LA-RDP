@@ -74,7 +74,11 @@ def test_seal_uploads_a_multipart_tarball(storage: S3Storage) -> None:
     raw = _row("raw-1", "ardp-connector", "main", f"{job}/1/raw-1/원본 파일.pdf", ())
     ext = _row("ext-1", "ardp-extractor", "main", f"{job}/2/ext-1/document.json", ("raw-1",))
     sem = _row(
-        "sem-1", "ardp-domain-agent", "semantic_analysis", f"{job}/3/sem-1/items.jsonl", ("ext-1",)
+        "sem-1",
+        "ardp-domain-context-semantic",
+        "semantic_analysis",
+        f"{job}/3/sem-1/items.jsonl",
+        ("ext-1",),
     )
     storage.put(raw.output_uri, big)
     storage.put(ext.output_uri, b'{"doc": 1}')

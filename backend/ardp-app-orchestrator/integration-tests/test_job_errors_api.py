@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 CONNECTOR = ("ardp-connector", "main")
 EXTRACTOR = ("ardp-extractor", "main")
-SEMANTIC = ("ardp-domain-agent", "semantic_analysis")
+SEMANTIC = ("ardp-domain-context-semantic", "semantic_analysis")
 
 
 @pytest.fixture()

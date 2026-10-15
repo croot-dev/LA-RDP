@@ -58,8 +58,8 @@ def _waiting_collect_runs(repo: Transitions, job_id: int, names: list[str]) -> N
         )
 
 
-def _domain_agent_runs(repo: Transitions, job_id: int) -> int:
-    domain = repo.module("ardp-domain-agent", "semantic_analysis")
+def _semantic_runs(repo: Transitions, job_id: int) -> int:
+    domain = repo.module("ardp-domain-context-semantic", "semantic_analysis")
     assert domain is not None
     return repo.open_in_stage(job_id, domain.module_id)
 
@@ -77,7 +77,7 @@ def test_failed_extract_does_not_open_an_extra_semantic_run(db, postgres_dsn) ->
     )
     assert outcome == "completed" and settled is not None
     external.close_run(repo, settings, settled, completed=True)
-    assert _domain_agent_runs(repo, job_id) == 1
+    assert _semantic_runs(repo, job_id) == 1
 
     # 실패가 마지막으로 끝난다. 확정이라 재시도 행이 없다.
     outcome, settled = repo.settle(bad, completed=False, status_msg="파싱 실패", max_attempt=1)
@@ -86,7 +86,7 @@ def test_failed_extract_does_not_open_an_extra_semantic_run(db, postgres_dsn) ->
     external.close_run(repo, settings, settled, completed=False)
     db.commit()
 
-    assert _domain_agent_runs(repo, job_id) == 1, "실패한 추출 파일에 의미 분석 run 이 생겼다"
+    assert _semantic_runs(repo, job_id) == 1, "실패한 추출 파일에 의미 분석 run 이 생겼다"
     job = repo.job(job_id)
     assert job is not None and job.status is JobStatus.RUNNING
 
@@ -103,7 +103,7 @@ def test_a_stage_where_every_run_failed_closes_the_job(db, postgres_dsn) -> None
     external.close_run(repo, settings, settled, completed=False)
     db.commit()
 
-    assert _domain_agent_runs(repo, job_id) == 0
+    assert _semantic_runs(repo, job_id) == 0
     job = repo.job(job_id)
     assert job is not None
     assert job.status is JobStatus.FAILED
@@ -128,7 +128,7 @@ def test_collection_still_waiting_keeps_the_job_open(db, postgres_dsn) -> None:
     external.close_run(repo, settings, settled, completed=False)
     db.commit()
 
-    assert _domain_agent_runs(repo, job_id) == 0
+    assert _semantic_runs(repo, job_id) == 0
     job = repo.job(job_id)
     assert job is not None and job.status is JobStatus.RUNNING, job.status_msg
 
@@ -149,9 +149,9 @@ def test_relation_barrier_waits_for_collection_after_semantic_finishes(db, postg
     external.close_run(repo, settings, settled, completed=True)
     db.commit()
 
-    assert _domain_agent_runs(repo, job_id) == 1, "성공한 추출 파일의 의미 분석이 열리지 않았다"
-    semantic = repo.module("ardp-domain-agent", "semantic_analysis")
-    relation = repo.module("ardp-domain-agent", "relation_extraction")
+    assert _semantic_runs(repo, job_id) == 1, "성공한 추출 파일의 의미 분석이 열리지 않았다"
+    semantic = repo.module("ardp-domain-context-semantic", "semantic_analysis")
+    relation = repo.module("ardp-domain-context-relation", "relation_analysis")
     assert semantic is not None and relation is not None
     (semantic_run,) = repo.stage_runs(job_id, semantic.module_id)
     outcome, settled = repo.settle(
@@ -180,6 +180,6 @@ def test_an_unconfirmed_failure_leaves_the_barrier_alone(db, postgres_dsn) -> No
     external.close_run(repo, settings, settled, completed=False)
     db.commit()
 
-    assert _domain_agent_runs(repo, job_id) == 0
+    assert _semantic_runs(repo, job_id) == 0
     job = repo.job(job_id)
     assert job is not None and job.status is JobStatus.RUNNING

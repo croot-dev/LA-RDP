@@ -10,14 +10,14 @@
 ```
 1  ardp-connector     / main                 1-file   수집
 2  ardp-extractor     / main                 1-file   파싱·구조·청크
-3  ardp-domain-agent  / semantic_analysis    1-file   파일별 의미 분석
-4  ardp-domain-agent  / relation_extraction  n-file   관계 추출          ← 배리어
+3  ardp-domain-context-semantic  / semantic_analysis   1-file   파일별 의미 분석
+4  ardp-domain-context-relation  / relation_analysis   n-file   관계 분석          ← 배리어
 5  ardp-packager      / bundling             n-file   팩 봉인            ← 배리어
 6  ardp-packager      / publishing           n-file   목적지로 발행      ← 배리어 · 목적지
 ```
 
-**단계 신원은 «짝»이다.** `ardp-domain-agent` 가 3·4번, `ardp-packager` 가 5·6번에
-두 번씩 나오므로 `component_id` 하나로는 안 갈린다. 모듈이 그 둘을 가른다.
+**단계 신원은 «짝»이다.** `ardp-packager` 가 5·6번에
+두 번 나오므로 `component_id` 하나로는 안 갈린다. 모듈이 그 둘을 가른다.
 마지막 단계(`publishing`)만 목적지 사본을 갖는다 — 2026-09-07 에 `connector/deliver` 를
 지우고 팩을 보내는 일을 봉인한 쪽으로 옮겼다 (카탈로그 씨앗은 `ddl/008`).
 

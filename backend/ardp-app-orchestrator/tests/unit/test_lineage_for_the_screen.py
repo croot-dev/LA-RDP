@@ -32,8 +32,8 @@ BUN = "55555555-0000-5000-8000-000000000001"
 MODULES = {
     ("ardp-connector", "main"): 1,
     ("ardp-extractor", "main"): 2,
-    ("ardp-domain-agent", "semantic_analysis"): 3,
-    ("ardp-domain-agent", "relation_extraction"): 4,
+    ("ardp-domain-context-semantic", "semantic_analysis"): 3,
+    ("ardp-domain-context-relation", "relation_analysis"): 4,
     ("ardp-packager", "bundling"): 5,
     ("ardp-packager", "publishing"): 6,
 }
@@ -95,7 +95,7 @@ RUNS = {
     ),
     SEM: _run(
         SEM,
-        "ardp-domain-agent",
+        "ardp-domain-context-semantic",
         "semantic_analysis",
         RunStatus.COMPLETED,
         "s3://ardp/job/7/",
@@ -103,8 +103,8 @@ RUNS = {
     ),
     REL: _run(
         REL,
-        "ardp-domain-agent",
-        "relation_extraction",
+        "ardp-domain-context-relation",
+        "relation_analysis",
         RunStatus.COMPLETED,
         "s3://ardp/job/7/",
         "s3://ardp/job/7/5/r/stub.json",
@@ -189,7 +189,7 @@ class _Repo:
             {
                 "parent_component_nm": "ardp-extractor",
                 "parent_module_nm": "main",
-                "child_component_nm": "ardp-domain-agent",
+                "child_component_nm": "ardp-domain-context-semantic",
                 "child_module_nm": "semantic_analysis",
                 "n": 1,
             },
@@ -344,7 +344,9 @@ def test_component_selects_documents_without_cutting_the_chain() -> None:
     assert [r["run_id"] for r in a["chain"]] == [A_IN, A_EX, SEM], "사슬이 잘렸다"
 
     #: 모듈로 더 좁힌다 — 의미 분석을 거친 문서는 A 뿐이다 (B 는 추출에서 실패했다).
-    semantic = _documents(client, component="ardp-domain-agent", module="semantic_analysis")
+    semantic = _documents(
+        client, component="ardp-domain-context-semantic", module="semantic_analysis"
+    )
     assert [d["source_id"] for d in semantic["documents"]] == [A_IN]
     assert semantic["total"] == 1
 
@@ -354,7 +356,9 @@ def test_component_selects_documents_without_cutting_the_chain() -> None:
 
     #: **간선이 없는 run 은 어느 문서의 사슬에도 없다.** 관계 추출 run(REL)이 그렇고,
     #: 그래서 여기 안 나온다 — 단계별 run 전부는 `lineage/graph` 가 낸다.
-    orphan = _documents(client, component="ardp-domain-agent", module="relation_extraction")
+    orphan = _documents(
+        client, component="ardp-domain-context-relation", module="relation_analysis"
+    )
     assert orphan["documents"] == [] and orphan["total"] == 0
     graph = client.get(f"/jobs/{JOB}/lineage/graph").json()
     assert REL in {r["run_id"] for n in graph["nodes"] for r in n["runs"]}

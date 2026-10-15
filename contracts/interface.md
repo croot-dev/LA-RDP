@@ -29,7 +29,8 @@
 | `ardp-app-api` | `ARDP_APP_API_URL` (브라우저: `NEXT_PUBLIC_ARDP_APP_API_URL`) | 8000 | LIG |
 | `ardp-connector` | `ARDP_CONNECTOR_URL` | 8100 | LIG |
 | `ardp-extractor` | `ARDP_EXTRACTOR_URL` | 8101 | 로렌 |
-| `ardp-domain-agent` | `ARDP_DOMAIN_AGENT_URL` | 8102 | 로렌 |
+| `ardp-domain-context-semantic` | `ARDP_DOMAIN_CONTEXT_SEMANTIC_URL` | 8102 | 로렌 |
+| `ardp-domain-context-relation` | `ARDP_DOMAIN_CONTEXT_RELATION_URL` | 8106 | 로렌 |
 | `ardp-governance` | `ARDP_GOVERNANCE_URL` | 8103 | LIG |
 | `ardp-packager` | `ARDP_PACKAGER_URL` | 8104 | LIG |
 
@@ -128,8 +129,8 @@
 
 | 형태 | 예 | 쓰는 곳 |
 |---|---|---|
-| `POST /v1/{module_id}/execute` | `/v1/main/execute` | 외주 `ardp-extractor` (Data Extractor 이미지) |
-| `POST /{module_id}/execute` | `/main/execute` | `ardp-connector` · `ardp-packager` · 외주 `ardp-domain-agent` · stub |
+| `POST /v1/{module_id}/execute` | `/v1/main/execute` | 외주 `ardp-extractor` (Data Extractor 이미지) · 외주 `ardp-domain-context-*` |
+| `POST /{module_id}/execute` | `/main/execute` | `ardp-connector` · `ardp-packager` · stub |
 
 - 오케스트레이터는 `/v1/…` 을 먼저 부르고, 404 면 `/{module_id}/execute` 를 한 번 더 부른다.
   **둘 다 404 일 때만** 「그 모듈을 열지 않는다」로 판정한다 (`ContractViolation`).
@@ -162,9 +163,9 @@
 
 **본문 4개 필드는 모든 컴포넌트가 공통으로 받는다.** 여기에 필드를 더하는 것은
 컴포넌트 1개의 사정이므로, 이 공통 본문이 아니라 그 컴포넌트의 명세(§3, §4)에 적는다.
-지금 해당하는 것은 `ardp-connector` 의 `job_connection_id` 1개다 (`CN-IF-002`).
-어느 접속 정보로 원천에 접속할지를 뜻하고, 다른 컴포넌트는 원천에 접속하지 않으므로
-받지 않는다.
+지금 해당하는 것은 둘이다. `ardp-connector` 의 `job_connection_id`(`CN-IF-002`)는 어느 접속
+정보로 원천에 접속할지를 뜻하고, 다른 컴포넌트는 원천에 접속하지 않으므로 받지 않는다.
+`ardp-domain-context-*` 의 `documents`(`DC-IF-001` · `DC-IF-002`)는 읽을 문서와 그 신원이다.
 ```
 ② 콜백   POST {callback_url}          ← 작업이 «끝났을 때» 컨테이너가 부른다
            { "status": (COMPLETED, FAILED),
@@ -212,6 +213,9 @@ sha256 · role) · `inputs[]` · `steps[]`(컴포넌트 안의 과정). 규격�
 | `EX-IF-001` | 헬스 체크 | `ardp-extractor` | 받을 수 있는가 | HTTP | GET | `GET /health` (:8101). 명세: [`extractor-interface.md`](extractor-interface.md) §2 |
 | `EX-IF-002` | 추출 요청 | `ardp-extractor` | 원본 문서 1건 → 산출물 6종(`document.json` 대표) | HTTP | POST | `POST /main/execute` 또는 `POST /v1/main/execute` (§2.2 의 두 형태. 외주 이미지는 `/v1`). §2.2 공통 본문, `run_type = 1-file`. 산출물 · LINEAGE_INFO · LLM(ollama) 사용은 [`extractor-interface.md`](extractor-interface.md) §3~§6 |
 | `EX-IF-003` | API 명세 | `ardp-extractor` | Swagger 탭 | HTTP | GET | `GET /openapi.json`. [`component-surface.md`](component-surface.md) §5 |
+| `GV-IF-001` | 판 스냅샷 요청 | `ardp-governance` | Job 의 판(gov.json)을 고정한다 | HTTP | POST | `POST /v1/policy_snapshot/execute` (:8103). §2.2 공통 본문, Job 당 1건(사슬 밖). §4 참조 |
+| `DC-IF-001` | 의미 분석 요청 | `ardp-domain-context-semantic` | 추출 결과 1문서 → 의미 분석 | HTTP | POST | `POST /v1/semantic_analysis/execute` (:8102). `1-file`. `parameters.documents` 필수, `gov.json` 은 `output_uri` 밑. §4 참조 |
+| `DC-IF-002` | 관계 분석 요청 | `ardp-domain-context-relation` | Job 의 의미 분석 결과 전부 → 문서 사이 관계 | HTTP | POST | `POST /v1/relation_analysis/execute` (:8106). `n-file`(배리어), `input_uri` 는 의미 분석 컴포넌트 프리픽스. `parameters.documents` 필수. §4 참조 |
 
 
 ---
@@ -359,3 +363,79 @@ bundling 은 run 경로에 아래 4개 파일을 쓴다. 콜백 `output_uri` 는
   `input_uri` 는 `bundling` 이 실제로 쓴 tar.gz 다.
 
 설계는 [`docs/design/0001-job-registration-and-collection.md`](../docs/design/0001-job-registration-and-collection.md) 에 있다.
+
+---
+
+### `GV-IF-001` — 판 스냅샷 요청  request (2026-10-15)
+
+`ardp-governance` · `POST /v1/policy_snapshot/execute` · Job 당 1건. 파이프라인 사슬 «밖»이다 —
+문서의 앞 단계가 아니라 Job 의 조건이다. Job 이 시작될 때 열리고, 의미 분석은 이것이 끝나야 나간다.
+
+```
+{
+  "input_uri":  "s3://ardp/job/24/",                     ← Job 프리픽스. 읽지 않는다 (run 신원의 재료)
+  "output_uri": "s3://ardp/job/24/7/{run_id}/",          ← 자기 run 폴더. gov.json 이 여기 놓인다
+  "callback_url": "…",
+  "parameters": { …job.parameters, "policy_version": "gov-2026-10-12.2" }   ← 선택. 없으면 가장 최근에 봉인된 판
+}
+→ 202 { "accepted": true, "component_version": "…" }
+→ 콜백 { "status": "COMPLETED", "output_uri": "s3://ardp/job/24/7/{run_id}/gov.json",
+         "status_msg": "{outputs, inputs, steps, policy_version, digest}" }
+```
+
+- 실패 콜백의 `error_code`: `policy_not_found`(봉인된 판이 없다) · `policy_digest_unverified`(지문이 사본과
+  맞지 않는 판 — 쓰지 않는다) · `storage_unconfigured` · `snapshot_failed`.
+- **gov.json 을 의미 분석 run 폴더에 놓는 것은 오케스트레이터다.** 의미 분석 run 을 보내기 직전에
+  `…/7/{run}/gov.json` 을 `…/5/{의미 분석 run}/gov.json` 으로 서버 쪽 복사하고, 판 스냅샷 run →
+  의미 분석 run 간선을 쓴다. 오케스트레이터가 S3 에 쓰는 유일한 자리다.
+- 스냅샷이 실패로 끝나면 의미 분석은 판 없이 나간다 (`DC-IF-001` 의 「없으면 정책 없이 진행」).
+
+### `DC-IF-001` — 의미 분석 요청  request (2026-10-15)
+
+`ardp-domain-context-semantic` · `POST /v1/semantic_analysis/execute` · 문서마다 1건(`1-file`).
+본문은 §2.2 의 공통 4개 필드이고 `parameters` 에 `documents` 가 더 있다.
+
+```
+{
+  "input_uri":  "s3://ardp/job/22/4/735e078c…/data/extract/document.json",   ← extractor 가 보고한 output_uri 그대로
+  "output_uri": "s3://ardp/job/22/5/{run_id}/",                               ← gov.json 이 미리 놓여 있다
+  "callback_url": "…",
+  "parameters": { …job.parameters,
+                  "documents": [ { "document_id": "e1a421d9…",                 ← 수집 run_id
+                                   "uri": "s3://ardp/job/22/4/735e078c…/data/extract/document.json" } ] }
+}
+```
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `parameters.documents` | `array` | ✅ | `[{document_id, uri}]`. 1-file 이라 언제나 1개이고 `uri` 는 `input_uri` 와 같다 |
+| `parameters.documents[].document_id` | `string` | ✅ | 문서의 신원 — 계보의 뿌리인 **수집(1단계) run_id**. 산출물의 `document_id` 로 쓴다 |
+| `parameters.documents[].uri` | `string` | ✅ | 앞 run(extractor)이 콜백으로 보고한 `output_uri`. 같은 폴더의 `blocks.jsonl` 도 읽는다 |
+
+- **판정 기준(`gov.json`)은 `output_uri` 바로 밑에 있다.** 보내기 전에 놓이고, 형식은
+  [`governance-policy-exchange.md`](governance-policy-exchange.md) §1(`ardp.governance.policy/1`)이다.
+  없으면 정책 없이 진행하고 그렇다고 `status_msg` 에 남긴다.
+- 제안 묶음(`ardp.governance.proposals/1`)을 내면 `batch_id` 는 이 run 의 `run_id` 다 (같은 문서 §2.1).
+
+### `DC-IF-002` — 관계 분석 요청  request (2026-10-15)
+
+`ardp-domain-context-relation` · `POST /v1/relation_analysis/execute` · Job 당 1건(`n-file`, 배리어 —
+의미 분석이 전부 끝나야 열린다).
+
+```
+{
+  "input_uri":  "s3://ardp/job/22/5/",                              ← 의미 분석 컴포넌트의 프리픽스
+  "output_uri": "s3://ardp/job/22/6/{run_id}/",
+  "callback_url": "…",
+  "parameters": { …job.parameters,
+                  "documents": [ { "document_id": "63a3b2e4…", "uri": "{그 의미 분석 run 이 보고한 output_uri}" },
+                                 { "document_id": "e1a421d9…", "uri": "…" } ] }
+}
+```
+
+- `documents` 는 **COMPLETED 인 의미 분석 run 만**이고, 읽을 대상의 정본이다. `input_uri`
+  프리픽스 안에는 실패하거나 재시도된 run 의 흔적도 있다.
+- 호출은 Job 당 1번이다. 문서가 100개면 `documents` 가 100줄이다.
+- 관계 분석에는 `gov.json` 을 주지 않는다.
+- `run_id` 는 `uuid5(job_id : module_id : 0 : input_uri)` 라 Job 당 하나이고, 문서 목록은 재료가
+  아니다. 무엇이 실제로 들어갔는지는 부모 간선(`orc_run_edge`)이 말한다.

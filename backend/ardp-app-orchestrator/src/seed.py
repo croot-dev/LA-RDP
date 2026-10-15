@@ -37,8 +37,8 @@ _TERMINAL = frozenset({"COMPLETED", "FAILED", "ABORTED"})
 ORDER = (
     ("ardp-connector", "main", "1-file"),
     ("ardp-extractor", "main", "1-file"),
-    ("ardp-domain-agent", "semantic_analysis", "1-file"),
-    ("ardp-domain-agent", "relation_extraction", "n-file"),
+    ("ardp-domain-context-semantic", "semantic_analysis", "1-file"),
+    ("ardp-domain-context-relation", "relation_analysis", "n-file"),
     ("ardp-packager", "bundling", "n-file"),
     ("ardp-packager", "publishing", "n-file"),
 )

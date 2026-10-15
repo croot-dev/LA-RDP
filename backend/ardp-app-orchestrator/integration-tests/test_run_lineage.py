@@ -3,7 +3,7 @@
 시나리오는 하나의 Job 에서 다섯 가지를 본다.
 
     ① 1-file — connector 가 끝나면 extractor run 이 열리고 간선 1개가 «같은 트랜잭션»에 남는다
-    ② n:1 — extractor 둘이 끝나면 domain-agent 하나가 열리고 부모 둘이 간선으로 남는다
+    ② n:1 — extractor 둘이 끝나면 의미 분석 하나가 열리고 부모 둘이 간선으로 남는다
     ③ 재시도 — 자식이 실패해 새 시도가 열리면 입력 간선이 새 시도로 복사된다
     ④ 울타리 — 시도 1 의 늦은 콜백은 열린 시도 2 를 옮기지 못한다
     ⑤ 재개 — 격리된 run 에 `retry_failed` 가 새 예산을 주고, `resume_stage` 가 Job 을 다시 연다
@@ -107,13 +107,15 @@ def test_semantic_runs_follow_each_file_and_relation_waits_for_all(db, postgres_
     first_output = f"s3://ardp/job/{job_id}/4/{first}/a.json"
     second_output = f"s3://ardp/job/{job_id}/4/{second}/b.json"
     _complete(repo, settings, first, first_output)
-    (first_semantic,) = _stage_runs(repo, job_id, "ardp-domain-agent", "semantic_analysis")
+    (first_semantic,) = _stage_runs(
+        repo, job_id, "ardp-domain-context-semantic", "semantic_analysis"
+    )
     assert first_semantic.input_uri == first_output
     assert [e.parent_run_id for e in repo.run_edges(first_semantic.run_id)] == [first]
-    assert not _stage_runs(repo, job_id, "ardp-domain-agent", "relation_extraction")
+    assert not _stage_runs(repo, job_id, "ardp-domain-context-relation", "relation_analysis")
 
     _complete(repo, settings, second, second_output)
-    semantic = _stage_runs(repo, job_id, "ardp-domain-agent", "semantic_analysis")
+    semantic = _stage_runs(repo, job_id, "ardp-domain-context-semantic", "semantic_analysis")
     assert len(semantic) == 2
     second_semantic = next(run for run in semantic if run.run_id != first_semantic.run_id)
     assert second_semantic.input_uri == second_output
@@ -125,14 +127,14 @@ def test_semantic_runs_follow_each_file_and_relation_waits_for_all(db, postgres_
         first_semantic.run_id,
         f"s3://ardp/job/{job_id}/5/{first_semantic.run_id}/a.json",
     )
-    assert not _stage_runs(repo, job_id, "ardp-domain-agent", "relation_extraction")
+    assert not _stage_runs(repo, job_id, "ardp-domain-context-relation", "relation_analysis")
     _complete(
         repo,
         settings,
         second_semantic.run_id,
         f"s3://ardp/job/{job_id}/5/{second_semantic.run_id}/b.json",
     )
-    (relation,) = _stage_runs(repo, job_id, "ardp-domain-agent", "relation_extraction")
+    (relation,) = _stage_runs(repo, job_id, "ardp-domain-context-relation", "relation_analysis")
     assert relation.input_uri == f"s3://ardp/job/{job_id}/"
     assert {e.parent_run_id for e in repo.run_edges(relation.run_id)} == {
         first_semantic.run_id,
@@ -264,17 +266,20 @@ def test_resume_reopens_a_child_stage_that_was_never_created(db, postgres_dsn, m
         extracted, completed=True, output_uri=f"s3://ardp/job/{job_id}/4/x/a.json", max_attempt=3
     )
     db.commit()
-    assert not _stage_runs(repo, job_id, "ardp-domain-agent", "semantic_analysis")
+    assert not _stage_runs(repo, job_id, "ardp-domain-context-semantic", "semantic_analysis")
 
     monkeypatch.setattr(assets, "OrchestratorSettings", lambda: settings)
     assert (
         assets.resume_stage(
-            "ardp-domain-agent", "semantic_analysis", job_id=job_id, backfill_engine_run_id="bf-3"
+            "ardp-domain-context-semantic",
+            "semantic_analysis",
+            job_id=job_id,
+            backfill_engine_run_id="bf-3",
         )
         == []
     )
 
-    (analyze,) = _stage_runs(repo, job_id, "ardp-domain-agent", "semantic_analysis")
+    (analyze,) = _stage_runs(repo, job_id, "ardp-domain-context-semantic", "semantic_analysis")
     assert analyze.status is RunStatus.REQUESTED
     assert [e.parent_run_id for e in repo.run_edges(analyze.run_id)] == [extracted]
 
@@ -336,7 +341,7 @@ def test_the_lineage_api_reads_the_edges(db, postgres_dsn) -> None:
         "형제가 남아 배리어가 아직인데 다른 답을 한다"
     )
     assert child_view["next_stage"] == {
-        "component_nm": "ardp-domain-agent",
+        "component_nm": "ardp-domain-context-semantic",
         "module_nm": "semantic_analysis",
     }
 

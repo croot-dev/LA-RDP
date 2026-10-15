@@ -4,7 +4,7 @@
 컴포넌트마다 다른 판정이 나온다. 「무엇이 통과인가」는 계약이 아니라 값이고,
 값은 하나여야 한다.
 
-부르는 쪽(`connector` · `extractor` · `domain-agent` · `packager`)은 이것을
+부르는 쪽(`connector` · `extractor` · `domain-context-semantic` · `packager`)은 이것을
 import 하지 않는다 — 경계를 넘는 것은 HTTP 뿐이다 (규칙 2). 여기 있는 것은
 `bundle.py` 가 판정을 «만들 때» 쓰는 내부 표현이다.
 

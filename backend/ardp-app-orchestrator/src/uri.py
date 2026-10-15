@@ -133,6 +133,15 @@ def job_prefix(bucket: str, job_id: int) -> str:
     return build("s3", bucket, f"job/{job_id}/")
 
 
+def component_prefix(bucket: str, job_id: int, component_id: int) -> str:
+    """`s3://ardp/job/{job_id}/{component_id}/` — 그 Job 에서 한 컴포넌트가 쓴 것 전부.
+
+    문서별 산출물을 모아 읽는 `n-file` 단계의 `input_uri`. 프리픽스 안에는 실패하거나
+    재시도된 run 의 흔적도 있으므로 읽을 대상의 정본은 `parameters.documents` 다.
+    """
+    return build("s3", bucket, f"job/{job_id}/{component_id}/")
+
+
 def bundle_uri(bucket: str, job_id: int) -> str:
     """`s3://ardp/job/{job_id}/bundle.tar.gz` — Job 단위 번들.
 
