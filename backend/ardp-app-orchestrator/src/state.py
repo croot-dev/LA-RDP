@@ -256,6 +256,9 @@ class Run:
     dispatch_engine_run_id: str | None = None
     #: ── 012 — 재실행 API 가 이 시도를 열었을 때 그 요청자. 콜백·스윕·백필이 연 시도는 None.
     reopened_by: str | None = None
+    #: ── 017 — 이 run 이 다루는 문서. 수집(커넥터) run_id 이고 1-file 단계만 값을 갖는다.
+    #: 뒤 단계는 자기를 연 앞 run 에서 물려받는다 — 판 스냅샷 간선에서는 받지 않는다.
+    doc_id: str | None = None
 
     @property
     def is_open(self) -> bool:

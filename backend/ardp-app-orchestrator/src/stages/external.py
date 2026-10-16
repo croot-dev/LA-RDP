@@ -405,7 +405,16 @@ def open_next(repo: Transitions, settings: OrchestratorSettings, run: Run) -> st
 
     #: 다음 run 의 입력 = 앞 run 이 «실제로 쓴 위치». 봉투 없음.
     #: 부모는 방금 끝난 이 run 하나 — 1:1 이라도 간선은 행으로 남긴다.
-    return _open(repo, module, stage, job_id=run.job_id, input_uri=run.output_uri, parents=[run])
+    #: 문서도 이 run 에서 물려받는다. 판 스냅샷 간선은 나중에 붙으므로 섞이지 않는다 (017).
+    return _open(
+        repo,
+        module,
+        stage,
+        job_id=run.job_id,
+        input_uri=run.output_uri,
+        parents=[run],
+        doc_id=run.doc_id,
+    )
 
 
 def _open_barrier(
@@ -499,11 +508,13 @@ def _open(
     input_uri: str,
     job_connection_id: int | None = None,
     parents: Sequence[Run] = (),
+    doc_id: str | None = None,
 ) -> str | None:
     """run 1개를 «계산해서» 생성하고 부모 간선을 쓴다. 이미 있으면 `None`.
 
     `job_connection_id` 는 목적지로 보내는 단계만 채운다. `run_id` 재료이기도 해서,
-    같은 프리픽스라도 목적지가 다르면 다른 run 이 된다.
+    같은 프리픽스라도 목적지가 다르면 다른 run 이 된다. `doc_id` 는 1-file 단계만
+    채운다 — 앞 run 의 값이다 (017).
 
     **간선은 행이 있든 없든 쓴다.** 배리어의 형제 콜백이 같은 자식을 두 번 «열면»
     두 번째는 행이 없지만(`ON CONFLICT`), 그 사이 성공으로 바뀐 부모가 있을 수 있다.
@@ -517,6 +528,7 @@ def _open(
         run_type=stage.run_type,
         input_uri=input_uri,
         job_connection_id=job_connection_id,
+        doc_id=doc_id,
     )
     if parents:
         child = repo.run(rid)

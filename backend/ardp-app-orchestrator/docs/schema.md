@@ -128,6 +128,21 @@ uv run --package ardp-app-orchestrator python -m src migrate
   을 연다 (`Transitions.republish`). `retry_failed` 의 거울 — 그쪽은 `FAILED`, 이쪽은 `COMPLETED`
 - `ON DELETE SET NULL` — 옛 버전을 지우면 그 뒤 Job 이 새 뿌리다
 
+## 017 — run 이 다루는 문서
+
+문서의 신원은 계보의 뿌리인 수집(커넥터) run_id 다. 의미 분석 · 관계 분석의
+`document_id` 가 이미 그 값이다. `017_run_doc_id.sql` 이 그것을 run 행에 적는다.
+
+| 무엇 | 어디 | 뜻 |
+|---|---|---|
+| `orc_run.doc_id` | 컬럼 | 수집 run_id. 커넥터 run 은 자기 run_id, 뒤 1-file 단계는 자기를 연 앞 run 의 값, 재시도 행은 이전 시도의 값. n-file run 은 NULL |
+
+- **간선으로 계산되는 값이지만 저장한다** (001 규칙 ②의 예외). 패키저가 문서별 run 을
+  `GROUP BY doc_id` 로 고르게 하려는 것이다 — 재귀 질의를 남의 컴포넌트에 두지 않는다
+- **판 스냅샷 간선에서는 받지 않는다.** 의미 분석 run 은 판 스냅샷을 두 번째 부모로
+  갖는다(015). 값은 run 을 «여는» 자리에서 앞 run 으로부터 정하고, 백필도 커넥터에서
+  1-file 자식만 따라 내려간다
+
 ## 파일을 늘릴 때
 
 | 무엇을 | 어디에 | 이름 |
