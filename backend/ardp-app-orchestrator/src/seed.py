@@ -94,13 +94,17 @@ def _finished_job(conn, stage) -> int:
     source_id, destination_id = _connections(conn, job_id)
     made = 0
     inputs = _sources(job_id, ["2026_07_약관_생명.pdf", "2026_07_약관_손해.pdf"])
+    #: `inputs` 와 나란한 문서 신원. 수집 run 이 정하고 1-file 단계가 물려받는다.
+    docs: list[str | None] = [None] * len(inputs)
 
     for i, st in enumerate(stage):
         if st["run_type"] == "n-file":
-            #: 배리어 — 앞 단계가 여럿이어도 여기서 1건으로 접힌다.
+            #: 배리어 — 앞 단계가 여럿이어도 여기서 1건으로 접힌다. Job 단위라 문서가 없다.
             inputs = [_bundle(job_id) if st["module_nm"] == "publishing" else _job_prefix(job_id)]
+            docs = [None]
         outputs = []
-        for source in inputs:
+        made_docs = []
+        for source, doc_id in zip(inputs, docs, strict=True):
             run_id = _run(
                 conn,
                 job_id,
@@ -109,10 +113,12 @@ def _finished_job(conn, stage) -> int:
                 status="COMPLETED",
                 minutes=600 - i * 90,
                 job_connection_id=_conn_for(st, source_id, destination_id),
+                doc_id=doc_id,
             )
             outputs.append(_result(job_id, st, run_id))
+            made_docs.append(run_id if i == 0 else doc_id)
             made += 1
-        inputs = outputs
+        inputs, docs = outputs, made_docs
 
     conn.execute(
         "UPDATE ardp.orc_job SET status = 'DONE', status_changed_at = now() WHERE job_id = %s",
@@ -141,12 +147,13 @@ def _running_job(conn, stage) -> int:
             minutes=95,
             job_connection_id=source_id,
         )
-        extracted.append(_result(job_id, ingest, run_id))
+        #: 수집 run_id 가 곧 문서 신원이다 (017).
+        extracted.append((_result(job_id, ingest, run_id), run_id))
         made += 1
 
     extract = stage[1]
     analyzed_inputs = []
-    for i, source in enumerate(extracted):
+    for i, (source, doc_id) in enumerate(extracted):
         if i == 2:
             #: 세 번 시도하고 확정 실패 — **행이 셋이다.** 사유가 각자 남는다.
             #: 옛 모양(`attempt` 카운터 + 사유 한 칸)이면 마지막 한 줄로 뭉개졌을 것이다.
@@ -167,16 +174,17 @@ def _running_job(conn, stage) -> int:
                     minutes=mins,
                     attempt_seq=seq,
                     status_msg=why,
+                    doc_id=doc_id,
                 )
                 made += 1
             continue
-        run_id = _run(conn, job_id, extract, source, status="COMPLETED", minutes=55)
-        analyzed_inputs.append(_result(job_id, extract, run_id))
+        run_id = _run(conn, job_id, extract, source, status="COMPLETED", minutes=55, doc_id=doc_id)
+        analyzed_inputs.append((_result(job_id, extract, run_id), doc_id))
         made += 1
 
     #: 성공한 추출 파일마다 의미 분석 run 하나가 생긴다.
-    for source in analyzed_inputs:
-        _run(conn, job_id, stage[2], source, status="RUNNING", minutes=8)
+    for source, doc_id in analyzed_inputs:
+        _run(conn, job_id, stage[2], source, status="RUNNING", minutes=8, doc_id=doc_id)
         made += 1
     return made
 
@@ -278,22 +286,28 @@ def _run(
     attempt_seq: int = 1,
     status_msg: str | None = None,
     job_connection_id: int | None = None,
+    doc_id: str | None = None,
 ) -> str:
     """run 1행. `run_id` 는 «계산»한다 — 뽑지 않는다.
 
     `job_connection_id` 는 커넥터의 두 단계만 채운다. 재료이기도 해서, 빼면
     다른 서버의 같은 경로가 같은 run 이 된다.
+
+    `doc_id` 는 뒤 1-file 단계가 앞 run 에서 물려받은 값이다. 수집 run 은 자기
+    `run_id` 이므로 받지 않고 여기서 정한다 (017).
     """
     run_id = identity.run_id(job_id, stage["module_id"], job_connection_id, input_uri)
+    if stage["component_nm"] == "ardp-connector" and stage["module_nm"] == "main":
+        doc_id = run_id
     now = datetime.now(UTC)
     registered = status == "REGISTERED"
     conn.execute(
         """
         INSERT INTO ardp.orc_run (run_id, job_id, module_id, run_type, status,
                               input_uri, output_uri, attempt_seq, status_msg,
-                              job_connection_id,
+                              job_connection_id, doc_id,
                               created_at, requested_at, completed_at)
-             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (run_id, attempt_seq) DO NOTHING
         """,
         (
@@ -307,6 +321,7 @@ def _run(
             attempt_seq,
             status_msg,
             job_connection_id,
+            doc_id,
             now - timedelta(minutes=minutes + 5),
             None if registered else now - timedelta(minutes=minutes),
             now - timedelta(minutes=max(0, minutes - 5)) if status in _TERMINAL else None,

@@ -89,6 +89,8 @@ RUN_FIELDS = (
     "dispatch_engine_run_id",
     #: 012 — 재실행 API 가 이 시도를 열었을 때 그 요청자.
     "reopened_by",
+    #: 017 — 이 run 이 다루는 문서(수집 run_id). 1-file 단계만 값을 갖는다.
+    "doc_id",
 )
 
 _RUN_COLUMNS = ", ".join(f'r."{name}"' for name in RUN_FIELDS)
@@ -259,6 +261,7 @@ def to_run(row: dict[str, Any]) -> Run:
         backfill_engine_run_id=row.get("backfill_engine_run_id"),
         dispatch_engine_run_id=row.get("dispatch_engine_run_id"),
         reopened_by=row.get("reopened_by"),
+        doc_id=str(row["doc_id"]) if row.get("doc_id") is not None else None,
     )
 
 
@@ -387,20 +390,23 @@ class Transitions:
         input_uri: str,
         status: RunStatus = RunStatus.REQUESTED,
         job_connection_id: int | None = None,
+        doc_id: str | None = None,
     ) -> bool:
         """1차 시도 행을 INSERT. 이미 있으면 아무 일도 안 함.
 
         - `run_id` 가 결정론적 → **중복 방지가 PK 자체.** 두 번 불러도 행은 1개
         - `n-file` 배리어에서 두 콜백이 동시에 와도 여기서 1건으로 접힘
         - Job 생성은 `REGISTERED` 로(대상 목록), 다음 단계 잇기는 `REQUESTED` 로
+        - `doc_id` 는 1-file 단계만 준다 — 앞 run 의 값이다 (017). n-file 은 `None`
         - **커밋 안 함.** 호출자 담당 — 앞 run 이 끝나는 같은 트랜잭션이어야 함
         """
         row = self._conn.execute(
             """
             INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
-                                  run_type, status, input_uri, job_connection_id)
+                                  run_type, status, input_uri, job_connection_id, doc_id)
                  VALUES (%(run_id)s, 1, %(job_id)s, %(module_id)s,
-                         %(run_type)s, %(status)s, %(input_uri)s, %(job_connection_id)s)
+                         %(run_type)s, %(status)s, %(input_uri)s, %(job_connection_id)s,
+                         %(doc_id)s)
             ON CONFLICT DO NOTHING
               RETURNING run_id
             """,
@@ -413,6 +419,7 @@ class Transitions:
                 "input_uri": input_uri,
                 #: 목적지로 보내는 단계만 채운다. 그 밖의 다음 단계는 우리 스토리지를 읽으므로 없다.
                 "job_connection_id": job_connection_id,
+                "doc_id": doc_id,
             },
         ).fetchone()
         return row is not None
@@ -547,7 +554,7 @@ class Transitions:
              WHERE run_id = %(run_id)s AND status = ANY(%(active)s)
                AND (%(seq)s::integer IS NULL OR attempt_seq = %(seq)s)
          RETURNING attempt_seq, job_id, module_id, run_type, input_uri, input_name,
-                   job_connection_id, retry_limit, backfill_engine_run_id
+                   job_connection_id, retry_limit, backfill_engine_run_id, doc_id
             """,
             {
                 "failed": RunStatus.FAILED.value,
@@ -571,10 +578,11 @@ class Transitions:
             """
             INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
                                   run_type, status, input_uri, input_name, job_connection_id,
-                                  retry_limit, backfill_engine_run_id)
+                                  retry_limit, backfill_engine_run_id, doc_id)
                  VALUES (%(run_id)s, %(seq)s, %(job_id)s, %(module_id)s,
                          %(run_type)s, %(requested)s, %(input_uri)s, %(input_name)s,
-                         %(job_connection_id)s, %(retry_limit)s, %(backfill_engine_run_id)s)
+                         %(job_connection_id)s, %(retry_limit)s, %(backfill_engine_run_id)s,
+                         %(doc_id)s)
             ON CONFLICT DO NOTHING
             """,
             {
@@ -593,6 +601,9 @@ class Transitions:
                 #: 백필이 준 예산과 「누가 살렸나」도 그 예산이 다할 때까지 따라간다.
                 "retry_limit": row["retry_limit"],
                 "backfill_engine_run_id": row["backfill_engine_run_id"],
+                #: 문서는 시도가 바뀌어도 같다. 간선 복사에는 판 간선도 섞여 있어 거기서 다시
+                #: 계산하지 않는다 (017).
+                "doc_id": row["doc_id"],
             },
         )
         self.copy_input_edges(run_id, row["attempt_seq"], row["attempt_seq"] + 1)
@@ -1788,17 +1799,18 @@ class Transitions:
           읽는 시점에 조인할 수 없다 (설계서 2절)
         - `snapshot_sources()` 를 **먼저** 불러야 한다. 사본이 없으면 조인이 비어
           run 이 0건이 된다
+        - `doc_id` 는 자기 `run_id` 다 — 수집 run 이 문서의 뿌리다 (017)
         - **커밋 안 함.** 등록 한 트랜잭션에 같이 실린다
         """
         rows = self._conn.execute(
             """
             INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
                                   run_type, status, input_uri, input_name,
-                                  job_connection_id)
+                                  job_connection_id, doc_id)
             SELECT DISTINCT ON (t.run_id)
                    t.run_id, 1, %(job_id)s, %(module_id)s,
                    %(run_type)s, %(registered)s, t.source_path, t.name,
-                   t.job_connection_id
+                   t.job_connection_id, t.run_id
               FROM (
                     SELECT ardp.run_identity(%(ns)s::uuid, %(job_id)s, %(module_id)s,
                                              jc.job_connection_id, i.source_path) AS run_id,
@@ -1889,11 +1901,11 @@ class Transitions:
             """
             INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
                                   run_type, status, input_uri, input_name,
-                                  job_connection_id)
+                                  job_connection_id, doc_id)
             SELECT DISTINCT ON (t.run_id)
                    t.run_id, 1, %(job_id)s, %(module_id)s,
                    %(run_type)s, %(registered)s, t.input_uri, t.input_name,
-                   t.job_connection_id
+                   t.job_connection_id, t.run_id
               FROM (
                     SELECT ardp.run_identity(%(ns)s::uuid, %(job_id)s, %(module_id)s,
                                              m.new_id, r.input_uri) AS run_id,
@@ -2339,11 +2351,11 @@ class Transitions:
             """
             INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
                                   run_type, status, input_uri, input_name, job_connection_id,
-                                  retry_limit, backfill_engine_run_id, reopened_by)
+                                  retry_limit, backfill_engine_run_id, reopened_by, doc_id)
                  VALUES (%(run_id)s, %(seq)s, %(job_id)s, %(module_id)s,
                          %(run_type)s, %(requested)s, %(input_uri)s, %(input_name)s,
                          %(job_connection_id)s, %(retry_limit)s, %(backfill_engine_run_id)s,
-                         %(reopened_by)s)
+                         %(reopened_by)s, %(doc_id)s)
             ON CONFLICT DO NOTHING
               RETURNING attempt_seq
             """,
@@ -2361,6 +2373,7 @@ class Transitions:
                 "retry_limit": run.attempt_seq + retry_budget,
                 "backfill_engine_run_id": backfill_engine_run_id,
                 "reopened_by": reopened_by,
+                "doc_id": run.doc_id,
             },
         ).fetchone()
         if row is None:
@@ -2382,9 +2395,10 @@ class Transitions:
         row = self._conn.execute(
             """
             INSERT INTO ardp.orc_run (run_id, attempt_seq, job_id, module_id,
-                                  run_type, status, input_uri, job_connection_id)
+                                  run_type, status, input_uri, job_connection_id, doc_id)
                  VALUES (%(run_id)s, %(seq)s, %(job_id)s, %(module_id)s,
-                         %(run_type)s, %(requested)s, %(input_uri)s, %(job_connection_id)s)
+                         %(run_type)s, %(requested)s, %(input_uri)s, %(job_connection_id)s,
+                         %(doc_id)s)
             ON CONFLICT DO NOTHING
               RETURNING attempt_seq
             """,
@@ -2397,6 +2411,8 @@ class Transitions:
                 "requested": RunStatus.REQUESTED.value,
                 "input_uri": run.input_uri,
                 "job_connection_id": run.job_connection_id,
+                #: 발행은 n-file 이라 늘 None 이다. 그래도 옮긴다 — 시도마다 값이 같아야 한다.
+                "doc_id": run.doc_id,
             },
         ).fetchone()
         if row is None:
