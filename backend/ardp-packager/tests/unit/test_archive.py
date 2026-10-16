@@ -41,6 +41,26 @@ def test_stream_lands_in_order_with_matching_hashes() -> None:
     assert upload.bytes == len(blob)
 
 
+def test_long_and_korean_names_need_no_pax_header() -> None:
+    # pax 를 모르는 tar 는 PaxHeader 를 파일로 풀고 실제 파일 이름을 깨뜨린다
+    store = MemoryStorage()
+    upload = MultipartUpload(store, URI, part_size=1024)
+    tar = TarWriter(upload, "163_" + "f" * 36, mtime=0)
+    long_name = f"data/extract/{'b' * 36}/sections/sec-0000.jpg"
+    tar.add_bytes(long_name, b"x")
+    tar.add_bytes("data/raw/r1/원본 파일.pdf", b"y")
+    tar.close()
+    upload.complete()
+
+    with tarfile.open(fileobj=io.BytesIO(store.objects[URI]), mode="r:gz") as archive:
+        members = archive.getmembers()
+    assert all(m.pax_headers == {} for m in members)
+    assert [m.name for m in members] == [
+        f"163_{'f' * 36}/{long_name}",
+        f"163_{'f' * 36}/data/raw/r1/원본 파일.pdf",
+    ]
+
+
 def test_short_stream_is_a_size_mismatch() -> None:
     tar = TarWriter(MultipartUpload(MemoryStorage(), URI, part_size=1024), "r", mtime=0)
 
