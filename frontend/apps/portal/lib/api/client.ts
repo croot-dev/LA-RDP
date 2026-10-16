@@ -34,6 +34,24 @@ function baseUrl() {
  */
 const BASE_PLACEHOLDER = "http://ardp-app-api.invalid";
 
+/** Job 단계별 산출물을 확인하는 스토리지 브라우저 주소. */
+const JOB_STORAGE_BROWSER_BASE = "http://10.240.1.10:8888/buckets/ardp/job/";
+
+export type JobStorageStepDirectory = 3 | 4 | 5 | 7;
+
+export function jobStorageStepUrl(
+  jobId: number,
+  directory: JobStorageStepDirectory,
+  runId: string,
+): string {
+  if (!Number.isSafeInteger(jobId) || jobId <= 0) throw new Error("올바르지 않은 Job 번호입니다.");
+  if (!runId.trim()) throw new Error("실행 식별자가 없습니다.");
+  return new URL(
+    `${jobId}/${directory}/${encodeURIComponent(runId)}/`,
+    JOB_STORAGE_BROWSER_BASE,
+  ).toString();
+}
+
 /** 개발 빌드 여부. */
 export const IS_DEV = process.env.NODE_ENV !== "production";
 

@@ -11,8 +11,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { jobStorageStepUrl, type JobStorageStepDirectory } from "@/lib/api/client";
+import type { JobOutputStage } from "@/lib/api/jobs";
 import { cn } from "@/lib/utils";
 import { ExtractionContent } from "./extraction-content";
+
+const STORAGE_STEPS: { id: string; label: string; directory: JobStorageStepDirectory }[] = [
+  { id: "ingest", label: "수집", directory: 3 },
+  { id: "extract", label: "추출", directory: 4 },
+  { id: "semantic", label: "의미분석", directory: 5 },
+  { id: "package", label: "패키징", directory: 7 },
+];
 
 /** {@link ExtractionDialog} 의 props. */
 export interface ExtractionDialogProps {
@@ -21,6 +30,7 @@ export interface ExtractionDialogProps {
   onOpenChange: (open: boolean) => void;
   /** 추출 단계 run. 추출 단계에 도달하지 않았으면 `null` */
   runId: string | null;
+  stages: JobOutputStage[];
   inputName: string;
 }
 
@@ -30,6 +40,7 @@ export function ExtractionDialog({
   open,
   onOpenChange,
   runId,
+  stages,
   inputName,
 }: ExtractionDialogProps) {
   const content = useRef<HTMLDivElement>(null);
@@ -111,7 +122,35 @@ export function ExtractionDialog({
             aria-label="의미분석 결과"
             className={cn("flex min-h-0 min-w-0 flex-col", view === "extract" && "hidden")}
           >
-            <p className="text-muted-foreground p-5 text-sm">의미분석 결과 화면은 준비 중입니다.</p>
+            <div className="space-y-3 p-5">
+              <h3 className="text-sm font-semibold">단계별 S3 산출물</h3>
+              <nav aria-label="단계별 S3 산출물 경로" className="grid gap-2 sm:grid-cols-2">
+                {STORAGE_STEPS.map(({ id, label, directory }) => {
+                  const stageRunId = stages.find((stage) => stage.id === id)?.run_id;
+                  if (!stageRunId) {
+                    return (
+                      <div key={directory} className="rounded-md border p-3 text-sm">
+                        <span className="block font-medium">{label}</span>
+                        <span className="text-muted-foreground text-xs">실행 기록 없음</span>
+                      </div>
+                    );
+                  }
+                  const url = jobStorageStepUrl(jobId, directory, stageRunId);
+                  return (
+                    <a
+                      key={directory}
+                      href={url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hover:bg-muted/50 rounded-md border p-3 text-sm"
+                    >
+                      <span className="block font-medium">{label}</span>
+                      <span className="text-muted-foreground block break-all text-xs">{url}</span>
+                    </a>
+                  );
+                })}
+              </nav>
+            </div>
           </section>
         </div>
       </DialogContent>

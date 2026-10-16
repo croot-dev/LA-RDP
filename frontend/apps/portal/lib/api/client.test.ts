@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { apiClient, artifactApiClient, detailOf, fetchPresignedFile } from "./client";
+import {
+  apiClient,
+  artifactApiClient,
+  detailOf,
+  fetchPresignedFile,
+  jobStorageStepUrl,
+} from "./client";
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -17,6 +23,16 @@ afterEach(() => {
 });
 
 describe("artifact client transport", () => {
+  it("builds the storage browser path for each Job step", () => {
+    for (const directory of [3, 4, 5, 7] as const) {
+      const url = new URL(jobStorageStepUrl(166, directory, "run-abc"));
+      expect(url.host).toBe("10.240.1.10:8888");
+      expect(url.pathname).toBe(`/buckets/ardp/job/166/${directory}/run-abc/`);
+    }
+    expect(() => jobStorageStepUrl(0, 3, "run-abc")).toThrow("올바르지 않은 Job 번호");
+    expect(() => jobStorageStepUrl(166, 3, " ")).toThrow("실행 식별자가 없습니다");
+  });
+
   it("routes the download request through the API host with job, run and encoded filename", async () => {
     fetchMock.mockResolvedValue(Response.json({ url: "signed-file", expires_in: 300 }));
     const { data } = await artifactApiClient.GET(
