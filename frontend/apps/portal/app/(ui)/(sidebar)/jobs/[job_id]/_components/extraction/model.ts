@@ -1,8 +1,8 @@
 import type { ExtractionFiles } from "@/lib/api/extractions";
-import { classifyConfidence, isConfidence, type ConfidenceThresholds } from "@/lib/confidence";
+import { isConfidence } from "@/lib/confidence";
 import { parseJsonLines } from "@/lib/jsonl";
 
-import { parseMarkdown, type MdSegment } from "./markdown";
+import { parseMarkdown, type MdSegment } from "./markdown/markdown";
 
 /**
  * 추출 결과 상세 화면의 모델. 산출물 원문을 블록과 경고로 정리.
@@ -24,13 +24,13 @@ export const REASON_LABEL: Readonly<Record<ReasonKind, string>> = {
   other: "기타 확인 필요",
 };
 
-/** 사용자가 확인할 사항. 사유 분류별 안내. */
-export const REASON_GUIDE: Readonly<Record<ReasonKind, string>> = {
-  text: "추출된 글자가 맞는지 확인해 주세요.",
-  structure: "제목·본문·표 같은 블록 분류와 구조가 맞는지 확인해 주세요.",
-  ai: "원문이 아니라 모델이 만든 설명입니다. 내용을 그대로 써도 되는지 확인해 주세요.",
-  other: "아래 원래 메시지를 확인해 주세요.",
-};
+// /** 사용자가 확인할 사항. 사유 분류별 안내. */
+// export const REASON_GUIDE: Readonly<Record<ReasonKind, string>> = {
+//   text: "추출된 글자가 맞는지 확인해 주세요.",
+//   structure: "제목·본문·표 같은 블록 분류와 구조가 맞는지 확인해 주세요.",
+//   ai: "원문이 아니라 모델이 만든 설명입니다. 내용을 그대로 써도 되는지 확인해 주세요.",
+//   other: "아래 원래 메시지를 확인해 주세요.",
+// };
 
 /** 검토 사유 하나. 원래 메시지 보존. */
 export interface ReviewReason {
@@ -44,12 +44,11 @@ export type AutoStatus = "green" | "yellow" | "red";
  * 자동 판정.
  *
  * @remarks
- * `basis` 가 `recorded` 면 산출물에 기록된 상태, `confidence` 면 임계값으로 파생한 상태,
- * `none` 이면 판정 정보 없음.
+ * `basis` 가 `recorded` 면 산출물에 기록된 상태, `none` 이면 판정 정보 없음.
  */
 export interface AutoJudgement {
   status: AutoStatus | null;
-  basis: "recorded" | "confidence" | "none";
+  basis: "recorded" | "none";
 }
 
 /** 표 블록의 표. `header` 가 없으면 모든 행이 본문. */
@@ -73,10 +72,8 @@ export interface BlockView {
   bbox: number[] | null;
   table: BlockTable | null;
   auto: AutoJudgement;
-  /** blocks.jsonl에 기록된 상태. 화면 임계값으로 바꾸지 않는다. */
-  recordedAuto: AutoJudgement;
+  /** blocks.jsonl의 review.status에 기록된 상태. */
   reasons: ReviewReason[];
-  recordedReasons: ReviewReason[];
   /** 검토 대상 여부. 원본 또는 화면 분류 yellow · red, AI 생성 포함 */
   target: boolean;
   /** MD 에서 이 블록을 가리키는 구간. 없으면 `null` */
@@ -104,7 +101,6 @@ export interface ExtractionModel {
   fileType: string | null;
   /** MD 가 원본 문서인지. 산출물 기록이 없으면 `false` */
   renderIsOriginal: boolean;
-  thresholds: ConfidenceThresholds | null;
   segments: MdSegment[];
   blocks: BlockView[];
   blockById: ReadonlyMap<string, BlockView>;
@@ -199,8 +195,6 @@ function tableOf(raw: Json): BlockTable | null {
 /** 산출물 원문으로 화면 모델 생성. */
 export function buildExtractionModel(files: ExtractionFiles): ExtractionModel {
   const dataWarnings: DataWarning[] = [];
-  const document =
-    files.document === undefined ? null : parseJson(files.document, "document.json", dataWarnings);
   const manifest = files.manifest == null ? null : parseJson(files.manifest, "매니페스트", []);
   if (files.manifest != null && manifest === null) {
     dataWarnings.push({ message: "매니페스트를 해석할 수 없습니다." });
@@ -302,8 +296,6 @@ export function buildExtractionModel(files: ExtractionFiles): ExtractionModel {
           : null,
       table: tableOf(raw),
       auto,
-      recordedAuto: auto,
-      recordedReasons: reasons,
       reasons,
       target: auto.status === "yellow" || auto.status === "red" || generated,
       segmentIndex: segmentByBlock.get(id) ?? null,
@@ -315,12 +307,6 @@ export function buildExtractionModel(files: ExtractionFiles): ExtractionModel {
     dataWarnings.push({ message: `MD 에 연결 위치가 없는 블록이 ${unlinked}개 있습니다.` });
   }
 
-  const documentIds = [document?.document_id, manifest?.document_id]
-    .map(str)
-    .filter((value): value is string => value !== null);
-  if (new Set(documentIds).size > 1)
-    dataWarnings.push({ message: "산출물마다 document_id 가 다릅니다." });
-
   const processing = isObject(manifest?.processing) ? manifest.processing : null;
   const processingWarnings: ProcessingWarning[] = (
     Array.isArray(processing?.warnings) ? processing.warnings : []
@@ -330,55 +316,18 @@ export function buildExtractionModel(files: ExtractionFiles): ExtractionModel {
     return [{ message: warning.message as string, page: num(warning.page) }];
   });
 
-  const source = isObject(document?.source) ? document.source : null;
   return {
     runId: files.run_id,
     blocksLoaded: files.blocks !== undefined,
     markdownLoaded: files.markdown !== undefined,
     markdown: files.markdown ?? "",
-    documentName:
-      str(source?.file) ?? files.input_name ?? str(document?.document_id) ?? "이름 없는 문서",
-    fileType: str(source?.format),
+    documentName: files.input_name ?? "이름 없는 문서",
+    fileType: files.input_name?.match(/\.([^.]+)$/)?.[1] ?? null,
     renderIsOriginal: false,
-    thresholds: null,
     segments,
     blocks,
     blockById: new Map(blocks.map((block) => [block.id, block])),
     processingWarnings,
     dataWarnings,
-  };
-}
-
-/** 원문 해석을 반복하지 않고 화면 임계값만 적용한다. 원본 상태와 사유는 보존한다. */
-export function applyConfidenceThresholds(
-  model: ExtractionModel,
-  thresholds: ConfidenceThresholds,
-): ExtractionModel {
-  const blocks = model.blocks.map((block): BlockView => {
-    const status = classifyConfidence(block.confidence, thresholds);
-    const reasons = [...block.recordedReasons];
-    if (status === "yellow" || status === "red") {
-      reasons.push({
-        kind: "other",
-        message: `화면 신뢰도 기준: confidence ${block.confidence}가 ${status === "red" ? thresholds.yellowMin : thresholds.greenMin} 미만입니다.`,
-      });
-    }
-    return {
-      ...block,
-      auto: { status, basis: status === null ? "none" : "confidence" },
-      reasons,
-      target:
-        block.recordedAuto.status === "yellow" ||
-        block.recordedAuto.status === "red" ||
-        block.generated ||
-        status === "yellow" ||
-        status === "red",
-    };
-  });
-  return {
-    ...model,
-    thresholds,
-    blocks,
-    blockById: new Map(blocks.map((block) => [block.id, block])),
   };
 }

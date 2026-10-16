@@ -1,9 +1,22 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { ArtifactError } from "@/lib/api/artifacts";
-import { getExtractionBlocks, getExtractionText } from "@/lib/api/extractions";
+import {
+  getExtractionBlocks,
+  getExtractionInputUri,
+  getExtractionText,
+} from "@/lib/api/extractions";
 
 const EXTRACTIONS = "extractions";
+
+export function extractionInputQueryOptions(jobId: number, runId: string) {
+  return queryOptions({
+    queryKey: [EXTRACTIONS, jobId, runId, "input"],
+    queryFn: ({ signal }) => getExtractionInputUri(jobId, runId, signal),
+    staleTime: Infinity,
+    retry: false,
+  });
+}
 
 /** 파일 내용을 캐시한다. 만료되는 서명 URL은 캐시하지 않는다. */
 export function extractionTextQueryOptions(

@@ -2,8 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { buildExtractionModel } from "../model";
 import { MarkdownPanel } from "./markdown-panel";
-import { buildExtractionModel } from "./model";
 
 function render(markdown: string, mode: "rendered" | "text") {
   const client = new QueryClient();
