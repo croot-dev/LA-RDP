@@ -1,7 +1,6 @@
 "use client";
 
 import { ChevronDown, TriangleAlert } from "lucide-react";
-import type { ReactNode } from "react";
 import { ConfidenceThresholdControl } from "@/components/ardp/confidence-threshold-control";
 import { CopyButton } from "@/components/ardp/copy-button";
 import { ErrorRetry } from "@/components/ardp/error-retry";
@@ -19,8 +18,6 @@ interface ExtractionInfoProps {
   blocksState: ArtifactState;
   metadataState: ArtifactState;
   onThresholdsChange: (value: ConfidenceThresholds) => void;
-  /** 접기 버튼 우측 영역 */
-  actions?: ReactNode;
 }
 export function ExtractionInfo({
   model,
@@ -30,7 +27,6 @@ export function ExtractionInfo({
   blocksState,
   metadataState,
   onThresholdsChange,
-  actions,
 }: ExtractionInfoProps) {
   const warningCount = model.dataWarnings.length + model.processingWarnings.length;
   return (
@@ -55,7 +51,6 @@ export function ExtractionInfo({
           판정 기준{warningCount ? ` · 경고 ${warningCount}` : ""}
           <ChevronDown aria-hidden="true" className="size-3.5" />
         </CollapsibleTrigger>
-        {actions}
       </div>
       <CollapsibleContent className="space-y-3 pt-3">
         <ConfidenceThresholdControl

@@ -74,6 +74,21 @@ describe("toDocumentView", () => {
     ]);
   });
 
+  it("preserves chain metadata for the selected run", () => {
+    const view = toDocumentView(
+      doc([run({ attempt_seq: 2, output_uri: "s3://ardp/job/1/output/" })]),
+    );
+    expect(view.runs[0]).toMatchObject({
+      attemptSeq: 2,
+      componentNm: "ardp-extractor",
+      componentVersion: "0.1.0",
+      moduleNm: "main",
+      inputUri: "s3://ardp/job/1/3/root/a.pdf",
+      outputUri: "s3://ardp/job/1/output/",
+      status: "COMPLETED",
+    });
+  });
+
   it("separates repeated stages by module", () => {
     const view = toDocumentView(
       doc([
