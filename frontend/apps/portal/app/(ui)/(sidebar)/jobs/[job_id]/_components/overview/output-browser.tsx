@@ -178,7 +178,6 @@ export function OutputBrowser({ jobId, scenario, held }: OutputBrowserProps) {
           if (!open) setExtraction(null);
         }}
         runId={extraction?.stages.find((stage) => stage.id === "extract")?.run_id ?? null}
-        stages={extraction?.stages ?? []}
         inputName={extraction?.input_name ?? ""}
       />
     </>
