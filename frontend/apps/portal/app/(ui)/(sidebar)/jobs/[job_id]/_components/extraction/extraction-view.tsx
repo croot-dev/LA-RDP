@@ -15,14 +15,12 @@ import { applyConfidenceThresholds, type ExtractionModel } from "./model";
 import { PanelHeader } from "./panel-header";
 
 export function ExtractionView({
-  split,
   jobId,
   sourceModel,
   markdownState,
   blocksState,
   metadataState,
 }: {
-  split: boolean;
   jobId: number;
   sourceModel: ExtractionModel;
   markdownState: ArtifactState;
@@ -93,10 +91,9 @@ export function ExtractionView({
     </ButtonGroup>
   );
 
-  // 나란히 보기에서는 Markdown 헤더 행을 추출 개요 행과 합침. 보기 방식 버튼만 그쪽으로 이동
   const documentPanel = (
     <>
-      {split ? <PanelHeader title="Markdown">{markdownModeButtons}</PanelHeader> : null}
+      <PanelHeader title="Markdown">{markdownModeButtons}</PanelHeader>
       <div className="min-h-0 flex-1 overflow-auto">
         <ArtifactPanelState query={markdownState} optional>
           <MarkdownPanel
@@ -173,32 +170,26 @@ export function ExtractionView({
           setThresholds(next);
           setPage(1);
         }}
-        actions={split ? undefined : markdownModeButtons}
       />
-
-      {split ? (
-        <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
-          <ResizablePanel
-            id="extraction-blocks"
-            defaultSize="35%"
-            minSize="25%"
-            className="flex min-h-0 min-w-0 flex-col"
-          >
-            {blocksPanel}
-          </ResizablePanel>
-          <ResizableHandle withHandle aria-label="블록과 문서 영역 너비 조절" />
-          <ResizablePanel
-            id="extraction-document"
-            defaultSize="65%"
-            minSize="30%"
-            className="flex min-h-0 min-w-0 flex-col"
-          >
-            {documentPanel}
-          </ResizablePanel>
-        </ResizablePanelGroup>
-      ) : (
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">{documentPanel}</div>
-      )}
+      <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
+        <ResizablePanel
+          id="extraction-blocks"
+          defaultSize="35%"
+          minSize="25%"
+          className="flex min-h-0 min-w-0 flex-col"
+        >
+          {blocksPanel}
+        </ResizablePanel>
+        <ResizableHandle withHandle aria-label="블록과 문서 영역 너비 조절" />
+        <ResizablePanel
+          id="extraction-document"
+          defaultSize="65%"
+          minSize="30%"
+          className="flex min-h-0 min-w-0 flex-col"
+        >
+          {documentPanel}
+        </ResizablePanel>
+      </ResizablePanelGroup>
     </>
   );
 }

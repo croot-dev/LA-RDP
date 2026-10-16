@@ -47,6 +47,10 @@ export interface RunView {
   detail: string | null;
   componentNm: string;
   componentVersion: string | null;
+  moduleNm: string;
+  attemptSeq: number;
+  inputUri: string | null;
+  outputUri: string | null;
   status: LineageRun["status"];
   lineageInfo: LineageRun["lineage_info"];
   requestedAt: string | null;
@@ -206,6 +210,10 @@ function toRunView(run: LineageRun, repeated: boolean): RunView {
     detail: known && repeated ? run.module_nm : null,
     componentNm: run.component_nm,
     componentVersion: run.component_version,
+    moduleNm: run.module_nm,
+    attemptSeq: run.attempt_seq,
+    inputUri: text(run.input_uri),
+    outputUri: text(run.output_uri),
     status: run.status,
     lineageInfo: run.lineage_info,
     requestedAt: run.requested_at,

@@ -1,12 +1,10 @@
 "use client";
 
-import { TriangleAlert } from "lucide-react";
-
-import { JsonBlock } from "@/components/ardp/connection-detail";
+import { DetailRow, JsonBlock } from "@/components/ardp/connection-detail";
 import { formatWhen } from "@/lib/format";
 
 import { statusLabel } from "../overview/pipeline-data";
-import { fallbackLabel, type RunView } from "./model";
+import type { RunView } from "./model";
 
 /** {@link RunDetail} 의 props. */
 export interface RunDetailProps {
@@ -30,19 +28,23 @@ export function RunDetail({ run }: RunDetailProps) {
               <span className="text-muted-foreground font-normal"> · {run.detail}</span>
             ) : null}
           </h3>
-          <p className="text-muted-foreground text-xs">
-            {run.componentNm}
-            {run.componentVersion ? ` ${run.componentVersion}` : ""} · {statusLabel(run.status)}
-          </p>
         </div>
       </div>
 
-      <dl className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-xs leading-5 xl:grid-cols-[72px_minmax(0,1fr)_72px_minmax(0,1fr)]">
-        <dt className="text-muted-foreground">요청 시각</dt>
-        <dd className="tabular-nums">{formatWhen(run.requestedAt)}</dd>
-        <dt className="text-muted-foreground">완료 시각</dt>
-        <dd className="tabular-nums">{formatWhen(run.completedAt)}</dd>
-      </dl>
+      <div className="space-y-2">
+        <dl className="grid grid-cols-[100px_minmax(0,1fr)] items-start gap-x-2 gap-y-2 text-xs leading-5 lg:grid-cols-[100px_minmax(0,1fr)_100px_minmax(0,1fr)] lg:gap-x-6">
+          <DetailRow label="컴포넌트명" value={run.componentNm} />
+          <DetailRow label="컴포넌트 버전" value={run.componentVersion ?? "—"} />
+          <DetailRow label="모듈명" value={run.moduleNm} />
+          <DetailRow label="상태" value={statusLabel(run.status)} />
+          <DetailRow label="시도 순번" value={String(run.attemptSeq)} />
+          <DetailRow label="재시도 횟수" value={String(Math.max(0, run.attemptSeq - 1))} />
+          <DetailRow label="요청 시각" value={formatWhen(run.requestedAt)} />
+          <DetailRow label="완료 시각" value={formatWhen(run.completedAt)} />
+          <DetailRow label="입력" value={run.inputUri ?? "—"} copyable={Boolean(run.inputUri)} />
+          <DetailRow label="출력" value={run.outputUri ?? "—"} copyable={Boolean(run.outputUri)} />
+        </dl>
+      </div>
 
       <LineageInfo value={run.lineageInfo} />
     </section>
@@ -61,9 +63,15 @@ function LineageInfo({ value }: { value: RunView["lineageInfo"] }) {
     : null;
   return (
     <div className="space-y-2">
-      <h4 className="text-xs font-medium">Lineage 상세</h4>
-      {rest && Object.keys(rest).length ? (
-        <JsonBlock label="처리 기록" value={JSON.stringify(rest, null, 2)} className="max-h-none" />
+      <h4 className="text-xs font-medium">
+        Lineage 상세(<code>lineage_info</code>)
+      </h4>
+      {value && Object.keys(value).length ? (
+        <JsonBlock
+          label="처리 기록"
+          value={JSON.stringify(value, null, 2)}
+          className="max-h-none"
+        />
       ) : (
         <p className="text-muted-foreground text-xs">처리 기록이 없습니다.</p>
       )}

@@ -13,7 +13,6 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { ExtractionContent } from "./extraction-content";
-import { PanelHeader } from "./panel-header";
 
 /** {@link ExtractionDialog} 의 props. */
 export interface ExtractionDialogProps {
@@ -34,7 +33,7 @@ export function ExtractionDialog({
   inputName,
 }: ExtractionDialogProps) {
   const content = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState<"both" | "extract" | "semantic">("extract");
+  const [view, setView] = useState<"extract" | "semantic">("extract");
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -73,7 +72,6 @@ export function ExtractionDialog({
           <ButtonGroup aria-label="산출물 보기 방식" className="shrink-0">
             {(
               [
-                ["both", "나란히 보기"],
                 ["extract", "추출 결과"],
                 ["semantic", "의미분석 결과"],
               ] as const
@@ -91,16 +89,13 @@ export function ExtractionDialog({
             ))}
           </ButtonGroup>
         </DialogHeader>
-        <div className={cn("grid min-h-0 flex-1", view === "both" && "grid-cols-2 grid-rows-1")}>
+        <div className="grid min-h-0 flex-1">
           <section
             aria-label="추출 결과"
             className={cn("flex min-h-0 min-w-0 flex-col", view === "semantic" && "hidden")}
           >
-            {/* 단독 보기에서는 보기 방식 버튼이 이미 패널 이름을 표시 */}
-            {view === "both" ? <PanelHeader level="section" title="추출 결과" /> : null}
             {open && runId ? (
               <ExtractionContent
-                split={view === "extract"}
                 key={jobId + ":" + runId}
                 jobId={jobId}
                 runId={runId}
@@ -114,13 +109,8 @@ export function ExtractionDialog({
           </section>
           <section
             aria-label="의미분석 결과"
-            className={cn(
-              "flex min-h-0 min-w-0 flex-col",
-              view === "extract" && "hidden",
-              view === "both" && "border-l",
-            )}
+            className={cn("flex min-h-0 min-w-0 flex-col", view === "extract" && "hidden")}
           >
-            {view === "both" ? <PanelHeader level="section" title="의미분석 결과" /> : null}
             <p className="text-muted-foreground p-5 text-sm">의미분석 결과 화면은 준비 중입니다.</p>
           </section>
         </div>

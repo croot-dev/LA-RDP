@@ -10,12 +10,10 @@ import { ExtractionView } from "./extraction-view";
 import { buildExtractionModel } from "./model";
 
 export function ExtractionContent({
-  split,
   jobId,
   runId,
   inputName,
 }: {
-  split: boolean;
   jobId: number;
   runId: string;
   inputName: string;
@@ -36,7 +34,6 @@ export function ExtractionContent({
   );
   return (
     <ExtractionView
-      split={split}
       jobId={jobId}
       sourceModel={model}
       markdownState={markdown}
