@@ -1,5 +1,6 @@
 import { readJsonLines, type JsonLines } from "@/lib/jsonl";
 import { getRunArtifactResponse, getRunArtifactText } from "./artifacts";
+import { apiClient, detailOf } from "./client";
 
 /**
  * run 다운로드 API를 통한 추출 산출물 조회.
@@ -22,12 +23,27 @@ export interface ExtractionFiles {
   input_name?: string;
   /** `extracted.md`. 읽기용 표현이며 원본 문서가 아님 */
   markdown?: string | null;
-  /** `document.json` */
-  document?: string | null;
   /** `blocks.jsonl`. 블록 정보의 기준 */
   blocks?: string | JsonLines | null;
   /** 처리 경고가 담긴 매니페스트 */
   manifest?: string | null;
+}
+
+/** 추출 run이 실제로 입력받은 원본 파일의 스토리지 URI. */
+export async function getExtractionInputUri(
+  jobId: number,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const { data, error } = await apiClient.GET("/api/v1/jobs/definitions/runs/{run_id}", {
+    params: { path: { run_id: runId } },
+    signal,
+  });
+  if (error || !data) throw new Error(`추출 입력 조회 실패: ${detailOf(error)}`);
+  if (data.job_id !== jobId || data.run_id !== runId) {
+    throw new Error("요청한 추출 실행과 입력 정보가 다릅니다.");
+  }
+  return data.input_uri;
 }
 
 /** 블록 파일은 전체 문자열 변환을 거치지 않고 줄 단위로 파싱한다. */

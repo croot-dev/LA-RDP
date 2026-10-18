@@ -5,11 +5,11 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { StatusBadge } from "@/components/ardp/status-badge";
 import { cn } from "@/lib/utils";
-import { ReasonBadge } from "./badges";
+import { ReasonBadge } from "../blocks/badges";
+import type { ExtractionModel } from "../model";
 import type { MdSegment } from "./markdown";
 import { MarkdownImage, MarkdownLink } from "./markdown-assets";
 import { rehypeBlockSegments } from "./markdown-segments";
-import type { ExtractionModel } from "./model";
 
 export interface ScrollRequest {
   segmentIndex: number;

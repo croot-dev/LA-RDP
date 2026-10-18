@@ -1,189 +1,152 @@
 "use client";
 
-import { useCallback, useDeferredValue, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
+import { Popover, PopoverContent } from "@/components/ui/popover";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import { DEFAULT_CONFIDENCE_THRESHOLDS } from "@/lib/confidence";
-import { DEFAULT_PAGE_SIZE, pageCount } from "@/lib/pagination";
 import { ArtifactPanelState, type ArtifactState } from "./artifact-panel-state";
-import { BlockDetail } from "./block-detail";
-import { BlockList } from "./block-list";
+import { BlockDetail } from "./blocks/block-detail";
+import { BlockDocument } from "./blocks/block-document";
 import { ExtractionInfo } from "./extraction-info";
-import { MarkdownPanel, type ScrollRequest } from "./markdown-panel";
-import { applyConfidenceThresholds, type ExtractionModel } from "./model";
+import type { ExtractionModel } from "./model";
 import { PanelHeader } from "./panel-header";
+import { SourcePdf } from "./pdf/source-pdf";
 
 export function ExtractionView({
   jobId,
   sourceModel,
-  markdownState,
   blocksState,
-  metadataState,
 }: {
   jobId: number;
   sourceModel: ExtractionModel;
-  markdownState: ArtifactState;
   blocksState: ArtifactState;
-  metadataState: ArtifactState;
 }) {
-  const [markdownMode, setMarkdownMode] = useState<"rendered" | "text">("rendered");
-  const [thresholds, setThresholds] = useState(() => ({ ...DEFAULT_CONFIDENCE_THRESHOLDS }));
-  const deferredThresholds = useDeferredValue(thresholds);
-  const model = useMemo(
-    () => applyConfidenceThresholds(sourceModel, deferredThresholds),
-    [sourceModel, deferredThresholds],
-  );
-  const confidenceCounts = useMemo(() => {
-    const counts = { green: 0, yellow: 0, red: 0, unknown: 0 };
-    for (const block of model.blocks) counts[block.auto.status ?? "unknown"] += 1;
-    return counts;
-  }, [model]);
+  const [documentMode, setDocumentMode] = useState<"rendered" | "text">("rendered");
+  const model = sourceModel;
   const [blockId, setBlockId] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const [scrollRequest, setScrollRequest] = useState<ScrollRequest | null>(null);
+  const [detailBlockId, setDetailBlockId] = useState<string | null>(null);
 
   const selectedBlock = blockId ? (model.blockById.get(blockId) ?? null) : null;
-  const listed = model.blocks;
+  const detailBlock = detailBlockId ? (model.blockById.get(detailBlockId) ?? null) : null;
 
-  const currentPage = Math.min(page, pageCount(listed.length, pageSize));
-
-  const selectBlock = useCallback(
-    (id: string, options: { scroll: boolean }) => {
-      const block = model.blockById.get(id);
-      if (!block) return;
-      setBlockId(id);
-      const index = listed.findIndex((item) => item.id === id);
-      if (index >= 0) setPage(Math.floor(index / pageSize) + 1);
-      if (options.scroll && block.segmentIndex !== null) {
-        setScrollRequest({ segmentIndex: block.segmentIndex, key: Date.now() });
-      }
+  const onDocumentBlock = useCallback(
+    (id: string) => {
+      if (model.blockById.has(id)) setBlockId(id);
     },
-    [model, listed, pageSize],
+    [model],
+  );
+  const onBlockDetail = useCallback(
+    (id: string) => {
+      if (!model.blockById.has(id)) return;
+      setBlockId(id);
+      setDetailBlockId(id);
+    },
+    [model],
   );
 
-  const onMarkdownBlock = useCallback(
-    (id: string) => selectBlock(id, { scroll: false }),
-    [selectBlock],
-  );
-
-  const markdownModeButtons = (
-    <ButtonGroup className="ml-auto" aria-label="Markdown 표시 방식">
+  const documentModeButtons = (
+    <ButtonGroup className="ml-auto" aria-label="문서 표시 방식">
       <Button
         type="button"
         size="xs"
-        variant={markdownMode === "rendered" ? "secondary" : "outline"}
-        aria-pressed={markdownMode === "rendered"}
-        onClick={() => setMarkdownMode("rendered")}
+        variant={documentMode === "rendered" ? "secondary" : "outline"}
+        aria-pressed={documentMode === "rendered"}
+        onClick={() => setDocumentMode("rendered")}
       >
         문서 보기
       </Button>
       <Button
         type="button"
         size="xs"
-        variant={markdownMode === "text" ? "secondary" : "outline"}
-        aria-pressed={markdownMode === "text"}
-        onClick={() => setMarkdownMode("text")}
+        variant={documentMode === "text" ? "secondary" : "outline"}
+        aria-pressed={documentMode === "text"}
+        onClick={() => setDocumentMode("text")}
       >
-        Markdown
+        Text
       </Button>
     </ButtonGroup>
   );
 
   const documentPanel = (
     <>
-      <PanelHeader title="Markdown">{markdownModeButtons}</PanelHeader>
+      <PanelHeader title="문서">{documentModeButtons}</PanelHeader>
       <div className="min-h-0 flex-1 overflow-auto">
-        <ArtifactPanelState query={markdownState} optional>
-          <MarkdownPanel
-            jobId={jobId}
-            mode={markdownMode}
-            model={model}
-            selectedBlockId={blockId}
-            scrollRequest={scrollRequest}
-            onSelectBlock={onMarkdownBlock}
-          />
-        </ArtifactPanelState>
-      </div>
-    </>
-  );
-  const blocksPanel = (
-    <>
-      <ResizablePanelGroup orientation="vertical">
-        <ResizablePanel defaultSize="45" minSize="30" className="flex min-h-0 flex-col">
-          <PanelHeader title={`Blocks (${listed.length})`} />
-          <div className="min-h-0 flex-1 overflow-auto">
-            <ArtifactPanelState query={blocksState}>
-              <BlockList
-                blocks={listed}
-                selectedBlockId={blockId}
-                page={currentPage}
-                pageSize={pageSize}
-                onPage={setPage}
-                onPageSize={setPageSize}
-                onSelect={(id) => selectBlock(id, { scroll: true })}
-                empty="블록이 없습니다."
-              />
-            </ArtifactPanelState>
-          </div>
-        </ResizablePanel>
-        <ResizableHandle withHandle />
-        <ResizablePanel defaultSize="55" minSize="20" className="flex min-h-0 flex-col">
-          <PanelHeader title="블록 상세 정보">
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              className="ml-auto"
-              disabled={!selectedBlock || selectedBlock.segmentIndex === null}
-              onClick={() => {
-                if (!selectedBlock) return;
-                selectBlock(selectedBlock.id, { scroll: true });
+        <Popover
+          open={!!detailBlock}
+          onOpenChange={(open) => {
+            if (!open) setDetailBlockId(null);
+          }}
+        >
+          <ArtifactPanelState query={blocksState}>
+            <BlockDocument
+              blocks={model.blocks}
+              mode={documentMode}
+              selectedBlockId={blockId}
+              detailBlockId={detailBlockId}
+              onSelectBlock={onDocumentBlock}
+              onOpenDetail={onBlockDetail}
+            />
+          </ArtifactPanelState>
+          {detailBlock && (
+            <PopoverContent
+              side="left"
+              align="start"
+              collisionPadding={12}
+              className="flex max-h-[min(75vh,48rem)] w-[min(28rem,calc(100vw-2rem))] flex-col overflow-hidden p-0"
+              onInteractOutside={(event) => {
+                if (
+                  event.target instanceof Element &&
+                  event.target.closest("[data-block-detail-trigger]")
+                ) {
+                  event.preventDefault();
+                }
               }}
+              onCloseAutoFocus={(event) => event.preventDefault()}
             >
-              문서에서 보기
-            </Button>
-          </PanelHeader>
-          <div className="min-h-0 flex-1 overflow-auto">
-            {selectedBlock ? (
-              <BlockDetail key={selectedBlock.id} block={selectedBlock} model={model} />
-            ) : (
-              <p className="text-muted-foreground p-4 text-sm">Block을 선택해 주세요.</p>
-            )}
-          </div>
-        </ResizablePanel>
-      </ResizablePanelGroup>
+              <div className="flex items-center justify-between border-b px-4 py-2">
+                <h3 className="text-sm font-semibold">블록 상세 정보</h3>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => setDetailBlockId(null)}
+                >
+                  닫기
+                </Button>
+              </div>
+              <div className="min-h-0 overflow-y-auto">
+                <BlockDetail key={detailBlock.id} block={detailBlock} model={model} />
+              </div>
+            </PopoverContent>
+          )}
+        </Popover>
+      </div>
     </>
   );
 
   return (
     <>
-      <ExtractionInfo
-        model={model}
-        thresholds={thresholds}
-        counts={confidenceCounts}
-        updating={thresholds !== deferredThresholds}
-        blocksState={blocksState}
-        metadataState={metadataState}
-        onThresholdsChange={(next) => {
-          setThresholds(next);
-          setPage(1);
-        }}
-      />
+      <ExtractionInfo model={model} />
       <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
         <ResizablePanel
-          id="extraction-blocks"
-          defaultSize="35%"
-          minSize="25%"
+          id="extraction-source-pdf"
+          defaultSize="50%"
+          minSize="20%"
           className="flex min-h-0 min-w-0 flex-col"
         >
-          {blocksPanel}
+          <SourcePdf
+            key={model.runId}
+            jobId={jobId}
+            runId={model.runId}
+            fileType={model.fileType}
+            selectedBlock={selectedBlock}
+          />
         </ResizablePanel>
-        <ResizableHandle withHandle aria-label="블록과 문서 영역 너비 조절" />
+        <ResizableHandle withHandle aria-label="PDF와 문서 영역 너비 조절" />
         <ResizablePanel
           id="extraction-document"
-          defaultSize="65%"
+          defaultSize="50%"
           minSize="30%"
           className="flex min-h-0 min-w-0 flex-col"
         >

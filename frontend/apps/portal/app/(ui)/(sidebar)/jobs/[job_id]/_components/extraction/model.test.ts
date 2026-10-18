@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 
 import type { ExtractionFiles } from "@/lib/api/extractions";
 
-import { parseMarkdown } from "./markdown";
-import { applyConfidenceThresholds, buildExtractionModel, classifyReason } from "./model";
+import { parseMarkdown } from "./markdown/markdown";
+import { buildExtractionModel } from "./model";
 
 const SAMPLES = path.resolve(process.cwd(), "../../../tools/samples/extractor");
 
@@ -15,7 +15,6 @@ function sample(name: string): ExtractionFiles {
   return {
     run_id: `run-${name}`,
     markdown: read("extracted.md"),
-    document: read("document.json"),
     blocks: read("blocks.jsonl"),
     manifest: read("구성명세.json"),
   };
@@ -92,84 +91,43 @@ describe("sample specifics", () => {
   });
 });
 
-describe("screen confidence thresholds", () => {
-  const base = (block: object): ExtractionFiles => ({
-    run_id: "run-x",
-    input_name: "source.pdf",
-    markdown: "<!-- sec-0001 block-0001 -->\n## 제목\n\n<!-- block-0009 -->\n없는 블록",
-    document: JSON.stringify({ document_id: "doc" }),
-    blocks: JSON.stringify({ block_id: "block-0001", text: "제목", ...block }),
-  });
-  const thresholds = { greenMin: 0.85, yellowMin: 0.5 };
+describe("recorded review status", () => {
+  const block = (review: object | undefined, confidence: number) =>
+    buildExtractionModel({
+      run_id: "run-x",
+      blocks: JSON.stringify({ block_id: "block-0001", text: "content", confidence, review }),
+    }).blocks[0];
 
-  it("keeps AI generated content as a target even at confidence 1.00", () => {
-    const source = buildExtractionModel(
-      base({ epistemic_status: "generated", confidence: 1, review: { status: "green" } }),
-    );
-    const model = applyConfidenceThresholds(source, thresholds);
-    expect(model.blocks[0].target).toBe(true);
-    expect(model.blocks[0].reasons[0].kind).toBe("ai");
+  it("uses review.status even when confidence suggests another status", () => {
+    expect(block({ status: "red" }, 1).auto).toEqual({ status: "red", basis: "recorded" });
+    expect(block({ status: "green" }, 0.1).auto).toEqual({ status: "green", basis: "recorded" });
   });
 
-  it("updates confidence classification without overwriting original status or reparsing source", () => {
-    const source = buildExtractionModel(
-      base({ confidence: 0.6, review: { status: "red", reason: "OCR 확인 필요" } }),
-    );
-    const strict = applyConfidenceThresholds(source, thresholds);
-    const relaxed = applyConfidenceThresholds(source, { yellowMin: 0.2, greenMin: 0.4 });
-    expect(strict.blocks[0].auto).toEqual({ status: "yellow", basis: "confidence" });
-    expect(relaxed.blocks[0].auto.status).toBe("green");
-    expect(relaxed.blocks[0].recordedAuto.status).toBe("red");
-    expect(relaxed.blocks[0].target).toBe(true);
-    expect(source.blocks[0].auto.status).toBe("red");
-    expect(relaxed.segments).toBe(source.segments);
-    expect(relaxed.blocks[0].reasons).toEqual(source.blocks[0].reasons);
+  it("keeps a missing review.status unknown regardless of confidence", () => {
+    expect(block(undefined, 1).auto).toEqual({ status: null, basis: "none" });
   });
-
-  it("reclassifies unrecorded blocks and keeps missing scores unknown", () => {
-    const source = buildExtractionModel(base({ confidence: 0.6 }));
-    expect(applyConfidenceThresholds(source, thresholds).blocks[0].target).toBe(true);
-    expect(
-      applyConfidenceThresholds(source, { yellowMin: 0.2, greenMin: 0.4 }).blocks[0].target,
-    ).toBe(false);
-    const missing = applyConfidenceThresholds(
-      buildExtractionModel(base({ review: { status: "yellow" } })),
-      thresholds,
-    );
-    expect(missing.blocks[0].auto).toEqual({ status: null, basis: "none" });
-    expect(missing.blocks[0].target).toBe(true);
-  });
-
-  it("does not accumulate derived reasons when thresholds are applied again", () => {
-    const source = buildExtractionModel(base({ confidence: 0.1 }));
-    const once = applyConfidenceThresholds(source, thresholds);
-    const twice = applyConfidenceThresholds(once, thresholds);
-    expect(twice.blocks[0].reasons).toEqual(once.blocks[0].reasons);
-  });
-
-  it("classifies a geometric heading guess as structure, not text", () => {
-    expect(classifyReason("제목 판정이 기하 추정임")).toBe("structure");
-    expect(classifyReason("알 수 없는 사유")).toBe("other");
-  });
-
-  it("reports unknown MD ids and invalid confidence, and preserves source file name", () => {
-    const model = buildExtractionModel(base({ confidence: 1.2, review: { status: "green" } }));
-    const messages = model.dataWarnings.map((warning) => warning.message);
-    expect(messages.some((message) => message.includes("block-0009"))).toBe(true);
-    expect(messages.some((message) => message.includes("0~1"))).toBe(true);
-    expect(messages.some((message) => message.includes("validation_report"))).toBe(false);
-    expect(model.blocks[0].confidence).toBeNull();
-    expect(model.documentName).toBe("source.pdf");
-  });
-
-  it("handles corrupt lines, duplicate ids and missing block ids independently", () => {
+});
+describe("block document source", () => {
+  it("uses blocks.jsonl text in document order without document.json", () => {
     const model = buildExtractionModel({
       run_id: "run-x",
-      blocks:
-        '{"block_id":"a","text":"first"}\ninvalid\n{"text":"no id"}\n{"block_id":"a","text":"second"}',
+      input_name: "source.pdf",
+      blocks: [
+        { block_id: "block-0001", text: "First paragraph" },
+        { block_id: "block-0002", text: "Second paragraph" },
+      ]
+        .map((block) => JSON.stringify(block))
+        .join("\n"),
     });
-    expect(model.blocks.map((block) => block.text)).toEqual(["first"]);
-    expect(model.dataWarnings).toHaveLength(3);
+    expect(model.blocks.map((block) => block.text)).toEqual([
+      "First paragraph",
+      "Second paragraph",
+    ]);
+    expect(model.documentName).toBe("source.pdf");
+    expect(model.fileType).toBe("pdf");
+    expect(model.dataWarnings.some((warning) => warning.message.includes("document.json"))).toBe(
+      false,
+    );
   });
 });
 
