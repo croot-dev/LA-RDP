@@ -167,21 +167,23 @@ export function classifyReason(message: string, scores?: Json | null): ReasonKin
 }
 
 const LOCATION_FIELDS: readonly [key: string, label: string][] = [
-  ["page", "페이지"],
-  ["slide", "슬라이드"],
   ["sheet", "시트"],
   ["cell_range", "셀 범위"],
   ["anchor", "앵커"],
 ];
 
+/** 위치 표기. `page` 는 블록 최상위, 나머지는 `location` 의 필드. */
 function locationOf(raw: Json): { label: string; value: string }[] {
   const location = isObject(raw.location) ? raw.location : {};
-  return LOCATION_FIELDS.flatMap(([key, label]) => {
-    const value = location[key] ?? raw[key];
-    return typeof value === "string" || typeof value === "number"
-      ? [{ label, value: String(value) }]
-      : [];
-  });
+  const page = typeof raw.page === "number" ? [{ label: "페이지", value: String(raw.page) }] : [];
+  return page.concat(
+    LOCATION_FIELDS.flatMap(([key, label]) => {
+      const value = location[key];
+      return typeof value === "string" || typeof value === "number"
+        ? [{ label, value: String(value) }]
+        : [];
+    }),
+  );
 }
 
 function tableOf(raw: Json): BlockTable | null {

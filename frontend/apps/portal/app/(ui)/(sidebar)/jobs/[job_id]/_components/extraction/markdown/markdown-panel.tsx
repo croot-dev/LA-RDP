@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { ReasonBadge } from "../blocks/badges";
 import type { ExtractionModel } from "../model";
 import type { MdSegment } from "./markdown";
-import { MarkdownImage, MarkdownLink } from "./markdown-assets";
+import { MarkdownImage, MarkdownLink, markdownAssetUrlTransform } from "./markdown-assets";
 import { rehypeBlockSegments } from "./markdown-segments";
 
 export interface ScrollRequest {
@@ -145,6 +145,7 @@ const MarkdownDocument = memo(function MarkdownDocument({
       remarkPlugins={REMARK_PLUGINS}
       rehypePlugins={plugins}
       components={COMPONENTS}
+      urlTransform={markdownAssetUrlTransform}
       skipHtml
     >
       {markdown}

@@ -76,6 +76,7 @@ function TermCreateSheet({
       onClose={onClose}
       busy={submitting}
       closeOnBackdropClick={false}
+      closeOnEscapeKeyDown={false}
       onSubmit={handleSubmit}
       title="용어 등록"
       description="도메인을 선택하고 표준용어의 이름과 정의를 입력해 주세요."

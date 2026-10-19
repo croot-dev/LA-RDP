@@ -4,10 +4,12 @@ import { useQuery } from "@tanstack/react-query";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { ArtifactError } from "@/lib/api/artifacts";
 import { runFileUrlQueryOptions, storageFileUrlQueryOptions } from "@/lib/queries/artifacts";
 import { extractionInputQueryOptions } from "@/lib/queries/extractions";
 import type { BlockView } from "../model";
 import { PanelHeader } from "../panel-header";
+import { imageBoxStyle, pageImageFile } from "./image-pages";
 import { bboxToViewportRect } from "./pdf-bbox";
 import { pdfSourceOf } from "./pdf-source";
 
@@ -40,6 +42,11 @@ export function SourcePdf({
     ...runFileUrlQueryOptions(jobId, runId, "converted.pdf"),
     enabled: source === "converted",
   });
+  // 변환 PDF 가 없는 실행은 페이지 이미지로 대체
+  const useImages =
+    source === "converted" &&
+    converted.error instanceof ArtifactError &&
+    converted.error.status === 404;
   const query = source === "converted" ? converted : original;
   const [document, setDocument] = useState<{ url: string; pdf: PDFDocumentProxy } | null>(null);
   const [pageNumber, setPageNumber] = useState(1);
@@ -152,7 +159,9 @@ export function SourcePdf({
 
   return (
     <>
-      <PanelHeader title={source === "converted" ? "변환 PDF" : "원본 PDF"}>
+      <PanelHeader
+        title={useImages ? "페이지 이미지" : source === "converted" ? "변환 PDF" : "원본 PDF"}
+      >
         {pdf ? (
           <div className="ml-auto flex items-center gap-1 text-xs tabular-nums">
             <Button
@@ -180,7 +189,14 @@ export function SourcePdf({
         ) : null}
       </PanelHeader>
       <div ref={containerRef} className="min-h-0 flex-1 overflow-auto p-3">
-        {(source === "original" && input.isError) || query.isError || error ? (
+        {useImages ? (
+          <ImagePage
+            jobId={jobId}
+            runId={runId}
+            selectedPage={selectedPage}
+            selectedBlock={selectedBlock}
+          />
+        ) : (source === "original" && input.isError) || query.isError || error ? (
           <div role="status" className="text-status-error space-y-2 text-sm">
             <p>
               {(source === "original" ? input.error?.message : null) ??
@@ -235,5 +251,109 @@ export function SourcePdf({
         </div>
       </div>
     </>
+  );
+}
+
+/**
+ * 페이지 이미지와 선택 블록의 bbox.
+ *
+ * @remarks
+ * bbox 를 이미지 원본 픽셀 좌표로 간주. 다음 페이지는 이미지가 있을 때만 이동 가능.
+ */
+function ImagePage({
+  jobId,
+  runId,
+  selectedPage,
+  selectedBlock,
+}: {
+  jobId: number;
+  runId: string;
+  selectedPage: number;
+  selectedBlock: BlockView | null;
+}) {
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState<{ page: number; width: number; height: number } | null>(null);
+  useEffect(() => {
+    if (Number.isSafeInteger(selectedPage) && selectedPage > 0) setPage(selectedPage);
+  }, [selectedPage]);
+
+  const current = useQuery(runFileUrlQueryOptions(jobId, runId, pageImageFile(page)));
+  const next = useQuery({
+    ...runFileUrlQueryOptions(jobId, runId, pageImageFile(page + 1)),
+    enabled: current.isSuccess,
+  });
+  const missing = current.error instanceof ArtifactError && current.error.status === 404;
+  const box =
+    selectedPage === page && selectedBlock?.bbox && size?.page === page
+      ? imageBoxStyle(selectedBlock.bbox, size.width, size.height)
+      : null;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-end gap-1 text-xs tabular-nums">
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          disabled={page <= 1}
+          onClick={() => setPage((value) => value - 1)}
+        >
+          이전
+        </Button>
+        <span>{page} 페이지</span>
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          disabled={!next.isSuccess}
+          onClick={() => setPage((value) => value + 1)}
+        >
+          다음
+        </Button>
+      </div>
+      {current.data?.url ? (
+        <div className="relative">
+          {/* eslint-disable-next-line @next/next/no-img-element -- 만료되는 presigned URL 이라 최적화 대상 아님 */}
+          <img
+            key={current.data.url}
+            src={current.data.url}
+            alt={`${page} 페이지 이미지`}
+            className="block h-auto w-full"
+            onLoad={(event) =>
+              setSize({
+                page,
+                width: event.currentTarget.naturalWidth,
+                height: event.currentTarget.naturalHeight,
+              })
+            }
+          />
+          {box ? (
+            <div
+              aria-label={`${selectedBlock?.id} bbox`}
+              className="pointer-events-none absolute border-2 border-red-600 bg-red-500/15"
+              style={box}
+            />
+          ) : null}
+        </div>
+      ) : current.isError ? (
+        <div role="status" className="space-y-2 text-sm">
+          <p>{missing ? "페이지 이미지가 없습니다." : current.error.message}</p>
+          {!missing && (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() => void current.refetch()}
+            >
+              다시 시도
+            </Button>
+          )}
+        </div>
+      ) : (
+        <p role="status" className="text-muted-foreground text-sm">
+          페이지 이미지를 불러오는 중입니다.
+        </p>
+      )}
+    </div>
   );
 }

@@ -7,17 +7,11 @@ import { useRef, useState, type ReactNode } from "react";
 
 import { useToast } from "@/components/ardp/toast-provider";
 import { Button } from "@/components/ui/button";
-import { useConfirm } from "@/hooks/use-confirm";
 import { messageOf } from "@/hooks/use-form-submit";
 import { useSince } from "@/hooks/use-since";
 import type { JobRow } from "@/lib/api/jobs";
 import { canStartJob, shouldPollJob } from "@/lib/job-policy";
-import {
-  jobDetailsQueryOptions,
-  useDeleteJob,
-  useStartJob,
-  JOBS_POLL_MS,
-} from "@/lib/queries/jobs";
+import { jobDetailsQueryOptions, useStartJob, JOBS_POLL_MS } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
 
 import { JobCardActions } from "./job-card-actions";
@@ -25,8 +19,6 @@ import { JobExecutionMenu } from "./job-execution-actions";
 import { JobPipeline } from "./job-pipeline";
 import { JobScanSummary } from "./job-scan-summary";
 import {
-  jobMenu,
-  MENU_LABEL,
   STATE_VIEW,
   stageFailureSummary,
   focusDetail,
@@ -72,10 +64,8 @@ export interface JobPresenterOptions {
 export function useJobPresenter({ job, presentation, compact, onAction }: JobPresenterOptions) {
   const view: StageBadgeView = STATE_VIEW[job.status];
   const start = useStartJob();
-  const remove = useDeleteJob();
   const starting = useRef(false);
   const { toast } = useToast();
-  const confirm = useConfirm();
 
   async function runStart() {
     if (!canStartJob(job) || starting.current) return;
@@ -87,24 +77,6 @@ export function useJobPresenter({ job, presentation, compact, onAction }: JobPre
       toast({ type: "error", title: "Job 시작에 실패했습니다.", description: messageOf(cause) });
     } finally {
       starting.current = false;
-    }
-  }
-
-  async function runDelete() {
-    if (remove.isPending) return;
-    // 딸린 run 과 계보가 함께 사라진다. 되돌릴 수 없으므로 먼저 되묻는다.
-    const approved = await confirm({
-      title: "Job 삭제",
-      description: `“${job.title}” 을 삭제하시겠습니까? 실행 이력이 함께 사라지며 복구할 수 없습니다.`,
-      confirmLabel: "삭제",
-      tone: "destructive",
-    });
-    if (!approved) return;
-    try {
-      await remove.mutateAsync(job.job_id);
-      toast({ type: "success", title: "Job을 삭제했습니다.", description: job.title });
-    } catch (cause) {
-      toast({ type: "error", title: "Job 삭제에 실패했습니다.", description: messageOf(cause) });
     }
   }
 
@@ -143,7 +115,7 @@ export function useJobPresenter({ job, presentation, compact, onAction }: JobPre
       className="text-primary"
       aria-label={`${job.title} 실행`}
       title={start.isPending ? "시작 중…" : "실행"}
-      disabled={start.isPending || remove.isPending}
+      disabled={start.isPending}
       aria-busy={start.isPending}
       onClick={() => void runStart()}
     >
@@ -151,25 +123,7 @@ export function useJobPresenter({ job, presentation, compact, onAction }: JobPre
     </Button>
   ) : null;
   const menu = (
-    <JobExecutionMenu jobId={job.job_id} title={job.title} status={job.status} held={job.held}>
-      {jobMenu(job.status).map((item) => (
-        <Button
-          key={item}
-          type="button"
-          variant="ghost"
-          className={cn(
-            "w-full justify-start font-normal",
-            item === "delete" && "text-status-error",
-          )}
-          disabled={item === "delete" && (remove.isPending || start.isPending)}
-          onClick={() => {
-            if (item === "delete") return void runDelete();
-          }}
-        >
-          {item === "delete" && remove.isPending ? "삭제 중…" : MENU_LABEL[item]}
-        </Button>
-      ))}
-    </JobExecutionMenu>
+    <JobExecutionMenu jobId={job.job_id} title={job.title} status={job.status} held={job.held} />
   );
   const actions = (
     <JobCardActions
