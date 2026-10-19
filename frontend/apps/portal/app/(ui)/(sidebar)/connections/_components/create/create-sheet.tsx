@@ -169,6 +169,7 @@ export function ConnectionCreateSheet({
       onClose={() => void closeSheet()}
       busy={busy}
       closeOnBackdropClick={false}
+      closeOnEscapeKeyDown={false}
       onSubmit={handleSubmit}
       title="Connection 생성"
       description="Connection 용도와 접속 정보를 입력해 주세요."

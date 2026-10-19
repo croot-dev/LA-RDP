@@ -73,9 +73,7 @@ export function BlockDetail({ block, model }: BlockDetailProps) {
         {block.location.length ? (
           <dl className={detailGrid}>
             {block.location.map((entry) => (
-              <>
-                <DetailRow key={entry.label} label={entry.label} value={entry.value} />
-              </>
+              <DetailRow key={entry.label} label={entry.label} value={entry.value} />
             ))}
             {block.bbox && (
               <DetailRow label="bbox 보조 정보" value={`[${block.bbox.join(", ")}]`} />

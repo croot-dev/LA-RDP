@@ -3,13 +3,13 @@
 import type { FormEvent, ReactNode } from "react";
 
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { typography } from "@/lib/ui-presets";
 
 /** {@link DetailPageContainer} 의 props. */
@@ -18,7 +18,7 @@ export interface DetailPageContainerProps {
   open: boolean;
   /** 닫기 요청 콜백. `busy` 가 `true` 면 미호출. */
   onClose: () => void;
-  /** 드로어 제목. */
+  /** 모달 제목. */
   title: string;
   /** 제목 아래 보조 설명. */
   description?: ReactNode;
@@ -26,6 +26,8 @@ export interface DetailPageContainerProps {
   busy?: boolean;
   /** backdrop 클릭으로 닫을지 여부. 기본값은 `true`. */
   closeOnBackdropClick?: boolean;
+  /** Esc 키로 닫을지 여부. 기본값은 `true`. */
+  closeOnEscapeKeyDown?: boolean;
   /** 전달 시 본문을 `form` 으로 렌더링. 읽기 전용 상세는 생략. */
   onSubmit?: (event: FormEvent) => void;
   /** 하단 버튼 영역. 2열 그리드 배치. */
@@ -37,13 +39,12 @@ export interface DetailPageContainerProps {
 }
 
 /**
- * 상세·등록·수정 화면 공통 레이아웃. 현재 드로어(Sheet)로 렌더링.
+ * 상세·등록·수정 화면 공통 레이아웃. 가운데 모달로 렌더링.
  *
  * @remarks
- * 이름에 `Sheet` 미포함은 드로어가 구현 방식이기 때문. 이후 라우트 페이지로 전환해도
- * 호출부 유지 가능. {@link ListPageContainer} 와 짝.
+ * {@link ListPageContainer} 와 짝.
  *
- * `busy` 를 이 컴포넌트가 관리하는 이유는 저장 중 닫힘 방지. 요청 진행 중 드로어가 닫히면
+ * `busy` 를 이 컴포넌트가 관리하는 이유는 저장 중 닫힘 방지. 요청 진행 중 모달이 닫히면
  * 결과 전달 불가. 닫기 버튼 숨김, 오버레이 클릭 무시, 본문 `fieldset` 비활성화를 한곳에서 처리.
  *
  * @example
@@ -72,6 +73,7 @@ export function DetailPageContainer({
   description,
   busy = false,
   closeOnBackdropClick = true,
+  closeOnEscapeKeyDown = true,
   onSubmit,
   footer,
   footerStart,
@@ -79,24 +81,23 @@ export function DetailPageContainer({
 }: DetailPageContainerProps) {
   const body = (
     <>
-      <SheetHeader className="border-b px-6 py-5">
-        {/* SheetTitle 에 크기 클래스가 없어 본문 크기로 렌더링됨. 제목 위계를 여기서 지정 */}
-        <SheetTitle className={typography.sectionTitle}>{title}</SheetTitle>
-        {description ? <SheetDescription>{description}</SheetDescription> : null}
-      </SheetHeader>
+      <DialogHeader className="shrink-0 border-b px-6 py-5">
+        <DialogTitle className={typography.sectionTitle}>{title}</DialogTitle>
+        {description ? <DialogDescription>{description}</DialogDescription> : null}
+      </DialogHeader>
 
       <fieldset disabled={busy} className="contents">
-        <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">{children}</div>
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-5">{children}</div>
       </fieldset>
 
       {footer || footerStart ? (
-        <SheetFooter className="border-t px-6 py-4">
+        <DialogFooter className="shrink-0 border-t px-6 py-4 sm:justify-start">
           <fieldset
             disabled={busy}
             className={
               footerStart
-                ? "flex min-w-0 flex-wrap items-center justify-between gap-3"
-                : "flex flex-wrap items-center justify-end gap-2"
+                ? "flex w-full min-w-0 flex-wrap items-center justify-between gap-3"
+                : "flex w-full flex-wrap items-center justify-end gap-2"
             }
           >
             {footerStart ? (
@@ -112,33 +113,36 @@ export function DetailPageContainer({
               footer
             )}
           </fieldset>
-        </SheetFooter>
+        </DialogFooter>
       ) : null}
     </>
   );
 
   return (
-    <Sheet
+    <Dialog
       open={open}
       onOpenChange={(next) => {
         if (!next && !busy) onClose();
       }}
     >
-      <SheetContent
-        className="w-full sm:max-w-xl"
+      <DialogContent
+        className="flex h-[min(90dvh,56rem)] w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
         showCloseButton={!busy}
         onPointerDownOutside={(event) => {
           if (!closeOnBackdropClick || busy) event.preventDefault();
         }}
+        onEscapeKeyDown={(event) => {
+          if (!closeOnEscapeKeyDown || busy) event.preventDefault();
+        }}
       >
         {onSubmit ? (
-          <form onSubmit={onSubmit} className="flex h-full flex-col">
+          <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
             {body}
           </form>
         ) : (
-          <div className="flex h-full flex-col">{body}</div>
+          <div className="flex min-h-0 flex-1 flex-col">{body}</div>
         )}
-      </SheetContent>
-    </Sheet>
+      </DialogContent>
+    </Dialog>
   );
 }

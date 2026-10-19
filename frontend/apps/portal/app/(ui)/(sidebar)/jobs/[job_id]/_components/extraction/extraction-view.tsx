@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Popover, PopoverContent } from "@/components/ui/popover";
@@ -8,9 +8,11 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { ArtifactPanelState, type ArtifactState } from "./artifact-panel-state";
 import { BlockDetail } from "./blocks/block-detail";
 import { BlockDocument } from "./blocks/block-document";
+import { applyBlockTextEdits, updateBlockTextEdit } from "./blocks/block-edits";
 import { ExtractionInfo } from "./extraction-info";
 import type { ExtractionModel } from "./model";
 import { PanelHeader } from "./panel-header";
+import { pdfSourceOf } from "./pdf/pdf-source";
 import { SourcePdf } from "./pdf/source-pdf";
 
 export function ExtractionView({
@@ -23,7 +25,12 @@ export function ExtractionView({
   blocksState: ArtifactState;
 }) {
   const [documentMode, setDocumentMode] = useState<"rendered" | "text">("rendered");
-  const model = sourceModel;
+  const [textEdits, setTextEdits] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const model = useMemo(
+    () => applyBlockTextEdits(sourceModel, textEdits),
+    [sourceModel, textEdits],
+  );
+  const showSourcePdf = pdfSourceOf(model.fileType) !== null;
   const [blockId, setBlockId] = useState<string | null>(null);
   const [detailBlockId, setDetailBlockId] = useState<string | null>(null);
 
@@ -43,6 +50,17 @@ export function ExtractionView({
       setDetailBlockId(id);
     },
     [model],
+  );
+  const onStartEdit = useCallback((id: string) => {
+    setBlockId(id);
+    setDetailBlockId(null);
+  }, []);
+  const onApplyText = useCallback(
+    (id: string, text: string) => {
+      const original = sourceModel.blockById.get(id);
+      if (original) setTextEdits((edits) => updateBlockTextEdit(edits, original, text));
+    },
+    [sourceModel],
   );
 
   const documentModeButtons = (
@@ -70,7 +88,14 @@ export function ExtractionView({
 
   const documentPanel = (
     <>
-      <PanelHeader title="문서">{documentModeButtons}</PanelHeader>
+      <PanelHeader title="문서">
+        {textEdits.size > 0 && (
+          <span className="text-primary text-xs" role="status">
+            {textEdits.size}개 수정됨
+          </span>
+        )}
+        {documentModeButtons}
+      </PanelHeader>
       <div className="min-h-0 flex-1 overflow-auto">
         <Popover
           open={!!detailBlock}
@@ -80,18 +105,24 @@ export function ExtractionView({
         >
           <ArtifactPanelState query={blocksState}>
             <BlockDocument
+              jobId={jobId}
+              runId={model.runId}
               blocks={model.blocks}
               mode={documentMode}
               selectedBlockId={blockId}
               detailBlockId={detailBlockId}
               onSelectBlock={onDocumentBlock}
               onOpenDetail={onBlockDetail}
+              textEdits={textEdits}
+              onStartEdit={onStartEdit}
+              onApplyText={onApplyText}
             />
           </ArtifactPanelState>
           {detailBlock && (
             <PopoverContent
-              side="left"
-              align="start"
+              side="bottom"
+              align="end"
+              sideOffset={8}
               collisionPadding={12}
               className="flex max-h-[min(75vh,48rem)] w-[min(28rem,calc(100vw-2rem))] flex-col overflow-hidden p-0"
               onInteractOutside={(event) => {
@@ -129,24 +160,28 @@ export function ExtractionView({
     <>
       <ExtractionInfo model={model} />
       <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
-        <ResizablePanel
-          id="extraction-source-pdf"
-          defaultSize="50%"
-          minSize="20%"
-          className="flex min-h-0 min-w-0 flex-col"
-        >
-          <SourcePdf
-            key={model.runId}
-            jobId={jobId}
-            runId={model.runId}
-            fileType={model.fileType}
-            selectedBlock={selectedBlock}
-          />
-        </ResizablePanel>
-        <ResizableHandle withHandle aria-label="PDF와 문서 영역 너비 조절" />
+        {showSourcePdf && (
+          <>
+            <ResizablePanel
+              id="extraction-source-pdf"
+              defaultSize="50%"
+              minSize="20%"
+              className="flex min-h-0 min-w-0 flex-col"
+            >
+              <SourcePdf
+                key={model.runId}
+                jobId={jobId}
+                runId={model.runId}
+                fileType={model.fileType}
+                selectedBlock={selectedBlock}
+              />
+            </ResizablePanel>
+            <ResizableHandle withHandle aria-label="PDF와 문서 영역 너비 조절" />
+          </>
+        )}
         <ResizablePanel
           id="extraction-document"
-          defaultSize="50%"
+          defaultSize={showSourcePdf ? "50%" : "100%"}
           minSize="30%"
           className="flex min-h-0 min-w-0 flex-col"
         >

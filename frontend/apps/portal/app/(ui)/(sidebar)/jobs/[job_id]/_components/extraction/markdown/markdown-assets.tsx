@@ -3,14 +3,21 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { defaultUrlTransform, type UrlTransform } from "react-markdown";
 import { Button } from "@/components/ui/button";
-import { runFileUrlQueryOptions } from "@/lib/queries/artifacts";
+import { runFileUrlQueryOptions, storageFileUrlQueryOptions } from "@/lib/queries/artifacts";
 import { resolveMarkdownFile } from "./markdown-links";
 
 interface Context {
   jobId: number;
   runId: string;
 }
+
+/** S3 이미지 주소는 서명 URL 로더에 전달하고, 다른 URL은 기본 필터로 검증한다. */
+export const markdownAssetUrlTransform: UrlTransform = (url, key, node) =>
+  key === "src" && node.tagName === "img" && /^s3:\/\/[^/]+\/.+/.test(url)
+    ? url
+    : defaultUrlTransform(url);
 
 export function MarkdownImage({
   src,
@@ -20,6 +27,21 @@ export function MarkdownImage({
 }: Context & { src?: string; alt?: string; title?: string }) {
   let file;
   try {
+    if (src?.startsWith("s3://")) {
+      const hashIndex = src.indexOf("#");
+      const storageUri = decodeURIComponent(hashIndex < 0 ? src : src.slice(0, hashIndex));
+      return (
+        <SignedImage
+          key={storageUri}
+          {...context}
+          storageUri={storageUri}
+          filename={storageUri}
+          fragment={hashIndex < 0 ? "" : src.slice(hashIndex)}
+          alt={alt}
+          title={title}
+        />
+      );
+    }
     file = resolveMarkdownFile(src ?? "");
   } catch (error) {
     return (
@@ -54,12 +76,27 @@ function SignedImage({
   fragment,
   alt,
   title,
-}: Context & { filename: string; fragment: string; alt?: string; title?: string }) {
+  storageUri,
+}: Context & {
+  filename: string;
+  fragment: string;
+  alt?: string;
+  title?: string;
+  storageUri?: string;
+}) {
   const container = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const renewed = useRef(false);
-  const query = useQuery({ ...runFileUrlQueryOptions(jobId, runId, filename), enabled: visible });
+  const runFile = useQuery({
+    ...runFileUrlQueryOptions(jobId, runId, filename),
+    enabled: visible && !storageUri,
+  });
+  const storageFile = useQuery({
+    ...storageFileUrlQueryOptions(storageUri ?? ""),
+    enabled: visible && !!storageUri,
+  });
+  const query = storageUri ? storageFile : runFile;
   useEffect(() => {
     if (!container.current) return;
     if (typeof IntersectionObserver === "undefined") {
