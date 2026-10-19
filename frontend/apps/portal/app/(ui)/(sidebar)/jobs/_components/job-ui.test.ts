@@ -3,7 +3,6 @@ import type { JobPipelineStage, JobStageSummary } from "@/lib/api/jobs";
 import {
   connectorKind,
   idleLabel,
-  jobMenu,
   stageBadge,
   stageFill,
   STATE_VIEW,
@@ -117,21 +116,5 @@ describe("Job display from API fields", () => {
   it("labels canceled jobs and stages", () => {
     expect(STATE_VIEW.CANCELED.label).toBe("취소");
     expect(stageBadge({ ...stage, status: "CANCELED" }, "CANCELED").label).toBe("취소");
-  });
-  it("offers deletion in the draft menu", () => {
-    expect(jobMenu("DRAFT")).toEqual(["delete"]);
-  });
-  it.each(["RUNNING", "DONE", "FAILED", "CANCELED"] as const)(
-    "does not offer start for %s",
-    (status) => {
-      expect(jobMenu(status)).not.toContain("start");
-    },
-  );
-  it.each(["DRAFT", "DONE", "FAILED", "CANCELED"] as const)("offers delete for %s", (status) => {
-    expect(jobMenu(status)).toContain("delete");
-  });
-  it("does not offer delete while running", () => {
-    // 지우는 «동안»에도 run 이 오간다. 서버도 409 로 거절한다.
-    expect(jobMenu("RUNNING")).toEqual([]);
   });
 });

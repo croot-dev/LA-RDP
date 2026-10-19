@@ -13,7 +13,6 @@ import type {
   JobState,
   StageStatus,
 } from "@/lib/api/jobs";
-import { canDeleteJob } from "@/lib/job-policy";
 
 /**
  * 카드의 보조 영역 표시 데이터.
@@ -206,14 +205,3 @@ export function connectorKind(status: StageStatus, queued: number | null = null)
   if (status === "DONE") return "done";
   return "plain";
 }
-
-export type JobMenuItem = "delete";
-
-export function jobMenu(status: JobState): JobMenuItem[] {
-  const items: JobMenuItem[] = [];
-  if (canDeleteJob({ status })) items.push("delete");
-  return items;
-}
-export const MENU_LABEL: Record<JobMenuItem, string> = {
-  delete: "Delete",
-};

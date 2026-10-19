@@ -1,7 +1,7 @@
 "use client";
 
 import { MoreVertical } from "lucide-react";
-import type { ReactNode } from "react";
+import { useRouter } from "next/navigation";
 
 import { useToast } from "@/components/ardp/toast-provider";
 import { Button } from "@/components/ui/button";
@@ -9,28 +9,48 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useConfirm } from "@/hooks/use-confirm";
 import { messageOf } from "@/hooks/use-form-submit";
 import type { JobState } from "@/lib/api/jobs";
-import { canHoldJob, canReleaseJob, canRerunJob } from "@/lib/job-policy";
-import { useJobExecutionAction } from "@/lib/queries/jobs";
+import { canDeleteJob, canHoldJob, canReleaseJob, canRerunJob } from "@/lib/job-policy";
+import { useDeleteJob, useJobExecutionAction } from "@/lib/queries/jobs";
 
 type Props = {
   jobId: number;
   title: string;
   status: JobState;
   held: boolean;
-  /** 목록의 삭제처럼 Job 공통 조작 이외의 메뉴 항목. */
-  children?: ReactNode;
 };
 
 /** 목록·상세가 공유하는 Job 작업 메뉴와 확인 절차. */
-export function JobExecutionMenu({ jobId, title, status, held, children }: Props) {
+export function JobExecutionMenu({ jobId, title, status, held }: Props) {
   const mutation = useJobExecutionAction();
+  const remove = useDeleteJob();
+  const router = useRouter();
   const confirm = useConfirm();
   const { toast } = useToast();
-  const busy = mutation.isPending;
+  const busy = mutation.isPending || remove.isPending;
   const job = { status, held };
   const canHold = canHoldJob(job);
   const canRelease = canReleaseJob(job);
   const canRerun = canRerunJob(job);
+  const canDelete = canDeleteJob(job);
+
+  async function runDelete() {
+    if (busy || !canDelete) return;
+    // 딸린 run 과 계보가 함께 사라진다. 되돌릴 수 없으므로 먼저 되묻는다.
+    const approved = await confirm({
+      title: "Job 삭제",
+      description: `“${title}” 을 삭제하시겠습니까? 실행 이력이 함께 사라지며 복구할 수 없습니다.`,
+      confirmLabel: "삭제",
+      tone: "destructive",
+    });
+    if (!approved) return;
+    try {
+      await remove.mutateAsync(jobId);
+      toast({ type: "success", title: "Job을 삭제했습니다.", description: title });
+      router.push("/jobs");
+    } catch (cause) {
+      toast({ type: "error", title: "Job 삭제에 실패했습니다.", description: messageOf(cause) });
+    }
+  }
 
   async function execute(action: "hold" | "release" | "rerun") {
     if (busy) return;
@@ -71,12 +91,13 @@ export function JobExecutionMenu({ jobId, title, status, held, children }: Props
               : "새 Job을 생성하고 시작했습니다.",
         description: action === "rerun" ? `${title} · 새 Job #${newJobId}` : title,
       });
+      if (action === "rerun") router.push("/jobs");
     } catch (cause) {
       toast({ type: "error", title: "Job 작업에 실패했습니다.", description: messageOf(cause) });
     }
   }
 
-  if (!canHold && !canRelease && !canRerun && !children) return null;
+  if (!canHold && !canRelease && !canRerun && !canDelete) return null;
 
   return (
     <Popover>
@@ -118,7 +139,17 @@ export function JobExecutionMenu({ jobId, title, status, held, children }: Props
             Job 재시작
           </Button>
         ) : null}
-        {children}
+        {canDelete ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="text-status-error w-full justify-start font-normal"
+            disabled={busy}
+            onClick={() => void runDelete()}
+          >
+            {remove.isPending ? "삭제 중…" : "Delete"}
+          </Button>
+        ) : null}
       </PopoverContent>
     </Popover>
   );
