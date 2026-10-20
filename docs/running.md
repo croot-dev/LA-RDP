@@ -150,12 +150,12 @@ docker compose logs -f --tail 50 <서비스>
 | `ARDP_API_HOST` | `10.240.1.10` | `localhost` | **브라우저가** app-api 를 부르는 주소 (`NEXT_PUBLIC_API_HOST`) |
 | `ARDP_PG_DSN` 등 비밀번호 | 서버 값 | 로컬 값 | |
 
-그 밖의 URL(`ARDP_CONNECTOR_URL` · `ARDP_EXTRACTOR_URL` · `ARDP_DOMAIN_CONTEXT_SEMANTIC_URL` · `ARDP_DOMAIN_CONTEXT_RELATION_URL=http://stub:9101` ·
+그 밖의 URL(`ARDP_CONNECTOR_URL` · `ARDP_EXTRACTOR_URL` · `ARDP_DOMAIN_CONTEXT_SEMANTIC_URL` · `ARDP_DOMAIN_CONTEXT_RELATION_URL`(둘 다 `http://domain-context-adapter:9102`) ·
 `ARDP_GOVERNANCE_URL=http://governance:8103` · `ARDP_PACKAGER_URL=http://packager:8104` ·
 `ARDP_ORCHESTRATOR_CALLBACK_URL`)은 전부 compose 서비스
 이름이라 양쪽이 같다. `ARDP_FTP_HOST` 는 «FTP 클라이언트가 보는 IP» 라 로컬 ftp 를 소스로 쓸 때만
-`host.docker.internal` 로 바꾼다. 관계 분석 이미지가 오면 그 URL 을 `http://domain-context-relation:8106` 으로 바꾸고 compose 의
-`stub` 서비스를 지운다 — 다른 곳은 손대지 않는다.
+`host.docker.internal` 로 바꾼다. 의미 분석 · 관계 분석은 외주 이미지 하나(`domain-context`, `ardp-context-engine`)가 받는다 —
+개발서버 반영 절차는 [`runbooks/2026-10-20-domain-context-engine.md`](runbooks/2026-10-20-domain-context-engine.md).
 
 ## 6. 내리기
 
