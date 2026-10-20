@@ -98,7 +98,11 @@ class TarWriter:
     """`{root}/{path}` 이름으로 파일을 차례로 tar.gz 에 추가한다."""
 
     def __init__(self, upload: MultipartUpload, root: str, *, mtime: float | None = None) -> None:
-        self._tar = tarfile.open(fileobj=upload, mode="w|gz")
+        # 기본값 pax 는 100바이트 넘는 경로·한글 이름에 PaxHeader 를 붙인다.
+        # pax 를 모르는 tar 가 그것을 파일로 풀고 이름을 깨뜨리므로 GNU 형식으로 고정한다.
+        self._tar = tarfile.open(
+            fileobj=upload, mode="w|gz", format=tarfile.GNU_FORMAT, encoding="utf-8"
+        )
         self._root = root
         self._mtime = int(time.time() if mtime is None else mtime)
 
