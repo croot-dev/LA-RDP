@@ -72,16 +72,32 @@
 | `ref_reason` | | 왜 근거가 되는가 |
 | `ref_confidence` | | 0 ~ 1 |
 
-### 2.4 코드값 (2026-10-12 기준, governance 코드표가 정본)
+### 2.4 코드값 (2026-10-20 기준, governance 코드표가 정본)
 
 | 필드 | 값 |
 |---|---|
-| `domain_cd` | `COMMON` · `DEFENSE` |
+| `domain_cd` | `{축}-{분류코드}`. 축은 산업 `IND` · 기술 `TEC` · 기능 `BFN`, 분류코드는 분류표 그대로 (예: `IND-62010` · `TEC-300802` · `BFN-200102`). 아래 참조 |
 | `expression_type` | `SYNONYM` · `ABBREVIATION` · `ENGLISH_NM` · `FIELD_NAME` · `CODE_VALUE` |
 | `rule_policy` | `STANDARD` · `QUALITY` · `SECURITY` |
 | `rule_type` | `FORMAT` · `REQUIRED` · `ENUM` · `RANGE` · `RELATION` |
 
 코드표에 없는 값은 거부된다. 새 값이 필요하면 우리 쪽 코드표에 먼저 추가한다.
+
+**`domain_cd` — 분류표 3종 (2026-10-20).** 의미 분석 이미지(`ardp-context-engine`)가 판의
+`terms[].domain_cd` 를 축 접두사 형식으로만 받고, 축 뒤의 코드를 ardp-expert-builder 의 도메인
+트리와 같은 코드로 읽는다. 그래서 코드는 같은 분류표에서 온다.
+
+| 축 | 접두사 | 분류표 | 코드 예 |
+|---|---|---|---|
+| 산업 (`industry`) | `IND` | 한국표준산업분류 제11차 — 대 · 중 · 소 · 세 · 세세분류 | `IND-A` · `IND-62` · `IND-62010` |
+| 기술 (`technology`) | `TEC` | 산업기술분류 — 대 · 중 · 소분류 | `TEC-3` · `TEC-3008` · `TEC-300802` |
+| 기능 (`business_function`) | `BFN` | NCS 직무분류 — 대 · 중 · 소분류 | `BFN-20` · `BFN-2001` · `BFN-200102` |
+
+코드표는 `backend/ardp-governance/schema/010_domain_classification.sql`(분류표에서 생성 —
+`scripts/build_domain_codes.py`)이다. 옛 값 `COMMON` · `DEFENSE` 는 쓰지 않는다 — 그 도메인의
+용어 · 기준은 INACTIVE 로 내렸고(`011`) 판에 나오지 않는다. 판에 접두사 없는 `domain_cd` 가
+하나라도 있으면 이미지는 판 전체를 거부한다. 새 분류의 첫 기준(축마다 용어 1 · 기준 · 변형표현)은
+`012_sample_terms.sql` 이 싣는다 — ACTIVE 기준이 0건이면 판이 봉인되지 않기 때문이다.
 
 ## 3. 받는 쪽 처리 (`python -m src import <파일> [--dry-run] [--report 결과.json]`)
 

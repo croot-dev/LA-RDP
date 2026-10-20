@@ -376,12 +376,13 @@ services:
       retries: 6
       start_period: 10s
 
-  # ═══ domain-context-semantic (:8102) — 의미 분석, 외주 이미지 ═════════
-  # 이미지만 받는다 — 우리 쪽 소스가 없다 (backend/ardp-domain-context-semantic/README.md).
+  # ═══ domain-context (:8102) — 의미 분석 · 관계 분석, 외주 이미지 ═════════
+  # 이미지만 받는다 — 우리 쪽 소스가 없다 (backend/ardp-domain-context/README.md).
+  # 이미지 하나(ardp-context-engine)가 semantic_analysis · relation_analysis 두 모듈을 연다.
   # 외주 이미지는 ARDP_ 접두사를 모르고 자기 키 이름을 읽는다. 그 번역이 environment 다.
-  domain-context-semantic:
-    image: ${ARDP_DOMAIN_CONTEXT_SEMANTIC_IMAGE:-ardp-data-semantic}
-    # prod-20261014 의 CMD 는 --port 8103(governance 자리)이다 — 우리 지도의 8102 로 띄운다.
+  domain-context:
+    image: ${ARDP_DOMAIN_CONTEXT_IMAGE:-ardp-context-engine}
+    # 이미지의 CMD 는 --port 8103(governance 자리)이다 — 우리 지도의 8102 로 띄운다.
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8102"]
     env_file: .env
     environment:
@@ -390,20 +391,33 @@ services:
       STORAGE_SECRET_KEY: ${ARDP_S3_SECRET_KEY}
       STORAGE_REGION: ${ARDP_S3_REGION}
       ENVIRONMENT: prod
-      # 지식 DB 는 LanceDB 파일이다 — 서버가 따로 없고 SeaweedFS(S3) 위에 둔다 (prod-20261014).
-      # provider 는 lancedb 하나뿐이고, 경로가 s3:// 면 아래 DATABASE_* 로 접속한다.
+      # 지식 DB 는 LanceDB 파일이다 — 서버가 따로 없고 SeaweedFS(S3) 위에 둔다. 기동할 때 붙으므로
+      # SeaweedFS 가 없으면 뜨지 못한다. 경로는 예전 이름 그대로다 — 옮기면 넣어 둔 지식이 안 보인다.
       DATABASE_PROVIDER: lancedb
       DOMAIN_EXPERT_PATH: s3://${ARDP_S3_BUCKET}/component/domain-context-semantic/lance
       DATABASE_ENDPOINT_URL: ${ARDP_S3_ENDPOINT}
       DATABASE_ACCESS_KEY: ${ARDP_S3_ACCESS_KEY}
       DATABASE_SECRET_KEY: ${ARDP_S3_SECRET_KEY}
       DATABASE_REGION: ${ARDP_S3_REGION}
-      # 의미 분석 · 임베딩 모델. 키 이름은 외주 이미지(prod-20261014)의 설정 클래스를 따른다.
-      LLM_ANALYSIS_PROVIDER: ollama
-      # OpenAI 호환 경로(/chat/completions)를 부른다 — /v1 까지 적는다.
-      LLM_ANALYSIS_BASE_URL: ${ARDP_OLLAMA_URL}/v1
-      LLM_ANALYSIS_MODEL: ${ARDP_OLLAMA_MODEL_VLM}
+      # 모델은 역할마다 따로 고른다 — 분석(ANALYSIS) · 도메인 고르기(ROUTER) · 임베딩(EMBEDDING).
+      # 키 이름은 외주 이미지(0.1.4)의 설정 클래스를 따른다. ROUTER 는 분석과 같은 모델을 쓴다.
+      # 분석 · ROUTER 는 사내 GPU 의 vLLM(OpenAI 호환)이다. provider 는 vllm 이어야 한다 — 이미지의
+      # ollama provider 는 구조화 출력을 tool 호출(tool_choice=required)로 받는데, 이 서버는
+      # --tool-call-parser 없이 떠 있어 400 을 낸다. vllm provider 는 JSON schema(response_format)로 받는다.
+      # 인증서는 VESSL 자체 서명(CN=vessl.ai)이라 주소를 vessl.ai 로 적고 아래 SSL_CERT_FILE 로 검증한다.
+      # ENABLE_THINKING=false — Qwen3 의 사고 과정을 끄지 않으면 청크마다 시간을 그만큼 더 쓴다.
+      LLM_ANALYSIS_PROVIDER: vllm
+      LLM_ANALYSIS_BASE_URL: ${ARDP_DOMAIN_CONTEXT_LLM_URL}
+      LLM_ANALYSIS_MODEL: ${ARDP_DOMAIN_CONTEXT_LLM_MODEL}
+      LLM_ANALYSIS_ENABLE_THINKING: "false"
       LLM_ANALYSIS_TIMEOUT_SECONDS: 600
+      LLM_ROUTER_PROVIDER: vllm
+      LLM_ROUTER_BASE_URL: ${ARDP_DOMAIN_CONTEXT_LLM_URL}
+      LLM_ROUTER_MODEL: ${ARDP_DOMAIN_CONTEXT_LLM_MODEL}
+      LLM_ROUTER_ENABLE_THINKING: "false"
+      LLM_ROUTER_TIMEOUT_SECONDS: 600
+      # 청크마다 끝나야 하는 시간. 이미지 기본은 60초라 27B 모델에서 run 이 run_timed_out 으로 끝났다.
+      ANALYSIS_TIMEOUT_SECONDS_PER_CHUNK: 300
       LLM_EMBEDDING_PROVIDER: ollama
       LLM_EMBEDDING_BASE_URL: ${ARDP_OLLAMA_URL}
       LLM_EMBEDDING_MODEL: ${ARDP_OLLAMA_MODEL_EMBEDDING}
@@ -414,66 +428,43 @@ services:
     extra_hosts:
       - vessl.ai:${ARDP_VESSL_IP:-127.0.0.1}
     ports:
-      - "${ARDP_DOMAIN_CONTEXT_SEMANTIC_PORT:-8102}:8102"
+      - "${ARDP_DOMAIN_CONTEXT_PORT:-8102}:8102"
     restart: unless-stopped
     healthcheck:
-      # 외주 이미지(prod-20261014)에 /health 가 없다(404) — 있는 것(/openapi.json)으로 «떠 있는가»만 본다.
-      # 배포의 `compose up --wait` 가 healthy 를 기다리므로 /health 를 보면 배포가 멈춘다. 외주가 /health 를 열면 되돌린다.
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8102/openapi.json', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8102/health', timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 6
       start_period: 10s
 
-  # ═══ semantic-adapter (:9102) — 의미 분석 «임시 어댑터» ══════════════════
-  # 외주 의미 분석 이미지가 계약(DC-IF-001)과 어긋나는 동안 사이에 선다 — /health 대답,
-  # 경로(/v1/semantic_analysis → /v1/semantic), 입력 폴더(run UUID 폴더로 복사), parameters→properties.
-  # .env 의 ARDP_DOMAIN_CONTEXT_SEMANTIC_URL 이 여기를, ARDP_SEMANTIC_ADAPTER_UPSTREAM_URL 이 외주를 가리킨다.
-  # 외주가 고치면 그 URL 을 http://domain-context-semantic:8102 로 되돌리고 이 서비스를 지운다.
-  semantic-adapter:
+  # ═══ domain-context-adapter (:9102) — 도메인 컨텍스트 «임시 어댑터» ══════════
+  # 외주 이미지가 입력 주소를 «폴더»로 받는 동안 사이에 선다 — 파일 주소(input_uri ·
+  # documents[].uri)를 폴더로 바꿔 넘긴다. S3 는 건드리지 않는다.
+  # .env 의 ARDP_DOMAIN_CONTEXT_SEMANTIC_URL · _RELATION_URL 이 여기를,
+  # ARDP_DOMAIN_CONTEXT_ADAPTER_UPSTREAM_URL 이 외주를 가리킨다.
+  # 외주가 고치면 두 URL 을 http://domain-context:8102 로 바꾸고 이 서비스를 지운다.
+  domain-context-adapter:
     build:
       context: .
-      dockerfile: build/Dockerfile.semantic-adapter
-    image: ardp-dev-semantic-adapter
+      dockerfile: build/Dockerfile.domain-context-adapter
+    image: ardp-dev-domain-context-adapter
     env_file: .env
-    # 호스트 포트를 열지 않는다 — 부르는 쪽은 compose 안(orchestrator-ui)뿐이다.
+    # 호스트 포트를 열지 않는다 — 부르는 쪽은 compose 안(orchestrator-ui · app-api)뿐이다.
     restart: unless-stopped
     healthcheck:
+      # /health 는 외주 이미지로 전달된다 — 이것이 초록이면 둘 다 서 있다.
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:9102/health', timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 6
       start_period: 5s
 
-  # ═══ domain-context-relation (:8106) — 관계 분석, 외주 이미지 ═════════
-  # 이미지가 아직 없어 프로파일 `relation` 으로만 뜬다. 그동안 주소(.env 의
-  # ARDP_DOMAIN_CONTEXT_RELATION_URL)는 stub 을 가리킨다. 외주 키 번역은 이미지가 오면 채운다.
-  domain-context-relation:
-    image: ${ARDP_DOMAIN_CONTEXT_RELATION_IMAGE:-ardp-data-relation}
-    profiles: ["relation"]
-    env_file: .env
-    environment:
-      STORAGE_ENDPOINT_URL: ${ARDP_S3_ENDPOINT}
-      STORAGE_ACCESS_KEY: ${ARDP_S3_ACCESS_KEY}
-      STORAGE_SECRET_KEY: ${ARDP_S3_SECRET_KEY}
-      STORAGE_REGION: ${ARDP_S3_REGION}
-      ENVIRONMENT: prod
-    ports:
-      - "${ARDP_DOMAIN_CONTEXT_RELATION_PORT:-8106}:8106"
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8106/health', timeout=3)"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 10s
-
   # ═══ stub (:9101) — extractor · domain-context «대역» (#stubbed) ═════════
   # 진짜 컴포넌트가 오기 전, 잡을 «끝까지» 돌려 리니지를 보기 위한 자리. build/Dockerfile.stub.
   # main 은 입력 확장자에 맞는 실제 extractor 샘플 산출물(tools/samples/extractor)을
   # output_uri 밑에 놓고, semantic_analysis · relation_analysis 는 stub.json 한 장을 놓는다.
   # 콜백의 component_version 이 `stub+…` 로 남아 팩의 execution 에서 대역임이 드러난다.
-  # 지금은 .env 의 ARDP_DOMAIN_CONTEXT_RELATION_URL 이 이 서비스를 가리킨다.
+  # 지금은 아무 URL 도 이 서비스를 가리키지 않는다 (2026-10-20, 관계 분석이 외주 이미지로 왔다).
   # 진짜가 서면 .env 의 URL 만 바꾸고 이 서비스를 지운다 — 다른 곳은 손대지 않는다.
   stub:
     build:

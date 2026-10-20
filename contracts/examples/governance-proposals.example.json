@@ -6,7 +6,7 @@
   "terms": [
     {
       "key": "t-op-code",
-      "domain_cd": "DEFENSE",
+      "domain_cd": "IND-84320",
       "term_nm": "작전코드",
       "description": "작전을 식별하는 표준 코드",
       "parent": { "term_id": 108 },
@@ -39,7 +39,7 @@
   "rules": [
     {
       "term": { "key": "t-op-code" },
-      "domain_cd": "DEFENSE",
+      "domain_cd": "IND-84320",
       "rule_nm": "작전코드 형식",
       "rule_policy": "STANDARD",
       "rule_type": "FORMAT",
