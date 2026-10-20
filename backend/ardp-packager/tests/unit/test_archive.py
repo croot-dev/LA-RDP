@@ -61,6 +61,20 @@ def test_long_and_korean_names_need_no_pax_header() -> None:
     ]
 
 
+def test_gzip_header_carries_the_inner_tar_name() -> None:
+    # 반디집 GUI 는 gzip 머리의 파일 이름이 비어 있으면 큰 팩을 풀지 못한다
+    store = MemoryStorage()
+    upload = MultipartUpload(store, URI, part_size=1024)
+    tar = TarWriter(upload, "81_run", mtime=0)
+    tar.add_bytes("manifest.json", b"{}")
+    tar.close()
+    upload.complete()
+
+    blob = store.objects[URI]
+    assert blob[3] & 0x08  # FNAME 플래그
+    assert blob[10:].split(b"\0", 1)[0] == b"81_run.tar"
+
+
 def test_short_stream_is_a_size_mismatch() -> None:
     tar = TarWriter(MultipartUpload(MemoryStorage(), URI, part_size=1024), "r", mtime=0)
 

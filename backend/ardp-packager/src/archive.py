@@ -100,8 +100,14 @@ class TarWriter:
     def __init__(self, upload: MultipartUpload, root: str, *, mtime: float | None = None) -> None:
         # 기본값 pax 는 100바이트 넘는 경로·한글 이름에 PaxHeader 를 붙인다.
         # pax 를 모르는 tar 가 그것을 파일로 풀고 이름을 깨뜨리므로 GNU 형식으로 고정한다.
+        # name 이 없으면 gzip 머리의 파일 이름이 빈 문자열로 들어가고, 반디집 GUI 가 큰 팩을
+        # 풀지 못한다(오류 3). 스트림 모드에서 name 은 gzip 머리에만 쓰이고 파일을 열지 않는다.
         self._tar = tarfile.open(
-            fileobj=upload, mode="w|gz", format=tarfile.GNU_FORMAT, encoding="utf-8"
+            name=f"{root}.tar.gz",
+            fileobj=upload,
+            mode="w|gz",
+            format=tarfile.GNU_FORMAT,
+            encoding="utf-8",
         )
         self._root = root
         self._mtime = int(time.time() if mtime is None else mtime)
