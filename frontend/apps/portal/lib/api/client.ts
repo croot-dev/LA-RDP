@@ -148,6 +148,17 @@ export function requestPendingContract(path: string, method: "POST" | "DELETE"):
   return routedFetch(new Request(`${BASE_PLACEHOLDER}${path}`, { method }));
 }
 
+/** Storage의 목록과 ZIP 응답도 공통 API 라우팅을 사용한다. */
+export function requestStorage(path: string, signal?: AbortSignal): Promise<Response> {
+  return routedFetch(
+    new Request(`${BASE_PLACEHOLDER}/api/v1/storage/${path}`, {
+      signal,
+      headers: { Accept: path.startsWith("archive?") ? "application/zip" : "application/json" },
+    }),
+    false,
+  );
+}
+
 /** 산출물 오류는 파일별 패널에서 표시한다. 선택 파일 누락을 전역 오류로 알리지 않는다. */
 export const artifactApiClient = createApiClient({
   baseUrl: BASE_PLACEHOLDER,
