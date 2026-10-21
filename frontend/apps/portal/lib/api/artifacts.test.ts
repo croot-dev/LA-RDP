@@ -5,14 +5,26 @@ import {
   getRunFileResponse,
   getRunFileUrl,
   getStorageDownloadUrl,
+  type RunArtifactUrl,
 } from "./artifacts";
-import { artifactApiClient, fetchPresignedFile } from "./client";
+import { fetchPresignedFile } from "./client";
+
+// GET은 제네릭 함수이므로 mock 응답에는 이 테스트에서 사용하는 성공/실패 타입을 명시한다.
+const { getUrl } = vi.hoisted(() => ({
+  getUrl: vi.fn<
+    (...args: unknown[]) => Promise<{
+      data?: RunArtifactUrl;
+      error?: { ok: false; error: string };
+      response: Response;
+    }>
+  >(),
+}));
+
 vi.mock("./client", () => ({
-  artifactApiClient: { GET: vi.fn() },
+  artifactApiClient: { GET: getUrl },
   fetchPresignedFile: vi.fn(),
   detailOf: (error: { error?: string } | undefined) => error?.error ?? "응답 본문 없음",
 }));
-const getUrl = vi.mocked(artifactApiClient.GET);
 const getFile = vi.mocked(fetchPresignedFile);
 beforeEach(() => {
   vi.resetAllMocks();

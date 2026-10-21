@@ -24,7 +24,7 @@ model {
         source 'backend/ardp-app-api'
         url_key '-'
         port '8000'
-        routes '6'
+        routes '8'
         compose 'app-api'
       }
     }
