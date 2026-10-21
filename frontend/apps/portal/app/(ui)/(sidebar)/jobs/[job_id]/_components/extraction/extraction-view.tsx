@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Popover, PopoverContent } from "@/components/ui/popover";
@@ -33,6 +33,7 @@ export function ExtractionView({
   const showSourcePdf = pdfSourceOf(model.fileType) !== null;
   const [blockId, setBlockId] = useState<string | null>(null);
   const [detailBlockId, setDetailBlockId] = useState<string | null>(null);
+  const documentRef = useRef<HTMLDivElement>(null);
 
   const selectedBlock = blockId ? (model.blockById.get(blockId) ?? null) : null;
   const detailBlock = detailBlockId ? (model.blockById.get(detailBlockId) ?? null) : null;
@@ -40,6 +41,33 @@ export function ExtractionView({
   const onDocumentBlock = useCallback(
     (id: string) => {
       if (model.blockById.has(id)) setBlockId(id);
+    },
+    [model],
+  );
+  const onSourceBlock = useCallback(
+    (id: string) => {
+      if (!model.blockById.has(id)) return;
+      setBlockId(id);
+      setDetailBlockId(null);
+      const container = documentRef.current;
+      const block = container?.querySelector<HTMLElement>(
+        `[data-document-block="${CSS.escape(id)}"]`,
+      );
+      if (!container || !block) return;
+      const bounds = block.getBoundingClientRect();
+      const viewport = container.getBoundingClientRect();
+      const top = bounds.top - viewport.top - container.clientTop;
+      if (top < 16 || top + bounds.height > container.clientHeight - 16) {
+        container.scrollTo({
+          top:
+            container.scrollTop +
+            top -
+            (bounds.height > container.clientHeight - 32
+              ? 16
+              : (container.clientHeight - bounds.height) / 2),
+          behavior: "instant",
+        });
+      }
     },
     [model],
   );
@@ -51,14 +79,20 @@ export function ExtractionView({
     },
     [model],
   );
-  const onStartEdit = useCallback((id: string) => {
-    setBlockId(id);
-    setDetailBlockId(null);
-  }, []);
+  const onStartEdit = useCallback(
+    (id: string) => {
+      const block = sourceModel.blockById.get(id);
+      if (!block || block.generated) return;
+      setBlockId(id);
+      setDetailBlockId(null);
+    },
+    [sourceModel],
+  );
   const onApplyText = useCallback(
     (id: string, text: string) => {
       const original = sourceModel.blockById.get(id);
-      if (original) setTextEdits((edits) => updateBlockTextEdit(edits, original, text));
+      if (original && !original.generated)
+        setTextEdits((edits) => updateBlockTextEdit(edits, original, text));
     },
     [sourceModel],
   );
@@ -96,7 +130,7 @@ export function ExtractionView({
         )}
         {documentModeButtons}
       </PanelHeader>
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div ref={documentRef} className="min-h-0 flex-1 overflow-auto">
         <Popover
           open={!!detailBlock}
           onOpenChange={(open) => {
@@ -174,6 +208,8 @@ export function ExtractionView({
                 runId={model.runId}
                 fileType={model.fileType}
                 selectedBlock={selectedBlock}
+                onSelectBlock={onSourceBlock}
+                blocks={model.blocks}
               />
             </ResizablePanel>
             <ResizableHandle withHandle aria-label="PDF와 문서 영역 너비 조절" />
