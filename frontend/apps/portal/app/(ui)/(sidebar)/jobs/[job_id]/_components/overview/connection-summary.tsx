@@ -83,7 +83,7 @@ export function ConnectionSummary({
                       {["이름", "유형", "Host", "상세"].map((label) => (
                         <TableHead key={label}>{label}</TableHead>
                       ))}
-                      {["대상", "성공", "실패"].map((label) => (
+                      {["대상"].map((label) => (
                         <TableHead key={label} className="text-right">
                           {label}
                         </TableHead>
@@ -109,12 +109,6 @@ export function ConnectionSummary({
                           />
                         </TableCell>
                         <TableCell className="text-right">{format(source.total)}</TableCell>
-                        <TableCell className="text-right">{format(source.completed)}</TableCell>
-                        <TableCell
-                          className={cn("text-right", source.failed > 0 && "text-status-error")}
-                        >
-                          {format(source.failed)}
-                        </TableCell>
                       </>
                     );
                   }}

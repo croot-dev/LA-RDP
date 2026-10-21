@@ -6,6 +6,7 @@ export function updateBlockTextEdit(
   original: BlockView,
   text: string,
 ): ReadonlyMap<string, string> {
+  if (original.generated) return edits;
   const next = new Map(edits);
   if (text === original.text) next.delete(original.id);
   else next.set(original.id, text);
@@ -19,7 +20,7 @@ export function applyBlockTextEdits(
 ): ExtractionModel {
   if (!edits.size) return model;
   const blocks = model.blocks.map((block) =>
-    edits.has(block.id) ? { ...block, text: edits.get(block.id)! } : block,
+    !block.generated && edits.has(block.id) ? { ...block, text: edits.get(block.id)! } : block,
   );
   return { ...model, blocks, blockById: new Map(blocks.map((block) => [block.id, block])) };
 }

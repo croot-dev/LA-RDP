@@ -1,7 +1,7 @@
 "use client";
 
 import { Download } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import {
@@ -32,19 +32,12 @@ export function ExtractionDialog({
   runId,
   inputName,
 }: ExtractionDialogProps) {
-  const content = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<"extract" | "semantic">("extract");
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        ref={content}
-        // 패널 손잡이 드래그가 바깥 클릭으로 판정되어 닫히는 문제 방지. react-resizable-panels 가
-        // document capture 단계에서 pointerdown 을 먼저 처리해 Radix 의 내부 판정이 누락되기 때문
-        onPointerDownOutside={(event) => {
-          if (event.target instanceof Node && content.current?.contains(event.target)) {
-            event.preventDefault();
-          }
-        }}
+        onEscapeKeyDown={(event) => event.preventDefault()}
+        onInteractOutside={(event) => event.preventDefault()}
         className="flex h-[92vh] w-[96vw] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
       >
         <DialogHeader className="flex-row flex-wrap items-end gap-x-6 gap-y-3 border-b px-5 py-3 pr-12 text-left">

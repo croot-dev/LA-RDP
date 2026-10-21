@@ -22,7 +22,7 @@ export function ExtractionInfo({ model }: ExtractionInfoProps) {
             </Badge>
           ) : null}
           <span className="group/copy text-muted-foreground flex min-w-0 items-center gap-1">
-            <span className="shrink-0">실행</span>
+            <span className="shrink-0">추출 ID</span>
             <span className="truncate tabular-nums" title={model.runId}>
               {model.runId}
             </span>
