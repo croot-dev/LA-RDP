@@ -264,6 +264,11 @@ def build(meaning: dict) -> dict:
         return None
 
     stub_ports = tuple(str(x) for x in meaning.get("stub", {}).get("ports", []))
+    #: `.env` 키 어간은 표의 `Stage.component` 다 — 오케스트레이터가 그 이름으로 주소를 찾는다.
+    #: 표에 없는 컴포넌트만 이름에서 만든다.
+    stems = {
+        s.component_nm: s.component.upper() for s in (*table.PIPELINE, table.POLICY) if s.component
+    }
     elements: list[Element] = []
     for component_nm in table.COMPONENT_NAMES:
         info = meaning["elements"][component_nm]
@@ -271,7 +276,9 @@ def build(meaning: dict) -> dict:
         project = pyproject(component_dir)
         deps = " ".join(project.get("project", {}).get("dependencies", []))
         framework = "FastAPI" if "fastapi" in deps else info.get("framework", "")
-        upper = component_nm.removeprefix("ardp-").replace("-", "_").upper()
+        upper = stems.get(component_nm) or (
+            component_nm.removeprefix("ardp-").replace("-", "_").upper()
+        )
         url_key = f"ARDP_{upper}_URL" if f"ARDP_{upper}_URL" in env else None
         svc = deployed_as(component_nm)
         port = published_port(running_services[svc]) if svc else None

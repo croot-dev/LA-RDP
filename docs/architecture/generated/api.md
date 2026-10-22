@@ -71,13 +71,6 @@
 | `PATCH` | `/scans/{scan_id}/items` |
 | `POST` | `/scans/{scan_id}/rerun` |
 
-## ardp-extractor — `ARDP_EXTRACTOR_URL` (:8101)
-
-| 메서드 | 경로 |
-|---|---|
-| `GET` | `/health` |
-| `POST` | `/{module}/execute` |
-
 ## ardp-governance — `ARDP_GOVERNANCE_URL` (:8103)
 
 | 메서드 | 경로 |

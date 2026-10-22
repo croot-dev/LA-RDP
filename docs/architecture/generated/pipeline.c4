@@ -4,8 +4,8 @@
 model {
   ardp.orchestrator.ui -[execute]-> ardp.connector 'POST /main/execute' { technology 'ARDP_CONNECTOR_URL' }
   ardp.orchestrator.ui -[execute]-> ardp.extractor 'POST /main/execute' { technology 'ARDP_EXTRACTOR_URL' }
-  ardp.orchestrator.ui -[execute]-> ardp.domainContextSemantic 'POST /semantic_analysis/execute' { technology 'ARDP_DOMAIN_CONTEXT_SEMANTIC_URL' }
-  ardp.orchestrator.ui -[execute]-> ardp.domainContextRelation 'POST /relation_analysis/execute' { technology 'ARDP_DOMAIN_CONTEXT_RELATION_URL' }
+  ardp.orchestrator.ui -[execute]-> ardp.domainContextSemantic 'POST /semantic_analysis/execute' { technology 'ARDP_DCE_URL' }
+  ardp.orchestrator.ui -[execute]-> ardp.domainContextRelation 'POST /relation_analysis/execute' { technology 'ARDP_DCE_URL' }
   ardp.orchestrator.ui -[execute]-> ardp.packager 'POST /bundling/execute · /publishing/execute' { technology 'ARDP_PACKAGER_URL' }
 
   ardp.connector -[callback]-> ardp.orchestrator.api 'POST /callback/{run_id}?a=&t='
