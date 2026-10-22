@@ -82,15 +82,15 @@ services:
   postgres:
     image: postgres:16
     environment:
-      POSTGRES_USER: ${ARDP_PG_USER:-ardp}
-      POSTGRES_PASSWORD: ${ARDP_PG_PASSWORD:-ardp}
-      POSTGRES_DB: ${ARDP_PG_DB:-ardp}
+      POSTGRES_USER: ${ARDP_PG_USER}
+      POSTGRES_PASSWORD: ${ARDP_PG_PASSWORD}
+      POSTGRES_DB: ${ARDP_PG_DB}
       # 아래 3개는 postgres 이미지가 아니라 init 스크립트가 읽는다.
-      DAGSTER_PG_USER: ${DAGSTER_PG_USER:-dagster}
-      DAGSTER_PG_PASSWORD: ${DAGSTER_PG_PASSWORD:-dagster}
-      DAGSTER_PG_DB: ${DAGSTER_PG_DB:-dagster}
+      DAGSTER_PG_USER: ${ARDP_DAGSTER_PG_USER}
+      DAGSTER_PG_PASSWORD: ${ARDP_DAGSTER_PG_PASSWORD}
+      DAGSTER_PG_DB: ${ARDP_DAGSTER_PG_DB}
     ports:
-      - "${ARDP_PORT_POSTGRES:-5432}:5432"
+      - "${ARDP_PG_PORT}:5432"
     restart: unless-stopped
     volumes:
       # 데이터는 named volume 이다 (아래 volumes:). 호스트 경로가 .env 에 없으므로 서버 · WSL ·
@@ -103,7 +103,7 @@ services:
     # dagster DB 까지 만들어졌을 때 healthy — «실제 접속»으로 확인한다.
     # pg_isready 는 서버가 떴다는 것만 말하고 init 스크립트가 끝났는지는 말하지 않는다.
     healthcheck:
-      test: ["CMD-SHELL", "psql -U ${ARDP_PG_USER:-ardp} -d ${DAGSTER_PG_DB:-dagster} -c 'select 1'"]
+      test: ["CMD-SHELL", "psql -U ${ARDP_DAGSTER_PG_USER} -d ${ARDP_DAGSTER_PG_DB} -c 'select 1'"]
       interval: 5s
       retries: 10
 
@@ -117,13 +117,16 @@ services:
     restart: unless-stopped
     # 8333 S3 API(앱이 쓰는 유일한 포트) · 8888 filer(브라우저로 파일을 본다) · 9333 master UI
     ports:
-      - "${ARDP_PORT_S3:-8333}:8333"
-      - "${ARDP_PORT_S3_FILER:-8888}:8888"
-      - "${ARDP_PORT_S3_MASTER:-9333}:9333"
+      - "${ARDP_S3_PORT}:8333"
+      - "${ARDP_S3_PORT_FILER}:8888"
+      - "${ARDP_S3_PORT_MASTER}:9333"
     volumes:
       - seaweed-data:/data
       # ⚠️ JSON 은 환경변수 치환이 안 된다. .env 의 ARDP_S3_ACCESS_KEY · SECRET_KEY 와 손으로 맞출 것.
-      - "./infra/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro"
+      - type: bind
+        source: ./infra/seaweedfs/s3.json
+        target: /etc/seaweedfs/s3.json
+        read_only: true
 
   # 수집 소스 FTP — 커넥터의 ftp 드라이버가 실제로 «가져오는» 것을 보려고 둔다.
   ftp:
@@ -137,8 +140,8 @@ services:
     # 21 은 호스트에서 2121 로 낸다. PASV 데이터 포트 범위 — 컨트롤 포트만 열면
     # 목록은 되는데 다운로드(RETR)가 막힌다.
     ports:
-      - "${ARDP_PORT_FTP:-2121}:21"
-      - "${ARDP_PORT_FTP_PASV:-30000-30009}:30000-30009"
+      - "${ARDP_FTP_PORT:-2121}:21"
+      - "${ARDP_FTP_PORT_PASV:-30000-30009}:30000-30009"
     restart: unless-stopped
     volumes:
       - ftp-data:/home/ardp
@@ -156,65 +159,6 @@ services:
       - "4318:4318"
       - "55679:55679"
 
-  # ═══ LLM 서빙 (:11434) — 프로파일 llm. extractor 가 부르는 모델 둘 ════════
-  #   make llm-up      (= docker compose --profile llm up -d ollama ollama-pull)
-  # 프로파일로 뺀 이유: 첫 기동이 모델 약 6GB 를 받고, 둘을 올리면 RAM 을 10GB 안팎 쓴다.
-  # `docker compose up -d` 한 줄에 그것이 조용히 끼면 안 된다.
-  # CPU 전용이다 — GPU 예약(deploy.resources.reservations.devices)을 적지 않았다. NVIDIA Container
-  # Toolkit 이 없는 호스트에서는 그 블록이 «있는 것만으로» 컨테이너가 안 뜬다. GPU 호스트가 생기면 그때 넣는다.
-  # 이미지 버전은 고정한다 — qwen3-vl 은 0.12.7 부터 돈다. 올릴 때는 아래 두 서비스를 같이 올린다.
-  ollama:
-    profiles: ["llm"]
-    image: ollama/ollama:0.34.1
-    environment:
-      # 모델을 메모리에 붙들어 두는 시간. 기본 5m 이면 한가해질 때마다 디스크에서 다시 읽는다.
-      OLLAMA_KEEP_ALIVE: ${ARDP_OLLAMA_KEEP_ALIVE:-30m}
-      # VLM · 캡션 모델을 «둘 다» 올려 둔다. RAM 이 모자라면 1 — 그러면 번갈아 부를 때마다 갈아 끼운다.
-      OLLAMA_MAX_LOADED_MODELS: ${ARDP_OLLAMA_MAX_LOADED_MODELS:-2}
-      # CPU 에서 동시 요청은 빨라지지 않고 KV 캐시만 배로 든다. 넘치는 요청은 Ollama 가 줄 세운다.
-      OLLAMA_NUM_PARALLEL: ${ARDP_OLLAMA_NUM_PARALLEL:-1}
-      # ⚠️ Ollama 의 기본 컨텍스트는 4096 이고 넘치면 «말없이 앞을 자른다» — 문서 · 이미지 추출에는
-      # 모자란다. 요청의 options.num_ctx 가 있으면 그것이 이긴다.
-      OLLAMA_CONTEXT_LENGTH: ${ARDP_OLLAMA_CONTEXT_LENGTH:-16384}
-    # ⚠️ Ollama 에는 인증이 없다. 사내망 전용 — 밖으로 열지 않는다 (infra/README.md 9절).
-    ports:
-      - "${ARDP_PORT_OLLAMA:-11434}:11434"
-    restart: unless-stopped
-    volumes:
-      # 받은 모델. make infra-reset 은 이 볼륨을 «안» 지운다 — 다시 받지 않으려고.
-      - ollama-data:/root/.ollama
-    # 이미지에 curl 이 없다. `ollama list` 는 서버에 실제로 물어보므로 그것으로 본다.
-    healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 10s
-
-  # 모델을 받고 끝난다 — *-migrate 와 같은 모양. 이미 받았으면 매니페스트만 확인하고 몇 초에 끝난다.
-  # 진행은 `docker compose logs -f ollama-pull`. 태그는 .env 의 ARDP_OLLAMA_MODEL_* 가 정본이다 —
-  # extractor 가 요청의 "model" 에 적는 이름과 «같은 문자열»이어야 한다.
-  ollama-pull:
-    profiles: ["llm"]
-    image: ollama/ollama:0.34.1
-    environment:
-      OLLAMA_HOST: http://ollama:11434
-      MODEL_VLM: "${ARDP_OLLAMA_MODEL_VLM:-qwen3-vl:4b-instruct-q4_K_M}"
-      # Ollama 라이브러리에 없는 모델 — Hugging Face 의 GGUF 를 `hf.co/<리포>:<양자화>` 로 바로 받는다.
-      MODEL_CAPTION: "${ARDP_OLLAMA_MODEL_CAPTION:-hf.co/mradermacher/CapRL-3B-GGUF:Q4_K_M}"
-    entrypoint: ["/bin/sh", "-ec"]
-    command:
-      - |
-        for m in "$$MODEL_VLM" "$$MODEL_CAPTION"; do
-          echo "── pull $$m"
-          ollama pull "$$m"
-        done
-        ollama list
-    restart: "no"
-    depends_on:
-      ollama:
-        condition: service_healthy
-
   # ═══ 커넥터 (:8110) ═══════════════════════════════════════════════
   # DDL 을 적용하고 끝난다. 두 번째부터는 「이미 최신」.
   connector-migrate:
@@ -229,7 +173,7 @@ services:
     <<: *connector
     command: ["python", "-m", "src", "serve"]
     ports:
-      - "${ARDP_CONNECTOR_PORT:-8110}:8110"
+      - "${ARDP_CONNECTOR_PORT}:8110"
     restart: unless-stopped
     depends_on:
       connector-migrate:
@@ -257,7 +201,7 @@ services:
     entrypoint: ["/app/.venv/bin/python", "-m", "src"]
     command: ["serve"]
     ports:
-      - "${ARDP_ORCHESTRATOR_CALLBACK_PORT:-3071}:3071"
+      - "${ARDP_ORCHESTRATOR_CALLBACK_PORT}:3071"
     restart: unless-stopped
     depends_on:
       orchestrator-migrate:
@@ -275,7 +219,7 @@ services:
     entrypoint: ["/app/.venv/bin/dagster"]
     command: ["dev", "--host", "0.0.0.0", "--port", "3070", "--module-name", "src.definitions"]
     ports:
-      - "${ARDP_ORCHESTRATOR_PORT:-3070}:3070"
+      - "${ARDP_ORCHESTRATOR_PORT}:3070"
     restart: unless-stopped
     volumes:
       - ./backend:/app/backend
@@ -299,7 +243,7 @@ services:
   governance:
     <<: *governance
     ports:
-      - "${ARDP_GOVERNANCE_PORT:-8103}:${ARDP_GOVERNANCE_PORT:-8103}"
+      - "${ARDP_GOVERNANCE_PORT}:${ARDP_GOVERNANCE_PORT}"
     restart: unless-stopped
     depends_on:
       governance-migrate:
@@ -317,7 +261,7 @@ services:
   packager:
     <<: *packager
     ports:
-      - "${ARDP_PACKAGER_PORT:-8104}:${ARDP_PACKAGER_PORT:-8104}"
+      - "${ARDP_PACKAGER_PORT}:${ARDP_PACKAGER_PORT}"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import os, urllib.request as u; u.urlopen(f\"http://127.0.0.1:{os.environ.get('ARDP_PACKAGER_PORT', '8104')}/health\", timeout=3)"]
@@ -338,7 +282,7 @@ services:
   # 외주 이미지는 ARDP_ 접두사를 모르고 자기 키 이름을 읽는다. 그 번역이 environment 다 —
   # 샘플은 이 키들을 읽지 않으므로 같이 둬도 무해하다.
   extractor:
-    image: ${ARDP_EXTRACTOR_IMAGE:-ardp-dev-extractor}
+    image: ${ARDP_EXTRACTOR_IMAGE}
     env_file: .env
     environment:
       STORAGE_ENDPOINT_URL: ${ARDP_S3_ENDPOINT}
@@ -349,12 +293,12 @@ services:
       # 계약은 s3:// 다 (interface.md §2.2).
       ENVIRONMENT: prod
       # 요약 · 캡션 모델. 키 이름은 외주 이미지의 .env.example (prod-20260922) 을 따른다.
-      LLM_TEXT_PROVIDER: openai_compatible
-      LLM_TEXT_BASE_URL: ${ARDP_OLLAMA_URL}/v1
-      LLM_TEXT_MODEL: ${ARDP_OLLAMA_MODEL_VLM}
-      LLM_CAPTION_PROVIDER: openai_compatible
-      LLM_CAPTION_BASE_URL: ${ARDP_OLLAMA_URL}/v1
-      LLM_CAPTION_MODEL: ${ARDP_OLLAMA_MODEL_CAPTION}
+      LLM_TEXT_PROVIDER: ${ARDP_EXTRACTOR_VLM_PROVIDER}
+      LLM_TEXT_BASE_URL: ${ARDP_EXTRACTOR_VLM_URL}
+      LLM_TEXT_MODEL: ${ARDP_EXTRACTOR_VLM_MODEL}
+      LLM_CAPTION_PROVIDER: ${ARDP_EXTRACTOR_LLM_CAPTION_PROVIDER}
+      LLM_CAPTION_BASE_URL: ${ARDP_EXTRACTOR_LLM_CAPTION_URL}
+      LLM_CAPTION_MODEL: ${ARDP_EXTRACTOR_LLM_CAPTION_MODEL}
       # GPU Ollama(VESSL)는 HTTPS 이고 인증서가 자체 서명(CN=vessl.ai)이다. 외주 이미지는
       # 검증을 끌 설정이 없어, 그 인증서를 신뢰시키고(SSL_CERT_FILE) 인증서 이름으로
       # 부른다(extra_hosts). .env 는 ARDP_OLLAMA_URL=https://vessl.ai:<포트> 가 된다.
@@ -365,9 +309,9 @@ services:
       - ./infra/certs/vessl-ai.pem:/etc/ardp/certs/vessl-ai.pem:ro
     extra_hosts:
       # 인증서 이름(vessl.ai)을 GPU 서버 IP 로 잇는다. 이 컨테이너 안에서만 적용된다.
-      - vessl.ai:${ARDP_VESSL_IP:-127.0.0.1}
+      - vessl.ai:${ARDP_VESSL_IP}
     ports:
-      - "${ARDP_EXTRACTOR_PORT:-8101}:8101"
+      - "${ARDP_EXTRACTOR_PORT}:8101"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8101/health', timeout=3)"]
@@ -381,8 +325,7 @@ services:
   # 이미지 하나(ardp-context-engine)가 semantic_analysis · relation_analysis 두 모듈을 연다.
   # 외주 이미지는 ARDP_ 접두사를 모르고 자기 키 이름을 읽는다. 그 번역이 environment 다.
   domain-context:
-    image: ${ARDP_DOMAIN_CONTEXT_IMAGE:-ardp-context-engine}
-    # 이미지의 CMD 는 --port 8103(governance 자리)이다 — 우리 지도의 8102 로 띄운다.
+    image: ${ARDP_DCE_IMAGE}
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8102"]
     env_file: .env
     environment:
@@ -391,44 +334,36 @@ services:
       STORAGE_SECRET_KEY: ${ARDP_S3_SECRET_KEY}
       STORAGE_REGION: ${ARDP_S3_REGION}
       ENVIRONMENT: prod
-      # 지식 DB 는 LanceDB 파일이다 — 서버가 따로 없고 SeaweedFS(S3) 위에 둔다. 기동할 때 붙으므로
-      # SeaweedFS 가 없으면 뜨지 못한다. 경로는 예전 이름 그대로다 — 옮기면 넣어 둔 지식이 안 보인다.
       DATABASE_PROVIDER: lancedb
-      DOMAIN_EXPERT_PATH: s3://${ARDP_S3_BUCKET}/component/domain-context-semantic/lance
       DATABASE_ENDPOINT_URL: ${ARDP_S3_ENDPOINT}
       DATABASE_ACCESS_KEY: ${ARDP_S3_ACCESS_KEY}
       DATABASE_SECRET_KEY: ${ARDP_S3_SECRET_KEY}
       DATABASE_REGION: ${ARDP_S3_REGION}
-      # 모델은 역할마다 따로 고른다 — 분석(ANALYSIS) · 도메인 고르기(ROUTER) · 임베딩(EMBEDDING).
-      # 키 이름은 외주 이미지(0.1.4)의 설정 클래스를 따른다. ROUTER 는 분석과 같은 모델을 쓴다.
-      # 분석 · ROUTER 는 사내 GPU 의 vLLM(OpenAI 호환)이다. provider 는 vllm 이어야 한다 — 이미지의
-      # ollama provider 는 구조화 출력을 tool 호출(tool_choice=required)로 받는데, 이 서버는
-      # --tool-call-parser 없이 떠 있어 400 을 낸다. vllm provider 는 JSON schema(response_format)로 받는다.
-      # 인증서는 VESSL 자체 서명(CN=vessl.ai)이라 주소를 vessl.ai 로 적고 아래 SSL_CERT_FILE 로 검증한다.
-      # ENABLE_THINKING=false — Qwen3 의 사고 과정을 끄지 않으면 청크마다 시간을 그만큼 더 쓴다.
-      LLM_ANALYSIS_PROVIDER: vllm
-      LLM_ANALYSIS_BASE_URL: ${ARDP_DOMAIN_CONTEXT_LLM_URL}
-      LLM_ANALYSIS_MODEL: ${ARDP_DOMAIN_CONTEXT_LLM_MODEL}
-      LLM_ANALYSIS_ENABLE_THINKING: "false"
-      LLM_ANALYSIS_TIMEOUT_SECONDS: 600
-      LLM_ROUTER_PROVIDER: vllm
-      LLM_ROUTER_BASE_URL: ${ARDP_DOMAIN_CONTEXT_LLM_URL}
-      LLM_ROUTER_MODEL: ${ARDP_DOMAIN_CONTEXT_LLM_MODEL}
-      LLM_ROUTER_ENABLE_THINKING: "false"
-      LLM_ROUTER_TIMEOUT_SECONDS: 600
-      # 청크마다 끝나야 하는 시간. 이미지 기본은 60초라 27B 모델에서 run 이 run_timed_out 으로 끝났다.
-      ANALYSIS_TIMEOUT_SECONDS_PER_CHUNK: 300
-      LLM_EMBEDDING_PROVIDER: ollama
-      LLM_EMBEDDING_BASE_URL: ${ARDP_OLLAMA_URL}
-      LLM_EMBEDDING_MODEL: ${ARDP_OLLAMA_MODEL_EMBEDDING}
+      DOMAIN_EXPERT_PATH: ${ARDP_DCE_EXPERT_PATH}
+      LLM_EMBEDDING_PROVIDER: ${ARDP_DCE_LLM_EMBEDDING_PROVIDER}
+      LLM_EMBEDDING_BASE_URL: ${ARDP_DCE_LLM_EMBEDDING_URL}
+      LLM_EMBEDDING_MODEL: ${ARDP_DCE_LLM_EMBEDDING_MODEL}
       LLM_EMBEDDING_TIMEOUT_SECONDS: 120
-      SSL_CERT_FILE: /etc/ardp/certs/vessl-ai.pem
+      LLM_ROUTER_PROVIDER: ${ARDP_DCE_LLM_ROUTER_PROVIDER}
+      LLM_ROUTER_BASE_URL: ${ARDP_DCE_LLM_ROUTER_URL}
+      LLM_ROUTER_MODEL: ${ARDP_DCE_LLM_ROUTER_MODEL}
+      LLM_ROUTER_TIMEOUT_SECONDS: 120
+      LLM_ROUTER_MAX_CONCURRENT_REQUESTS: 8
+      LLM_ROUTER_MAX_LEN: 8192
+      LLM_ANALYSIS_PROVIDER: ${ARDP_DCE_LLM_ANALYSIS_PROVIDER}
+      LLM_ANALYSIS_BASE_URL: ${ARDP_DCE_LLM_ANALYSIS_URL}
+      LLM_ANALYSIS_MODEL: ${ARDP_DCE_LLM_ANALYSIS_MODEL}
+      LLM_ANALYSIS_TIMEOUT_SECONDS: 600
+      LLM_ANALYSIS_MAX_CONCURRENT_REQUESTS: 8
+      LLM_ANALYSIS_MAX_TOKENS: 16384
+      LLM_ANALYSIS_ENABLE_THINKING: false
+      SSL_CERT_FILE: ${ARDP_VESSL_CERT_FILE}
     volumes:
-      - ./infra/certs/vessl-ai.pem:/etc/ardp/certs/vessl-ai.pem:ro
+      - ./infra/certs/vessl-ai.pem:${ARDP_VESSL_CERT_FILE}:ro
     extra_hosts:
-      - vessl.ai:${ARDP_VESSL_IP:-127.0.0.1}
+      - vessl.ai:${ARDP_VESSL_IP}
     ports:
-      - "${ARDP_DOMAIN_CONTEXT_PORT:-8102}:8102"
+      - "${ARDP_DCE_PORT}:8102"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8102/health', timeout=3)"]
@@ -436,52 +371,6 @@ services:
       timeout: 5s
       retries: 6
       start_period: 10s
-
-  # ═══ domain-context-adapter (:9102) — 도메인 컨텍스트 «임시 어댑터» ══════════
-  # 외주 이미지가 입력 주소를 «폴더»로 받는 동안 사이에 선다 — 파일 주소(input_uri ·
-  # documents[].uri)를 폴더로 바꿔 넘긴다. S3 는 건드리지 않는다.
-  # .env 의 ARDP_DOMAIN_CONTEXT_SEMANTIC_URL · _RELATION_URL 이 여기를,
-  # ARDP_DOMAIN_CONTEXT_ADAPTER_UPSTREAM_URL 이 외주를 가리킨다.
-  # 외주가 고치면 두 URL 을 http://domain-context:8102 로 바꾸고 이 서비스를 지운다.
-  domain-context-adapter:
-    build:
-      context: .
-      dockerfile: build/Dockerfile.domain-context-adapter
-    image: ardp-dev-domain-context-adapter
-    env_file: .env
-    # 호스트 포트를 열지 않는다 — 부르는 쪽은 compose 안(orchestrator-ui · app-api)뿐이다.
-    restart: unless-stopped
-    healthcheck:
-      # /health 는 외주 이미지로 전달된다 — 이것이 초록이면 둘 다 서 있다.
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:9102/health', timeout=3)"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 5s
-
-  # ═══ stub (:9101) — extractor · domain-context «대역» (#stubbed) ═════════
-  # 진짜 컴포넌트가 오기 전, 잡을 «끝까지» 돌려 리니지를 보기 위한 자리. build/Dockerfile.stub.
-  # main 은 입력 확장자에 맞는 실제 extractor 샘플 산출물(tools/samples/extractor)을
-  # output_uri 밑에 놓고, semantic_analysis · relation_analysis 는 stub.json 한 장을 놓는다.
-  # 콜백의 component_version 이 `stub+…` 로 남아 팩의 execution 에서 대역임이 드러난다.
-  # 지금은 아무 URL 도 이 서비스를 가리키지 않는다 (2026-10-20, 관계 분석이 외주 이미지로 왔다).
-  # 진짜가 서면 .env 의 URL 만 바꾸고 이 서비스를 지운다 — 다른 곳은 손대지 않는다.
-  stub:
-    build:
-      context: .
-      dockerfile: build/Dockerfile.stub
-    image: ardp-dev-stub
-    env_file: .env
-    # 호스트 포트를 열지 않는다 — 부르는 쪽은 compose 안(orchestrator-ui)뿐이고, 호스트의
-    # 9101 은 손으로 띄운 옛 fake_processor 가 잡고 있을 수 있다 (2026-09-15 충돌).
-    # 밖에서 보려면 `docker compose exec stub python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:9101/health').read())"`.
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:9101/health', timeout=3)"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 5s
 
   # ═══ app-api (:8000) — 프론트가 아는 유일한 주소 ═══════════════════
   # 컴포넌트 URL 은 전부 .env 에서 읽는다. compose 안의 것(connector · orchestrator-api ·
@@ -508,7 +397,7 @@ services:
       - --port
       - "8000"
     ports:
-      - "${ARDP_API_PORT:-8000}:8000"
+      - "${ARDP_API_PORT}:8000"
     volumes:
       - ./backend:/app/backend
     extra_hosts:
@@ -539,7 +428,7 @@ services:
       - -c
       - corepack enable && pnpm install --frozen-lockfile && pnpm serve
     ports:
-      - "${ARDP_PORTAL_PORT:-3000}:3000"
+      - "${ARDP_PORTAL_PORT}:3000"
     volumes:
       - ./frontend:/app
       - frontend-node-modules:/app/node_modules
