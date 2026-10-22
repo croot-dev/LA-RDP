@@ -79,36 +79,36 @@ model {
     }
     extractor = container 'ardp-extractor' {
       #outsourced
-      technology 'FastAPI · :8101'
+      technology ' · :8101'
       description '파싱 · 청크. 벤더링 — 우리는 service/ 만 얹었다'
       metadata {
-        source 'backend/ardp-extractor'
+        source '(코드 없음)'
         url_key 'ARDP_EXTRACTOR_URL'
         port '8101'
-        routes '2'
+        routes '-'
         compose 'extractor'
       }
     }
     domainContextSemantic = container 'ardp-domain-context-semantic' {
       #outsourced #missing
-      technology '(:9102 예정)'
+      technology '(:8102 예정)'
       description '의미 분석(semantic_analysis) — 문서별. 외주 이미지만 받는다 (소스 없음)'
       metadata {
         source 'backend/ardp-domain-context-semantic'
-        url_key 'ARDP_DOMAIN_CONTEXT_SEMANTIC_URL'
-        port '9102'
+        url_key 'ARDP_DCE_URL'
+        port '8102'
         routes '-'
         compose '-'
       }
     }
     domainContextRelation = container 'ardp-domain-context-relation' {
       #outsourced #missing
-      technology '(:9102 예정)'
+      technology '(:8102 예정)'
       description '관계 분석(relation_analysis) — Job 단위. 외주 이미지만 받는다 (소스 없음 · 이미지 대기)'
       metadata {
         source 'backend/ardp-domain-context-relation'
-        url_key 'ARDP_DOMAIN_CONTEXT_RELATION_URL'
-        port '9102'
+        url_key 'ARDP_DCE_URL'
+        port '8102'
         routes '-'
         compose '-'
       }
