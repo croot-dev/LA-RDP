@@ -115,6 +115,12 @@ services:
       server -dir=/data -master.volumeSizeLimitMB=1024
       -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
     restart: unless-stopped
+    # S3 포트는 master·volume·filer 뒤에 열린다 (수십 초). 인증 없는 요청은 403 이라 포트만 본다.
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8333"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
     # 8333 S3 API(앱이 쓰는 유일한 포트) · 8888 filer(브라우저로 파일을 본다) · 9333 master UI
     ports:
       - "${ARDP_S3_PORT}:8333"
@@ -365,6 +371,10 @@ services:
     ports:
       - "${ARDP_DCE_PORT}:8102"
     restart: unless-stopped
+    # 기동할 때 지식 DB(S3)에 붙고 실패하면 죽는다 — 인프라만 기다린다 (*-migrate 와 같은 성격).
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8102/health', timeout=3)"]
       interval: 10s
