@@ -394,6 +394,13 @@ bundling 은 run 경로에 아래 4개 파일을 쓴다. 콜백 `output_uri` 는
 
 ### `DC-IF-001` — 의미 분석 요청  request (2026-10-15)
 
+> **DCE 전송 호환 처리 (2026-10-23):** 외주 이미지 0.1.8은 `input_uri`에 현재 실행의
+> UUID 폴더를 요구한다. 아래 예시는 저장·계보 기준의 논리 계약이며, 오케스트레이터
+> `stages/external.py`의 `_sender()`가 DCE로 전송할 때만 `input_uri = output_uri`로 바꾸고
+> `parameters.documents[].uri`를 산출물 파일의 부모 폴더로 변환한다. 이미 `/`로 끝나는
+> 폴더는 유지한다. 실제 추출 입력은 `documents`로 전달하며 DB의 입력 URI·계보는 바꾸지 않는다.
+> 이 처리는 삭제된 임시 어댑터의 변환 규칙을 전송 경계로 옮긴 것이다.
+
 `ardp-domain-context`(카탈로그 `ardp-domain-context-semantic`, 5) · `POST /v1/semantic_analysis/execute` ·
 문서마다 1건(`1-file`).
 본문은 §2.2 의 공통 4개 필드이고 `parameters` 에 `documents` 가 더 있다.
@@ -421,6 +428,10 @@ bundling 은 run 경로에 아래 4개 파일을 쓴다. 콜백 `output_uri` 는
 - 제안 묶음(`ardp.governance.proposals/1`)을 내면 `batch_id` 는 이 run 의 `run_id` 다 (같은 문서 §2.1).
 
 ### `DC-IF-002` — 관계 분석 요청  request (2026-10-15)
+
+> **DCE 전송 호환 처리:** `documents[].uri`는 의미 분석 산출물의 부모 폴더로 변환한다.
+> `input_uri`는 아래의 의미 분석 컴포넌트 프리픽스를 유지한다. 의미 분석 요청과 달리
+> 현재 실행의 `output_uri`로 교체하지 않는다.
 
 `ardp-domain-context`(카탈로그 `ardp-domain-context-relation`, 6) · `POST /v1/relation_analysis/execute` ·
 Job 당 1건(`n-file`, 배리어 — 의미 분석이 전부 끝나야 열린다).
