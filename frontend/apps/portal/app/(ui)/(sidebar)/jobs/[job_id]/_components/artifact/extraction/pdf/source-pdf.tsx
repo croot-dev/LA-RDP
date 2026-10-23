@@ -8,8 +8,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ArtifactError } from "@/lib/api/artifacts";
 import { runFileUrlQueryOptions, storageFileUrlQueryOptions } from "@/lib/queries/artifacts";
 import { extractionInputQueryOptions } from "@/lib/queries/extractions";
+import { PanelHeader } from "../../_components/panel-header";
 import type { BlockView } from "../model";
-import { PanelHeader } from "../panel-header";
 import { pdfSourceOf } from "./pdf-source";
 import { LazySourcePage, blockPage, type PageSelection } from "./source-page";
 import { PdfPageContent, ImagePageContent } from "./source-page-content";
@@ -131,7 +131,7 @@ export function SourcePdf({
   return (
     <>
       <PanelHeader
-        title={useImages ? "페이지 이미지" : source === "converted" ? "변환 PDF" : "원본 PDF"}
+        title={useImages ? "변환 이미지" : source === "converted" ? "변환 PDF" : "원본 PDF"}
       >
         <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
           {pdf && <span className="text-muted-foreground text-xs">총 {pdf.numPages}페이지</span>}

@@ -7,6 +7,7 @@ import logging
 import time
 from copy import deepcopy
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, FastAPI, HTTPException, Request
@@ -15,6 +16,14 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from .gateway.config import ComponentDefinition
 
 logger = logging.getLogger(__name__)
+
+
+def _component_label(component: ComponentDefinition) -> str:
+    """Gateway가 실제로 호출하는 서비스의 포트를 문서 선택 목록에 표시한다."""
+    url = urlsplit(component.base_url)
+    port = url.port or {"http": 80, "https": 443}.get(url.scheme)
+    name = component.name.replace("-", " ").title()
+    return f"{name} (:{port})" if port is not None else name
 
 
 class SwaggerSpecs:
@@ -38,7 +47,12 @@ class SwaggerSpecs:
 
         fetched = await self._fetch(component, client)
         if fetched is not None:
-            fetched["servers"] = [{"url": f"{api_prefix}{component.gateway_prefix}"}]
+            fetched["servers"] = [
+                {
+                    "url": f"{api_prefix}{component.gateway_prefix}",
+                    "description": f"App API → {_component_label(component)} (upstream)",
+                }
+            ]
             self._cache[component.name] = (time.monotonic(), fetched)
             return deepcopy(fetched)
 
@@ -92,7 +106,7 @@ def build_swagger_router(
     specs = SwaggerSpecs(timeout=timeout, ttl=cache_ttl)
     urls = [{"name": "App API", "url": "/docs/specs/app-api"}]
     urls.extend(
-        {"name": component.name.replace("-", " ").title(), "url": f"/docs/specs/{component.name}"}
+        {"name": _component_label(component), "url": f"/docs/specs/{component.name}"}
         for component in components
     )
 
@@ -133,7 +147,7 @@ def _swagger_ui_html(*, title: str, urls: list[dict[str, str]]) -> HTMLResponse:
 
     options = json.dumps(urls, ensure_ascii=False)
     primary_name = next(
-        (item["name"] for item in urls if item["name"] == "Connector"),
+        (item["name"] for item in urls if item["url"] == "/docs/specs/connector"),
         "App API",
     )
     return HTMLResponse(

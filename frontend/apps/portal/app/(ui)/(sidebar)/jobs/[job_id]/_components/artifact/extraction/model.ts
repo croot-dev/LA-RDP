@@ -62,6 +62,8 @@ export interface BlockView {
   /** `blocks.jsonl` 의 순서. 문서 순서의 기준 */
   order: number;
   type: string | null;
+  /** heading 수준(1~6). 없거나 유효하지 않으면 기본 제목 스타일 사용. */
+  level?: number | null;
   text: string;
   /** `epistemic_status === "generated"`. 사용자 확인 뒤에도 표시 유지 */
   generated: boolean;
@@ -287,6 +289,13 @@ export function buildExtractionModel(files: ExtractionFiles): ExtractionModel {
       id,
       order,
       type: str(raw.type),
+      level:
+        typeof raw.level === "number" &&
+        Number.isInteger(raw.level) &&
+        raw.level >= 1 &&
+        raw.level <= 6
+          ? raw.level
+          : null,
       text: str(raw.text) ?? "",
       generated,
       confidence,

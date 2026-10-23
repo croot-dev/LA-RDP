@@ -5,13 +5,13 @@ import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import { ArtifactPanelState, type ArtifactState } from "./artifact-panel-state";
+import { ArtifactPanelState, type ArtifactState } from "../_components/artifact-panel-state";
+import { PanelHeader } from "../_components/panel-header";
 import { BlockDetail } from "./blocks/block-detail";
 import { BlockDocument } from "./blocks/block-document";
 import { applyBlockTextEdits, updateBlockTextEdit } from "./blocks/block-edits";
 import { ExtractionInfo } from "./extraction-info";
 import type { ExtractionModel } from "./model";
-import { PanelHeader } from "./panel-header";
 import { pdfSourceOf } from "./pdf/pdf-source";
 import { SourcePdf } from "./pdf/source-pdf";
 
@@ -122,7 +122,7 @@ export function ExtractionView({
 
   const documentPanel = (
     <>
-      <PanelHeader title="문서">
+      <PanelHeader title="추출 결과">
         {textEdits.size > 0 && (
           <span className="text-primary text-xs" role="status">
             {textEdits.size}개 수정됨
@@ -147,7 +147,6 @@ export function ExtractionView({
               detailBlockId={detailBlockId}
               onSelectBlock={onDocumentBlock}
               onOpenDetail={onBlockDetail}
-              textEdits={textEdits}
               onStartEdit={onStartEdit}
               onApplyText={onApplyText}
             />

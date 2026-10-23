@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { BlockView } from "../model";
 import { BlockDocument } from "./block-document";
 
-function render(text: string, client = new QueryClient()) {
+function render(text: string, client = new QueryClient(), overrides: Partial<BlockView> = {}) {
   const block: BlockView = {
     id: "block-0001",
     order: 0,
@@ -21,6 +21,7 @@ function render(text: string, client = new QueryClient()) {
     reasons: [],
     target: false,
     segmentIndex: null,
+    ...overrides,
   };
   return renderToStaticMarkup(
     createElement(
@@ -35,13 +36,33 @@ function render(text: string, client = new QueryClient()) {
         detailBlockId: null,
         onSelectBlock: () => {},
         onOpenDetail: () => {},
-        textEdits: new Map(),
         onStartEdit: () => {},
         onApplyText: () => {},
       }),
     ),
   );
 }
+
+describe("block types", () => {
+  it.each([1, 2, 3, 4, 5, 6])("renders heading level %i", (level) => {
+    const html = render("Title", undefined, { type: "heading", level });
+    expect(html).toContain(`<h${level}>Title</h${level}>`);
+  });
+
+  it("uses h2 for a heading without a level", () => {
+    expect(render("Title", undefined, { type: "heading" })).toContain("<h2>Title</h2>");
+  });
+
+  it("does not duplicate existing heading markers", () => {
+    expect(render("## Title", undefined, { type: "heading", level: 1 })).toContain(
+      "<h1>Title</h1>",
+    );
+  });
+
+  it("keeps ordinary paragraphs as paragraphs", () => {
+    expect(render("Body")).toContain("<p>Body</p>");
+  });
+});
 
 describe("block markdown images", () => {
   it.each(["![image]()", "![image](javascript:alert)"])(
@@ -87,10 +108,10 @@ describe("block markdown images", () => {
 });
 
 describe("block actions", () => {
-  it("groups information and edit controls after the block content", () => {
+  it("groups information and edit controls above the block content", () => {
     const html = render("Block content");
     const actions = html.slice(html.indexOf('aria-label="block-0001 작업"'));
-    expect(html.indexOf('aria-label="block-0001 작업"')).toBeGreaterThan(
+    expect(html.indexOf('aria-label="block-0001 작업"')).toBeLessThan(
       html.indexOf("Block content"),
     );
     expect(actions).toContain("상세 정보");
