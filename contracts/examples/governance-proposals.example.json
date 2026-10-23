@@ -2,7 +2,7 @@
   "format": "ardp.governance.proposals/1",
   "batch_id": "6f1c2a9e-5b7d-4e8a-9c21-7d4e5f6a8b90",
   "base_policy_version": "gov-2026-10-12.2",
-  "proposed_by": "ardp-domain-context-semantic 0.1.0",
+  "proposed_by": "ardp-domain-context 0.1.6",
   "terms": [
     {
       "key": "t-op-code",

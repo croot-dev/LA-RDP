@@ -29,8 +29,7 @@
 | `ardp-app-api` | `ARDP_APP_API_URL` (브라우저: `NEXT_PUBLIC_ARDP_APP_API_URL`) | 8000 | LIG |
 | `ardp-connector` | `ARDP_CONNECTOR_URL` | 8100 | LIG |
 | `ardp-extractor` | `ARDP_EXTRACTOR_URL` | 8101 | 로렌 |
-| `ardp-domain-context-semantic` | `ARDP_DOMAIN_CONTEXT_SEMANTIC_URL` | 8102 | 로렌 |
-| `ardp-domain-context-relation` | `ARDP_DOMAIN_CONTEXT_RELATION_URL` | 8106 | 로렌 |
+| `ardp-domain-context` | `ARDP_DCE_URL` | 8102 | 로렌 |
 | `ardp-governance` | `ARDP_GOVERNANCE_URL` | 8103 | LIG |
 | `ardp-packager` | `ARDP_PACKAGER_URL` | 8104 | LIG |
 
@@ -214,8 +213,8 @@ sha256 · role) · `inputs[]` · `steps[]`(컴포넌트 안의 과정). 규격�
 | `EX-IF-002` | 추출 요청 | `ardp-extractor` | 원본 문서 1건 → 산출물 6종(`document.json` 대표) | HTTP | POST | `POST /main/execute` 또는 `POST /v1/main/execute` (§2.2 의 두 형태. 외주 이미지는 `/v1`). §2.2 공통 본문, `run_type = 1-file`. 산출물 · LINEAGE_INFO · LLM(ollama) 사용은 [`extractor-interface.md`](extractor-interface.md) §3~§6 |
 | `EX-IF-003` | API 명세 | `ardp-extractor` | Swagger 탭 | HTTP | GET | `GET /openapi.json`. [`component-surface.md`](component-surface.md) §5 |
 | `GV-IF-001` | 판 스냅샷 요청 | `ardp-governance` | Job 의 판(gov.json)을 고정한다 | HTTP | POST | `POST /v1/policy_snapshot/execute` (:8103). §2.2 공통 본문, Job 당 1건(사슬 밖). §4 참조 |
-| `DC-IF-001` | 의미 분석 요청 | `ardp-domain-context-semantic` | 추출 결과 1문서 → 의미 분석 | HTTP | POST | `POST /v1/semantic_analysis/execute` (:8102). `1-file`. `parameters.documents` 필수, `gov.json` 은 `output_uri` 밑. §4 참조 |
-| `DC-IF-002` | 관계 분석 요청 | `ardp-domain-context-relation` | Job 의 의미 분석 결과 전부 → 문서 사이 관계 | HTTP | POST | `POST /v1/relation_analysis/execute` (:8106). `n-file`(배리어), `input_uri` 는 의미 분석 컴포넌트 프리픽스. `parameters.documents` 필수. §4 참조 |
+| `DC-IF-001` | 의미 분석 요청 | `ardp-domain-context` (카탈로그 `ardp-domain-context-semantic`) | 추출 결과 1문서 → 의미 분석 | HTTP | POST | `POST /v1/semantic_analysis/execute` (:8102). `1-file`. `parameters.documents` 필수, `gov.json` 은 `output_uri` 밑. §4 참조 |
+| `DC-IF-002` | 관계 분석 요청 | `ardp-domain-context` (카탈로그 `ardp-domain-context-relation`) | Job 의 의미 분석 결과 전부 → 문서 사이 관계 | HTTP | POST | `POST /v1/relation_analysis/execute` (:8102). `n-file`(배리어), `input_uri` 는 의미 분석(카탈로그 5)의 프리픽스. `parameters.documents` 필수. §4 참조 |
 
 
 ---
@@ -395,7 +394,8 @@ bundling 은 run 경로에 아래 4개 파일을 쓴다. 콜백 `output_uri` 는
 
 ### `DC-IF-001` — 의미 분석 요청  request (2026-10-15)
 
-`ardp-domain-context-semantic` · `POST /v1/semantic_analysis/execute` · 문서마다 1건(`1-file`).
+`ardp-domain-context`(카탈로그 `ardp-domain-context-semantic`, 5) · `POST /v1/semantic_analysis/execute` ·
+문서마다 1건(`1-file`).
 본문은 §2.2 의 공통 4개 필드이고 `parameters` 에 `documents` 가 더 있다.
 
 ```
@@ -422,12 +422,12 @@ bundling 은 run 경로에 아래 4개 파일을 쓴다. 콜백 `output_uri` 는
 
 ### `DC-IF-002` — 관계 분석 요청  request (2026-10-15)
 
-`ardp-domain-context-relation` · `POST /v1/relation_analysis/execute` · Job 당 1건(`n-file`, 배리어 —
-의미 분석이 전부 끝나야 열린다).
+`ardp-domain-context`(카탈로그 `ardp-domain-context-relation`, 6) · `POST /v1/relation_analysis/execute` ·
+Job 당 1건(`n-file`, 배리어 — 의미 분석이 전부 끝나야 열린다).
 
 ```
 {
-  "input_uri":  "s3://ardp/job/22/5/",                              ← 의미 분석 컴포넌트의 프리픽스
+  "input_uri":  "s3://ardp/job/22/5/",                              ← 의미 분석(카탈로그 5)의 프리픽스
   "output_uri": "s3://ardp/job/22/6/{run_id}/",
   "callback_url": "…",
   "parameters": { …job.parameters,

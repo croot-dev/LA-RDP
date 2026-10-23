@@ -4,16 +4,17 @@
 > 공통 규약의 정본은 [`interface.md`](interface.md) §2.2 · [`component-surface.md`](component-surface.md) 이고,
 > 이 문서는 그것을 **extractor 한 컴포넌트에 대해** 펼친 것이다. 둘이 어긋나면 공통 규약이 이긴다.
 >
-> **동작하는 구현** — [`backend/ardp-extractor/`](../backend/ardp-extractor/) 가 이 문서대로 서는 샘플 구현이고
-> 루트 compose 의 `extractor` 서비스로 뜬다 (품질은 목표가 아니다). 외주 이미지가 오면 그 서비스의 이미지를 바꾼다.
+> **구현** — 외주 이미지만 받는다. 루트 compose 의 `extractor` 서비스가 `ARDP_EXTRACTOR_IMAGE` 로 띄운다.
+> 저장소에 있던 샘플 구현(`backend/ardp-extractor/`)은 2026-10-22 에 지웠다.
 >
 > **정의서(OAS 3.0.2)** — [`ARDP_Extractor_인터페이스정의서_OAS3.0.2.docx`](ARDP_Extractor_인터페이스정의서_OAS3.0.2.docx) ·
-> [`extractor-openapi.yaml`](extractor-openapi.yaml). 둘 다 `backend/ardp-extractor/scripts/build_spec.py` · `build_docx.py` 가 만든다.
+> [`extractor-openapi.yaml`](extractor-openapi.yaml). 만들던 스크립트(`build_spec.py` · `build_docx.py`)는 샘플 구현과
+> 함께 지웠다 — 고칠 때는 이 두 파일을 손으로 고친다 (마지막 스크립트: git `d4ea1ec` 의 `backend/ardp-extractor/scripts/`).
 
 | 항목 | 값 |
 |---|---|
 | 컴포넌트 | `ardp-extractor` (소유: 로렌) |
-| 파이프라인 단계 | 2단계 `extract` — connector(1) 다음, domain-context-semantic(3) 앞 (`stages/table.py`) |
+| 파이프라인 단계 | 2단계 `extract` — connector(1) 다음, domain-context/semantic_analysis(3) 앞 (`stages/table.py`) |
 | 여는 모듈 | `main` 하나 · `run_type = 1-file` (문서 1건 = run 1건) |
 | 포트 · 주소 | `8101` · `.env` 의 `ARDP_EXTRACTOR_URL` |
 | 작성 | 2026-09-17 · 샘플 구현 `stub+extract-sample-0.1.0` 으로 검증 |

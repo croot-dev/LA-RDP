@@ -18,6 +18,10 @@
 의미 분석과 관계 분석은 이미지가 따로 온다. 교체 단위는 컨테이너라 각자
 컴포넌트가 됐다 — `ardp-domain-context-semantic`(5) · `ardp-domain-context-relation`(6).
 관계 추출 모듈 이름도 `relation_analysis` 로 바꿨다. 카탈로그는 `schema/ddl/014` 다.
+
+── 2026-10-20 — 이미지는 하나로 ─────────────────────────────────────
+두 모듈을 이미지 하나(`ardp-domain-context`)가 연다. 카탈로그는 둘 그대로 —
+`component_id` 가 산출물 경로와 계보에 남기 때문. 컨테이너 이름은 `CONTAINER_OF`.
 """
 
 from __future__ import annotations
@@ -41,6 +45,19 @@ COMPONENT_NAMES: tuple[str, ...] = (
     "ardp-governance",
     "ardp-packager",
 )
+
+#: 카탈로그 이름과 다른 컨테이너 이름. 의미 분석 · 관계 분석은 카탈로그에 둘이지만
+#: (`component_id` 가 경로 · 계보에 남음) 이미지 하나 `ardp-domain-context` 가 두 모듈을
+#: 처리하기 때문(2026-10-20). 여기 없는 컴포넌트는 카탈로그 이름이 곧 컨테이너 이름.
+CONTAINER_OF: dict[str, str] = {
+    "ardp-domain-context-semantic": "ardp-domain-context",
+    "ardp-domain-context-relation": "ardp-domain-context",
+}
+
+
+def container_of(component_nm: str) -> str:
+    """카탈로그 컴포넌트를 처리하는 컨테이너 이름. 배포 모델 · 표시용."""
+    return CONTAINER_OF.get(component_nm, component_nm)
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,12 +229,14 @@ class StageResult:
 
 __all__ = [
     "COMPONENT_NAMES",
+    "CONTAINER_OF",
     "PIPELINE",
     "POLICY",
     "SCREEN_STAGES",
     "Stage",
     "StageResult",
     "as_arrays",
+    "container_of",
     "first_stage",
     "next_stage",
     "stage_of",

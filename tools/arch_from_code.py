@@ -167,7 +167,8 @@ def published_port(service: Service) -> str | None:
 def gateway_fields() -> list[tuple[str, str, str]]:
     source = GATEWAY_CONFIG.read_text(encoding="utf-8")
     block = source.split("_COMPONENT_FIELDS", 1)[1]
-    fields = re.findall(r'\(\s*"([a-z_]+)",\s*"([a-z_]+)",\s*"([a-z_]+)"\s*\)', block)
+    #: 이름은 하이픈을 쓴다 (`domain-context`) — 빼면 그 줄이 말없이 빠진다.
+    fields = re.findall(r'\(\s*"([a-z_-]+)",\s*"([a-z_]+)",\s*"([a-z_]+)"\s*\)', block)
     assert fields, "gateway/config.py 의 _COMPONENT_FIELDS 를 못 읽었다"
     return fields
 
@@ -272,7 +273,9 @@ def build(meaning: dict) -> dict:
     elements: list[Element] = []
     for component_nm in table.COMPONENT_NAMES:
         info = meaning["elements"][component_nm]
-        component_dir = BACKEND / component_nm
+        #: 폴더 · compose 서비스는 컨테이너 단위 — 카탈로그 둘이 컨테이너 하나일 수 있다.
+        container = table.container_of(component_nm)
+        component_dir = BACKEND / container
         project = pyproject(component_dir)
         deps = " ".join(project.get("project", {}).get("dependencies", []))
         framework = "FastAPI" if "fastapi" in deps else info.get("framework", "")
@@ -280,7 +283,7 @@ def build(meaning: dict) -> dict:
             component_nm.removeprefix("ardp-").replace("-", "_").upper()
         )
         url_key = f"ARDP_{upper}_URL" if f"ARDP_{upper}_URL" in env else None
-        svc = deployed_as(component_nm)
+        svc = deployed_as(container)
         port = published_port(running_services[svc]) if svc else None
         if port is None and f"ARDP_{upper}_PORT" in env:
             port = env[f"ARDP_{upper}_PORT"]  # 자기 포트 — 대역 URL 의 포트가 아니다
@@ -300,7 +303,7 @@ def build(meaning: dict) -> dict:
             port=port,
             routes=routes_of(component_dir / "src"),
             deployed_as=svc,
-            source=f"backend/{component_nm}" if component_dir.is_dir() else None,
+            source=f"backend/{container}" if component_dir.is_dir() else None,
         )
         for proc_id, proc in info.get("processes", {}).items():
             p_svc = next((s for s, c in exceptions.items() if c == f"{el.id}.{proc_id}"), None)
@@ -420,16 +423,22 @@ def render_components(m: dict) -> str:
     return "\n".join(out) + "\n"
 
 
-def _by_short(m: dict) -> dict[str, Element]:
-    """`connector` · `orchestrator` 같은 .env 어간 → 요소."""
-    return {
-        el.name.removeprefix("ardp-").removeprefix("app-").replace("-", "_"): el
-        for el in m["elements"]
-    }
+def _gateway_targets(m: dict, name: str) -> list[Element]:
+    """라우팅표 한 줄(`connector` · `domain-context` …)이 중계하는 요소.
+
+    라우팅표 한 줄 = 컨테이너 하나. 카탈로그 요소 둘을 맡는 컨테이너(domain-context)면 둘 다.
+    """
+
+    def stem(text: str) -> str:
+        return text.removeprefix("ardp-").removeprefix("app-").replace("-", "_")
+
+    container_of = m["table"].container_of
+    targets = [el for el in m["elements"] if stem(container_of(el.name)) == stem(name)]
+    assert targets, f"라우팅표의 {name} 에 해당하는 요소가 없다"
+    return targets
 
 
 def render_gateway(m: dict) -> str:
-    short = _by_short(m)
     out = [
         HEADER,
         "// 화면 경로 — app-api 의 라우팅표 (gateway/config.py) × .env.example 의 ARDP_*_PREFIX",
@@ -441,14 +450,14 @@ def render_gateway(m: dict) -> str:
         f" {{ technology {q(portal_rel['technology'])} }}"
     )
     for name, url_field, prefix_field in m["gateway"]:
-        el = short[name]
-        target = f"ardp.{el.id}" + (".api" if el.processes else "")
         prefix = m["env"].get("ARDP_" + prefix_field.upper(), "")
-        label = f"{prefix}/*" + (" → 502 (표면 없음)" if el.missing else "")
-        out.append(
-            f"  ardp.appApi -[gateway]-> {target} {q(label)}"
-            f" {{ technology {q('ARDP_' + url_field.upper())} }}"
-        )
+        for el in _gateway_targets(m, name):
+            target = f"ardp.{el.id}" + (".api" if el.processes else "")
+            label = f"{prefix}/*" + (" → 502 (표면 없음)" if el.missing else "")
+            out.append(
+                f"  ardp.appApi -[gateway]-> {target} {q(label)}"
+                f" {{ technology {q('ARDP_' + url_field.upper())} }}"
+            )
     out.append("}")
     return "\n".join(out) + "\n"
 
@@ -460,13 +469,15 @@ def render_pipeline(m: dict) -> str:
     order = " → ".join(f"{s.component_nm.removeprefix('ardp-')}/{s.module_nm}" for s in stages)
     out = [HEADER, f"// 실행 경로 — stages/table.py 의 PIPELINE {len(stages)}단계: {order}"]
     out.append("model {")
+    #: 판 스냅샷(`POLICY`)은 사슬 밖이지만 execute · 콜백은 같다 — 빼면 그림이 거짓.
+    sent = (*stages, table.POLICY)
     seen: list[str] = []
-    for stage in stages:
+    for stage in sent:
         if stage.component_nm in seen:
             continue
         seen.append(stage.component_nm)
         el = by_name[stage.component_nm]
-        modules = [s.module_nm for s in stages if s.component_nm == stage.component_nm]
+        modules = [s.module_nm for s in sent if s.component_nm == stage.component_nm]
         label = "POST " + " · ".join(f"/{mod}/execute" for mod in modules)
         env_key = f"ARDP_{stage.component.upper()}_URL"
         out.append(
@@ -529,8 +540,11 @@ def render_deployment(m: dict) -> str:
         for proc in el.processes:
             if proc.deployed_as:
                 instances.append((proc.deployed_as, f"ardp.{el.id}.{proc.id}"))
+    #: 서비스 하나가 요소 둘을 맡으면(domain-context) 서비스 이름이 겹친다 — 그때는 요소 id.
+    shared = {svc for svc, _ in instances if sum(s == svc for s, _ in instances) > 1}
     for svc, ref in sorted(instances, key=lambda x: list(m["services"]).index(x[0])):
-        out.append(f"      {svc.replace('-', '_')} = instanceOf {ref}")
+        name = ref.rsplit(".", 1)[-1] if svc in shared else svc.replace("-", "_")
+        out.append(f"      {name} = instanceOf {ref}")
     # 인프라 — 같은 파일의 서비스. 요소가 있는 것만 인스턴스가 되고 나머지는 설명에 남는다
     infra_map: dict[str, str] = m["meaning"].get("compose", {}).get("infra", {})
     for svc in m["infra_services"]:
@@ -563,11 +577,12 @@ def render_api_md(m: dict) -> str:
     out.append(f"## ardp-app-api — 유일한 문 (`{api_prefix}`)\n")
     out.append("| 경로 | 뜻 |\n|---|---|")
     out.append(f"| `GET {api_prefix}/health` | 자기 자신만 말한다 |")
-    short = _by_short(m)
     for name, url_field, prefix_field in m["gateway"]:
-        el = short[name]
+        targets = _gateway_targets(m, name)
+        container = m["table"].container_of(targets[0].name)
         prefix = m["env"].get("ARDP_" + prefix_field.upper(), "")
-        note = "502 — 표면 없음" if el.missing else f"→ `{el.name}` (`ARDP_{url_field.upper()}`)"
+        missing = all(el.missing for el in targets)
+        note = "502 — 표면 없음" if missing else f"→ `{container}` (`ARDP_{url_field.upper()}`)"
         out.append(f"| `* {api_prefix}{prefix}/{{rest}}` | 중계 {note} |")
     out.append("| `GET /docs` · `/docs/specs/{component}` | Swagger 취합 |\n")
     for el in m["elements"]:

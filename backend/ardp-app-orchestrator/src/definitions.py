@@ -80,8 +80,8 @@ def dispatch_extractor_main(context) -> None:
 
 @dg.op(
     name="dispatch_domain_context_semantic_analysis_op",
-    pool="domain_context_semantic",
-    description="REQUESTED 인 domain-context-semantic/semantic_analysis run 을 보낸다",
+    pool="domain_context",
+    description="REQUESTED 인 domain-context/semantic_analysis run 을 보낸다",
 )
 def dispatch_domain_context_semantic_analysis(context) -> None:
     result = external.run_submit(
@@ -93,8 +93,8 @@ def dispatch_domain_context_semantic_analysis(context) -> None:
 
 @dg.op(
     name="dispatch_domain_context_relation_analysis_op",
-    pool="domain_context_relation",
-    description="REQUESTED 인 domain-context-relation/relation_analysis run 을 보낸다",
+    pool="domain_context",
+    description="REQUESTED 인 domain-context/relation_analysis run 을 보낸다",
 )
 def dispatch_domain_context_relation_analysis(context) -> None:
     result = external.run_submit(
@@ -293,7 +293,7 @@ def extractor_main_sensor(context: dg.SensorEvaluationContext) -> dg.RunRequest 
     job=dispatch_domain_context_semantic_analysis_job,
     minimum_interval_seconds=_INTERVAL,
     default_status=dg.DefaultSensorStatus.STOPPED,
-    description="domain-context-semantic/semantic_analysis 대기열이 비지 않았을 때만",
+    description="domain-context/semantic_analysis 대기열이 비지 않았을 때만",
 )
 def domain_context_semantic_analysis_sensor(
     context: dg.SensorEvaluationContext,
@@ -301,7 +301,7 @@ def domain_context_semantic_analysis_sensor(
     if _already_waiting(context, dispatch_domain_context_semantic_analysis_job):
         return dg.SkipReason(_ALREADY_WAITING)
     if not external.has_work("ardp-domain-context-semantic", "semantic_analysis"):
-        return dg.SkipReason("REQUESTED 인 domain-context-semantic/semantic_analysis run 이 없다")
+        return dg.SkipReason("REQUESTED 인 domain-context/semantic_analysis run 이 없다")
     return dg.RunRequest()
 
 
@@ -309,7 +309,7 @@ def domain_context_semantic_analysis_sensor(
     job=dispatch_domain_context_relation_analysis_job,
     minimum_interval_seconds=_INTERVAL,
     default_status=dg.DefaultSensorStatus.STOPPED,
-    description="domain-context-relation/relation_analysis 대기열이 비지 않았을 때만",
+    description="domain-context/relation_analysis 대기열이 비지 않았을 때만",
 )
 def domain_context_relation_analysis_sensor(
     context: dg.SensorEvaluationContext,
@@ -317,7 +317,7 @@ def domain_context_relation_analysis_sensor(
     if _already_waiting(context, dispatch_domain_context_relation_analysis_job):
         return dg.SkipReason(_ALREADY_WAITING)
     if not external.has_work("ardp-domain-context-relation", "relation_analysis"):
-        return dg.SkipReason("REQUESTED 인 domain-context-relation/relation_analysis run 이 없다")
+        return dg.SkipReason("REQUESTED 인 domain-context/relation_analysis run 이 없다")
     return dg.RunRequest()
 
 
@@ -500,7 +500,7 @@ def extractor_main(context):
     output_required=False,
     group_name=_GROUP,
     pool="orchestrator",
-    description="3. ardp-domain-context-semantic/semantic_analysis — 파일별 의미 분석",
+    description="3. ardp-domain-context/semantic_analysis — 파일별 의미 분석",
 )
 def domain_context_semantic_analysis(context):
     done = assets.resume_stage(
@@ -520,7 +520,7 @@ def domain_context_semantic_analysis(context):
     output_required=False,
     group_name=_GROUP,
     pool="orchestrator",
-    description="4. ardp-domain-context-relation/relation_analysis — 관계 분석 (배리어)",
+    description="4. ardp-domain-context/relation_analysis — 관계 분석 (배리어)",
 )
 def domain_context_relation_analysis(context):
     done = assets.resume_stage(

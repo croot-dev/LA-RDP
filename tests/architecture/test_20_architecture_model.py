@@ -96,7 +96,7 @@ def _gateway_env_keys_in_code() -> set[str]:
     """`_COMPONENT_FIELDS = (("connector", "connector_url", "connector_prefix"), …)` 의 url 필드."""
     source = GATEWAY_CONFIG.read_text(encoding="utf-8")
     block = source.split("_COMPONENT_FIELDS", 1)[1]
-    fields = re.findall(r'\(\s*"([a-z_]+)",\s*"([a-z_]+)",\s*"([a-z_]+)"\s*\)', block)
+    fields = re.findall(r'\(\s*"([a-z_-]+)",\s*"([a-z_]+)",\s*"([a-z_]+)"\s*\)', block)
     assert fields, "gateway/config.py 에서 _COMPONENT_FIELDS 를 못 읽었다 — 검사가 낡았다"
     return {"ARDP_" + url_field.upper() for _, url_field, _ in fields}
 
@@ -167,6 +167,18 @@ def _compose_services() -> set[str]:
     return {n for n in names if not n.endswith("-migrate")}
 
 
+def _containers_in_code() -> dict[str, str]:
+    """카탈로그 이름 → 컨테이너 이름 (`stages/table.py` 의 `CONTAINER_OF`).
+
+    서비스 하나가 요소 둘을 맡는 자리.
+    """
+    source = PIPELINE_TABLE.read_text(encoding="utf-8")
+    block = source.split("CONTAINER_OF: dict", 1)[1].split("}", 1)[0]
+    pairs = dict(re.findall(r'"([a-z-]+)":\s*"([a-z-]+)"', block))
+    assert pairs, "stages/table.py 에서 CONTAINER_OF 를 못 읽었다 — 검사가 낡았다"
+    return pairs
+
+
 def _infra_services() -> dict[str, str]:
     """같은 compose 파일의 인프라 서비스 → 모델 요소 id ("" = 요소 없음). meaning.toml 이 정본이다."""
     import tomllib
@@ -186,10 +198,17 @@ def test_dev_compose_services_are_deployed_in_the_model() -> None:
     infra = _infra_services()
     unknown_infra = set(infra) - _compose_services()
     assert not unknown_infra, f"meaning.toml 의 [compose.infra] 에 있는데 compose 에 없는 서비스: {sorted(unknown_infra)}"
-    expected = {
-        COMPOSE_TO_ELEMENT.get(s) or titles.get(s) or titles.get(f"ardp-{s}")
-        for s in _compose_services() - set(infra)
-    } | {f"ardp.{ref}" for ref in infra.values() if ref}
+    shared = _containers_in_code()
+
+    def elements_of(service: str) -> set[str | None]:
+        if service in COMPOSE_TO_ELEMENT:
+            return {COMPOSE_TO_ELEMENT[service]}
+        members = {titles.get(t) for t, c in shared.items() if c == f"ardp-{service}"}
+        return members or {titles.get(service) or titles.get(f"ardp-{service}")}
+
+    expected = set().union(*(elements_of(s) for s in _compose_services() - set(infra))) | {
+        f"ardp.{ref}" for ref in infra.values() if ref
+    }
     assert None not in expected, (
         f"compose 서비스 중 모델에 «요소 자체»가 없는 것이 있다: {sorted(_compose_services())}"
     )

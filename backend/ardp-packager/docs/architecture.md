@@ -46,8 +46,8 @@ flowchart LR
 ```mermaid
 flowchart LR
     C["1 수집<br/>connector/main"] --> E["2 추출<br/>extractor/main"]
-    E --> S["3 의미 분석<br/>domain-context-semantic/semantic_analysis"]
-    S --> R["4 관계 분석<br/>domain-context-relation/relation_analysis<br/>배리어"]
+    E --> S["3 의미 분석<br/>domain-context/semantic_analysis"]
+    S --> R["4 관계 분석<br/>domain-context/relation_analysis<br/>배리어"]
     R --> B["5 봉인<br/>packager/bundling<br/>배리어"]
     B --> P["6 발행<br/>packager/publishing<br/>배리어 · 목적지"]
 ```

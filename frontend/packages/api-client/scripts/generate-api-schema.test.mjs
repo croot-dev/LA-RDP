@@ -6,6 +6,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  realpath,
   rm,
   symlink,
 } from "node:fs/promises";
@@ -66,9 +67,11 @@ test("failed extraction leaves all generated files intact", async () => {
       await cp(path.join(directory, name), path.join(client, name), {
         recursive: true,
       });
+    // pnpm 의 상대 링크가 임시 저장소 기준으로 풀리지 않도록 실제 패키지를 연결한다.
+    await mkdir(path.join(client, "node_modules"));
     await symlink(
-      path.join(directory, "node_modules"),
-      path.join(client, "node_modules"),
+      await realpath(path.join(directory, "node_modules/openapi-typescript")),
+      path.join(client, "node_modules/openapi-typescript"),
       "junction",
     );
     const before = await snapshot(client);

@@ -45,8 +45,7 @@ ardp-app-api  `ardp-app-api` :8000 ── FastAPI 리버스 프록시, gateway. 
    │ httpx
    ├─▶ ardp-connector        :8100   수집            (우리 컴포넌트)
    ├─▶ ardp-extractor        :8101   파싱·청크·임베딩  (외주 컨테이너)
-   ├─▶ ardp-domain-context-semantic  :8102   의미 분석  (외주 컨테이너)
-   ├─▶ ardp-domain-context-relation  :8106   관계 분석  (외주 컨테이너)
+   ├─▶ ardp-domain-context   :8102   의미 분석·관계 분석 (외주 컨테이너)
    ├─▶ ardp-governance       :8103   판정            (우리 컴포넌트)
    ├─▶ ardp-packager         :8104   팩 봉인         (우리 컴포넌트)
    └─▶ ardp-app-orchestrator :3070   실행 상태 조회    (우리 컴포넌트)
@@ -58,12 +57,14 @@ ardp-app-orchestrator ──POST /execute (httpx)──▶ 담당 컴포넌트
 **거버넌스의 방향** (위 그림은 `ardp-app-api` 의 중계 대상 목록이지 컴포넌트 간 관계가 아니다):
 
 ```
-connector · extractor · domain-context-semantic · packager  ──판정 요청──▶  governance
-                         domain-context-semantic  ──신규 후보 규칙 생성(사용자 승인은 UI에서)──▶  governance
+connector · extractor · domain-context · packager  ──판정 요청──▶  governance
+                         domain-context  ──신규 후보 규칙 생성(사용자 승인은 UI에서)──▶  governance
 ```
 
-의미 분석과 관계 분석은 처리량이 커서 이미지가 따로 온다 — 모듈이 아니라 컴포넌트다
-(`ardp-domain-context-*`, 2026-10-15). 묶어 부르는 이름이 `domain-context` 다.
+의미 분석과 관계 분석은 외주 이미지 하나(`ardp-domain-context`, compose `domain-context`)가
+두 모듈로 연다. 오케스트레이터 카탈로그는 두 컴포넌트(`ardp-domain-context-semantic` ·
+`ardp-domain-context-relation`) 그대로다 — `component_id` 가 산출물 경로와 계보에 남기 때문이다.
+카탈로그 이름과 컨테이너 이름의 짝은 `stages/table.py` 의 `CONTAINER_OF` 한 곳에 있다.
 
 **판(gov.json)은 Job 마다 하나다.** Job 이 시작되면 오케스트레이터가 governance 에
 `POST /v1/policy_snapshot/execute` 를 보내고(다른 컴포넌트와 같은 execute · 콜백), governance 는
@@ -78,8 +79,8 @@ connector · extractor · domain-context-semantic · packager  ──판정 요�
 | `ardp-connector` | 서비스(:8110) — 수집. **워크스페이스 밖**(자기 락·자기 테스트) | `connector` / `python -m src serve` |
 | `ardp-governance` | 서비스(:8103) — 판정. **라이브러리에서 전환해야 한다** | `python -m src` |
 | `ardp-packager` | 서비스(:8104) — 팩 봉인. **라이브러리에서 전환해야 한다** | `python -m src` |
-| `ardp-domain-context-semantic` | 외주 이미지(:8102) — 의미 분석. **소스 없음** | compose `domain-context-semantic` |
-| `ardp-domain-context-relation` | 외주 이미지(:8106) — 관계 분석. **소스 없음 · 이미지 대기** | compose `domain-context-relation` (프로파일 `relation`) |
+| `ardp-extractor` | 외주 이미지(:8101) — 문서 추출. **저장소에 폴더 없음** | compose `extractor` |
+| `ardp-domain-context` | 외주 이미지(:8102) — 의미 분석 · 관계 분석. **저장소에 폴더 없음** | compose `domain-context` |
 
 > **[`contracts/interface.md`](contracts/interface.md) 는 컴포넌트 간 인터페이스 규격의 «정본»이다.**
 > 아직 못 정한 절은 「미정」으로 명시한다 — 빈 칸으로 두지 않는다.
@@ -104,7 +105,7 @@ backend/<컴포넌트>/
   `[project.scripts]` · `Makefile` 의 `PKG_<컴포넌트>` · `files(__package__)` ·
   컴포넌트 안의 import.
 - 컴포넌트 «안»의 import 는 **상대경로**다. `import src…` 는 금지 (`test_06`).
-- 워크스페이스 밖(`ardp-connector` · `ardp-extractor`)은 적용 시점이 따로다.
+- 워크스페이스 밖(`ardp-connector`)은 적용 시점이 따로다.
 - 검사가 형제 내부를 볼 때만 `tests/architecture/test_01_boundary.py` 의 `load()` 를 쓴다.
   **제품 코드는 쓰지 않는다.**
 
@@ -118,10 +119,9 @@ backend/<컴포넌트>/
 
 이름을 둘로 고정하는 이유 — 컴포넌트마다 명령이 다르면 여섯 개를 각각 외워야 한다.
 
-> **예외 — 외주 이미지만 받는 컴포넌트는 `src/` 를 두지 않는다** (`ardp-domain-context-*`).
-> 폴더에는 `README.md`(이미지 · `.env` 키 · compose 의 키 번역) · `docs/`(계약과 어긋나는 곳) ·
-> `scripts/execute.sh` 만 둔다. 대역은 `stub` 이 맡고, 「설 수 있는가」는 그 이미지의 `/health` 가 답한다.
-> 이미지가 없을 때 진짜 결과로 파이프라인을 돌려야 하면 그때 `ardp-extractor` 처럼 샘플 구현을 둔다.
+> **예외 — 외주 이미지만 받는 컴포넌트는 `backend/` 에 폴더를 두지 않는다** (`ardp-extractor` ·
+> `ardp-domain-context`). 이미지가 읽는 키로의 번역은 `docker-compose.yml` 의 `environment` 가 맡고,
+> 「설 수 있는가」는 그 이미지의 `/health` 가 답한다.
 
 `[project.scripts]` 는 **실제로 프로세스로 뜨는 것에만** 준다 — 라이브러리에 달면
 언젠가 누군가 운영에서 그것을 돌린다. 라이브러리는 `python -m` 으로만 닿는다.
@@ -295,8 +295,7 @@ Drizzle · `server/gateways` 를 제거했고, 되살리지 않는다.
 - 키를 추가하면 **`.env.example` 도 같이** 늘린다.
 - 접두사는 `ARDP_`, 프론트 공개 값은 `NEXT_PUBLIC_ARDP_`.
 - 컴포넌트 주소는 `ARDP_<이름>_URL` 이다 — `ARDP_CONNECTOR_URL` · `ARDP_EXTRACTOR_URL` ·
-  `ARDP_DOMAIN_CONTEXT_SEMANTIC_URL` · `ARDP_DOMAIN_CONTEXT_RELATION_URL` · `ARDP_GOVERNANCE_URL` ·
-  `ARDP_PACKAGER_URL`.
+  `ARDP_DCE_URL`(domain-context — 두 모듈이 같은 주소) · `ARDP_GOVERNANCE_URL` · `ARDP_PACKAGER_URL`.
   **이 한 줄이 컴포넌트 교체 지점이다.**
   이름은 **컴포넌트 이름과 같다.** 단계 이름(`PARSER`·`CHUNKER`·`EMBEDDER`·`ANALYZER`)으로
   키를 만들면 컴포넌트 하나가 여러 단계를 맡을 때 주소가 여러 벌이 되고, 어느 것이 실제로
