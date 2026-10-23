@@ -66,9 +66,9 @@ export function JobDetailView({ jobId }: { jobId: string }) {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Job 상세"
+        title="작업 상세"
         description={`#${jobId}`}
-        path={[{ label: "Job" }, { label: "Job 목록", href: "/jobs" }, { label: "Job 상세" }]}
+        path={[{ label: "Project" }, { label: "작업 목록", href: "/jobs" }, { label: "작업 상세" }]}
         actions={
           <>
             {isJobHeld(job) ? (
@@ -99,14 +99,14 @@ export function JobDetailView({ jobId }: { jobId: string }) {
               className="text-muted-foreground after:bg-primary data-[state=active]:text-primary dark:data-[state=active]:text-primary h-12 flex-none gap-2 rounded-none border-0 px-4 group-data-[orientation=horizontal]/tabs:after:bottom-0"
             >
               <Activity className="size-4" />
-              처리 현황
+              작업 현황
             </TabsTrigger>
             <TabsTrigger
               value="analyze"
               className="text-muted-foreground after:bg-primary data-[state=active]:text-primary dark:data-[state=active]:text-primary h-12 flex-none gap-2 rounded-none border-0 px-4 group-data-[orientation=horizontal]/tabs:after:bottom-0"
             >
               <ChartNoAxesCombined className="size-4" />
-              Analyze
+              작업 분석
             </TabsTrigger>
           </TabsList>
         </div>

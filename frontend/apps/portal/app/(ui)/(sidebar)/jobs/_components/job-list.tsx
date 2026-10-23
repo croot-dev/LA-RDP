@@ -138,13 +138,13 @@ export function JobList() {
             <Input
               value={filter.keyword}
               onChange={(event) => narrow({ keyword: event.target.value })}
-              placeholder="Job 이름 검색"
-              aria-label="Job 검색"
+              placeholder="작업 이름 검색"
+              aria-label="작업 검색"
               className="pl-9"
             />
           </div>
 
-          <ButtonGroup aria-label="Job 보기 방식" className="ml-auto">
+          <ButtonGroup aria-label="작업 보기 방식" className="ml-auto">
             <Button
               type="button"
               size="sm"
@@ -197,12 +197,12 @@ export function JobList() {
             <Table>
               <TableHeader>
                 <TableRow className="bg-muted/40">
-                  <TableHead className="pl-4">Job명 / ID</TableHead>
-                  <TableHead>상태</TableHead>
-                  <TableHead>진행률</TableHead>
-                  <TableHead>파이프라인</TableHead>
+                  <TableHead className="pl-2">이름</TableHead>
+                  <TableHead className="text-center">상태</TableHead>
+                  <TableHead className="text-center">진행률</TableHead>
+                  <TableHead className="text-center">단계</TableHead>
                   <TableHead>마지막 업데이트</TableHead>
-                  <TableHead className="text-right">작업</TableHead>
+                  <TableHead className="pr-2 text-right">실행</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>

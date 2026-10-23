@@ -72,9 +72,9 @@ export function JobExecutionMenu({ jobId, title, status, held }: Props) {
               confirmLabel: "재개",
             }
           : {
-              title: "Job 재시작",
+              title: "작업 재시작",
               description: `“${title}”을 새 Job으로 재시작하시겠습니까?`,
-              confirmLabel: "새 Job 생성",
+              confirmLabel: "새 작업 생성",
             },
     );
     if (!approved) return;
@@ -88,12 +88,12 @@ export function JobExecutionMenu({ jobId, title, status, held }: Props) {
             ? "작업 중지를 요청했습니다."
             : action === "release"
               ? "작업 재개를 요청했습니다."
-              : "새 Job을 생성하고 시작했습니다.",
-        description: action === "rerun" ? `${title} · 새 Job #${newJobId}` : title,
+              : "새 작업을 생성하고 시작했습니다.",
+        description: action === "rerun" ? `${title} · 새 작업 #${newJobId}` : title,
       });
       if (action === "rerun") router.push("/jobs");
     } catch (cause) {
-      toast({ type: "error", title: "Job 작업에 실패했습니다.", description: messageOf(cause) });
+      toast({ type: "error", title: "작업에 실패했습니다.", description: messageOf(cause) });
     }
   }
 
@@ -136,7 +136,7 @@ export function JobExecutionMenu({ jobId, title, status, held }: Props) {
             disabled={busy}
             onClick={() => void execute("rerun")}
           >
-            Job 재시작
+            작업 재시작
           </Button>
         ) : null}
         {canDelete ? (

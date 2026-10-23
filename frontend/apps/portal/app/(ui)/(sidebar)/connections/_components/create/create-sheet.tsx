@@ -176,7 +176,7 @@ export function ConnectionCreateSheet({
       footer={
         <>
           <Button type="submit" disabled={busy || testing}>
-            {busy ? "저장 중…" : "Connection 생성"}
+            {busy ? "저장 중…" : "등록"}
           </Button>
           <Button type="button" variant="outline" disabled={busy} onClick={() => void closeSheet()}>
             취소

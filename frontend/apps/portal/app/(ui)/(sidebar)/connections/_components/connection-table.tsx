@@ -95,7 +95,7 @@ export function ConnectionTable() {
     try {
       const answered = await confirm({
         title: `Connection 삭제`,
-        description: `선택한 연결("${row.name}")을 정말 삭제하시겠습니까?`,
+        description: `선택한 "${row.name}" 연결을 정말 삭제하시겠습니까?`,
         confirmLabel: "삭제",
         tone: "destructive",
       });
@@ -165,8 +165,8 @@ export function ConnectionTable() {
                   setKeyword(event.target.value);
                   setPage(1);
                 }}
-                placeholder="Connection 명 또는 서버 정보"
-                aria-label="Connection 검색"
+                placeholder="연결 명 또는 서버 정보"
+                aria-label="연결 검색"
                 className="pl-9"
               />
             </div>
@@ -179,8 +179,8 @@ export function ConnectionTable() {
             isPending={isPending}
             empty={
               filtered
-                ? "조건에 맞는 Connection 이 없습니다."
-                : "등록된 Connection 이 없습니다. Connection을 생성해 주세요."
+                ? "조건에 맞는 연결이 없습니다."
+                : "등록된 연결이 없습니다. 연결을 생성해 주세요."
             }
             head={
               <>
@@ -189,7 +189,7 @@ export function ConnectionTable() {
                 <TableHead className="w-32">유형</TableHead>
                 <TableHead>접속 정보</TableHead>
                 <TableHead className="w-40">수정일자</TableHead>
-                <TableHead className="w-16 text-right">작업</TableHead>
+                <TableHead className="w-16 text-right">실행</TableHead>
               </>
             }
             renderRow={(row) => (

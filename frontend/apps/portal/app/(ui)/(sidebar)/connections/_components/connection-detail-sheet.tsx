@@ -53,8 +53,8 @@ export function ConnectionDetailSheet({ row, onClose }: ConnectionDetailSheetPro
     <DetailPageContainer
       open={row !== null}
       onClose={onClose}
-      title={row?.name ?? "Connection 상세"}
-      description="등록된 접속 정보입니다. 바꾸려면 삭제한 뒤 다시 만들어 주세요."
+      title={"Connection 상세"}
+      description={row?.name}
       footer={
         <Button type="button" variant="outline" onClick={onClose}>
           닫기

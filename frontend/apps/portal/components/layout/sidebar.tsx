@@ -30,7 +30,7 @@ function NavigationGroup({ item, current }: { item: NavItem; current: string }) 
   const id = useId();
   const label = (
     <>
-      <item.icon className="size-4" />
+      <item.icon className="size-5!" />
       <span>{item.label}</span>
     </>
   );

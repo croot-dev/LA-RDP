@@ -7,8 +7,16 @@ import { ArtifactPanelState } from "../_components/artifact-panel-state";
 import { buildSemanticModel } from "./model";
 import { SemanticView } from "./semantic-view";
 
-export function SemanticContent({ jobId, runId }: { jobId: number; runId: string }) {
-  const enrichment = useQuery(semanticEnrichmentQueryOptions(jobId, runId));
+export function SemanticContent({
+  jobId,
+  runId,
+  enabled,
+}: {
+  jobId: number;
+  runId: string;
+  enabled: boolean;
+}) {
+  const enrichment = useQuery(semanticEnrichmentQueryOptions(jobId, runId, enabled));
   const model = useMemo(() => buildSemanticModel(enrichment.data), [enrichment.data]);
   return (
     <ArtifactPanelState query={enrichment}>

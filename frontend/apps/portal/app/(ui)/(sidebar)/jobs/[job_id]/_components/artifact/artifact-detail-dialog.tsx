@@ -113,6 +113,7 @@ export function ArtifactDetailDialog({
                 key={jobId + ":" + semanticRunId}
                 jobId={jobId}
                 runId={semanticRunId}
+                enabled={view === "semantic"}
               />
             ) : (
               <p className="text-muted-foreground p-5 text-sm">

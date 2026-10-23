@@ -56,7 +56,7 @@ export function SourcePdf({
   const [document, setDocument] = useState<{ url: string; pdf: PDFDocumentProxy } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [width, setWidth] = useState(0);
-  const [showAll, setShowAll] = useState(false);
+  const [showAll, setShowAll] = useState(true);
   const [imageCount, setImageCount] = useState(1);
   const [reload, setReload] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
