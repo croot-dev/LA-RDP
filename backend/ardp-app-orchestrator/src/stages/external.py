@@ -209,16 +209,36 @@ def _sender(
                 token = identity.callback_token(
                     run.run_id, settings.callback_secret, run.attempt_seq
                 )
+                output_uri = uri.run_prefix(
+                    settings.s3_bucket, run.job_id, run.component_id, run.run_id
+                )
+                input_uri = run.input_uri
+                parameters = _parameters(repo, run)
+                # DCE 호환: 문서는 폴더로, 의미 분석의 input_uri는 현재 run 폴더로 받는다.
+                # 전송할 사본만 바꾼다. DB 입력 주소와 계보는 앞 단계의 실제 산출물을 유지한다.
+                if stage.component == "dce":
+                    parameters = {
+                        **parameters,
+                        "documents": [
+                            {
+                                **document,
+                                "uri": (
+                                    document["uri"]
+                                    if document["uri"].endswith("/")
+                                    else document["uri"].rsplit("/", 1)[0] + "/"
+                                ),
+                            }
+                            for document in parameters["documents"]
+                        ],
+                    }
+                    if stage.module_nm == "semantic_analysis":
+                        input_uri = output_uri
                 request = ExecuteRequest(
-                    #: 우리 스토리지(`s3://`)든 원천 경로(`/upload/a.pdf`)든 그대로 넘긴다.
-                    #: 앞엣것은 컴포넌트가 자격증명으로 직접 읽고, 뒤엣것은 그 커넥션을
-                    #: 소유한 커넥터만 해석할 수 있다 (ADR 0014).
-                    input_uri=run.input_uri,
+                    #: DCE 외에는 원래 입력 주소를 그대로 넘긴다 (ADR 0014).
+                    input_uri=input_uri,
                     #: 산출물 위치를 우리가 정한다. 저장하지 않는다. `run_id` 로
                     #: 계산되므로 재시도해도 같은 자리이고, 두 번 써도 안전하다.
-                    output_uri=uri.run_prefix(
-                        settings.s3_bucket, run.job_id, run.component_id, run.run_id
-                    ),
+                    output_uri=output_uri,
                     #: 신원은 이 주소가 짐 — 경로의 `run_id` 와 쿼리의 토큰.
                     #: 토큰은 저장돼 있지 않다. 여기서도 검증에서도 «계산»한다.
                     #: `a=` 는 시도 번호다. 토큰이 그 시도에 묶이므로 시도 1 의 늦은
@@ -227,7 +247,7 @@ def _sender(
                         f"{settings.orchestrator_callback_url.rstrip('/')}"
                         f"/callback/{run.run_id}?a={run.attempt_seq}&t={token}"
                     ),
-                    parameters=_parameters(repo, run),
+                    parameters=parameters,
                 )
                 client.execute(request, run=run.module_nm or stage.module_nm)
             except Transient as exc:
