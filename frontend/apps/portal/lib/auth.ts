@@ -5,7 +5,7 @@
 const STORAGE_KEY = "ardp.session";
 
 // TODO : export 제거
-export const DEMO_CREDENTIAL = { userId: "ardp", password: "ArdpAdmin1@" } as const;
+export const DEMO_CREDENTIAL = { userId: "ardp", password: "ardp" } as const;
 
 const DEMO_ROLE = "Operator";
 
