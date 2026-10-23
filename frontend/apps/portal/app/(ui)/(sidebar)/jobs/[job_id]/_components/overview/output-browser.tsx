@@ -15,7 +15,7 @@ import { shouldPollJob } from "@/lib/job-policy";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { jobOutputsQueryOptions, JOB_DETAILS_POLL_MS } from "@/lib/queries/jobs";
 
-import { ExtractionDialog } from "../extraction/extraction-dialog";
+import { ArtifactDetailDialog } from "../artifact/artifact-detail-dialog";
 import { OutputErrorDialog } from "./output-error-dialog";
 import { OutputPipeline } from "./output-pipeline";
 import { panel } from "./panel";
@@ -171,13 +171,14 @@ export function OutputBrowser({ jobId, scenario, held }: OutputBrowserProps) {
           onClose={() => setFailedStage(null)}
         />
       ) : null}
-      <ExtractionDialog
+      <ArtifactDetailDialog
         jobId={jobId}
         open={extraction !== null}
         onOpenChange={(open) => {
           if (!open) setExtraction(null);
         }}
         runId={extraction?.stages.find((stage) => stage.id === "extract")?.run_id ?? null}
+        semanticRunId={extraction?.stages.find((stage) => stage.id === "semantic")?.run_id ?? null}
         inputName={extraction?.input_name ?? ""}
       />
     </>

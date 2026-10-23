@@ -15,11 +15,9 @@ export interface ArtifactState {
 
 export function ArtifactPanelState({
   query,
-  optional = false,
   children,
 }: {
   query: ArtifactState;
-  optional?: boolean;
   children: ReactNode;
 }) {
   if (query.isPending)
@@ -30,13 +28,6 @@ export function ArtifactPanelState({
       </div>
     );
   if (query.isError) {
-    if (optional && query.error instanceof ArtifactError && query.error.missing) {
-      return (
-        <p className="text-muted-foreground p-4 text-sm">
-          이 실행에는 MD 산출물이 없습니다. Blocks에서 추출 내용을 확인해 주세요.
-        </p>
-      );
-    }
     const status = query.error instanceof ArtifactError ? query.error.status : null;
     return (
       <div

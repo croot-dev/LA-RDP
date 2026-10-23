@@ -12,26 +12,30 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { ExtractionContent } from "./extraction-content";
+import { ExtractionContent } from "./extraction/extraction-content";
+import { SemanticContent } from "./semantic/semantic-content";
 
-/** {@link ExtractionDialog} 의 props. */
-export interface ExtractionDialogProps {
+/** {@link ArtifactDetailDialog} 의 props. */
+export interface ArtifactDetailDialogProps {
   jobId: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** 추출 단계 run. 추출 단계에 도달하지 않았으면 `null` */
   runId: string | null;
+  /** 의미 분석 단계 run. 의미 분석 단계에 도달하지 않았으면 `null` */
+  semanticRunId: string | null;
   inputName: string;
 }
 
-/** 산출물 하나의 추출 결과 상세 모달. */
-export function ExtractionDialog({
+/** 산출물의 추출·의미분석 결과를 함께 보여주는 상세 모달. */
+export function ArtifactDetailDialog({
   jobId,
   open,
   onOpenChange,
   runId,
+  semanticRunId,
   inputName,
-}: ExtractionDialogProps) {
+}: ArtifactDetailDialogProps) {
   const [view, setView] = useState<"extract" | "semantic">("extract");
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -104,7 +108,17 @@ export function ExtractionDialog({
             aria-label="의미분석 결과"
             className={cn("flex min-h-0 min-w-0 flex-col", view === "extract" && "hidden")}
           >
-            <p className="text-muted-foreground p-5 text-sm">의미분석 결과 화면은 준비 중입니다.</p>
+            {open && semanticRunId ? (
+              <SemanticContent
+                key={jobId + ":" + semanticRunId}
+                jobId={jobId}
+                runId={semanticRunId}
+              />
+            ) : (
+              <p className="text-muted-foreground p-5 text-sm">
+                아직 의미 분석 단계에 도달하지 않아 볼 수 있는 결과가 없습니다.
+              </p>
+            )}
           </section>
         </div>
       </DialogContent>
