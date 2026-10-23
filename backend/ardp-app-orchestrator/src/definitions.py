@@ -220,16 +220,18 @@ def sweep_runs_job() -> None:
 # `dagster dev` 를 띄우는 것만으로 실제 DB 에 자동 처리가 시작되면 안 됨.
 # 켜는 것은 `dagsterctl sensor on`.
 #
-# **빈 대기열에 런을 띄우지 않는다.** 30초마다 빈 런이 쌓이면 런 이력이 잡음으로
+# **빈 대기열에 런을 띄우지 않는다.** 틱마다 빈 런이 쌓이면 런 이력이 잡음으로
 # 차고 「무엇이 실제로 돌았나」를 못 읽게 됨.
 
-_INTERVAL = 30
+_INTERVAL = 10
 
 #: 「아직 출발하지 않은」 런. 이 잡의 런이 여기 있으면 하나 더 넣지 않는다.
 #: 실행 중(`STARTED`)은 세지 않는다 — 프로세스가 죽은 런이 STARTED 로 남으면
 #: 그 잡이 영원히 건너뛰어진다. 쌓임만 막고 멈춤은 만들지 않는다.
 _NOT_YET_STARTED = [dg.DagsterRunStatus.QUEUED, dg.DagsterRunStatus.NOT_STARTED]
 _ALREADY_WAITING = "이 잡의 런이 이미 대기열에 있다 — 쌓지 않는다"
+#: `has_work` 가 거짓인 두 경우 — 대기열이 비었거나, 컴포넌트가 in-flight 상한까지 처리 중.
+_NOTHING_TO_SEND = "보낼 수 있는 run 이 없다 — 대기열이 비었거나 in-flight 상한"
 
 
 def _already_waiting(
@@ -271,7 +273,7 @@ def connector_main_sensor(context: dg.SensorEvaluationContext) -> dg.RunRequest 
     if _already_waiting(context, dispatch_connector_main_job):
         return dg.SkipReason(_ALREADY_WAITING)
     if not external.has_work("ardp-connector", "main"):
-        return dg.SkipReason("REQUESTED 인 connector/main run 이 없다")
+        return dg.SkipReason(_NOTHING_TO_SEND)
     return dg.RunRequest()
 
 
@@ -285,7 +287,7 @@ def extractor_main_sensor(context: dg.SensorEvaluationContext) -> dg.RunRequest 
     if _already_waiting(context, dispatch_extractor_main_job):
         return dg.SkipReason(_ALREADY_WAITING)
     if not external.has_work("ardp-extractor", "main"):
-        return dg.SkipReason("REQUESTED 인 extractor/main run 이 없다")
+        return dg.SkipReason(_NOTHING_TO_SEND)
     return dg.RunRequest()
 
 
@@ -301,7 +303,7 @@ def domain_context_semantic_analysis_sensor(
     if _already_waiting(context, dispatch_domain_context_semantic_analysis_job):
         return dg.SkipReason(_ALREADY_WAITING)
     if not external.has_work("ardp-domain-context-semantic", "semantic_analysis"):
-        return dg.SkipReason("REQUESTED 인 domain-context/semantic_analysis run 이 없다")
+        return dg.SkipReason(_NOTHING_TO_SEND)
     return dg.RunRequest()
 
 
@@ -317,7 +319,7 @@ def domain_context_relation_analysis_sensor(
     if _already_waiting(context, dispatch_domain_context_relation_analysis_job):
         return dg.SkipReason(_ALREADY_WAITING)
     if not external.has_work("ardp-domain-context-relation", "relation_analysis"):
-        return dg.SkipReason("REQUESTED 인 domain-context/relation_analysis run 이 없다")
+        return dg.SkipReason(_NOTHING_TO_SEND)
     return dg.RunRequest()
 
 
@@ -333,7 +335,7 @@ def governance_policy_snapshot_sensor(
     if _already_waiting(context, dispatch_governance_policy_snapshot_job):
         return dg.SkipReason(_ALREADY_WAITING)
     if not external.has_work("ardp-governance", "policy_snapshot"):
-        return dg.SkipReason("REQUESTED 인 governance/policy_snapshot run 이 없다")
+        return dg.SkipReason(_NOTHING_TO_SEND)
     return dg.RunRequest()
 
 
@@ -347,7 +349,7 @@ def packager_bundling_sensor(context: dg.SensorEvaluationContext) -> dg.RunReque
     if _already_waiting(context, dispatch_packager_bundling_job):
         return dg.SkipReason(_ALREADY_WAITING)
     if not external.has_work("ardp-packager", "bundling"):
-        return dg.SkipReason("REQUESTED 인 packager/bundling run 이 없다")
+        return dg.SkipReason(_NOTHING_TO_SEND)
     return dg.RunRequest()
 
 
@@ -363,7 +365,7 @@ def packager_publishing_sensor(
     if _already_waiting(context, dispatch_packager_publishing_job):
         return dg.SkipReason(_ALREADY_WAITING)
     if not external.has_work("ardp-packager", "publishing"):
-        return dg.SkipReason("REQUESTED 인 packager/publishing run 이 없다")
+        return dg.SkipReason(_NOTHING_TO_SEND)
     return dg.RunRequest()
 
 

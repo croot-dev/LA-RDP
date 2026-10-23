@@ -527,7 +527,7 @@ uv run --no-project --with openpyxl python scripts/build_domain_codes.py \
 | 이미지에 직접 보낸 요청이 422 `input_uri … must end in a folder named by the run's UUID` | 어댑터를 안 거쳤다 | `.env` 두 URL 이 `domain-context-adapter:9102` 인지 |
 | `domain-context` 가 재시작 반복 `Failed to connect to namespace … seaweedfs:8333` | SeaweedFS 가 없다 (이미지는 기동 때 LanceDB 에 붙는다) | `docker compose up -d seaweedfs` 후 `restart domain-context` |
 | 화면 Job 목록 «불러오지 못했습니다», 브라우저 `localhost:8000 ERR_CONNECTION_REFUSED` | app-api 가 포트 없이 떴다 (`docker compose ps` PORTS 비어 있음) — 기동 때 8000 을 다른 프로세스가 쥐고 있었다 | 그 프로세스를 끄고 `docker compose up -d --force-recreate --no-deps app-api` |
-| run 이 `REQUESTED` 에서 안 움직이고 센서는 «REQUESTED 인 run 이 없다» | Job 이 보류(`ardp.orc_job_hold`)돼 있다 | 화면에서 재개. `SELECT * FROM ardp.orc_job_hold;` |
+| run 이 `REQUESTED` 에서 안 움직이고 센서는 «보낼 수 있는 run 이 없다» | Job 이 보류(`ardp.orc_job_hold`)돼 있다. 또는 그 모듈의 `RUNNING` 이 in-flight 상한(`ARDP_IN_FLIGHT_LIMIT_*`)까지 차 있다 | 보류면 화면에서 재개. `SELECT * FROM ardp.orc_job_hold;`. 상한이면 콜백이 와서 `RUNNING` 이 줄 때까지 기다린다 |
 | 컨테이너를 다시 만든 직후 그 안에서 돌던 run 이 RUNNING 으로 남음 | 이미지 안의 작업이 같이 죽었다 | 오케스트레이터가 `stale_claim_minutes`(30분) 뒤 회수. 급하면 `POST /jobs/<N>/steps/semantic/retry` |
 | 실패한 의미 분석 한 건만 다시 | | `curl -X POST localhost:3071/jobs/<N>/steps/semantic/retry` → `{"reopened":1,…}` |
 

@@ -707,10 +707,10 @@ def run_sweep() -> int:
 
 
 def has_work(component_nm: str, module_nm: str) -> bool:
-    """그 단계 대기열이 비지 않았는가 — 센서가 이것만 보고 런을 띄움.
+    """그 단계에 지금 보낼 것이 있는가 — 센서가 이것만 보고 런을 띄움.
 
-    빈 대기열에 런을 띄우지 않음. 30초마다 빈 런이 쌓이면 런 이력이 잡음으로 차고
-    「무엇이 실제로 돌았나」를 못 읽게 됨.
+    빈 대기열에도, 컴포넌트가 in-flight 상한까지 처리 중일 때도 런을 띄우지 않음.
+    틱마다 빈 런이 쌓이면 런 이력이 잡음으로 차고 「무엇이 실제로 돌았나」를 못 읽게 됨.
     """
     stage = stage_of(component_nm, module_nm)
     if stage is None:
@@ -721,6 +721,14 @@ def has_work(component_nm: str, module_nm: str) -> bool:
         module = repo.module(component_nm, module_nm)
         if module is None:
             return False  # 카탈로그가 아직 없음 — migrate 전. 런을 띄워 봐야 죽는다
+        #: 컴포넌트가 상한까지 처리 중이면 띄워 봐야 0건을 집고 끝난다 — 빈 런.
+        #: `run_submit` 이 집을 건수를 정하는 계산과 같다.
+        if not budget(
+            limit=settings.limit_for(stage.component),
+            in_flight=repo.open_count(module.module_id),
+            chunk_size=settings.chunk_size,
+        ):
+            return False
         return repo.pending(module.module_id, stale_minutes=settings.stale_claim_minutes)
 
 
