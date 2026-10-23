@@ -130,6 +130,23 @@ def test_poll_reports_each_finished_stage_once_across_cursors(monkeypatch) -> No
     assert [s.done.job_id for s in third.stages] == [3]
 
 
+def test_poll_skips_the_policy_snapshot_but_moves_past_it(monkeypatch) -> None:
+    """판 스냅샷은 표 밖의 단계라 에셋이 없다. 거기서 멈추면 뒤의 단계가 영영 안 기록된다."""
+    policy = {
+        **_stage(1, 9, T0 + timedelta(minutes=1)),
+        "component_nm": "ardp-governance",
+        "module_nm": "policy_snapshot",
+    }
+    repo = _PollRepo(jobs=[], stages=[policy])
+    _wire(monkeypatch, repo)
+
+    first = assets.poll(None)
+    assert first.stages == ()
+
+    repo.stages.append(_stage(1, 4, T0 + timedelta(minutes=5)))
+    assert [s.done.job_id for s in assets.poll(first.cursor).stages] == [1]
+
+
 def test_poll_survives_a_cursor_of_another_shape(monkeypatch) -> None:
     """옛 커서(문자열)나 깨진 커서는 «처음부터»다 — 두 번 기록해도 해가 없다."""
     repo = _PollRepo(jobs=[], stages=[_stage(1, 4, T0)])
