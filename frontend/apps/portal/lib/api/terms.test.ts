@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiClientModule from "@/lib/api/client";
 
-import { createExpression, updateTerm, getTermHistory } from "./terms";
+import { createExpression, updateTerm, getTermHistory, listTerms } from "./terms";
 
 const { post, patch, get } = vi.hoisted(() => ({ post: vi.fn(), patch: vi.fn(), get: vi.fn() }));
 vi.mock("@/lib/api/client", async (importOriginal) => ({
@@ -13,6 +13,22 @@ beforeEach(() => {
   post.mockReset();
   patch.mockReset();
   get.mockReset();
+});
+
+it("sends subtree filtering with paging and repeated status parameters", async () => {
+  const data = { items: [], total: 0, page: 1, size: 10 };
+  get.mockResolvedValue({ data });
+  await expect(
+    listTerms({
+      domain_cd: "IND-A",
+      status: ["ACTIVE", "INACTIVE"],
+      page: 1,
+      size: 10,
+    }),
+  ).resolves.toEqual(data);
+  expect(get).toHaveBeenCalledWith(
+    "/api/v1/governance/terms?domain_cd=IND-A&status=ACTIVE&status=INACTIVE&page=1&size=10",
+  );
 });
 
 it("변경 이력 페이지와 표현 필터를 전달한다", async () => {

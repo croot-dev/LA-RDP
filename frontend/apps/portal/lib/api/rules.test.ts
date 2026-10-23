@@ -9,7 +9,12 @@ vi.mock("./client", () => ({
 beforeEach(() => vi.clearAllMocks());
 
 it("passes multiple statuses and paging to the server", async () => {
-  const query = { status: ["CANDIDATE", "REJECTED"], page: 2, size: 10 };
+  const query = {
+    domain_cd: "IND-A",
+    status: ["CANDIDATE", "REJECTED"],
+    page: 2,
+    size: 10,
+  };
   get.mockResolvedValue({ data: { items: [], total: 0 } });
   await listRules(query);
   expect(get).toHaveBeenCalledWith("/api/v1/governance/rules", { params: { query } });

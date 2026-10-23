@@ -68,6 +68,7 @@ export interface Domain extends Code {
 
 export interface TermListParams {
   q?: string;
+  /** 해당 도메인과 하위 분류에 속한 용어를 조회. 생략하면 전체. */
   domain_cd?: string;
   /** 반복 query parameter 로 전달. 미지정 시 상태 무필터. */
   status?: TermStatus[];

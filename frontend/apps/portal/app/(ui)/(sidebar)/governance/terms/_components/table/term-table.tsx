@@ -5,18 +5,12 @@ import { SearchIcon } from "lucide-react";
 import { useState } from "react";
 
 import { DataTable } from "@/components/ardp/data-table";
+import { DomainSelect } from "@/components/ardp/domain-select";
 import { MultiSelect } from "@/components/ardp/multi-select";
 import { Pagination } from "@/components/ardp/pagination";
 import { StatusBadge } from "@/components/ardp/status-badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { TableCell, TableHead } from "@/components/ui/table";
 import type { TermStatus } from "@/lib/api/terms";
 import { termsQueryOptions } from "@/lib/queries/terms";
@@ -32,13 +26,12 @@ import {
   type EditableTermStatus,
 } from "../term-ui";
 
-const ALL_DOMAINS = "__all__";
 const ALL_STATUSES = STATUS_OPTIONS.map((option) => option.code);
 
 export function TermTable() {
   const [keyword, setKeyword] = useState("");
   const [query, setQuery] = useState("");
-  const [domain, setDomain] = useState(ALL_DOMAINS);
+  const [domain, setDomain] = useState<string | null>(null);
   const [statuses, setStatuses] = useState<string[]>([]);
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(10);
@@ -49,7 +42,7 @@ export function TermTable() {
   const { data, isPending } = useQuery(
     termsQueryOptions({
       q: query,
-      domain_cd: domain === ALL_DOMAINS ? "" : domain,
+      domain_cd: domain ?? "",
       // 미선택도 전체 상태를 명시. 생략하면 후보까지 조회되기 때문.
       status: statuses.length ? (statuses as EditableTermStatus[]) : ALL_STATUSES,
       page,
@@ -69,25 +62,16 @@ export function TermTable() {
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center gap-2">
-            <Select
+            <DomainSelect
+              domains={domains.data ?? []}
               value={domain}
+              isPending={domains.isPending}
+              disabled={domains.isError}
               onValueChange={(next) => {
                 setDomain(next);
                 setPage(1);
               }}
-            >
-              <SelectTrigger className="w-44">
-                <SelectValue placeholder="Domain 전체" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL_DOMAINS}>Domain 전체</SelectItem>
-                {domains.data?.map((item) => (
-                  <SelectItem key={item.code} value={item.code}>
-                    {item.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            />
 
             <div className="w-56">
               <MultiSelect

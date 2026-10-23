@@ -6,6 +6,8 @@ from typing import Any
 
 import psycopg
 
+from .domain_scope import descendant_pattern
+
 #: 정렬 허용 컬럼의 화이트리스트. 정렬 키는 SQL 조각이라 파라미터 바인딩이 불가하고,
 #: 입력 문자열을 그대로 이으면 주입 경로가 되기 때문.
 SORTABLE = {
@@ -57,7 +59,12 @@ def list_terms(
         )""")
         args["q"] = f"%{q}%"
     if domain_cd:
-        where.append("t.domain_cd = %(domain_cd)s")
+        pattern = descendant_pattern(domain_cd)
+        if pattern:
+            where.append("(t.domain_cd = %(domain_cd)s OR t.domain_cd ~ %(domain_pattern)s)")
+            args["domain_pattern"] = pattern
+        else:
+            where.append("t.domain_cd = %(domain_cd)s")
         args["domain_cd"] = domain_cd
     if statuses:
         where.append("t.status = ANY(%(statuses)s)")

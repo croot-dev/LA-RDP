@@ -237,6 +237,8 @@ export interface paths {
          *       생략하면 상태를 거르지 않습니다.
          *     - 정렬은 최근 수정순으로 고정이며 바꿀 수 없습니다.
          *     - 대상 용어의 이름과 상태가 각 행에 함께 담깁니다.
+         *     - `domain_cd`를 지정하면 해당 도메인과 산업·기술·기능 분류표의 하위 도메인에
+         *       속한 규칙까지 포함합니다. 생략하면 도메인을 거르지 않습니다.
          */
         get: operations["list_rules_rules_get"];
         put?: never;
@@ -367,6 +369,8 @@ export interface paths {
          *     - `status` 는 반복해서 줄 수 있습니다. 검토 대기 목록은 `status=CANDIDATE` 입니다.
          *       생략하면 상태를 거르지 않습니다.
          *     - `sort` 는 `term_nm` · `domain_cd` · `updated_at` · `status` 를 받습니다.
+         *     - `domain_cd`를 지정하면 해당 도메인과 산업·기술·기능 분류표의 하위 도메인에
+         *       속한 용어까지 포함합니다. 생략하면 도메인을 거르지 않습니다.
          */
         get: operations["list_terms_terms_get"];
         put?: never;
