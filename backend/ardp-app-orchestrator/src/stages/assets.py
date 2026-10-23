@@ -155,7 +155,9 @@ def poll(cursor: str | None) -> Poll:
         fresh = [
             r
             for r in rows
-            if not (
+            #: 판 스냅샷(`POLICY`)은 표 «밖»의 단계라 에셋이 없다 — 기록하지 않고 커서만 넘긴다.
+            if _stage_in_table(r["component_nm"], r["module_nm"]) in PIPELINE
+            and not (
                 state.get("stages")
                 and r["done_at"].isoformat() == state["stages"]
                 and (r["job_id"], r["module_id"]) in seen
