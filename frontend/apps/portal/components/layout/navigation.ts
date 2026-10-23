@@ -1,4 +1,4 @@
-import { Database, FilePlus2, Gauge, Package, type LucideIcon } from "lucide-react";
+import { Cable, Gauge, Landmark, Package, type LucideIcon } from "lucide-react";
 
 export type NavItem = {
   label: string;
@@ -9,15 +9,16 @@ export type NavItem = {
 
 export const navigation: readonly NavItem[] = [
   { label: "Dashboard", href: "/", icon: Gauge },
-  { label: "Job", href: "/jobs", icon: Database },
-  { label: "Connection", href: "/connections", icon: FilePlus2 },
+  { label: "Project", href: "/jobs", icon: Package },
+  { label: "Connection", href: "/connections", icon: Cable },
   {
     label: "Governance",
     href: "/governance/terms",
-    icon: Package,
+    icon: Landmark,
     items: [
-      { label: "용어 관리", href: "/governance/terms" },
-      { label: "규칙 관리", href: "/governance/rules" },
+      { label: "용어 목록", href: "/governance/terms" },
+      { label: "규칙 목록", href: "/governance/rules" },
+      { label: "도메인 목록", href: "/governance/domains" },
       // { label: "데이터 정책", href: "/governance/policies" },
     ],
   },

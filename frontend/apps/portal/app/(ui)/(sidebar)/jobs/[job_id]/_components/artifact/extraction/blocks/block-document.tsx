@@ -115,28 +115,28 @@ export function BlockDocument({
                       ariaLabel={`${block.id} 블록 선택`}
                       title={`${block.id} · ${block.auto.status ? STATUS_LABEL[block.auto.status] : "판정 없음"}`}
                     />
+                    {block.generated && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span
+                            role="img"
+                            tabIndex={0}
+                            aria-label="AI가 생성한 설명문(수정 불가)"
+                            className="bg-card text-primary flex size-6 shrink-0 items-center justify-center rounded-full border"
+                          >
+                            <Sparkles aria-hidden="true" className="size-3.5" />
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          <p>AI가 생성한 설명문</p>
+                          {block.source.model && <p>{block.source.model}</p>}
+                        </TooltipContent>
+                      </Tooltip>
+                    )}
                     <div className="flex items-center gap-2 opacity-0 transition-opacity duration-200 group-focus-within/block:opacity-100 group-hover/block:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100">
                       <span className="text-muted-foreground font-sans text-xs">
                         신뢰도 {formatConfidence(block.confidence)}
                       </span>
-                      {block.generated && (
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <span
-                              role="img"
-                              tabIndex={0}
-                              aria-label="AI가 생성한 설명문 · 수정 불가"
-                              className="bg-card text-primary flex size-6 shrink-0 items-center justify-center rounded-full border"
-                            >
-                              <Sparkles aria-hidden="true" className="size-3.5" />
-                            </span>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            <p>AI가 생성한 설명문</p>
-                            {block.source.model && <p>{block.source.model}</p>}
-                          </TooltipContent>
-                        </Tooltip>
-                      )}
                     </div>
                   </div>
                 </div>

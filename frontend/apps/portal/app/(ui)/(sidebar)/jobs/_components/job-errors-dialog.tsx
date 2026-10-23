@@ -32,7 +32,7 @@ export function JobErrorsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[85dvh] w-[95vw] max-w-none flex-col sm:max-w-5xl">
         <DialogHeader>
-          <DialogTitle>Job 오류 내역</DialogTitle>
+          <DialogTitle>작업 오류 내역</DialogTitle>
           <DialogDescription>
             #{jobId} · {jobTitle}
           </DialogDescription>

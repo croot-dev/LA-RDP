@@ -16,7 +16,7 @@ export interface GovernanceSummaryProps {
  *
  * @remarks
  * 단계가 아니라 Job 범위의 수치다. 산출물 목록 옆에 두면 단계 필터를 따라 바뀌는
- * 값으로 읽혀 Job 개요 옆에 세운다.
+ * 값으로 읽혀 작업 개요 옆에 세운다.
  */
 export function GovernanceSummary({ scenario }: GovernanceSummaryProps) {
   const draft = scenario === "DRAFT";

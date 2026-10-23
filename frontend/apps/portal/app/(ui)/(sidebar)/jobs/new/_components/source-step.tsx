@@ -38,7 +38,7 @@ import { SourceTable } from "./source-table";
 /** 검색어 입력 정지 후 질의 전송까지의 대기 시간. */
 const TYPING_PAUSE_MS = 500;
 
-/** Job 생성 1단계. Source 추가·스캔·항목 선택. */
+/** 작업 생성 1단계. Source 추가·스캔·항목 선택. */
 export function SourceStep({
   onNext,
   onDirty,
@@ -49,7 +49,7 @@ export function SourceStep({
 }) {
   const router = useRouter();
   const askLeave = useLeaveConfirm({
-    description: "입력한 Job 정보와 선택한 파일이 저장되지 않습니다.",
+    description: "입력한 작업 정보와 선택한 파일이 저장되지 않습니다.",
   });
   const { toast } = useToast();
   const [jobName, setJobName] = useState("");
@@ -128,7 +128,7 @@ export function SourceStep({
     },
     {
       onError: (detail) =>
-        toast({ type: "error", title: "Job 생성에 실패했습니다.", description: detail }),
+        toast({ type: "error", title: "작업 생성에 실패했습니다.", description: detail }),
     },
   );
 
@@ -267,7 +267,7 @@ export function SourceStep({
             <CardContent className="divide-y p-0">
               <div className="flex flex-col gap-2 p-6 sm:flex-row sm:items-center sm:gap-6">
                 <Label htmlFor="job-name" className="sm:w-32 sm:shrink-0">
-                  <span className="text-status-error">*</span> Job 이름
+                  <span className="text-status-error">*</span> 작업 이름
                 </Label>
                 <Input
                   id="job-name"

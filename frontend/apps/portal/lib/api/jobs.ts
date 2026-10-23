@@ -126,7 +126,7 @@ export async function listJobs(filter: JobFilter): Promise<JobPage> {
 }
 
 /**
- * Job 개요.
+ * 작업 개요.
  *
  * @remarks
  * 생성된 JobOut 계약을 사용하며 기존 선택 필드는 호환 타입으로 유지한다.
@@ -138,7 +138,7 @@ export async function getJobOverview(jobId: string): Promise<JobOverview> {
     params: { path: { job_id: id } },
   });
 
-  if (error || !data) throw new Error(`Job 개요 조회 실패: ${detailOf(error)}`);
+  if (error || !data) throw new Error(`작업 개요 조회 실패: ${detailOf(error)}`);
   if (data.job_id !== id) throw new Error("요청한 Job과 개요 응답이 다릅니다.");
   return data;
 }

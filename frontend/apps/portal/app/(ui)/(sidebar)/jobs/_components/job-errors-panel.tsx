@@ -74,24 +74,6 @@ export function JobErrorsPanel({ jobId, initialStageId = "", live = false }: Job
   };
   return (
     <section aria-label="현재 오류 내역" className="min-w-0 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-sm font-semibold">현재 오류 내역</h2>
-          <p className="text-muted-foreground mt-1 text-xs">
-            최신 시도가 실패한 run만 표시합니다. 재시도에 성공하면 목록에서 제외됩니다.
-          </p>
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={query.isFetching}
-          onClick={() => void query.refetch()}
-        >
-          <RefreshCw className={query.isFetching ? "animate-spin" : undefined} />
-          새로고침
-        </Button>
-      </div>
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="오류 단계 필터">
         <Button
           type="button"
@@ -135,6 +117,16 @@ export function JobErrorsPanel({ jobId, initialStageId = "", live = false }: Job
             className="h-8 pl-9 text-xs"
           />
         </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={query.isFetching}
+          onClick={() => void query.refetch()}
+        >
+          <RefreshCw className={query.isFetching ? "animate-spin" : undefined} />
+          새로고침
+        </Button>
         {filtered || fileName ? (
           <Button type="button" size="xs" variant="ghost" onClick={reset}>
             필터 초기화

@@ -68,9 +68,9 @@ export function JobSummary({ job, statusLabel }: JobSummaryProps) {
   }
 
   return (
-    <section className={cn(panel, "flex flex-col gap-3")} aria-label="Job 개요">
+    <section className={cn(panel, "flex flex-col gap-3")} aria-label="작업 개요">
       <div className="flex items-baseline justify-between gap-2">
-        <h2 className="min-w-0 break-words text-sm font-semibold">Job 개요</h2>
+        <h2 className="min-w-0 break-words text-sm font-semibold">작업 개요</h2>
         <span className="text-muted-foreground shrink-0 text-xs">#{job.job_id}</span>
       </div>
       {/*
@@ -81,7 +81,7 @@ export function JobSummary({ job, statusLabel }: JobSummaryProps) {
       {/* Governance 카드가 옆에 서면서 좁아진 폭 — 3열은 값이 잘린다. */}
       <dl className="grid flex-1 content-start gap-x-6 gap-y-3 sm:grid-cols-2 2xl:grid-cols-3">
         {[
-          ["Job 이름", job.title],
+          ["작업 이름", job.title],
           ["상태", statusLabel],
           ["대상 파일", job.file_count == null ? "—" : `${format(job.file_count)}건`],
           ["생성 시간", formatJobTime(times.createdAt)],

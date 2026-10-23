@@ -64,7 +64,7 @@ export function JobConfirmStep({
   const total = source.sources.reduce((sum, item) => sum + item.selectedCount, 0);
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6" aria-label="Job 생성 확인">
+    <form onSubmit={handleSubmit} className="space-y-6" aria-label="작업 생성 확인">
       <Card>
         <CardContent className="divide-y p-0">
           <section className="space-y-4 p-6">
@@ -73,7 +73,7 @@ export function JobConfirmStep({
             </p>
             <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0 space-y-1.5">
-                <p className="text-muted-foreground text-xs">Job 이름</p>
+                <p className="text-muted-foreground text-xs">작업 이름</p>
                 <h3 className="break-words text-lg font-semibold">{source.jobName}</h3>
               </div>
               <dl className="flex shrink-0 gap-8">
@@ -172,7 +172,7 @@ export function JobConfirmStep({
           role="alert"
           className="border-status-error-border bg-status-error-subtle text-status-error rounded-lg border p-4 text-sm"
         >
-          <p className="font-medium">Job 생성에 실패했습니다.</p>
+          <p className="font-medium">작업 생성에 실패했습니다.</p>
           <p className="mt-1">{error}</p>
         </div>
       ) : null}
@@ -181,7 +181,7 @@ export function JobConfirmStep({
           이전
         </Button>
         <Button type="submit" disabled={locked}>
-          {locked ? "생성 중…" : "Job 생성"}
+          {locked ? "생성 중…" : "작업 생성"}
         </Button>
       </div>
     </form>

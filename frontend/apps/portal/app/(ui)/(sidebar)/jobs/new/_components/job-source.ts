@@ -2,7 +2,7 @@ import type { ConnectionRow } from "@/lib/api/connections";
 import type { Scan } from "@/lib/api/scans";
 
 /**
- * Job 생성 화면의 Source 하나. 스캔 하나에 대응.
+ * 작업 생성 화면의 Source 하나. 스캔 하나에 대응.
  *
  * @remarks
  * 스캔 상태는 미포함. 정본이 서버라 React Query 캐시가 보유하고, 이 타입은 대상

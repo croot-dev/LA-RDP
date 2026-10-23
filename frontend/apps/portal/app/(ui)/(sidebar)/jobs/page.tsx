@@ -10,12 +10,12 @@ export const dynamic = "force-dynamic";
 export default function JobsPage() {
   return (
     <ListPageContainer
-      title="Job 목록"
-      description="파일이 Pipeline을 통과하는 현황과 지금 필요한 조치를 확인합니다."
-      path={[{ label: "Job" }, { label: "Job 목록" }]}
+      title="작업 목록"
+      description="파일이 각 단계를 통과하는 현황과 지금 필요한 조치를 확인합니다."
+      path={[{ label: "Project" }, { label: "작업 목록" }]}
       actions={
         <Button asChild>
-          <Link href="/jobs/new">+ Job 생성</Link>
+          <Link href="/jobs/new">+ 작업 생성</Link>
         </Button>
       }
     >
