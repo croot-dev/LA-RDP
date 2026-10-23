@@ -1,4 +1,4 @@
-# 거버넌스 정책 교환 형식 — ardp-governance ↔ ardp-domain-context-semantic
+# 거버넌스 정책 교환 형식 — ardp-governance ↔ ardp-domain-context
 
 > 상태: 초안 (2026-10-12). 파일로 주고받는 형식이다. 정책 판이 파이프라인 안에서 놓이는
 > 자리와 방법은 정했다(2026-10-15, §4.1). 제안의 경로는 아직 **미정**이다 — §4.2.
@@ -7,8 +7,8 @@
 
 | 방향 | 형식 이름 | 무엇 | 만드는 명령 |
 |---|---|---|---|
-| governance → domain-context-semantic | `ardp.governance.policy/1` | 봉인된 판 하나: 표준용어 · 규칙 · 변형표현 | `python -m src export` |
-| domain-context-semantic → governance | `ardp.governance.proposals/1` | 제안 묶음: 새 용어 · 표현 · 규칙과 각각의 근거 | (의미 분석이 작성) → `python -m src import` |
+| governance → domain-context | `ardp.governance.policy/1` | 봉인된 판 하나: 표준용어 · 규칙 · 변형표현 | `python -m src export` |
+| domain-context → governance | `ardp.governance.proposals/1` | 제안 묶음: 새 용어 · 표현 · 규칙과 각각의 근거 | (의미 분석이 작성) → `python -m src import` |
 
 제안은 전부 **후보(`CANDIDATE`)** 로 들어간다. 판정 기준이 되는 것은 사람이 화면에서
 승인하고 새 판을 봉인한 뒤다. 제안 묶음으로 기존 데이터를 고치거나 지울 수는 없다.
@@ -44,7 +44,7 @@
 | `format` | ✓ | `"ardp.governance.proposals/1"` |
 | `batch_id` | ✓ | UUID. 묶음마다 새로. 근거의 `run_id` 와 후보의 `source_ref` 로 저장된다. 파이프라인 안에서 만든 묶음이면 그 run 의 `run_id` 를 쓴다 |
 | `base_policy_version` | | 이 제안의 기준이 된 판. 우리 DB 에 없으면 경고만 한다 |
-| `proposed_by` | ✓ | 만든 쪽과 버전. 예: `ardp-domain-context-semantic 0.1.0` |
+| `proposed_by` | ✓ | 만든 쪽과 버전. 예: `ardp-domain-context 0.1.6` |
 | `terms[]` · `expressions[]` · `rules[]` | | 비어도 된다. 셋 다 비면 할 일이 없다 |
 
 ### 2.2 용어를 가리키는 법 — `TermRef`

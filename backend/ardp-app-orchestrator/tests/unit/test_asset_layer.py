@@ -49,6 +49,24 @@ def test_the_five_assets_follow_the_pipeline_table_in_order() -> None:
     assert graph.get(keys[0]).parent_keys == set(), "1단계에 부모가 있다"
 
 
+def test_shared_container_keeps_existing_materialization_history() -> None:
+    graph = definitions.defs.resolve_asset_graph()
+    with DagsterInstance.ephemeral() as instance:
+        for component, module, persisted_key in (
+            ("ardp-domain-context-semantic", "semantic_analysis", "3_ardp_domain_context_semantic"),
+            ("ardp-domain-context-relation", "relation_analysis", "4_ardp_domain_context_relation"),
+        ):
+            old_key = dg.AssetKey(["ardp", persisted_key])
+            instance.report_runless_asset_event(
+                dg.AssetMaterialization(asset_key=old_key, partition="42")
+            )
+            current_key = dg.AssetKey(assets.asset_key(component, module))
+            assert current_key in graph.get_all_asset_keys()
+            event = instance.get_latest_materialization_event(current_key)
+            assert event is not None, "컨테이너 통합 후에도 기존 단계 이력을 조회해야 한다"
+            assert event.asset_materialization.partition == "42"
+
+
 def test_every_asset_is_partitioned_by_job_and_optional() -> None:
     """파티션은 job_id 이고, 실체화는 «선택»이다 — 재개만 하고 끝나는 런이 실패가 아니다."""
     for asset in definitions.PIPELINE_ASSETS:

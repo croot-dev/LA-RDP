@@ -80,7 +80,7 @@ model {
     extractor = container 'ardp-extractor' {
       #outsourced
       technology ' · :8101'
-      description '파싱 · 청크. 벤더링 — 우리는 service/ 만 얹었다'
+      description '파싱 · 청크. 외주 이미지만 받는다 (저장소에 폴더 없음)'
       metadata {
         source '(코드 없음)'
         url_key 'ARDP_EXTRACTOR_URL'
@@ -90,27 +90,27 @@ model {
       }
     }
     domainContextSemantic = container 'ardp-domain-context-semantic' {
-      #outsourced #missing
-      technology '(:8102 예정)'
-      description '의미 분석(semantic_analysis) — 문서별. 외주 이미지만 받는다 (소스 없음)'
+      #outsourced
+      technology ' · :8102'
+      description '의미 분석(semantic_analysis) — 문서별. 외주 이미지 ardp-domain-context 가 처리 (저장소에 폴더 없음)'
       metadata {
-        source 'backend/ardp-domain-context-semantic'
+        source '(코드 없음)'
         url_key 'ARDP_DCE_URL'
         port '8102'
         routes '-'
-        compose '-'
+        compose 'domain-context'
       }
     }
     domainContextRelation = container 'ardp-domain-context-relation' {
-      #outsourced #missing
-      technology '(:8102 예정)'
-      description '관계 분석(relation_analysis) — Job 단위. 외주 이미지만 받는다 (소스 없음 · 이미지 대기)'
+      #outsourced
+      technology ' · :8102'
+      description '관계 분석(relation_analysis) — Job 단위. 외주 이미지 ardp-domain-context 가 처리 (저장소에 폴더 없음)'
       metadata {
-        source 'backend/ardp-domain-context-relation'
+        source '(코드 없음)'
         url_key 'ARDP_DCE_URL'
         port '8102'
         routes '-'
-        compose '-'
+        compose 'domain-context'
       }
     }
     governance = container 'ardp-governance' {

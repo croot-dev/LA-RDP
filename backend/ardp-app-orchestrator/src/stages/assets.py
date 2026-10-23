@@ -12,14 +12,15 @@
 
     ardp / 1_ardp_connector                  ← Stage(1)  main
     ardp / 2_ardp_extractor                  ← Stage(2)  main
-    ardp / 3_ardp_domain_context_semantic    ← Stage(3)  semantic_analysis
-    ardp / 4_ardp_domain_context_relation    ← Stage(4)  relation_analysis
+    ardp / 3_ardp_domain_context_semantic     ← Stage(3)  semantic_analysis
+    ardp / 4_ardp_domain_context_relation     ← Stage(4)  relation_analysis
     ardp / 5_ardp_packager                   ← Stage(5)  bundling
     ardp / 6_ardp_packager                   ← Stage(6)  publishing
 
 이름이 `{순번}_{컴포넌트}` 인 이유 — 엔진의 그래프와 목록은 마지막 세그먼트를 라벨로
 쓴다. `main` 이 넷이면 어느 컴포넌트인지 읽히지 않고, 순번이 없으면 목록이 알파벳순으로
 흩어진다. 패키저가 두 번 나오므로 순번이 둘을 가른다.
+에셋 키는 저장된 실체화 이력의 식별자다. 컨테이너가 통합되어도 카탈로그 이름을 유지한다.
 모듈 이름은 실체화 메타데이터(`module_nm`)에 있다.
 
 ── 「재개」의 뜻 ─────────────────────────────────────────────────────

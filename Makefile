@@ -39,7 +39,7 @@ env:  ## .env 가 없으면 예시에서 만든다 — 설정의 유일한 소�
 #
 # 락파일은 워크스페이스 «안»에서는 하나(uv.lock)다. 모듈마다 프로젝트를 쪼개면
 # 락이 여러 벌이 되고 버전이 갈린다 — 루트의 constraint-dependencies 가 막는 것이 그것이다.
-# `ardp-connector` · `ardp-extractor` 는 워크스페이스 «밖»이라 자기 락을 갖는다.
+# `ardp-connector`는 워크스페이스 «밖»이라 자기 락을 갖는다.
 MODULES := ardp-app-api ardp-app-orchestrator ardp-governance ardp-packager
 
 # 워크스페이스 «밖»이라 `uv sync --package` 가 안 먹는 것들 — 자기 폴더에서
@@ -49,8 +49,6 @@ MODULES := ardp-app-api ardp-app-orchestrator ardp-governance ardp-packager
 # 루트 락에는 커넥터 의존성이 없어 `ModuleNotFoundError: asyncpg` 로 죽는다.
 # 선언이 틀린 것이 아니라 «환경이 비어 있는 것»인데, 메시지는 그렇게 안 읽힌다.
 #
-# `ardp-extractor` 는 넣지 않는다 — 외주 컨테이너이고 codegen 대상도 아니다.
-# 모델 의존성이 무거워 「환경 한 번 맞추려다 수 GB」가 된다. 컨테이너로 띄운다.
 STANDALONE_MODULES := ardp-connector
 
 # 배포 이름 -> import 이름 매핑. dev, doctor, demo, ui 타겟에서 사용.
@@ -99,19 +97,6 @@ infra-down:  ## 인프라만 내린다 — 앱 컨테이너와 데이터는 남�
 infra-reset: ## 데이터까지 지운다 — 콜드스타트용. **되돌릴 수 없다**
 	$(COMPOSE) rm -sfv $(INFRA_SERVICES) otel-collector
 	docker volume rm -f ardp-dev_pg-data ardp-dev_seaweed-data ardp-dev_ftp-data
-
-# ── LLM 서빙 (Ollama) — 프로파일 llm ─────────────────────────────
-# extractor 가 부르는 모델 둘(.env [llm] 절의 ARDP_OLLAMA_MODEL_*). 인프라와 따로 다룬다 —
-# infra-reset 이 모델 볼륨(ardp-dev_ollama-data)을 지우면 안 되기 때문이다.
-llm-up:      ## Ollama 기동 + 모델 pull (첫 회 약 6GB). 진행은 make llm-logs
-	$(COMPOSE) --profile llm up -d ollama ollama-pull
-llm-down:    ## Ollama 만 내린다 — 받은 모델(볼륨)은 남는다
-	$(COMPOSE) --profile llm rm -sf ollama ollama-pull
-llm-logs:    ## 모델 pull 진행 상황
-	$(COMPOSE) --profile llm logs -f ollama-pull
-llm-ps:      ## 받은 모델 · 지금 메모리에 올라온 모델
-	$(COMPOSE) --profile llm exec ollama ollama list
-	$(COMPOSE) --profile llm exec ollama ollama ps
 
 # ── 검사 — 커밋 전에 이것부터 ────────────────────────────────────
 check: lint arch-model test-architecture test-orchestrator test-contract test-e2e  ## 구조·계약 전체 검사
@@ -168,9 +153,6 @@ test-packager:  ## 팩 봉인 · 서비스 API. 통합 테스트는 DB · S3 가
 test-governance:  ## 규칙 · 용어 관리 서비스 — 자기 환경에서
 	UV_PROJECT_ENVIRONMENT="backend/ardp-governance/.venv" \
 	  uv run --package ardp-governance --with pytest --with httpx2 pytest backend/ardp-governance/tests -q
-
-test-extractor:  ## 추출 본체 · 서비스 표면 (S3 · LLM 없이) — 자기 환경(워크스페이스 밖, 자기 락)에서
-	cd backend/ardp-extractor && uv run --frozen --extra dev pytest -q
 
 test-connector:  ## 수집 드라이버 · 설정 · 구조 (DB 없이) — 자기 환경(워크스페이스 밖, 자기 락)에서
 	cd backend/ardp-connector && uv run --frozen --extra dev pytest tests/unit tests/architecture -q

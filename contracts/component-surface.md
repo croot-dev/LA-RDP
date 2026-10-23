@@ -49,8 +49,8 @@
 
 근거: `contracts/interface.md` §2.2 · `component.py` `execute()` · `adapters/protocol.py`.
 
-`{module}` 은 표(`stages/table.py` `PIPELINE`)의 `module_nm` 이다: extractor 는 `main`, domain-context-semantic 은
-`semantic_analysis`, domain-context-relation 은 `relation_analysis`, packager 는 `bundling` · `publishing`.
+`{module}` 은 표(`stages/table.py` `PIPELINE`)의 `module_nm` 이다: extractor 는 `main`, domain-context 는
+`semantic_analysis` · `relation_analysis`, packager 는 `bundling` · `publishing`.
 
 요청 본문 — **네 필드는 모든 컴포넌트가 공통으로 받는다.** 모르는 필드는 무시한다 (거절하지 않는다).
 
@@ -167,7 +167,7 @@ QA 로 대조한다. 실패(`FAILED`)면 사유 문자열이어도 된다.
   (`tools/fake_processor.py` `_openapi()`). 제목에 무엇이 서 있는지(진짜 · 대역) 적는다.
 - 탭에 실리려면 app-api 의 중계 표(`gateway/config.py` `_COMPONENT_FIELDS`)에 한 줄과 `.env` 의
   `ARDP_<NAME>_PREFIX` 가 있어야 한다. 지금: connector · governance · packager · extractor ·
-  domain-context-semantic · domain-context-relation · orchestrator.
+  domain-context · orchestrator.
 
 ## 6. 하지 않아도 되는 것 · 하면 안 되는 것
 

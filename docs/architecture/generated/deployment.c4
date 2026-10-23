@@ -11,15 +11,12 @@ deployment {
       governance = instanceOf ardp.governance
       packager = instanceOf ardp.packager
       extractor = instanceOf ardp.extractor
+      domainContextSemantic = instanceOf ardp.domainContextSemantic
+      domainContextRelation = instanceOf ardp.domainContextRelation
       app_api = instanceOf ardp.appApi
       frontend = instanceOf ardp.portal
       postgres = instanceOf ardp.postgres
       seaweedfs = instanceOf ardp.s3
-    }
-    hostProcesses = process '호스트 프로세스 — .env 가 가리키지만 compose 에 없다' {
-      description 'ARDP_DCE_URL :8102 · ARDP_DCE_URL :8102'
-      domainContextSemantic = instanceOf ardp.domainContextSemantic
-      domainContextRelation = instanceOf ardp.domainContextRelation
     }
   }
 }

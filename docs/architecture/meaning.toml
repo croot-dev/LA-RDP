@@ -61,17 +61,17 @@ table_prefix = "con_"
 [elements."ardp-extractor"]
 id = "extractor"
 owner = "outsourced"
-description = "파싱 · 청크. 벤더링 — 우리는 service/ 만 얹었다"
+description = "파싱 · 청크. 외주 이미지만 받는다 (저장소에 폴더 없음)"
 
 [elements."ardp-domain-context-semantic"]
 id = "domainContextSemantic"
 owner = "outsourced"
-description = "의미 분석(semantic_analysis) — 문서별. 외주 이미지만 받는다 (소스 없음)"
+description = "의미 분석(semantic_analysis) — 문서별. 외주 이미지 ardp-domain-context 가 처리 (저장소에 폴더 없음)"
 
 [elements."ardp-domain-context-relation"]
 id = "domainContextRelation"
 owner = "outsourced"
-description = "관계 분석(relation_analysis) — Job 단위. 외주 이미지만 받는다 (소스 없음 · 이미지 대기)"
+description = "관계 분석(relation_analysis) — Job 단위. 외주 이미지 ardp-domain-context 가 처리 (저장소에 폴더 없음)"
 
 [elements."ardp-governance"]
 id = "governance"
@@ -111,10 +111,6 @@ postgres = "postgres"
 seaweedfs = "s3"
 ftp = ""
 otel-collector = ""
-# LLM 서빙 — 프로파일 llm (make llm-up). ollama-pull 은 모델을 받고 끝나는 1회성(*-migrate 와 같은
-# 성격)인데 이름이 그 규칙이 아니라서 여기 적는다.
-ollama = ""
-ollama-pull = ""
 
 # 대역 — 진짜 컴포넌트 대신 호출을 받는 가짜 (tools/fake_processor.py). .env 의 ARDP_<이름>_URL 이
 # 이 포트를 가리키면 그 컴포넌트는 #stubbed 다. 진짜가 서면 .env 를 되돌리고 여기는 그대로 둔다.

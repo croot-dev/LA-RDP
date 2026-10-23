@@ -34,7 +34,6 @@ jobs:
           orchestrator=false
           governance=false
           packager=false
-          stub=false
 
           while IFS= read -r -d '' file; do
             echo "Changed: $file"
@@ -45,7 +44,6 @@ jobs:
               backend/ardp-app-orchestrator/*|build/Dockerfile.orchestrator) orchestrator=true ;;
               backend/ardp-governance/*|build/Dockerfile.governance) governance=true ;;
               backend/ardp-packager/*|build/Dockerfile.packager) packager=true ;;
-              tools/fake_processor.py|tools/samples/*|build/Dockerfile.stub) stub=true ;;
               deploy/dagster/dagster-local.yaml) orchestrator=true ;;
               pyproject.toml|uv.lock)
                 app_api=true
@@ -54,7 +52,7 @@ jobs:
                 packager=true
                 ;;
               # 이 개발서버의 Compose가 빌드하지 않는 이미지와 문서·검사 파일.
-              backend/ardp-extractor/*|build/Dockerfile.web|build/Dockerfile.engine|build/README.md|docs/*|tests/*|contracts/*|deploy/*|.gitea/*|README.md|Makefile|.env.example|.gitignore|.gitattributes) ;;
+              tools/fake_processor.py|tools/samples/*|build/Dockerfile.web|build/Dockerfile.engine|build/README.md|docs/*|tests/*|contracts/*|deploy/*|.gitea/*|README.md|Makefile|.env.example|.gitignore|.gitattributes) ;;
               # Compose 또는 인프라 설정 변경과 새 경로는 전체 배포로 처리한다.
               *) full=true ;;
             esac
@@ -69,13 +67,12 @@ jobs:
           if [ "$orchestrator" = true ] && { ! has_service orchestrator-api || ! has_service orchestrator-ui; }; then full=true; fi
           if [ "$governance" = true ] && ! has_service governance; then full=true; fi
           if [ "$packager" = true ] && ! has_service packager; then full=true; fi
-          if [ "$stub" = true ] && ! has_service stub; then full=true; fi
 
           deploy=false
-          for flag in "$full" "$frontend" "$app_api" "$connector" "$orchestrator" "$governance" "$packager" "$stub"; do
+          for flag in "$full" "$frontend" "$app_api" "$connector" "$orchestrator" "$governance" "$packager"; do
             if [ "$flag" = true ]; then deploy=true; fi
           done
-          echo "Deploy plan: deploy=$deploy full=$full frontend=$frontend app_api=$app_api connector=$connector orchestrator=$orchestrator governance=$governance packager=$packager stub=$stub"
+          echo "Deploy plan: deploy=$deploy full=$full frontend=$frontend app_api=$app_api connector=$connector orchestrator=$orchestrator governance=$governance packager=$packager"
 
           {
             echo "deploy=$deploy"
@@ -86,7 +83,6 @@ jobs:
             echo "orchestrator=$orchestrator"
             echo "governance=$governance"
             echo "packager=$packager"
-            echo "stub=$stub"
           } >> "$GITHUB_OUTPUT"
 
       - name: Deploy changed services
@@ -99,7 +95,6 @@ jobs:
           ORCHESTRATOR: ${{ steps.update.outputs.orchestrator }}
           GOVERNANCE: ${{ steps.update.outputs.governance }}
           PACKAGER: ${{ steps.update.outputs.packager }}
-          STUB: ${{ steps.update.outputs.stub }}
         run: |
           set -euo pipefail
 
@@ -131,7 +126,6 @@ jobs:
           fi
           if [ "$GOVERNANCE" = true ]; then deploy_with_migration governance-migrate governance; fi
           if [ "$PACKAGER" = true ]; then deploy_service packager; fi
-          if [ "$STUB" = true ]; then deploy_service stub; fi
           if [ "$APP_API" = true ]; then deploy_service app-api; fi
           if [ "$FRONTEND" = true ]; then
             docker compose up -d --force-recreate --no-deps --wait --wait-timeout 600 frontend

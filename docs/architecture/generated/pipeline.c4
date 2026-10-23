@@ -7,16 +7,19 @@ model {
   ardp.orchestrator.ui -[execute]-> ardp.domainContextSemantic 'POST /semantic_analysis/execute' { technology 'ARDP_DCE_URL' }
   ardp.orchestrator.ui -[execute]-> ardp.domainContextRelation 'POST /relation_analysis/execute' { technology 'ARDP_DCE_URL' }
   ardp.orchestrator.ui -[execute]-> ardp.packager 'POST /bundling/execute · /publishing/execute' { technology 'ARDP_PACKAGER_URL' }
+  ardp.orchestrator.ui -[execute]-> ardp.governance 'POST /policy_snapshot/execute' { technology 'ARDP_GOVERNANCE_URL' }
 
   ardp.connector -[callback]-> ardp.orchestrator.api 'POST /callback/{run_id}?a=&t='
   ardp.extractor -[callback]-> ardp.orchestrator.api 'POST /callback/{run_id}?a=&t='
   ardp.domainContextSemantic -[callback]-> ardp.orchestrator.api 'POST /callback/{run_id}?a=&t='
   ardp.domainContextRelation -[callback]-> ardp.orchestrator.api 'POST /callback/{run_id}?a=&t='
   ardp.packager -[callback]-> ardp.orchestrator.api 'POST /callback/{run_id}?a=&t='
+  ardp.governance -[callback]-> ardp.orchestrator.api 'POST /callback/{run_id}?a=&t='
 
   ardp.orchestrator.ui -[reads]-> ardp.connector 'GET /health — 보내기 «전» 1회'
   ardp.orchestrator.ui -[reads]-> ardp.extractor 'GET /health — 보내기 «전» 1회'
   ardp.orchestrator.ui -[reads]-> ardp.domainContextSemantic 'GET /health — 보내기 «전» 1회'
   ardp.orchestrator.ui -[reads]-> ardp.domainContextRelation 'GET /health — 보내기 «전» 1회'
   ardp.orchestrator.ui -[reads]-> ardp.packager 'GET /health — 보내기 «전» 1회'
+  ardp.orchestrator.ui -[reads]-> ardp.governance 'GET /health — 보내기 «전» 1회'
 }
