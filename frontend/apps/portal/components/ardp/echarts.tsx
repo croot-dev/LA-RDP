@@ -1,6 +1,6 @@
 "use client";
 
-import type { EChartsOption } from "echarts";
+import type { ECharts, EChartsOption } from "echarts";
 import ReactEChartsCore from "echarts-for-react/lib/core";
 
 import { echarts } from "@/lib/charts/echarts";
@@ -11,6 +11,8 @@ export function EChart({
   className,
   onEvents,
   notMerge = true,
+  onChartReady,
+  lazyUpdate = true,
 }: {
   option: EChartsOption;
   height?: number;
@@ -24,6 +26,10 @@ export function EChart({
   onEvents?: Record<string, (params: Record<string, unknown>) => void>;
   /** 기존 차트의 이동·확대 상태를 유지해야 하면 `false`. */
   notMerge?: boolean;
+  /** 선택·뷰포트 조작을 데이터 재설정 없이 수행할 때 사용한다. */
+  onChartReady?: (chart: ECharts) => void;
+  /** 준비 직후 선택 액션을 실행하는 차트는 초기 렌더를 동기적으로 완료한다. */
+  lazyUpdate?: boolean;
 }) {
   return (
     <ReactEChartsCore
@@ -31,10 +37,11 @@ export function EChart({
       echarts={echarts}
       option={option}
       notMerge={notMerge}
-      lazyUpdate
+      lazyUpdate={lazyUpdate}
       opts={{ renderer: "svg" }}
       style={{ height }}
       onEvents={onEvents}
+      onChartReady={onChartReady}
     />
   );
 }

@@ -145,7 +145,6 @@ export function RuleHistory({ ruleId }: { ruleId: number }) {
                   <span />
                   <span>시각</span>
                   <span>유형</span>
-                  <span>항목</span>
                   <span>수정자</span>
                 </div>
                 {(query.data.items ?? []).map((change) => {
@@ -178,14 +177,6 @@ export function RuleHistory({ ruleId }: { ruleId: number }) {
                           }
                         >
                           {ACTIONS[change.action]}
-                        </span>
-                        <span
-                          className="text-muted-foreground truncate"
-                          title={columns.map((column) => LABELS[column] ?? column).join(", ")}
-                        >
-                          {change.action === "UPDATE"
-                            ? columns.map((column) => LABELS[column] ?? column).join(", ")
-                            : "—"}
                         </span>
                         <span className="truncate" title={change.changed_by}>
                           {change.changed_by}

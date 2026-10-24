@@ -223,7 +223,7 @@ export function MultiSelect<T>({
           disabled={disabled}
           aria-haspopup="listbox"
           className={cn(
-            "hover:text-foreground dark:bg-input/30 dark:hover:bg-input/50 h-9 w-full justify-between gap-2 bg-transparent px-3 font-normal hover:bg-transparent",
+            "hover:text-foreground hover:bg-card h-9 w-full justify-between gap-2 px-3 font-normal",
             className,
           )}
         >

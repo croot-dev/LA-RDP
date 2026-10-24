@@ -16,9 +16,9 @@ export const navigation: readonly NavItem[] = [
     href: "/governance/terms",
     icon: Landmark,
     items: [
-      { label: "용어 목록", href: "/governance/terms" },
-      { label: "규칙 목록", href: "/governance/rules" },
-      { label: "도메인 목록", href: "/governance/domains" },
+      { label: "도메인 관리", href: "/governance/domains" },
+      { label: "용어 관리", href: "/governance/terms" },
+      { label: "규칙 관리", href: "/governance/rules" },
       // { label: "데이터 정책", href: "/governance/policies" },
     ],
   },

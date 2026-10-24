@@ -73,7 +73,6 @@ export function TermHistory({ termId }: { termId: number }) {
                   <span>변경 시각</span>
                   <span>작업</span>
                   <span>대상</span>
-                  <span>변경 항목</span>
                   <span>변경자</span>
                 </div>
                 {query.data.items.map((change) => {
@@ -119,14 +118,6 @@ export function TermHistory({ termId }: { termId: number }) {
                             {isExpression ? "표현" : "용어"} ·{" "}
                           </span>
                           {name}
-                        </span>
-                        <span
-                          className="text-muted-foreground truncate"
-                          title={columns.map((column) => LABELS[column] ?? column).join(", ")}
-                        >
-                          {change.action === "UPDATE"
-                            ? columns.map((column) => LABELS[column] ?? column).join(", ")
-                            : "—"}
                         </span>
                         <span className="truncate" title={change.changed_by}>
                           {change.changed_by}

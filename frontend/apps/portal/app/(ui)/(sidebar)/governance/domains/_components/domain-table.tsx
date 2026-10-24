@@ -141,10 +141,10 @@ function DomainDescription({ text }: { text: string }) {
   if (!text) return <span className="text-muted-foreground">-</span>;
   const long = text.includes("\n") || text.length > SHORT_DESCRIPTION;
   return (
-    <Collapsible open={expanded} onOpenChange={setExpanded} className="space-y-1">
+    <Collapsible open={expanded} onOpenChange={setExpanded} className="flex items-start gap-3">
       <p
         className={cn(
-          "text-muted-foreground whitespace-pre-wrap break-words",
+          "text-muted-foreground min-w-0 flex-1 whitespace-pre-wrap break-words",
           expanded ? "max-h-64 overflow-y-auto" : "line-clamp-1",
         )}
       >
@@ -152,7 +152,7 @@ function DomainDescription({ text }: { text: string }) {
       </p>
       {long && (
         <CollapsibleTrigger asChild>
-          <Button type="button" variant="link" size="xs" className="h-auto p-0">
+          <Button type="button" variant="link" size="xs" className="h-auto shrink-0 p-0 leading-5">
             {expanded ? "접기" : "더보기"}
           </Button>
         </CollapsibleTrigger>

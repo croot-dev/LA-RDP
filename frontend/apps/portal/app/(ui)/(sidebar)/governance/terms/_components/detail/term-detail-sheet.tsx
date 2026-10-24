@@ -1,7 +1,8 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Trash2Icon } from "lucide-react";
+import { NetworkIcon, Trash2Icon } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { DetailPageContainer } from "@/components/ardp/detail-page-container";
@@ -35,7 +36,6 @@ import { cn } from "@/lib/utils";
 import { getExpressionTypeLabel, getStatusLabel, originTone, statusTone } from "../term-ui";
 import { ExpressionCreateRow } from "./expression-create-row";
 import { TermBasicInfo } from "./term-basic-info";
-import { TermGraph } from "./term-graph";
 import { TermHistory } from "./term-history";
 import { TermReviewInfo } from "./term-review-info";
 
@@ -79,12 +79,13 @@ function ExpressionToggle({ expression }: { expression: Expression }) {
   );
 }
 
-/** 표준용어 상세. 기본정보·표현 관계도·변형표현 목록 표시. */
+/** 표준용어 상세. 기본정보·변형표현 목록 표시. */
 export function TermDetailSheet({ termId, onClose }: TermDetailSheetProps) {
   return <TermDetailContent key={termId ?? "closed"} termId={termId} onClose={onClose} />;
 }
 
 function TermDetailContent({ termId, onClose }: TermDetailSheetProps) {
+  const router = useRouter();
   const { data, isPending } = useQuery(termQueryOptions(termId));
   const changeStatus = useChangeTermStatus();
   const deleteTerm = useDeleteTerm();
@@ -188,9 +189,25 @@ function TermDetailContent({ termId, onClose }: TermDetailSheetProps) {
       }
       footer={
         data ? (
-          <Button type="button" variant="outline" onClick={() => void closeWithGuard()}>
-            닫기
-          </Button>
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={dirty || busy}
+              onClick={() => {
+                router.push(
+                  `/governance/relations?focus=${encodeURIComponent(`term:${data.term_id}`)}`,
+                );
+                onClose();
+              }}
+            >
+              <NetworkIcon className="size-4" />
+              관계 보기
+            </Button>
+            <Button type="button" variant="outline" onClick={() => void closeWithGuard()}>
+              닫기
+            </Button>
+          </>
         ) : null
       }
     >
@@ -219,18 +236,6 @@ function TermDetailContent({ termId, onClose }: TermDetailSheetProps) {
               }}
             />
             <TermReviewInfo term={data} />
-
-            {data.expressions.length > 0 && (
-              <section className="space-y-2">
-                <h3 className={typography.cardTitle}>
-                  표현 관계{" "}
-                  <span className={typography.meta}>{data.expressions.length}개 표현</span>
-                </h3>
-                <div className="rounded-lg border p-2">
-                  <TermGraph term={data} onExpressionSelect={selectExpression} />
-                </div>
-              </section>
-            )}
 
             <section className="space-y-2">
               <div className="flex items-center justify-between">
