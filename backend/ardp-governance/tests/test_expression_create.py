@@ -1,28 +1,12 @@
 """표현 등록의 상태 선택과 고정 출처를 검증한다."""
 
-import importlib.util
-import sys
-from pathlib import Path
-from types import ModuleType
 from unittest.mock import Mock
 
 import pytest
+from ardp_governance import repository
+from ardp_governance.api import terms_schemas as schemas
 from pydantic import ValidationError
 
-
-def load_module(name: str, relative_path: str) -> ModuleType:
-    """다른 컴포넌트의 src 패키지와 충돌하지 않는 이름으로 로드한다."""
-    path = Path(__file__).parents[1] / "src" / relative_path
-    spec = importlib.util.spec_from_file_location(name, path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-schemas = load_module("expression_schemas", "api/terms_schemas.py")
-repository = load_module("expression_repository", "repository.py")
 PAYLOAD = {"expression": "sales", "expression_type": "SYNONYM"}
 
 

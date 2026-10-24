@@ -92,11 +92,9 @@ def test_repository_applies_domain_scope_to_count_and_page(domain_cd):
     for call in conn.execute.call_args_list:
         sql, params = call.args
         assert params["domain_cd"] == domain_cd
-        assert "t.domain_cd = %(domain_cd)s" in sql
+        assert "t.domain_cd IN (" in sql
+        assert "WITH RECURSIVE domain_scope" in sql
         assert params["statuses"] == ["ACTIVE"]
-        assert ("t.domain_cd ~ %(domain_pattern)s" in sql) is (domain_cd == "IND-A")
-        if domain_cd == "IND-A":
-            assert params["domain_pattern"] == "^IND-(01|02|03)[0-9]{0,3}$"
 
 
 def test_repository_filters_by_any_status():

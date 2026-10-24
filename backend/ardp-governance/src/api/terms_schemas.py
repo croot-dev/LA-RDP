@@ -123,6 +123,9 @@ class DomainOut(CodeOut):
     """도메인입니다. 표시용 이름을 별도로 갖습니다."""
 
     name: str
+    parent_cd: str | None = Field(
+        description="같은 분류의 상위 도메인 참조 코드(예: IND-A). 최상위는 null입니다."
+    )
 
 
 class TermChangeOut(BaseModel):

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiClientModule from "@/lib/api/client";
 
-import { createExpression, updateTerm, getTermHistory, listTerms } from "./terms";
+import { createExpression, updateTerm, getTermHistory, listDomains, listTerms } from "./terms";
 
 const { post, patch, get } = vi.hoisted(() => ({ post: vi.fn(), patch: vi.fn(), get: vi.fn() }));
 vi.mock("@/lib/api/client", async (importOriginal) => ({
@@ -13,6 +13,26 @@ beforeEach(() => {
   post.mockReset();
   patch.mockReset();
   get.mockReset();
+});
+
+it("preserves parent codes returned by governance", async () => {
+  const data = [
+    {
+      code: "IND-A",
+      name: "Industry",
+      description: "",
+      parent_cd: null,
+    },
+    {
+      code: "IND-01",
+      name: "Child",
+      description: "",
+      parent_cd: "IND-A",
+    },
+  ];
+  get.mockResolvedValue({ data });
+  await expect(listDomains()).resolves.toEqual(data);
+  expect(get).toHaveBeenCalledWith("/api/v1/governance/domains");
 });
 
 it("sends subtree filtering with paging and repeated status parameters", async () => {

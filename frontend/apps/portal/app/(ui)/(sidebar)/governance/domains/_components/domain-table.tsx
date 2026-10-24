@@ -13,29 +13,19 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Collapsible, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { TableCell, TableHead } from "@/components/ui/table";
+import { domainPrefix, domainPrefixLabel } from "@/lib/domain-code";
 import { typography } from "@/lib/ui-presets";
 import { cn } from "@/lib/utils";
 
 import { domainsQueryOptions } from "../../_lib/domains";
-import { axisLabel, axisOf, axisOptions, filterDomains } from "./domain-filter";
+import { filterDomains } from "./domain-filter";
 
-/** Radix Select 는 빈 문자열 값을 허용하지 않아 전체 · 접두사 없음에 별도 값 사용. */
-const ALL_AXES = "__all__";
-const NO_AXIS = "__none__";
 /** 이 길이 이하의 한 줄 설명은 줄이지 않음. 대략 설명 칸 한 줄 분량. */
 const SHORT_DESCRIPTION = 60;
 
-/** 도메인 코드표 목록. 축 · 검색어 필터와 페이지 나눔은 화면에서 처리. */
+/** 도메인 코드표 목록. 도메인 · 검색어 필터와 페이지 나눔은 화면에서 처리. */
 export function DomainTable() {
-  const [axis, setAxis] = useState(ALL_AXES);
   const [domainCode, setDomainCode] = useState<string | null>(null);
   const [keyword, setKeyword] = useState("");
   const [page, setPage] = useState(1);
@@ -45,23 +35,14 @@ export function DomainTable() {
   const deferredKeyword = useDeferredValue(keyword);
 
   const domains = useMemo(() => query.data ?? [], [query.data]);
-  const axes = useMemo(() => axisOptions(domains), [domains]);
-  const domainOptions = useMemo(
-    () =>
-      filterDomains(domains, {
-        axis: axis === ALL_AXES ? null : axis === NO_AXIS ? "" : axis,
-        keyword: "",
-      }),
-    [domains, axis],
-  );
   const filtered = useMemo(
     () =>
       filterDomains(domains, {
-        axis: axis === ALL_AXES ? null : axis === NO_AXIS ? "" : axis,
+        prefix: null,
         keyword: deferredKeyword,
         domainCode,
       }),
-    [domains, axis, deferredKeyword, domainCode],
+    [domains, deferredKeyword, domainCode],
   );
   const rows = filtered.slice((page - 1) * size, page * size);
 
@@ -75,7 +56,7 @@ export function DomainTable() {
         <CardHeader>
           <div className="flex flex-wrap items-center gap-2">
             <DomainSelect
-              domains={domainOptions}
+              domains={domains}
               value={domainCode}
               onValueChange={(next) => {
                 setDomainCode(next);
@@ -103,7 +84,7 @@ export function DomainTable() {
           <DataTable
             rows={rows}
             rowKey={(domain) => domain.code}
-            columnCount={4}
+            columnCount={5}
             isPending={query.isPending}
             empty="조회된 도메인이 없습니다."
             head={
@@ -111,6 +92,7 @@ export function DomainTable() {
                 <TableHead className="w-24">구분</TableHead>
                 <TableHead className="w-40">코드</TableHead>
                 <TableHead>이름</TableHead>
+                <TableHead className="w-40">상위 코드</TableHead>
                 <TableHead>설명</TableHead>
               </>
             }
@@ -118,11 +100,12 @@ export function DomainTable() {
               <>
                 <TableCell>
                   <StatusBadge tone="waiting" dot={false}>
-                    {axisLabel(axisOf(domain.code))}
+                    {domainPrefixLabel(domainPrefix(domain.code))}
                   </StatusBadge>
                 </TableCell>
                 <TableCell className={typography.mono}>{domain.code}</TableCell>
                 <TableCell className="font-medium">{domain.name}</TableCell>
+                <TableCell className={typography.mono}>{domain.parent_cd ?? "-"}</TableCell>
                 <TableCell className="max-w-xl whitespace-normal">
                   <DomainDescription text={domain.description} />
                 </TableCell>

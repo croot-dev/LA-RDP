@@ -64,6 +64,8 @@ export interface Code {
 
 export interface Domain extends Code {
   name: string;
+  /** 최상위는 null. code와 같은 참조 코드 형식(예: IND-A). */
+  parent_cd: string | null;
 }
 
 export interface TermListParams {

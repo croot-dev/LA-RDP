@@ -1,7 +1,10 @@
-/** 도메인 API의 코드·이름만으로 재사용할 수 있는 선택 항목. */
+import { compareDomainPrefixes, domainPrefix, domainPrefixLabel } from "./domain-code";
+
+/** 도메인 API의 코드·이름·분류·부모 관계로 구성하는 선택 항목. */
 export interface DomainOption {
   code: string;
   name: string;
+  parent_cd: string | null;
 }
 
 export interface DomainNode {
@@ -10,50 +13,6 @@ export interface DomainNode {
   name: string;
   parent: DomainNode | null;
   children: DomainNode[];
-}
-
-const AXES = ["IND", "TEC", "BFN"];
-const AXIS_NAMES: Record<string, string> = { IND: "산업", TEC: "기술", BFN: "기능" };
-
-/** schema/010_domain_classification.sql의 산업 대분류와 중분류 관계.
- * 숫자 코드의 접두사로 알 수 없는 관계만 명시한다. 분류표 개정 시 함께 확인한다.
- */
-const INDUSTRY_SECTIONS: readonly (readonly [string, number, number])[] = [
-  ["A", 1, 3],
-  ["B", 5, 8],
-  ["C", 10, 34],
-  ["D", 35, 35],
-  ["E", 36, 39],
-  ["F", 41, 42],
-  ["G", 45, 47],
-  ["H", 49, 52],
-  ["I", 55, 56],
-  ["J", 58, 63],
-  ["K", 64, 66],
-  ["L", 68, 68],
-  ["M", 70, 73],
-  ["N", 74, 76],
-  ["O", 84, 84],
-  ["P", 85, 85],
-  ["Q", 86, 87],
-  ["R", 90, 91],
-  ["S", 94, 96],
-  ["T", 97, 98],
-  ["U", 99, 99],
-];
-
-export function domainParentCode(code: string): string | null {
-  if (/^IND-\d{2}$/.test(code)) {
-    const division = Number(code.slice(4));
-    const section = INDUSTRY_SECTIONS.find(
-      ([, start, end]) => division >= start && division <= end,
-    );
-    return section ? `IND-${section[0]}` : null;
-  }
-  if (/^IND-\d{3,5}$/.test(code)) return code.slice(0, -1);
-  if (/^TEC-\d{6}$/.test(code) || /^BFN-(?:\d{4}|\d{6})$/.test(code)) return code.slice(0, -2);
-  if (/^TEC-\d{4}$/.test(code)) return code.slice(0, 5);
-  return null;
 }
 
 export function buildDomainTree(domains: readonly DomainOption[]) {
@@ -69,20 +28,30 @@ export function buildDomainTree(domains: readonly DomainOption[]) {
   }
   const groups = new Map<string, DomainNode>();
   for (const node of byCode.values()) {
-    const parentCode = domainParentCode(node.id);
+    const parentCode = node.domain?.parent_cd;
     let parent = parentCode ? byCode.get(parentCode) : undefined;
+    const prefix = domainPrefix(node.id);
+    if (parent && domainPrefix(parent.id) !== prefix) parent = undefined;
+    // 순환 연결은 끊어 잘못된 데이터가 있어도 항목을 조회·선택할 수 있게 한다.
+    const visited = new Set([node.id]);
+    for (let ancestor = parent; ancestor; ancestor = ancestor.parent ?? undefined) {
+      if (visited.has(ancestor.id)) {
+        parent = undefined;
+        break;
+      }
+      visited.add(ancestor.id);
+    }
     if (!parent) {
-      const axis = node.id.includes("-") ? node.id.split("-")[0] : "";
-      parent = groups.get(axis);
+      parent = groups.get(prefix);
       if (!parent) {
         parent = {
-          id: `@axis:${axis}`,
+          id: `@prefix:${prefix}`,
           domain: null,
-          name: AXIS_NAMES[axis] ?? (axis || "기타"),
+          name: domainPrefixLabel(prefix),
           parent: null,
           children: [],
         };
-        groups.set(axis, parent);
+        groups.set(prefix, parent);
       }
     }
     node.parent = parent;
@@ -92,9 +61,8 @@ export function buildDomainTree(domains: readonly DomainOption[]) {
     node.children.sort((a, b) => a.id.localeCompare(b.id));
     node.children.forEach(sort);
   };
-  const rank = (axis: string) => (AXES.includes(axis) ? AXES.indexOf(axis) : AXES.length);
   const roots = [...groups.entries()]
-    .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
+    .sort(([a], [b]) => compareDomainPrefixes(a, b))
     .map(([, node]) => node);
   roots.forEach(sort);
   return { roots, byCode };
