@@ -51,7 +51,7 @@ export function BlockEditor({
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         rows={Math.min(10, Math.max(2, draft.split("\n").length))}
-        className="bg-background max-h-60 min-h-0 resize-y px-2 py-1 text-sm leading-6 shadow-none focus-visible:ring-1"
+        className="max-h-60 min-h-0 resize-y px-2 py-1 text-sm leading-6 shadow-none focus-visible:ring-1"
       />
       <div className="flex justify-end gap-1">
         <Button type="button" variant="ghost" size="xs" onClick={onCancel}>

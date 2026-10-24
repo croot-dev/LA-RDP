@@ -93,6 +93,42 @@ def test_service_converts_page_to_offset(monkeypatch):
     assert listing.call_args.kwargs["statuses"] == ["ACTIVE"]
 
 
+def test_route_passes_subtree_filter():
+    fake = Mock()
+    fake.list_rules.return_value = _empty_page()
+    response = _client(fake).get("/rules?domain_cd=IND-A")
+    assert response.status_code == 200
+    assert fake.list_rules.call_args.kwargs["domain_cd"] == "IND-A"
+
+
+@pytest.mark.parametrize("domain_cd", ["IND-A", "IND-01110", "COMMON"])
+def test_repository_applies_domain_scope_to_count_and_page(domain_cd):
+    conn = Mock()
+    conn.execute.return_value.fetchone.return_value = {"n": 3}
+    conn.execute.return_value.fetchall.return_value = []
+    _, total = repo.list_rules(
+        conn,
+        q="",
+        domain_cd=domain_cd,
+        rule_policy="QUALITY",
+        rule_type="FORMAT",
+        statuses=["ACTIVE"],
+        term_id=7,
+        limit=10,
+        offset=20,
+    )
+    assert total == 3
+    for call in conn.execute.call_args_list:
+        sql, params = call.args
+        assert params["domain_cd"] == domain_cd
+        assert "r.domain_cd IN (" in sql
+        assert "WITH RECURSIVE domain_scope" in sql
+        assert params["statuses"] == ["ACTIVE"]
+        assert params["rule_policy"] == "QUALITY"
+        assert params["rule_type"] == "FORMAT"
+        assert params["term_id"] == 7
+
+
 def test_repository_joins_term_and_orders_stably():
     """대상 용어를 조인하고 동순위 행의 순서를 rule_id 로 고정한다."""
     conn = Mock()

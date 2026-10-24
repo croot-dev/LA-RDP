@@ -1,28 +1,11 @@
 """후보 등록이 상태·출처·근거를 고정하는지 검증한다."""
 
-import importlib.util
-import sys
-from pathlib import Path
-from types import ModuleType
 from unittest.mock import Mock
 
 import pytest
+from ardp_governance import repository
+from ardp_governance.api import candidates_schemas as schemas
 from pydantic import ValidationError
-
-
-def load_module(name: str, relative_path: str) -> ModuleType:
-    """다른 컴포넌트의 src 패키지와 충돌하지 않는 이름으로 로드한다."""
-    path = Path(__file__).parents[1] / "src" / relative_path
-    spec = importlib.util.spec_from_file_location(name, path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-schemas = load_module("candidate_schemas", "api/candidates_schemas.py")
-repository = load_module("candidate_repository", "repository.py")
 
 RUN_ID = "0193a5c1-0000-7000-8000-000000000001"
 EVIDENCE = [{"ref_type": "doc", "ref_id": "s3://ardp/doc.pdf"}]

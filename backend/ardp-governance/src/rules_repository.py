@@ -6,6 +6,8 @@ from typing import Any
 
 import psycopg
 
+from .domain_scope import DOMAIN_SCOPE_SQL
+
 #: 목록의 정렬. 화면이 정렬 축을 고르지 않으므로 고정한다. 요청이 정렬 키를 주면
 #: 그 문자열이 SQL 조각으로 들어가 주입 경로가 되고, 화이트리스트로 막더라도 쓰지
 #: 않는 파라미터를 계약에 남기게 된다.
@@ -60,7 +62,7 @@ def list_rules(
         )""")
         args["q"] = f"%{q}%"
     if domain_cd:
-        where.append("r.domain_cd = %(domain_cd)s")
+        where.append(f"r.domain_cd IN ({DOMAIN_SCOPE_SQL})")
         args["domain_cd"] = domain_cd
     if rule_policy:
         where.append("r.rule_policy = %(rule_policy)s")

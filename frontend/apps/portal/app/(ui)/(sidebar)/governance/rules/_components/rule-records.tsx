@@ -88,7 +88,7 @@ export function RuleEvidence({ id }: { id: number }) {
 const ACTIONS = { INSERT: "추가", UPDATE: "수정", DELETE: "삭제" };
 
 //: 이력 행의 격자. 헤더와 각 행이 같은 정의를 써야 열이 어긋나지 않는다.
-const ROW_GRID = "grid grid-cols-[1rem_8.5rem_2.5rem_minmax(0,1fr)_4rem] items-center gap-3 px-3";
+const ROW_GRID = "grid grid-cols-[1rem_8.5rem_3rem_minmax(0,1fr)_5rem] items-center gap-3 px-3";
 
 const LABELS: Record<string, string> = {
   status: "상태",
@@ -143,10 +143,9 @@ export function RuleHistory({ ruleId }: { ruleId: number }) {
                   aria-hidden="true"
                 >
                   <span />
-                  <span>변경 시각</span>
-                  <span>작업</span>
-                  <span>변경 항목</span>
-                  <span>변경자</span>
+                  <span>시각</span>
+                  <span>유형</span>
+                  <span>수정자</span>
                 </div>
                 {(query.data.items ?? []).map((change) => {
                   const snapshot = change.after ?? change.before;
@@ -178,14 +177,6 @@ export function RuleHistory({ ruleId }: { ruleId: number }) {
                           }
                         >
                           {ACTIONS[change.action]}
-                        </span>
-                        <span
-                          className="text-muted-foreground truncate"
-                          title={columns.map((column) => LABELS[column] ?? column).join(", ")}
-                        >
-                          {change.action === "UPDATE"
-                            ? columns.map((column) => LABELS[column] ?? column).join(", ")
-                            : "—"}
                         </span>
                         <span className="truncate" title={change.changed_by}>
                           {change.changed_by}

@@ -64,10 +64,13 @@ export interface Code {
 
 export interface Domain extends Code {
   name: string;
+  /** 최상위는 null. code와 같은 참조 코드 형식(예: IND-A). */
+  parent_cd: string | null;
 }
 
 export interface TermListParams {
   q?: string;
+  /** 해당 도메인과 하위 분류에 속한 용어를 조회. 생략하면 전체. */
   domain_cd?: string;
   /** 반복 query parameter 로 전달. 미지정 시 상태 무필터. */
   status?: TermStatus[];

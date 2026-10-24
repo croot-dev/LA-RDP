@@ -42,6 +42,14 @@ def test_route_defaults_to_no_status_filter():
     assert fake.list_terms.call_args.kwargs["statuses"] == []
 
 
+def test_route_passes_subtree_filter():
+    fake = Mock()
+    fake.list_terms.return_value = _empty_page()
+    response = _client(fake).get("/terms?domain_cd=IND-A")
+    assert response.status_code == 200
+    assert fake.list_terms.call_args.kwargs["domain_cd"] == "IND-A"
+
+
 def test_service_rejects_unknown_status():
     """상태 어휘를 서비스가 검증한다."""
     with pytest.raises(InvalidQuery):
@@ -63,6 +71,30 @@ def test_service_passes_each_status_once(monkeypatch):
     service.TermService(Mock()).list_terms(statuses=["ACTIVE", "ACTIVE", "INACTIVE"])
 
     assert listing.call_args.kwargs["statuses"] == ["ACTIVE", "INACTIVE"]
+
+
+@pytest.mark.parametrize("domain_cd", ["IND-A", "IND-01110", "COMMON"])
+def test_repository_applies_domain_scope_to_count_and_page(domain_cd):
+    conn = Mock()
+    conn.execute.return_value.fetchone.return_value = {"n": 3}
+    conn.execute.return_value.fetchall.return_value = []
+    _, total = repo.list_terms(
+        conn,
+        q="",
+        domain_cd=domain_cd,
+        statuses=["ACTIVE"],
+        sort="updated_at",
+        desc=True,
+        limit=10,
+        offset=20,
+    )
+    assert total == 3
+    for call in conn.execute.call_args_list:
+        sql, params = call.args
+        assert params["domain_cd"] == domain_cd
+        assert "t.domain_cd IN (" in sql
+        assert "WITH RECURSIVE domain_scope" in sql
+        assert params["statuses"] == ["ACTIVE"]
 
 
 def test_repository_filters_by_any_status():

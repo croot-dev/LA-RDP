@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { SearchIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DataTable } from "@/components/ardp/data-table";
+import { DomainSelect } from "@/components/ardp/domain-select";
 import { MultiSelect } from "@/components/ardp/multi-select";
 import { Pagination } from "@/components/ardp/pagination";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -26,7 +27,7 @@ import { Retry, RuleBadge, STATUS_OPTIONS } from "./rule-ui";
 export function RuleList() {
   const [input, setInput] = useState("");
   const [q, setQ] = useState("");
-  const [domain, setDomain] = useState("");
+  const [domain, setDomain] = useState<string | null>(null);
   const [policy, setPolicy] = useState("");
   const [type, setType] = useState("");
   const [status, setStatus] = useState<string[]>([]);
@@ -36,11 +37,13 @@ export function RuleList() {
   const query = useQuery(
     rulesQueryOptions({
       q,
-      domain_cd: domain,
+      domain_cd: domain ?? "",
       rule_policy: policy,
       rule_type: type,
       // 미선택도 전체 상태를 명시. 생략하면 후보까지 조회되기 때문.
-      status: status.length ? (status as RuleStatus[]) : STATUS_OPTIONS.map((option) => option.code),
+      status: status.length
+        ? (status as RuleStatus[])
+        : STATUS_OPTIONS.map((option) => option.code),
       page,
       size,
     }),
@@ -61,8 +64,22 @@ export function RuleList() {
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center gap-2">
+            <div>
+              <DomainSelect
+                domains={domains.data ?? []}
+                value={domain}
+                onValueChange={(next) => {
+                  setDomain(next);
+                  setPage(1);
+                }}
+                isPending={domains.isPending}
+                disabled={domains.isError}
+              />
+              {domains.isError && (
+                <Retry error={domains.error} retry={() => void domains.refetch()} />
+              )}
+            </div>
             {[
-              { label: "도메인", value: domain, set: setDomain, query: domains, named: true },
               { label: "정책 분류", value: policy, set: setPolicy, query: policies },
               { label: "유형", value: type, set: setType, query: types },
             ].map((filter) => (
@@ -82,7 +99,7 @@ export function RuleList() {
                     <SelectItem value="__all">{filter.label} 전체</SelectItem>
                     {filter.query.data?.map((item) => (
                       <SelectItem key={item.code} value={item.code}>
-                        {filter.named ? domainLabel(item.code) : item.code}
+                        {item.code}
                       </SelectItem>
                     ))}
                   </SelectContent>
