@@ -22,7 +22,9 @@ import {
   useUpdateSelection,
 } from "@/lib/queries/scans";
 
-import { ConnectionAddDialog } from "./connection-add-dialog";
+import type { JobSourceSelection } from "../../_lib/job-source-selection";
+import { ConnectionAddDialog } from "../connection-add-dialog";
+import { WizardFooter, WizardPanel, WizardSection } from "../wizard-section";
 import { FileSelectTable, PAGE_SIZE } from "./file-select-table";
 import {
   canProceed,
@@ -31,9 +33,7 @@ import {
   sourceState,
   type JobSource,
 } from "./job-source";
-import type { JobSourceSelection } from "./job-source-selection";
 import { SourceTable } from "./source-table";
-import { WizardFooter, WizardPanel, WizardSection } from "./wizard-section";
 
 /** 검색어 입력 정지 후 질의 전송까지의 대기 시간. */
 const TYPING_PAUSE_MS = 500;
@@ -266,9 +266,9 @@ export function SourceStep({
           <WizardPanel>
             <WizardSection title="작업 이름" required>
               <div className="space-y-2">
-                {/* <Label htmlFor="job-name">
-                  <span className="text-status-error">*</span> 작업 이름
-                </Label> */}
+                <Label htmlFor="job-name" className="sr-only">
+                  작업 이름
+                </Label>
                 <Input
                   id="job-name"
                   value={jobName}

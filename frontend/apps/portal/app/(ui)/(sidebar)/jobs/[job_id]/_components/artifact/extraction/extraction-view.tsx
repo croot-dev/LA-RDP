@@ -2,10 +2,10 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { ButtonGroup } from "@/components/ui/button-group";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { ArtifactPanelState, type ArtifactState } from "../_components/artifact-panel-state";
+import { DocumentModeToggle, type DocumentMode } from "../_components/document-mode-toggle";
 import { PanelHeader } from "../_components/panel-header";
 import { BlockDetail } from "./blocks/block-detail";
 import { BlockDocument } from "./blocks/block-document";
@@ -14,6 +14,8 @@ import { ExtractionInfo } from "./extraction-info";
 import type { ExtractionModel } from "./model";
 import { pdfSourceOf } from "./pdf/pdf-source";
 import { SourcePdf } from "./pdf/source-pdf";
+import { SourceText } from "./text/source-text";
+import { isTextSource } from "./text/text-source";
 
 export function ExtractionView({
   jobId,
@@ -24,14 +26,22 @@ export function ExtractionView({
   sourceModel: ExtractionModel;
   blocksState: ArtifactState;
 }) {
-  const [documentMode, setDocumentMode] = useState<"rendered" | "text">("rendered");
+  const [documentMode, setDocumentMode] = useState<DocumentMode>("rendered");
   const [textEdits, setTextEdits] = useState<ReadonlyMap<string, string>>(() => new Map());
   const model = useMemo(
     () => applyBlockTextEdits(sourceModel, textEdits),
     [sourceModel, textEdits],
   );
   const showSourcePdf = pdfSourceOf(model.fileType) !== null;
-  const [blockId, setBlockId] = useState<string | null>(null);
+  const showSourceText = isTextSource(model.fileType);
+  const showSource = showSourcePdf || showSourceText;
+  const [{ blockId, selectionVersion }, setSelection] = useState({
+    blockId: null as string | null,
+    selectionVersion: 0,
+  });
+  const selectBlock = useCallback((id: string) => {
+    setSelection((previous) => ({ blockId: id, selectionVersion: previous.selectionVersion + 1 }));
+  }, []);
   const [detailBlockId, setDetailBlockId] = useState<string | null>(null);
   const documentRef = useRef<HTMLDivElement>(null);
 
@@ -40,14 +50,14 @@ export function ExtractionView({
 
   const onDocumentBlock = useCallback(
     (id: string) => {
-      if (model.blockById.has(id)) setBlockId(id);
+      if (model.blockById.has(id)) selectBlock(id);
     },
-    [model],
+    [model, selectBlock],
   );
   const onSourceBlock = useCallback(
     (id: string) => {
       if (!model.blockById.has(id)) return;
-      setBlockId(id);
+      selectBlock(id);
       setDetailBlockId(null);
       const container = documentRef.current;
       const block = container?.querySelector<HTMLElement>(
@@ -69,24 +79,24 @@ export function ExtractionView({
         });
       }
     },
-    [model],
+    [model, selectBlock],
   );
   const onBlockDetail = useCallback(
     (id: string) => {
       if (!model.blockById.has(id)) return;
-      setBlockId(id);
+      selectBlock(id);
       setDetailBlockId(id);
     },
-    [model],
+    [model, selectBlock],
   );
   const onStartEdit = useCallback(
     (id: string) => {
       const block = sourceModel.blockById.get(id);
       if (!block || block.generated) return;
-      setBlockId(id);
+      selectBlock(id);
       setDetailBlockId(null);
     },
-    [sourceModel],
+    [sourceModel, selectBlock],
   );
   const onApplyText = useCallback(
     (id: string, text: string) => {
@@ -97,29 +107,6 @@ export function ExtractionView({
     [sourceModel],
   );
 
-  const documentModeButtons = (
-    <ButtonGroup className="ml-auto" aria-label="문서 표시 방식">
-      <Button
-        type="button"
-        size="xs"
-        variant={documentMode === "rendered" ? "secondary" : "outline"}
-        aria-pressed={documentMode === "rendered"}
-        onClick={() => setDocumentMode("rendered")}
-      >
-        문서 보기
-      </Button>
-      <Button
-        type="button"
-        size="xs"
-        variant={documentMode === "text" ? "secondary" : "outline"}
-        aria-pressed={documentMode === "text"}
-        onClick={() => setDocumentMode("text")}
-      >
-        Text
-      </Button>
-    </ButtonGroup>
-  );
-
   const documentPanel = (
     <>
       <PanelHeader title="추출 결과">
@@ -128,7 +115,11 @@ export function ExtractionView({
             {textEdits.size}개 수정됨
           </span>
         )}
-        {documentModeButtons}
+        <DocumentModeToggle
+          value={documentMode}
+          onChange={setDocumentMode}
+          label="추출 결과 표시 방식"
+        />
       </PanelHeader>
       <div ref={documentRef} className="min-h-0 flex-1 overflow-auto">
         <Popover
@@ -193,30 +184,43 @@ export function ExtractionView({
     <>
       <ExtractionInfo model={model} />
       <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
-        {showSourcePdf && (
+        {showSource && (
           <>
             <ResizablePanel
-              id="extraction-source-pdf"
+              id="extraction-source"
               defaultSize="50%"
               minSize="20%"
               className="flex min-h-0 min-w-0 flex-col"
             >
-              <SourcePdf
-                key={model.runId}
-                jobId={jobId}
-                runId={model.runId}
-                fileType={model.fileType}
-                selectedBlock={selectedBlock}
-                onSelectBlock={onSourceBlock}
-                blocks={model.blocks}
-              />
+              {showSourcePdf ? (
+                <SourcePdf
+                  key={model.runId}
+                  jobId={jobId}
+                  runId={model.runId}
+                  fileType={model.fileType}
+                  selectedBlock={selectedBlock}
+                  onSelectBlock={onSourceBlock}
+                  blocks={model.blocks}
+                />
+              ) : (
+                <SourceText
+                  key={model.runId}
+                  jobId={jobId}
+                  runId={model.runId}
+                  fileType={model.fileType}
+                  blocks={sourceModel.blocks}
+                  selectedBlockId={blockId}
+                  selectionVersion={selectionVersion}
+                  onSelectBlock={onSourceBlock}
+                />
+              )}
             </ResizablePanel>
-            <ResizableHandle withHandle aria-label="PDF와 문서 영역 너비 조절" />
+            <ResizableHandle withHandle aria-label="원본과 추출 결과 영역 너비 조절" />
           </>
         )}
         <ResizablePanel
           id="extraction-document"
-          defaultSize={showSourcePdf ? "50%" : "100%"}
+          defaultSize={showSource ? "50%" : "100%"}
           minSize="30%"
           className="flex min-h-0 min-w-0 flex-col"
         >

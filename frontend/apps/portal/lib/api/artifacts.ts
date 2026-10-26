@@ -1,5 +1,6 @@
 import type { components } from "@ardp/api-client";
 
+import { readTextPreview } from "@/lib/text-preview";
 import { artifactApiClient, detailOf, fetchPresignedFile } from "./client";
 
 export type RunArtifactUrl = components["schemas"]["Orchestrator_DownloadUrlOut"];
@@ -103,10 +104,32 @@ export async function getRunFileResponse(
   filename: string,
   signal?: AbortSignal,
 ): Promise<Response> {
+  return getSignedFileResponse(
+    () => getRunFileUrl(jobId, runId, filename, signal),
+    filename,
+    signal,
+  );
+}
+
+/** 원본 스토리지 파일도 산출물과 동일하게 서명 만료·HTTP 오류를 처리한다. */
+export async function getStorageTextPreview(uri: string, signal?: AbortSignal) {
+  const response = await getSignedFileResponse(
+    () => getStorageDownloadUrl(uri, signal),
+    "원본",
+    signal,
+  );
+  return readTextPreview(response, signal);
+}
+
+async function getSignedFileResponse(
+  issueUrl: () => Promise<RunArtifactUrl>,
+  filename: string,
+  signal?: AbortSignal,
+): Promise<Response> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     signal?.throwIfAborted();
     const issuedAt = Date.now();
-    const { url, expires_in: expiresIn } = await getRunFileUrl(jobId, runId, filename, signal);
+    const { url, expires_in: expiresIn } = await issueUrl();
     const response = await fetchPresignedFile(url, signal);
     if (response.ok) return response;
     const body = await response.text();

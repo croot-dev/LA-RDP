@@ -1,25 +1,22 @@
 "use client";
 
-import { Check, Minus, Pencil } from "lucide-react";
+import { Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 
 import { useToast } from "@/components/ardp/toast-provider";
 import { Button } from "@/components/ui/button";
 import { useFormSubmit } from "@/hooks/use-form-submit";
 import type { ConnectionRow } from "@/lib/api/connections";
 import { useCreateJob } from "@/lib/queries/jobs";
-import { cn } from "@/lib/utils";
 
-import {
-  DEFAULT_ANALYSIS_PREVIEW,
-  MODEL_OPTIONS,
-  type AnalysisPreviewOptions,
-} from "./analysis-options";
-import { ConfidenceLegend } from "./confidence-thresholds";
-import { ConnectionSummary } from "./connection-summary";
-import type { JobSourceSelection } from "./job-source-selection";
-import { WizardFooter, WizardPanel, WizardSection } from "./wizard-section";
+import { DEFAULT_ANALYSIS_PREVIEW, type AnalysisPreviewOptions } from "../../_lib/analysis-options";
+import type { JobSourceSelection } from "../../_lib/job-source-selection";
+import { ConnectionSummary } from "../connection-summary";
+import { WizardFooter, WizardPanel, WizardSection } from "../wizard-section";
+
+import { AnalysisSummary } from "./analysis-summary";
+import { ConfirmationSummaryGroup, ConfirmationSummaryValues } from "./confirmation-summary";
 
 export function JobConfirmStep({
   source,
@@ -110,57 +107,12 @@ export function JobConfirmStep({
           title="분석 옵션"
           action={<EditButton label="분석 옵션" disabled={locked} onClick={onEditAnalysis} />}
         >
-          <div className="@container">
-            <ConfirmationSummaryGroup title="추출 신뢰점수">
-              <ConfidenceLegend value={analysisPreview.confidenceThresholds} layout="summary" />
-            </ConfirmationSummaryGroup>
-            <ConfirmationSummaryGroup title="의미분석 설정">
-              <ConfirmationSummaryValues
-                items={[
-                  {
-                    label: "의미 보강",
-                    value: enrichment ? "사용" : "사용 안 함",
-                    enabled: enrichment,
-                  },
-                  {
-                    label: "도메인 지식",
-                    value: domainExpert ? "활용" : "활용 안 함",
-                    enabled: domainExpert,
-                  },
-                  {
-                    label: "거버넌스",
-                    value: governance ? "적용" : "적용 안 함",
-                    enabled: governance,
-                  },
-                ]}
-              />
-            </ConfirmationSummaryGroup>
-            <ConfirmationSummaryGroup title="추가 분석">
-              <ConfirmationSummaryValues
-                items={[
-                  {
-                    label: "거버넌스 후보 생성",
-                    value: analysisPreview.generateCandidates ? "사용" : "사용 안 함",
-                    enabled: analysisPreview.generateCandidates,
-                  },
-                  {
-                    label: "관계 분석 수행",
-                    value: analysisPreview.analyzeRelations ? "사용" : "사용 안 함",
-                    enabled: analysisPreview.analyzeRelations,
-                  },
-                ]}
-              />
-            </ConfirmationSummaryGroup>
-            <ConfirmationSummaryGroup title="고급 모델 설정">
-              <ConfirmationSummaryValues
-                items={MODEL_OPTIONS.map((option) => ({
-                  label: option.label,
-                  value: analysisPreview.model[option.key] || "모델 기본값",
-                  muted: !analysisPreview.model[option.key],
-                }))}
-              />
-            </ConfirmationSummaryGroup>
-          </div>
+          <AnalysisSummary
+            enrichment={enrichment}
+            governance={governance}
+            domainExpert={domainExpert}
+            preview={analysisPreview}
+          />
         </WizardSection>
         <WizardSection
           title="Destination 설정"
@@ -201,49 +153,6 @@ export function JobConfirmStep({
         submitLabel={locked ? "생성 중…" : "작업 생성"}
       />
     </form>
-  );
-}
-
-/** 생성 확인의 작업 정보와 분석 옵션이 같은 제목 단계와 열 정렬을 사용한다. */
-function ConfirmationSummaryGroup({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="@min-[44rem]:grid-cols-[8rem_minmax(0,1fr)] grid gap-x-6 gap-y-3 py-4 first:pt-0 last:pb-0">
-      <h3 className="text-xs font-medium leading-5">{title}</h3>
-      <div className="min-w-0">{children}</div>
-    </div>
-  );
-}
-
-function ConfirmationSummaryValues({
-  items,
-}: {
-  items: { label: string; value: string; enabled?: boolean; muted?: boolean }[];
-}) {
-  return (
-    <dl className="@min-[44rem]:grid-cols-3 grid gap-x-6 gap-y-3 text-xs leading-5">
-      {items.map(({ label, value, enabled, muted }) => (
-        <div
-          key={label}
-          className="@min-[44rem]:block flex min-w-0 items-start justify-between gap-3"
-        >
-          <dt className="text-muted-foreground">{label}</dt>
-          <dd
-            className={cn(
-              "@min-[44rem]:mt-1 flex shrink-0 items-center gap-1.5 font-medium tabular-nums",
-              (muted || enabled === false) && "text-muted-foreground",
-              enabled && "text-primary",
-            )}
-          >
-            {enabled === undefined ? null : enabled ? (
-              <Check aria-hidden="true" className="size-3.5" />
-            ) : (
-              <Minus aria-hidden="true" className="size-3.5" />
-            )}
-            {value}
-          </dd>
-        </div>
-      ))}
-    </dl>
   );
 }
 
