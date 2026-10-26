@@ -6,7 +6,7 @@ from typing import Any
 
 import psycopg
 
-from .domain_scope import DOMAIN_SCOPE_SQL
+from .domain_scope import build_hierarchy, subtree_codes
 
 #: 정렬 허용 컬럼의 화이트리스트. 정렬 키는 SQL 조각이라 파라미터 바인딩이 불가하고,
 #: 입력 문자열을 그대로 이으면 주입 경로가 되기 때문.
@@ -59,8 +59,8 @@ def list_terms(
         )""")
         args["q"] = f"%{q}%"
     if domain_cd:
-        where.append(f"t.domain_cd IN ({DOMAIN_SCOPE_SQL})")
-        args["domain_cd"] = domain_cd
+        where.append("t.domain_cd = ANY(%(domain_codes)s)")
+        args["domain_codes"] = subtree_codes(conn, domain_cd)
     if statuses:
         where.append("t.status = ANY(%(statuses)s)")
         args["statuses"] = statuses
@@ -343,11 +343,21 @@ def origins(conn: psycopg.Connection) -> list[dict[str, Any]]:
 
 
 def domains(conn: psycopg.Connection) -> list[dict[str, Any]]:
-    return conn.execute(
+    rows = conn.execute(
         "SELECT domain_cd AS code, domain_nm AS name, description,"
-        " parent_cd"
-        "  FROM ardp.gov_domain WHERE is_enabled ORDER BY domain_cd"
+        " is_enabled FROM ardp.gov_domain ORDER BY domain_cd"
     ).fetchall()
+    hierarchy = build_hierarchy(row["code"] for row in rows)
+    return [
+        {
+            "code": row["code"],
+            "name": row["name"],
+            "description": row["description"],
+            "parent_cd": hierarchy.parents[row["code"]],
+        }
+        for row in rows
+        if row["is_enabled"]
+    ]
 
 
 def expression_types(conn: psycopg.Connection) -> list[dict[str, Any]]:

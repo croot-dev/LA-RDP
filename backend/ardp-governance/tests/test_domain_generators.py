@@ -1,4 +1,4 @@
-"""단일 생성기의 엑셀 계층 해석과 두 SQL 동시 생성을 검증한다."""
+"""분류표 해석과 코드 SQL·산업 예외 Map의 동시 생성 및 계층 규칙을 검증한다."""
 
 import importlib
 from pathlib import Path
@@ -127,21 +127,23 @@ def test_sql_literals_preserve_quotes_backslashes_and_null(generator):
     assert generator.literal(None) == "NULL"
 
 
-def test_command_reads_each_workbook_once_and_generates_both_sql_files(
+def test_command_reads_each_workbook_once_and_generates_codes_and_map(
     generator, monkeypatch, tmp_path
 ):
     inputs = []
 
     def read_sheet(path, prefix):
         inputs.append((path.name, prefix))
+        root, child = {"IND": ("A", "01"), "TEC": ("1", "1001"), "BFN": ("01", "0101")}[prefix]
         return generator.parse_rows(
-            [HEADER, ["대분류", "A", "분류"], ["중분류", "01", "분류", "하위"]],
+            [HEADER, ["대분류", root, "분류"], ["중분류", child, "분류", "하위"]],
             prefix,
             path.name,
         )
 
     monkeypatch.setattr(generator, "read_sheet", read_sheet)
-    output_dir = tmp_path / "generated"
+    output_dir = tmp_path / "schema"
+    map_path = tmp_path / "src/industry_parents.py"
     args = [
         "--industry",
         "industry.xlsx",
@@ -151,6 +153,8 @@ def test_command_reads_each_workbook_once_and_generates_both_sql_files(
         "function.xlsx",
         "--out-dir",
         str(output_dir),
+        "--map-out",
+        str(map_path),
     ]
     assert generator.main(args) == 0
     assert inputs == [
@@ -159,13 +163,13 @@ def test_command_reads_each_workbook_once_and_generates_both_sql_files(
         ("function.xlsx", "BFN"),
     ]
     code_path = output_dir / "010_domain_classification.sql"
-    metadata_path = output_dir / "013_domain_metadata.sql"
     codes = code_path.read_text(encoding="utf-8")
-    metadata = metadata_path.read_text(encoding="utf-8")
-    for prefix in ("IND", "TEC", "BFN"):
-        assert f"(E'{prefix}-01', E'하위', E'하위')" in codes
-        assert f"(E'{prefix}-01', E'{prefix}-A')" in metadata
-        assert f"(E'{prefix}-A', NULL)" in metadata
+    mapping = map_path.read_text(encoding="utf-8")
+    for code in ("IND-01", "TEC-1001", "BFN-0101"):
+        assert f"(E'{code}', E'하위', E'하위')" in codes
+    assert '"01": "A"' in mapping
+    assert "parent_cd" not in codes
+    assert list(output_dir.iterdir()) == [code_path]
 
     def invalid_sheet(path, prefix):
         if prefix == "BFN":
@@ -176,4 +180,28 @@ def test_command_reads_each_workbook_once_and_generates_both_sql_files(
     with pytest.raises(ValueError, match="invalid source"):
         generator.main(args)
     assert code_path.read_text(encoding="utf-8") == codes
-    assert metadata_path.read_text(encoding="utf-8") == metadata
+    assert map_path.read_text(encoding="utf-8") == mapping
+
+
+@pytest.mark.parametrize(
+    ("code", "parent"),
+    [
+        ("TEC-1001", "TEC-2"),
+        ("TEC-odd", "TEC-1"),
+        ("BFN-010101", "BFN-02"),
+        ("IND-011", "IND-02"),
+        ("IND-01", "IND-99"),
+    ],
+)
+def test_generation_rejects_parents_that_disagree_with_code_rules(generator, code, parent):
+    with pytest.raises(ValueError):
+        generator.industry_parent_map([generator.Domain(code, "name", "", parent)])
+
+
+def test_industry_map_uses_source_relations_instead_of_previous_mapping(generator):
+    rows = [
+        generator.Domain("IND-Z", "section", "", None),
+        generator.Domain("IND-04", "division", "", "IND-Z"),
+        generator.Domain("IND-041", "group", "", "IND-04"),
+    ]
+    assert generator.industry_parent_map(rows) == {"04": "Z"}

@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildDomainTree, domainPath, domainSubtreeCodes, domainTreeRows } from "./domain-tree";
 
@@ -37,7 +35,7 @@ const domains = codes.map((code) => ({
 }));
 
 describe("domain hierarchy", () => {
-  it("follows stored parents even when codes have unrelated syntax", () => {
+  it("follows API parents even when codes have unrelated syntax", () => {
     const options = [
       { code: "CUSTOM-ROOT", name: "Root", parent_cd: null },
       { code: "CUSTOM-TEC-A", name: "Child", parent_cd: "CUSTOM-ROOT" },
@@ -58,7 +56,7 @@ describe("domain hierarchy", () => {
     expect(domainTreeRows(roots, new Set(), "a").map((row) => row.node.id)).toEqual(["A"]);
   });
 
-  it("does not infer parenthood from similar codes when the stored parent is null", () => {
+  it("does not infer parenthood from similar codes when the API parent is null", () => {
     const { byCode } = buildDomainTree([
       { code: "IND-01", name: "Root", parent_cd: null },
       { code: "IND-011", name: "Another root", parent_cd: null },
@@ -98,34 +96,6 @@ describe("domain hierarchy", () => {
     const results = domainTreeRows(roots, new Set(), " ind-01110 ");
     expect(results.map((row) => row.node.id)).toEqual(["IND-01110"]);
     expect(domainTreeRows(roots, new Set(), "없는 도메인")).toEqual([]);
-  });
-
-  it("connects the complete repository classification without orphaned numeric codes", () => {
-    const sql = readFileSync(
-      path.resolve(
-        process.cwd(),
-        "../../../backend/ardp-governance/schema/013_domain_metadata.sql",
-      ),
-      "utf8",
-    );
-    const records = [...sql.matchAll(/^    \(E'([^']+)', (NULL|E'([^']+)')\)[,;]?$/gm)].map(
-      (match) => ({
-        code: match[1],
-        name: match[1],
-        parent_cd: match[3] ?? null,
-      }),
-    );
-    expect(records).toHaveLength(3123);
-    const { roots, byCode } = buildDomainTree(records);
-    expect(roots.map((root) => [root.id, root.children.length])).toEqual([
-      ["@prefix:IND", 21],
-      ["@prefix:TEC", 8],
-      ["@prefix:BFN", 24],
-    ]);
-    for (const record of records) {
-      const parent = record.parent_cd;
-      if (parent) expect(byCode.get(record.code)?.parent?.id).toBe(parent);
-    }
   });
 
   it("groups known and custom prefixes without stored classification", () => {

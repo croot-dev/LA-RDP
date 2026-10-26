@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from unittest.mock import Mock
 
 import pytest
+from ardp_governance import domain_scope
 from ardp_governance import relations_repository as repo
 from ardp_governance.api import problem
 from ardp_governance.api.relations import get_pool, router
@@ -73,7 +74,6 @@ def graph_db(domain_db, monkeypatch):
     conn, table = domain_db
     namespace = table.split(".")[0]
     conn.row_factory = dict_row
-    conn.execute(f"ALTER TABLE {table} ADD COLUMN parent_cd text")
     conn.execute(f"""
         CREATE TABLE {namespace}.gov_term (
             term_id bigint PRIMARY KEY, term_nm text, description text, domain_cd text,
@@ -87,25 +87,27 @@ def graph_db(domain_db, monkeypatch):
             rule_id bigint PRIMARY KEY, rule_nm text, description text, domain_cd text,
             status text, origin text, term_id bigint, rule_policy text, rule_type text
         );
-        INSERT INTO {table} (domain_cd, domain_nm, description, parent_cd) VALUES
-            ('D-root', 'Domain', '', NULL), ('D-child', 'Child domain', '', 'D-root'),
-            ('D-peer', 'Peer domain', '', 'D-root'), ('D-empty', 'Empty domain', '', 'D-root'),
-            ('E-root', 'Unrelated domain', '', NULL);
+        INSERT INTO {table} (domain_cd, domain_nm, description) VALUES
+            ('IND-A', 'Domain', ''), ('IND-01', 'Child domain', ''),
+            ('IND-02', 'Peer domain', ''), ('IND-03', 'Empty domain', ''),
+            ('TEC-1', 'Unrelated domain', '');
         INSERT INTO {namespace}.gov_term VALUES
-            (1, 'Parent term', '', 'D-child', 'ACTIVE', 'LEGACY', NULL),
-            (2, 'Child term', 'Search needle', 'D-child', 'CANDIDATE', 'AGENT', 1),
-            (3, 'Unrelated term', '', 'E-root', 'ACTIVE', 'EXPERT', NULL),
-            (4, 'Literal % value', '', 'D-peer', 'ACTIVE', 'LEGACY', NULL);
+            (1, 'Parent term', '', 'IND-01', 'ACTIVE', 'LEGACY', NULL),
+            (2, 'Child term', 'Search needle', 'IND-01', 'CANDIDATE', 'AGENT', 1),
+            (3, 'Unrelated term', '', 'TEC-1', 'ACTIVE', 'EXPERT', NULL),
+            (4, 'Literal % value', '', 'IND-02', 'ACTIVE', 'LEGACY', NULL);
         INSERT INTO {namespace}.gov_term_expression VALUES
             (11, 2, 'Child alias', 'SYNONYM', 'ACTIVE', 'AGENT');
         INSERT INTO {namespace}.gov_rule VALUES
-            (21, 'Child rule', '', 'D-child', 'CANDIDATE', 'AGENT', 2, 'QUALITY', 'KEYWORD'),
-            (22, 'Domain rule', '', 'D-child', 'ACTIVE', 'EXPERT', NULL, 'QUALITY', 'KEYWORD'),
-            (23, 'Unrelated rule', '', 'E-root', 'ACTIVE', 'EXPERT', 3, 'QUALITY', 'KEYWORD');
+            (21, 'Child rule', '', 'IND-01', 'CANDIDATE', 'AGENT', 2, 'QUALITY', 'KEYWORD'),
+            (22, 'Domain rule', '', 'IND-01', 'ACTIVE', 'EXPERT', NULL, 'QUALITY', 'KEYWORD'),
+            (23, 'Unrelated rule', '', 'TEC-1', 'ACTIVE', 'EXPERT', 3, 'QUALITY', 'KEYWORD');
     """)
     monkeypatch.setattr(repo, "_NODES_SQL", repo._NODES_SQL.replace("ardp.", namespace + "."))
     monkeypatch.setattr(
-        repo, "DOMAIN_SCOPE_SQL", repo.DOMAIN_SCOPE_SQL.replace("ardp.", namespace + ".")
+        domain_scope,
+        "_DOMAIN_CODES_SQL",
+        domain_scope._DOMAIN_CODES_SQL.replace("ardp.", namespace + "."),
     )
 
     def graph(**kwargs):
@@ -121,17 +123,17 @@ def test_default_shows_registered_objects_and_actual_fk_edges_without_empty_doma
     _, _, graph = graph_db
     result = graph()
     ids = {node["id"] for node in result["nodes"]}
-    assert {"term:1", "term:2", "expression:11", "rule:21", "rule:22", "domain:D-child"} <= ids
-    assert "domain:D-empty" not in ids
+    assert {"term:1", "term:2", "expression:11", "rule:21", "rule:22", "domain:IND-01"} <= ids
+    assert "domain:IND-03" not in ids
     assert not result["truncated"]
     edges = {(edge["kind"], edge["source"], edge["target"]) for edge in result["edges"]}
     assert {
-        ("domain_parent", "domain:D-root", "domain:D-child"),
-        ("domain_term", "domain:D-child", "term:2"),
+        ("domain_parent", "domain:IND-A", "domain:IND-01"),
+        ("domain_term", "domain:IND-01", "term:2"),
         ("term_parent", "term:1", "term:2"),
         ("term_expression", "term:2", "expression:11"),
         ("term_rule", "term:2", "rule:21"),
-        ("domain_rule", "domain:D-child", "rule:22"),
+        ("domain_rule", "domain:IND-01", "rule:22"),
     } <= edges
     assert all(edge["source"] in ids and edge["target"] in ids for edge in result["edges"])
 
@@ -145,21 +147,21 @@ def test_search_keeps_connected_context_and_excludes_unrelated_records(graph_db)
         "term:1",
         "expression:11",
         "rule:21",
-        "domain:D-child",
-        "domain:D-root",
+        "domain:IND-01",
+        "domain:IND-A",
     }
     literal = graph(q="%")
-    assert {node["id"] for node in literal["nodes"]} == {"term:4", "domain:D-peer", "domain:D-root"}
+    assert {node["id"] for node in literal["nodes"]} == {"term:4", "domain:IND-02", "domain:IND-A"}
     assert graph(q="no matches")["nodes"] == []
 
 
 def test_subtree_and_status_filter_with_explicit_focus_preserves_only_parent_context(graph_db):
     _, _, graph = graph_db
-    result = graph(focus_id="term:2", domain_cd="D-child", statuses=["ACTIVE"])
+    result = graph(focus_id="term:2", domain_cd="IND-01", statuses=["ACTIVE"])
     ids = {node["id"] for node in result["nodes"]}
-    assert ids == {"term:2", "term:1", "expression:11", "domain:D-child", "domain:D-root"}
+    assert ids == {"term:2", "term:1", "expression:11", "domain:IND-01", "domain:IND-A"}
     assert result["focus_id"] == "term:2"
-    scoped = graph(domain_cd="D-root", statuses=["CANDIDATE"])
+    scoped = graph(domain_cd="IND-A", statuses=["CANDIDATE"])
     assert "rule:21" in {node["id"] for node in scoped["nodes"]}
     assert "term:3" not in {node["id"] for node in scoped["nodes"]}
 
@@ -182,8 +184,8 @@ def test_empty_status_results_do_not_fall_back_to_domain_nodes(graph_db):
     _, _, graph = graph_db
     for filters in (
         {"statuses": ["REJECTED"]},
-        {"statuses": ["REJECTED"], "domain_cd": "D-root"},
-        {"statuses": ["ACTIVE"], "domain_cd": "D-empty"},
+        {"statuses": ["REJECTED"], "domain_cd": "IND-A"},
+        {"statuses": ["ACTIVE"], "domain_cd": "IND-03"},
     ):
         result = graph(**filters)
         assert result["nodes"] == []
@@ -191,7 +193,7 @@ def test_empty_status_results_do_not_fall_back_to_domain_nodes(graph_db):
         assert not result["truncated"]
 
 
-def test_empty_registry_browses_domains_and_cycles_terminate(graph_db):
+def test_empty_registry_browses_domains_and_missing_parents_remain_reachable(graph_db):
     conn, namespace, graph = graph_db
     conn.execute(f"DELETE FROM {namespace}.gov_term_expression")
     conn.execute(f"DELETE FROM {namespace}.gov_rule")
@@ -199,7 +201,16 @@ def test_empty_registry_browses_domains_and_cycles_terminate(graph_db):
     result = graph()
     assert all(node["kind"] == "domain" for node in result["nodes"])
     assert any(edge["kind"] == "domain_parent" for edge in result["edges"])
-    conn.execute(f"UPDATE {namespace}.gov_domain SET parent_cd='D-child' WHERE domain_cd='D-root'")
-    result = graph(focus_id="domain:D-child")
-    assert len(result["nodes"]) == 2
+    conn.execute(f"DELETE FROM {namespace}.gov_domain WHERE domain_cd='IND-A'")
+    result = graph(focus_id="domain:IND-01")
+    assert len(result["nodes"]) == 1
     assert not result["truncated"]
+
+
+def test_disabled_parent_does_not_cut_off_subtree_or_context(graph_db):
+    conn, namespace, graph = graph_db
+    conn.execute(f"UPDATE {namespace}.gov_domain SET is_enabled = false WHERE domain_cd = 'IND-A'")
+    result = graph(domain_cd="IND-A", statuses=["CANDIDATE"])
+    ids = {node["id"] for node in result["nodes"]}
+    assert {"domain:IND-A", "domain:IND-01", "term:2", "rule:21"} <= ids
+    assert "term:3" not in ids

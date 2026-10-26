@@ -6,7 +6,7 @@
 -- domain_cd = {접두사}-{분류코드}. 산업 IND · 기술 TEC · 기능 BFN, 분류코드는 분류표 그대로.
 -- 의미 분석 이미지(ardp-context-engine)가 gov.json 의 terms[].domain_cd 를 이 형식으로만 받는다.
 -- 접두사 뒤의 코드는 ardp-expert-builder 의 도메인 트리와 같은 코드다.
--- 부모 관계는 동일한 분류표로 생성한 013_domain_metadata.sql에서 적재한다.
+-- 부모 관계는 domain_scope.py의 코드 규칙과 industry_parents.py의 산업 예외 Map으로 계산한다.
 --
 -- 원본 (3123행):
 --   IND 산업  산업분류_정의_20261012.xlsx  2038행
