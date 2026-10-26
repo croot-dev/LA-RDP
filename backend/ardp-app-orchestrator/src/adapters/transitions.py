@@ -1009,10 +1009,7 @@ class Transitions:
             ),
             sized AS (
                 SELECT a.*,
-                       CASE WHEN a.stage_id = 'package' THEN 1
-                            WHEN a.stage_id = 'relation'
-                            THEN (a.file_count - a.dead_before)
-                                 * (a.file_count - a.dead_before - 1) / 2
+                       CASE WHEN a.stage_id IN ('package', 'relation') THEN 1
                             ELSE  a.file_count - a.dead_before END AS total
                   FROM alive a
             ),

@@ -5,7 +5,7 @@
 
     ① 최신 시도만 센다 — 시도가 셋이어도 run 은 하나다
     ② 모수는 «생존 분모» — 앞 단계에서 죽은 파일은 모수에서 빠진다
-    ③ 관계분석의 모수는 `n(n-1)/2`
+    ③ 관계분석의 모수는 1 — Job 당 run 한 건이다
     ④ 패키저는 봉인 + 발행을 한 항목으로 합친다
     ⑤ `counts` 는 `orc_run.status` 여섯 값을 그대로 센다
     ⑥ 퍼센트는 「끝난 행 / 모수」이고 `status` 는 그 퍼센트에서 나온다
@@ -192,16 +192,16 @@ def test_an_n_file_failure_does_not_shrink_the_denominator(db, make_job, make_ru
     view = progress_of(db, job_id)
 
     assert cell(view, SEM)["counts"]["total"] == 150
-    assert cell(view, REL)["counts"]["total"] == 150 * 149 // 2
+    assert cell(view, REL)["counts"]["total"] == 1
 
 
-# ── ③ 관계분석의 모수는 n(n-1)/2 ────────────────────────────────────
+# ── ③ 관계분석의 모수는 1 ───────────────────────────────────────────
 
 
-def test_relation_counts_pairs(db, make_job, make_runs) -> None:
-    """살아온 파일이 145 면 모수는 `145×144/2` 다.
+def test_relation_counts_one_run(db, make_job, make_runs) -> None:
+    """살아온 파일이 145 여도 모수는 1 이다.
 
-    `completed` 는 1 이다 — run 이 한 행이므로. 모수만 페어다.
+    배리어가 Job 당 run 한 건을 만든다. 그 한 건이 끝나면 항목이 끝난다.
     """
     job_id = make_job("관계분석 끝")
     make_runs(job_id, *CONNECTOR, status="COMPLETED", count=148)
@@ -213,16 +213,13 @@ def test_relation_counts_pairs(db, make_job, make_runs) -> None:
 
     view = progress_of(db, job_id)
 
-    #: 페어 10440 중 run 한 행이라 퍼센트는 0 으로 떨어진다. 상태는 그것을
-    #: 따라가지 않는다 — 끝난 행이 있으므로 `RUNNING` 이다. 모수를 채울 수 없어
-    #: `DONE` 에는 못 간다 (§5.2).
     assert cell(view, REL) == {
         "id": REL,
-        "status": "RUNNING",
-        "percent": 0,
-        "counts": counts(145 * 144 // 2, completed=1),
+        "status": "DONE",
+        "percent": 100,
+        "counts": counts(1, completed=1),
     }
-    assert cell(view, SEM)["counts"]["total"] == 145, "의미분석은 페어가 아니라 파일이다"
+    assert cell(view, SEM)["counts"]["total"] == 145, "의미분석은 run 이 아니라 파일이다"
 
 
 def test_relation_is_null_before_it_starts(db, make_job, make_runs) -> None:
