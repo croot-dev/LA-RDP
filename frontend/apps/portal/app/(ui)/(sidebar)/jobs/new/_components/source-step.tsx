@@ -7,7 +7,6 @@ import { useEffect, useRef, useState } from "react";
 
 import { useToast } from "@/components/ardp/toast-provider";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { blockImplicitSubmit, useFormSubmit, messageOf } from "@/hooks/use-form-submit";
@@ -34,6 +33,7 @@ import {
 } from "./job-source";
 import type { JobSourceSelection } from "./job-source-selection";
 import { SourceTable } from "./source-table";
+import { WizardFooter, WizardPanel, WizardSection } from "./wizard-section";
 
 /** 검색어 입력 정지 후 질의 전송까지의 대기 시간. */
 const TYPING_PAUSE_MS = 500;
@@ -261,14 +261,14 @@ export function SourceStep({
 
   return (
     <>
-      <form onSubmit={handleSubmit} onKeyDown={blockImplicitSubmit}>
-        <fieldset disabled={busy || updateSelection.isPending} className="space-y-6">
-          <Card>
-            <CardContent className="divide-y p-0">
-              <div className="flex flex-col gap-2 p-6 sm:flex-row sm:items-center sm:gap-6">
-                <Label htmlFor="job-name" className="sm:w-32 sm:shrink-0">
+      <form onSubmit={handleSubmit} onKeyDown={blockImplicitSubmit} aria-label="Source 설정">
+        <fieldset disabled={busy || updateSelection.isPending} className="min-w-0 space-y-4">
+          <WizardPanel>
+            <WizardSection title="작업 이름" required>
+              <div className="space-y-2">
+                {/* <Label htmlFor="job-name">
                   <span className="text-status-error">*</span> 작업 이름
-                </Label>
+                </Label> */}
                 <Input
                   id="job-name"
                   value={jobName}
@@ -277,76 +277,64 @@ export function SourceStep({
                   placeholder="예: 고객 상담 데이터 분석"
                 />
               </div>
+            </WizardSection>
 
-              <section className="space-y-4 p-6">
-                <header className="flex items-center justify-between gap-3">
-                  <h2 className="text-sm font-semibold">
-                    <span className="text-status-error">*</span> Source 설정
-                  </h2>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => setAdding(true)}
-                  >
-                    <Plus className="size-4" />
-                    추가
-                  </Button>
-                </header>
-
-                <SourceTable
-                  sources={sources}
-                  scanOf={scanOf}
-                  activeKey={activeKey}
-                  onSelect={focus}
-                  onRemove={removeSource}
-                  onRescan={(key) => void rescan(key)}
-                />
-              </section>
-
-              {active ? (
-                <section className="p-6">
-                  <FileSelectTable
-                    items={items}
-                    total={total}
-                    selectedCount={selectedCount}
-                    sourceName={active.connection.name}
-                    page={page}
-                    query={query}
-                    scanning={scanning}
-                    // 입력 반영 전에도 대기 상태 표시.
-                    busy={itemsQuery.isFetching || query !== settled}
-                    onQuery={setQuery}
-                    onPage={setPage}
-                    onToggle={toggle}
-                    onToggleVisible={toggleVisible}
-                    onCancelScan={() => void stopScan(active.key)}
-                    onRescan={() => void rescan(active.key)}
-                  />
-                </section>
-              ) : null}
-            </CardContent>
-          </Card>
-
-          <div className="flex items-center justify-end gap-3">
-            {isScanning(states) ? (
-              <p className="text-muted-foreground mr-auto text-sm">
-                스캔이 끝나야 다음 단계로 넘어갈 수 있습니다.
-              </p>
-            ) : null}
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => void askLeave(dirty).then((leave) => leave && router.push("/jobs"))}
+            <WizardSection
+              title="Source 설정"
+              required
+              action={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => setAdding(true)}
+                >
+                  <Plus className="size-4" />
+                  추가
+                </Button>
+              }
             >
-              취소
-            </Button>
-            <Button type="submit" disabled={!ready || busy}>
-              다음
-            </Button>
-          </div>
+              <SourceTable
+                sources={sources}
+                scanOf={scanOf}
+                activeKey={activeKey}
+                onSelect={focus}
+                onRemove={removeSource}
+                onRescan={(key) => void rescan(key)}
+              />
+            </WizardSection>
+
+            {active ? (
+              <div className="px-5 py-5 sm:px-6">
+                <FileSelectTable
+                  items={items}
+                  total={total}
+                  selectedCount={selectedCount}
+                  sourceName={active.connection.name}
+                  page={page}
+                  query={query}
+                  scanning={scanning}
+                  // 입력 반영 전에도 대기 상태 표시.
+                  busy={itemsQuery.isFetching || query !== settled}
+                  onQuery={setQuery}
+                  onPage={setPage}
+                  onToggle={toggle}
+                  onToggleVisible={toggleVisible}
+                  onCancelScan={() => void stopScan(active.key)}
+                  onRescan={() => void rescan(active.key)}
+                />
+              </div>
+            ) : null}
+          </WizardPanel>
+
+          <WizardFooter
+            onBack={() => void askLeave(dirty).then((leave) => leave && router.push("/jobs"))}
+            backLabel="취소"
+            backDisabled={busy}
+            submitDisabled={!ready || busy}
+            hint={isScanning(states) ? "스캔이 끝나야 다음 단계로 넘어갈 수 있습니다." : undefined}
+          />
         </fieldset>
       </form>
 

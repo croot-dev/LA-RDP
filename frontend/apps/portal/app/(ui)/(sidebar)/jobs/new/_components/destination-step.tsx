@@ -3,23 +3,16 @@
 import { HardDriveDownload, Plus } from "lucide-react";
 import { useState } from "react";
 
-import { ConnectionInfo } from "@/components/ardp/connection-info";
-import { StatusBadge } from "@/components/ardp/status-badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import type { ConnectionRow } from "@/lib/api/connections";
-import { useConnectionTypeLabel } from "@/lib/queries/connection-types";
-import { cn } from "@/lib/utils";
 
 import { ConnectionAddDialog } from "./connection-add-dialog";
+import { ConnectionSummary } from "./connection-summary";
+import { WizardEmptyState, WizardFooter, WizardPanel, WizardSection } from "./wizard-section";
 
-/**
- * Job 생성 2단계. 산출물을 저장할 Connection 지정.
- *
- * @remarks
- * 접속 정보를 여기서 입력받지 않고 등록된 Connection 하나를 고른다. 연결 확인은 추가
- * 대화상자가 하므로 이 화면에는 결과만 표시.
- */
+/** 산출물을 저장할 Connection을 선택하고 패키징 기본값을 확인한다. */
 export function DestinationStep({
   destination,
   onChange,
@@ -40,128 +33,70 @@ export function DestinationStep({
 
   return (
     <>
-      <form className="space-y-6" onSubmit={submit}>
-        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-          <Card>
-            <CardContent className="space-y-4 p-6">
-              <header className="flex items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-sm font-semibold">
-                    <span className="text-status-error">*</span> Destination 설정
-                  </h2>
-                  <p className="text-muted-foreground mt-1 text-xs">
-                    산출물을 저장할 Connection 을 지정합니다. 추가할 때 연결을 확인합니다.
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="shrink-0"
-                  onClick={() => setAdding(true)}
-                >
-                  <Plus className="size-4" />
-                  {destination ? "변경" : "추가"}
-                </Button>
-              </header>
+      <form className="space-y-4" onSubmit={submit} aria-label="Destination 설정">
+        <WizardPanel>
+          <WizardSection
+            title="Destination 설정"
+            description="산출물을 저장할 Connection을 선택합니다."
+            required
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="shrink-0"
+                onClick={() => setAdding(true)}
+              >
+                <Plus className="size-4" />
+                {destination ? "변경" : "추가"}
+              </Button>
+            }
+          >
+            {destination ? (
+              <ConnectionSummary
+                name={destination.name}
+                connectionType={destination.connection_type}
+                config={destination.config}
+              />
+            ) : (
+              <WizardEmptyState
+                icon={<HardDriveDownload className="size-7" strokeWidth={1.5} />}
+                title="지정된 Destination이 없습니다"
+                description="산출물을 저장할 Connection을 추가해 주세요."
+              />
+            )}
+          </WizardSection>
 
-              {destination ? (
-                <ConnectionInfo
-                  connection={destination}
-                  badge={<StatusBadge tone="success">연결 확인 완료</StatusBadge>}
-                  jsonClassName="max-h-56"
-                />
-              ) : (
-                <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed px-6 py-12 text-center">
-                  <HardDriveDownload
-                    className="text-muted-foreground/40 size-10"
-                    strokeWidth={1.5}
-                  />
-                  <div className="space-y-1">
-                    <p className="text-sm font-medium">지정된 Destination 이 없습니다</p>
-                    <p className="text-muted-foreground text-sm">
-                      산출물을 저장할 Connection 을 추가해 주세요.
-                    </p>
-                  </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="space-y-4 p-6">
-              <div>
-                <h2 className="text-sm font-semibold">패키징 옵션</h2>
-                <p className="text-muted-foreground mt-1 text-xs">
-                  기본값이 적용되며 변경할 수 없습니다.
-                </p>
+          <WizardSection title="패키징 옵션" description="기본값으로 적용되는 산출물 구성입니다.">
+            <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
+              <div className="flex items-center gap-2.5">
+                <Switch id="destination-include-original" checked={false} disabled />
+                <Label htmlFor="destination-include-original">원본파일 포함</Label>
               </div>
-              <div className="space-y-5">
-                <ReadonlyOption
-                  checked={false}
-                  label="원본파일 포함"
-                  description="수집 원본을 산출물에 포함"
-                />
-                <ReadonlyOption checked label="압축" description="산출물을 tar 패키지로 압축" />
+              <div className="flex items-center gap-2.5">
+                <Switch id="destination-compress" checked disabled />
+                <Label htmlFor="destination-compress">압축</Label>
               </div>
-            </CardContent>
-          </Card>
-        </div>
+              <dl className="flex items-center gap-3 text-sm">
+                <dt className="text-muted-foreground">압축 형식</dt>
+                <dd className="font-mono text-xs">tar</dd>
+              </dl>
+            </div>
+          </WizardSection>
+        </WizardPanel>
 
-        <div className="flex justify-end gap-3">
-          <Button type="button" variant="outline" onClick={onBack}>
-            이전
-          </Button>
-          <Button type="submit" disabled={!destination}>
-            다음
-          </Button>
-        </div>
+        <WizardFooter onBack={onBack} submitDisabled={!destination} />
       </form>
 
-      {/* form 밖에 둔다. 안에 있으면 대화상자의 submit 이 바깥 form 까지 전파. */}
+      {/* 내부 대화상자의 submit이 바깥 form으로 전파되지 않도록 form 밖에 둔다. */}
       <ConnectionAddDialog
         direction="destination"
         open={adding}
         onOpenChange={setAdding}
         onAdd={onChange}
         title={destination ? "Destination 변경" : "Destination 추가"}
-        description="산출물을 저장할 Connection 을 선택해 주세요."
+        description="산출물을 저장할 Connection을 선택해 주세요."
       />
     </>
-  );
-}
-
-function ReadonlyOption({
-  checked,
-  label,
-  description,
-}: {
-  checked: boolean;
-  label: string;
-  description: string;
-}) {
-  return (
-    <div className="flex items-center gap-3" aria-disabled="true">
-      <span
-        role="switch"
-        aria-checked={checked}
-        aria-readonly="true"
-        className={cn(
-          "relative h-6 w-11 shrink-0 rounded-full",
-          checked ? "bg-primary" : "bg-muted",
-        )}
-      >
-        <span
-          className={cn(
-            "bg-card absolute top-1 size-4 rounded-full shadow-sm",
-            checked ? "left-6" : "left-1",
-          )}
-        />
-      </span>
-      <span>
-        <span className="block text-sm font-medium">{label}</span>
-        <span className="text-muted-foreground block text-xs">{description}</span>
-      </span>
-    </div>
   );
 }

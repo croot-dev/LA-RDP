@@ -421,10 +421,25 @@ bundling 은 run 경로에 아래 4개 파일을 쓴다. 콜백 `output_uri` 는
 | `parameters.documents` | `array` | ✅ | `[{document_id, uri}]`. 1-file 이라 언제나 1개이고 `uri` 는 `input_uri` 와 같다 |
 | `parameters.documents[].document_id` | `string` | ✅ | 문서의 신원 — 계보의 뿌리인 **수집(1단계) run_id**. 산출물의 `document_id` 로 쓴다 |
 | `parameters.documents[].uri` | `string` | ✅ | 앞 run(extractor)이 콜백으로 보고한 `output_uri`. 같은 폴더의 `blocks.jsonl` 도 읽는다 |
+| `parameters.enrichment` | `boolean` | | DCE 의미 보강 사용 여부. 기본값 `true`. Job 생성 화면에서 선택하고 `job.parameters` 에 저장해 그대로 전달한다 |
+| `parameters.governance` | `boolean` | | DCE 거버넌스 정책 적용 여부. 기본값 `true`. Job 생성 화면에서 다른 옵션과 독립적으로 선택하고 그대로 저장·전달한다 |
+| `parameters.domain_expert` | `boolean` | | DCE 도메인 expert 용어·지식 활용 여부. 기본값 `true`. Job 생성 화면에서 다른 옵션과 독립적으로 선택하고 그대로 저장·전달한다 |
+
+- UI에서는 세 옵션을 독립적으로 설정한다. 다른 옵션을 끄더라도 선택값을 변경하거나
+  비활성화하지 않는다.
+- **`enrichment: false` 는 DCE의 의미 보강을 생략한다.** 분석 모델로 원문을 보강하지 않고
+  그대로 사용하므로 `enrichment.jsonl` 의 `text` 와 `enrichment` 가 같다.
+- 이때 DCE는 요청의 `domain_expert` · `governance` 값에 관계없이 **실행 시 둘 다 `false` 로
+  취급**하며, 도메인 expert 용어·지식과 `gov.json` 을 조회하지 않는다.
+- **요청값과 실행에 적용하는 값은 구분한다.** Job 저장·오케스트레이터 전송에서는 요청값을
+  덮어쓰지 않는다. DCE의 `semantic_manifest.json.parameters` 에도 요청값 그대로 기록한다.
+  예를 들어 `enrichment: false, domain_expert: true, governance: true` 로 요청하면 실행 시
+  참조 조회는 생략하지만 manifest에는 해당 요청값을 유지한다. 생략한 `enrichment` 의
+  기본값 해석 역시 DCE의 책임이다.
 
 - **판정 기준(`gov.json`)은 `output_uri` 바로 밑에 있다.** 보내기 전에 놓이고, 형식은
   [`governance-policy-exchange.md`](governance-policy-exchange.md) §1(`ardp.governance.policy/1`)이다.
-  없으면 정책 없이 진행하고 그렇다고 `status_msg` 에 남긴다.
+  정책을 사용하는 실행에서 파일이 없으면 정책 없이 진행하고 그렇다고 `status_msg` 에 남긴다.
 - 제안 묶음(`ardp.governance.proposals/1`)을 내면 `batch_id` 는 이 run 의 `run_id` 다 (같은 문서 §2.1).
 
 ### `DC-IF-002` — 관계 분석 요청  request (2026-10-15)
