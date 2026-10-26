@@ -1,4 +1,4 @@
-"""그래프 탐색에 필요한 객체만 제한해서 읽고 실제 FK로 간선을 만든다."""
+"""도메인 계층은 코드로 계산하고, 용어·표현·규칙 관계는 저장된 참조로 연결한다."""
 
 from __future__ import annotations
 
@@ -6,20 +6,24 @@ from typing import Any
 
 import psycopg
 
-from .domain_scope import DOMAIN_SCOPE_SQL
+from .domain_scope import DomainHierarchy, load_hierarchy
 from .errors import NotFound
 
 # refs는 이 객체가 참조하는 상위 객체다. 관계 유형은 _edges에서 구분한다.
 # NOT MATERIALIZED로 ID/검색 조건을 각 테이블까지 전달할 수 있게 한다.
 _NODES_SQL = """
-WITH nodes AS NOT MATERIALIZED (
+WITH domain_parents AS (
+    SELECT * FROM unnest(%(hierarchy_codes)s::text[], %(hierarchy_parents)s::text[])
+        AS h(domain_cd, parent_cd)
+), nodes AS NOT MATERIALIZED (
     SELECT 'domain:' || d.domain_cd AS id, 'domain'::text AS kind,
            d.domain_cd AS entity_id, d.domain_nm AS label, d.description,
            d.domain_cd, NULL::text AS status, NULL::text AS origin,
-           jsonb_build_object('parent_cd', d.parent_cd) AS metadata,
-           array_remove(ARRAY['domain:' || d.parent_cd], NULL) AS refs,
-           NULL::bigint AS object_id, d.parent_cd AS ref_domain_cd, NULL::bigint AS ref_term_id
+           jsonb_build_object('parent_cd', h.parent_cd) AS metadata,
+           array_remove(ARRAY['domain:' || h.parent_cd], NULL) AS refs,
+           NULL::bigint AS object_id, h.parent_cd AS ref_domain_cd, NULL::bigint AS ref_term_id
       FROM ardp.gov_domain d
+      LEFT JOIN domain_parents h ON h.domain_cd = d.domain_cd
     UNION ALL
     SELECT 'term:' || t.term_id, 'term', t.term_id::text, t.term_nm, t.description,
            t.domain_cd, t.status, t.origin,
@@ -58,12 +62,14 @@ def _fetch(
     ).fetchall()
 
 
-def _filters(domain_cd: str, statuses: list[str]) -> tuple[str, dict[str, Any]]:
+def _filters(
+    domain_cd: str, statuses: list[str], hierarchy: DomainHierarchy
+) -> tuple[str, dict[str, Any]]:
     clauses = ["true"]
     args: dict[str, Any] = {}
     if domain_cd:
-        clauses.append(f"domain_cd IN ({DOMAIN_SCOPE_SQL})")
-        args["domain_cd"] = domain_cd
+        clauses.append("domain_cd = ANY(%(domain_codes)s)")
+        args["domain_codes"] = hierarchy.subtree_codes(domain_cd)
     if statuses:
         # 도메인은 검토 상태가 없다. 상위 객체는 별도로 읽어 관계 맥락을 유지한다.
         clauses.append("(status IS NULL OR status = ANY(%(statuses)s))")
@@ -135,31 +141,38 @@ def relation_graph(
     시작한다. 명시한 focus는 필터와 무관하게 보존하지만, 이웃에는 필터를 적용한다.
     상위 참조 객체는 상태·도메인 필터 밖이어도 관계를 설명하기 위해 포함한다.
     """
-    filters, args = _filters(domain_cd, statuses)
+    hierarchy = load_hierarchy(conn)
+    hierarchy_args = {
+        "hierarchy_codes": list(hierarchy.parents),
+        "hierarchy_parents": list(hierarchy.parents.values()),
+    }
+
+    def fetch(where: str, params: dict[str, Any], cap: int) -> list[dict[str, Any]]:
+        return _fetch(conn, where, {**params, **hierarchy_args}, cap)
+
+    filters, args = _filters(domain_cd, statuses, hierarchy)
     cap = limit + 1
     if focus_id:
         where, focus_args = _identities([focus_id])
-        seeds = _fetch(conn, where, focus_args, 1)
+        seeds = fetch(where, focus_args, 1)
         if not seeds:
             raise NotFound(f"관계 탐색 객체 {focus_id} 이 없다")
     elif q:
         # %, _도 사용자가 입력한 문자 그대로 찾는다.
         literal = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        seeds = _fetch(
-            conn,
+        seeds = fetch(
             filters
             + " AND (label ILIKE %(q)s OR description ILIKE %(q)s OR entity_id ILIKE %(q)s)",
             {**args, "q": f"%{literal}%"},
             cap,
         )
     else:
-        seeds = _fetch(conn, filters + " AND kind <> 'domain'", args, cap)
+        seeds = fetch(filters + " AND kind <> 'domain'", args, cap)
         if not seeds and not statuses:
             # 하위 도메인만 필터링한 경우에도 빈 화면 대신 선택한 도메인에서 시작한다.
             # 상태 필터의 빈 결과를 도메인으로 대체하면 검토 대상이 있는 것처럼 보인다.
             seed_where = "domain_cd = %(domain_id)s" if domain_cd else "ref_domain_cd IS NULL"
-            seeds = _fetch(
-                conn,
+            seeds = fetch(
                 "kind = 'domain' AND " + seed_where,
                 {"domain_id": domain_cd},
                 cap,
@@ -172,8 +185,7 @@ def relation_graph(
     references = list({ref for row in anchors for ref in row["refs"]})
     reference_where, reference_args = _identities(references)
     neighbors = (
-        _fetch(
-            conn,
+        fetch(
             filters + " AND NOT (id = ANY(%(anchors)s))"
             " AND (ref_domain_cd = ANY(%(anchor_domains)s::text[])"
             " OR ref_term_id = ANY(%(anchor_terms)s::bigint[])"
@@ -203,7 +215,7 @@ def relation_graph(
             context_truncated = True
             break
         context_where, context_args = _identities(sorted(frontier))
-        batch = _fetch(conn, context_where, context_args, remaining + 1)
+        batch = fetch(context_where, context_args, remaining + 1)
         visited.update(frontier)
         if len(batch) > remaining:
             context_truncated = True

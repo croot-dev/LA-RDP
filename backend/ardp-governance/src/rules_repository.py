@@ -6,7 +6,7 @@ from typing import Any
 
 import psycopg
 
-from .domain_scope import DOMAIN_SCOPE_SQL
+from .domain_scope import subtree_codes
 
 #: 목록의 정렬. 화면이 정렬 축을 고르지 않으므로 고정한다. 요청이 정렬 키를 주면
 #: 그 문자열이 SQL 조각으로 들어가 주입 경로가 되고, 화이트리스트로 막더라도 쓰지
@@ -62,8 +62,8 @@ def list_rules(
         )""")
         args["q"] = f"%{q}%"
     if domain_cd:
-        where.append(f"r.domain_cd IN ({DOMAIN_SCOPE_SQL})")
-        args["domain_cd"] = domain_cd
+        where.append("r.domain_cd = ANY(%(domain_codes)s)")
+        args["domain_codes"] = subtree_codes(conn, domain_cd)
     if rule_policy:
         where.append("r.rule_policy = %(rule_policy)s")
         args["rule_policy"] = rule_policy

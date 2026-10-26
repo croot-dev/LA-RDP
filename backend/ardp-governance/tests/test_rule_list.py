@@ -104,8 +104,17 @@ def test_route_passes_subtree_filter():
 @pytest.mark.parametrize("domain_cd", ["IND-A", "IND-01110", "COMMON"])
 def test_repository_applies_domain_scope_to_count_and_page(domain_cd):
     conn = Mock()
-    conn.execute.return_value.fetchone.return_value = {"n": 3}
-    conn.execute.return_value.fetchall.return_value = []
+    conn.execute.side_effect = [
+        Mock(
+            fetchall=Mock(
+                return_value=[
+                    {"domain_cd": code} for code in ["IND-A", "IND-01", "IND-01110", "COMMON"]
+                ]
+            )
+        ),
+        Mock(fetchone=Mock(return_value={"n": 3})),
+        Mock(fetchall=Mock(return_value=[])),
+    ]
     _, total = repo.list_rules(
         conn,
         q="",
@@ -118,11 +127,11 @@ def test_repository_applies_domain_scope_to_count_and_page(domain_cd):
         offset=20,
     )
     assert total == 3
-    for call in conn.execute.call_args_list:
+    expected = ["IND-01", "IND-A"] if domain_cd == "IND-A" else [domain_cd]
+    for call in conn.execute.call_args_list[1:]:
         sql, params = call.args
-        assert params["domain_cd"] == domain_cd
-        assert "r.domain_cd IN (" in sql
-        assert "WITH RECURSIVE domain_scope" in sql
+        assert params["domain_codes"] == expected
+        assert "r.domain_cd = ANY(%(domain_codes)s)" in sql
         assert params["statuses"] == ["ACTIVE"]
         assert params["rule_policy"] == "QUALITY"
         assert params["rule_type"] == "FORMAT"

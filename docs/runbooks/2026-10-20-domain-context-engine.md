@@ -484,7 +484,7 @@ uv run --no-project --with openpyxl python scripts/build_domain_codes.py \
     --industry  <산업분류표.xlsx> \
     --technology <기술분류표.xlsx> \
     --function  <기능분류표.xlsx>
-# → schema/010_domain_classification.sql · 013_domain_metadata.sql 을 함께 다시 쓴다.
+# → schema/010_domain_classification.sql · src/industry_parents.py 를 함께 다시 쓴다.
 # 바뀐 이름 · 설명 · 부모 관계만 UPDATE 된다. 출력 위치 변경은 --out-dir <디렉터리>.
 ```
 
