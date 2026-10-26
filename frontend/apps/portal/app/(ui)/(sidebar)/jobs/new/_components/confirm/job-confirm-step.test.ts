@@ -4,9 +4,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ConnectionRow } from "@/lib/api/connections";
 
-import { DEFAULT_ANALYSIS_PREVIEW, type AnalysisPreviewOptions } from "./analysis-options";
+import { DEFAULT_ANALYSIS_PREVIEW, type AnalysisPreviewOptions } from "../../_lib/analysis-options";
+import type { JobSourceSelection } from "../../_lib/job-source-selection";
 import { JobConfirmStep } from "./job-confirm-step";
-import type { JobSourceSelection } from "./job-source-selection";
 
 const mocks = vi.hoisted(() => ({
   create: vi.fn(),
@@ -95,9 +95,8 @@ describe("Job registration confirmation", () => {
       confidenceThresholds: [0.6, 0.9],
       generateCandidates: false,
       analyzeRelations: false,
-      model: { temperature: "0.2", topP: "0.9", topK: "40", maxTokens: "2048", seed: "42" },
     });
-    for (const value of ["0.60", "0.90", "2048", "Seed"]) expect(html).toContain(value);
+    for (const value of ["0.60", "0.90"]) expect(html).toContain(value);
     await mocks.submit!();
     expect(mocks.create).toHaveBeenCalledWith({
       job_name: source.jobName,

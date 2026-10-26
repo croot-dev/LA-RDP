@@ -8,9 +8,9 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import type { ConnectionRow } from "@/lib/api/connections";
 
-import { ConnectionAddDialog } from "./connection-add-dialog";
-import { ConnectionSummary } from "./connection-summary";
-import { WizardEmptyState, WizardFooter, WizardPanel, WizardSection } from "./wizard-section";
+import { ConnectionAddDialog } from "../connection-add-dialog";
+import { ConnectionSummary } from "../connection-summary";
+import { WizardEmptyState, WizardFooter, WizardPanel, WizardSection } from "../wizard-section";
 
 /** 산출물을 저장할 Connection을 선택하고 패키징 기본값을 확인한다. */
 export function DestinationStep({

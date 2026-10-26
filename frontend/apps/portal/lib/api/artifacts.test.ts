@@ -5,6 +5,7 @@ import {
   getRunFileResponse,
   getRunFileUrl,
   getStorageDownloadUrl,
+  getStorageTextPreview,
   type RunArtifactUrl,
 } from "./artifacts";
 import { fetchPresignedFile } from "./client";
@@ -34,6 +35,28 @@ beforeEach(() => {
   });
 });
 describe("API artifact downloads", () => {
+  it("reads original text through a freshly issued storage URL, renewing expired signatures", async () => {
+    getFile
+      .mockResolvedValueOnce(new Response("RequestExpired", { status: 403 }))
+      .mockResolvedValueOnce(new Response("# 원본\n"));
+    const uri = "s3://bucket/input/original.md";
+    const controller = new AbortController();
+    expect((await getStorageTextPreview(uri, controller.signal)).text).toBe("# 원본\n");
+    expect(getUrl).toHaveBeenCalledTimes(2);
+    expect(getUrl).toHaveBeenLastCalledWith("/api/v1/jobs/definitions/storage/download", {
+      params: { query: { uri } },
+      signal: controller.signal,
+    });
+    expect(getFile).toHaveBeenLastCalledWith("signed-file", controller.signal);
+  });
+
+  it("does not display failed original downloads as document text", async () => {
+    getFile.mockResolvedValue(new Response("AccessDenied", { status: 403 }));
+    await expect(getStorageTextPreview("s3://bucket/input.txt")).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(getUrl).toHaveBeenCalledTimes(1);
+  });
   it("passes the complete S3 URI to the storage download API", async () => {
     const uri = "s3://bucket/job/7/package.tar.gz";
     await expect(getStorageDownloadUrl(uri)).resolves.toEqual({

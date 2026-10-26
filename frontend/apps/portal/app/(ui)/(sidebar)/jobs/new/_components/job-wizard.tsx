@@ -7,12 +7,12 @@ import { useLeaveGuard } from "@/hooks/use-leave-guard";
 import type { ConnectionRow } from "@/lib/api/connections";
 import { cn } from "@/lib/utils";
 
-import { DEFAULT_ANALYSIS_PREVIEW } from "./analysis-options";
-import { AnalysisStep } from "./analysis-step";
-import { DestinationStep } from "./destination-step";
-import { JobConfirmStep } from "./job-confirm-step";
-import type { JobSourceSelection } from "./job-source-selection";
-import { SourceStep } from "./source-step";
+import { DEFAULT_ANALYSIS_PREVIEW } from "../_lib/analysis-options";
+import type { JobSourceSelection } from "../_lib/job-source-selection";
+import { AnalysisStep } from "./analysis/analysis-step";
+import { JobConfirmStep } from "./confirm/job-confirm-step";
+import { DestinationStep } from "./destination/destination-step";
+import { SourceStep } from "./source/source-step";
 
 const WIZARD_STEPS = [
   { id: "source", label: "Source 설정" },

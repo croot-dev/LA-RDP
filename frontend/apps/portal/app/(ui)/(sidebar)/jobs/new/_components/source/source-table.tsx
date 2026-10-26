@@ -12,6 +12,7 @@ import type { Scan } from "@/lib/api/scans";
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+import { WizardEmptyState } from "../wizard-section";
 import {
   sourceState,
   sourceStateLabel,
@@ -19,7 +20,6 @@ import {
   type JobSource,
   type SourceState,
 } from "./job-source";
-import { WizardEmptyState } from "./wizard-section";
 
 const TONES: Record<SourceState, "success" | "error" | "running" | "waiting" | "review"> = {
   pending: "waiting",

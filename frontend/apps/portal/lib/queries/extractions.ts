@@ -4,10 +4,21 @@ import { ArtifactError } from "@/lib/api/artifacts";
 import {
   getExtractionBlocks,
   getExtractionInputUri,
+  getExtractionSourceText,
   getExtractionText,
 } from "@/lib/api/extractions";
 
 const EXTRACTIONS = "extractions";
+
+export function extractionSourceTextQueryOptions(jobId: number, runId: string) {
+  return queryOptions({
+    queryKey: [EXTRACTIONS, jobId, runId, "source-text"],
+    queryFn: ({ signal }) => getExtractionSourceText(jobId, runId, signal),
+    staleTime: Infinity,
+    gcTime: 60_000,
+    retry: false,
+  });
+}
 
 export function extractionInputQueryOptions(jobId: number, runId: string) {
   return queryOptions({
