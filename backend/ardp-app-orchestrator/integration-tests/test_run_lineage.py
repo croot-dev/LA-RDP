@@ -135,7 +135,8 @@ def test_semantic_runs_follow_each_file_and_relation_waits_for_all(db, postgres_
         f"s3://ardp/job/{job_id}/5/{second_semantic.run_id}/b.json",
     )
     (relation,) = _stage_runs(repo, job_id, "ardp-domain-context-relation", "relation_analysis")
-    assert relation.input_uri == f"s3://ardp/job/{job_id}/"
+    #: 문서별 산출물을 읽는 배리어라 입력은 의미 분석(카탈로그 5)의 프리픽스다 (DC-IF-002).
+    assert relation.input_uri == f"s3://ardp/job/{job_id}/5/"
     assert {e.parent_run_id for e in repo.run_edges(relation.run_id)} == {
         first_semantic.run_id,
         second_semantic.run_id,
