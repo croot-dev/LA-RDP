@@ -18,13 +18,21 @@ import { format, panel } from "./panel";
  * 실행 옵션을 한 줄로 요약.
  *
  * @remarks
- * `parameters` 는 계약상 임의 키의 객체 — 키 목록을 아는 곳은 받는 컴포넌트뿐이라
- * 화면은 해석하지 않고 `키=값` 으로만 나열. `true` 는 값 없이 키만 표시.
+ * 화면에서 설정하는 분석 옵션은 사용 여부로, 나머지는 `키=값` 으로 표시.
+ * 다른 옵션의 `true` 는 값 없이 키만 표시.
  * 빈 객체는 호출부가 걸러 항목 자체를 내지 않는다.
  */
 function parameterSummary(parameters: Record<string, unknown>): string {
   return Object.entries(parameters)
-    .map(([key, value]) => (value === true ? key : `${key}=${String(value)}`))
+    .map(([key, value]) => {
+      if (key === "domain_expert" && typeof value === "boolean")
+        return value ? "도메인 지식 활용" : "도메인 지식 활용 안 함";
+      if (key === "enrichment" && typeof value === "boolean")
+        return value ? "의미 보강 사용" : "의미 보강 사용 안 함 (원문 사용)";
+      if (key === "governance" && typeof value === "boolean")
+        return value ? "거버넌스 적용" : "거버넌스 적용 안 함";
+      return value === true ? key : `${key}=${String(value)}`;
+    })
     .join(" · ");
 }
 

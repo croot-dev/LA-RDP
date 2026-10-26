@@ -67,14 +67,14 @@ export function FileSelectTable({
   return (
     <section className="space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-baseline gap-3">
+        <div className="flex min-w-0 max-w-full items-baseline gap-3">
           <h2 className="text-sm font-semibold">대상 선택</h2>
           <span className="text-muted-foreground truncate text-sm">{sourceName}</span>
           <span className="text-muted-foreground shrink-0 text-sm">
             선택 <strong className="text-primary">{selectedCount}개</strong>
           </span>
         </div>
-        <div className="relative w-64">
+        <div className="relative w-full sm:w-64">
           <Search className="text-muted-foreground absolute left-3 top-1/2 size-4 -translate-y-1/2" />
           <Input
             className="pl-9"
@@ -87,6 +87,7 @@ export function FileSelectTable({
       </header>
 
       <DataTable
+        className="[&_table]:min-w-[800px]"
         rows={items}
         rowKey={(item) => item.item_id}
         columnCount={6}

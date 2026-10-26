@@ -54,7 +54,7 @@ export function StepProgress({ steps }: { steps: ArdpStep[] }) {
                 <span className="text-xs font-bold">{index + 1}</span>
               )}
             </span>
-            <span className="text-foreground text-xs font-semibold">{step.label}</span>
+            <span className="text-foreground break-keep text-xs font-semibold">{step.label}</span>
             {step.description ? (
               <span className="text-muted-foreground line-clamp-1 text-[0.6875rem]">
                 {step.description}

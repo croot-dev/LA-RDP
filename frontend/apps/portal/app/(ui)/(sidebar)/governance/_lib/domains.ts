@@ -1,19 +1,6 @@
-import { queryOptions } from "@tanstack/react-query";
+import type { Domain } from "@/lib/api/terms";
 
-import { listDomains, type Domain } from "@/lib/api/terms";
-
-/**
- * 도메인 코드표 질의.
- *
- * @remarks
- * 용어와 규칙이 같은 코드표를 읽는다. 키를 한곳에 두어 두 화면이 각각 요청하지
- * 않도록 한다.
- */
-export const domainsQueryOptions = queryOptions({
-  queryKey: ["governance-codes", "domains"],
-  queryFn: listDomains,
-  staleTime: 300_000,
-});
+export { domainsQueryOptions } from "@/lib/queries/domains";
 
 /**
  * Domain 코드의 화면 표시명을 찾는다.
