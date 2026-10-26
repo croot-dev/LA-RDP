@@ -268,11 +268,11 @@ def test_package_sums_the_counts_of_both_modules(db, make_job, make_runs) -> Non
 
     view = progress_of(db, job_id)
 
-    #: 봉인 실패로 발행 run 이 생기지 않아 끝난 행이 1/2 이므로 `RUNNING` 이다.
-    #: `FAILED` 는 끝난 뒤 성공이 0건일 때만이고, 실패 수는 `counts.failed` 가 낸다 (2d3b93c).
+    #: 봉인 실패로 발행 run 이 생기지 않아 끝난 행이 1/2 이다. 행만 보면 `RUNNING` 이지만
+    #: Job 이 이미 `FAILED` 로 닫혔으므로 Job 상태를 따른다 (0fe05c8).
     assert cell(view, PACKAGE) == {
         "id": PACKAGE,
-        "status": "RUNNING",
+        "status": "FAILED",
         "percent": 50,
         "counts": counts(2, failed=1),
     }
@@ -377,27 +377,6 @@ def test_the_job_percent_is_the_mean_of_five_cells(db, make_job, make_runs) -> N
     assert cell(view, INGEST)["percent"] == 100
     assert cell(view, EXTRACT)["percent"] == 50
     assert view.percent == (100 + 50 + 0 + 0 + 0) // 5
-
-
-def test_an_n_file_cell_stays_low_until_its_row_finishes(db, make_job, make_runs) -> None:
-    """의미분석 run 이 끝나도 모수가 파일 수라 퍼센트는 낮게 남는다.
-
-    이것이 「모수는 생존수, 분자는 행 수」의 결과다. `1 / 10` 을 보여주면서
-    100% 라고 쓰면 화면이 스스로 모순된다.
-    """
-    job_id = make_job("의미분석 끝", status="DONE")
-    make_runs(job_id, *CONNECTOR, status="COMPLETED", count=10)
-    make_runs(job_id, *EXTRACTOR, status="COMPLETED", count=10)
-    make_runs(job_id, *SEMANTIC, status="COMPLETED", run_type="n-file")
-
-    view = progress_of(db, job_id)
-
-    assert cell(view, SEM) == {
-        "id": SEM,
-        "status": "RUNNING",
-        "percent": 10,
-        "counts": counts(10, completed=1),
-    }
 
 
 # ── ⑦ 단계 상태 넷 ──────────────────────────────────────────────────

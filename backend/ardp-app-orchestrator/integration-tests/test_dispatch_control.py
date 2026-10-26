@@ -290,7 +290,7 @@ def test_a_hold_placed_after_the_claim_stops_the_send(db, postgres_dsn) -> None:
         def execute(self, request, *, run):
             self.sent.append(request)
 
-    work = external._sender(repo, _Client(), settings, stage_of(*EXTRACTOR))
+    work = external._sender(repo, _Client(), settings, stage_of(*EXTRACTOR), None)
     outcomes = list(work(batch))
     assert _Client.sent == [], "보류된 건은 컨테이너로 나가면 안 된다"
     assert isinstance(outcomes[0][1], Transient), "고장이 아니라 일시 신호 — 시도로 안 센다"
