@@ -124,7 +124,7 @@ class DomainOut(CodeOut):
 
     name: str
     parent_cd: str | None = Field(
-        description="같은 분류의 상위 도메인 참조 코드(예: IND-A). 최상위는 null입니다."
+        description="코드 규칙으로 계산한 상위 도메인 코드(예: IND-A). 최상위는 null입니다."
     )
 
 

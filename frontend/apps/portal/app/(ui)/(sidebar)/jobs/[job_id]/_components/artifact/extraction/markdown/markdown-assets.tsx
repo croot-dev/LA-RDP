@@ -6,11 +6,27 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { defaultUrlTransform, type UrlTransform } from "react-markdown";
 import { Button } from "@/components/ui/button";
 import { runFileUrlQueryOptions, storageFileUrlQueryOptions } from "@/lib/queries/artifacts";
-import { resolveMarkdownFile } from "./markdown-links";
+import {
+  resolveMarkdownFile,
+  resolveSourceMarkdownFile,
+  type MarkdownFile,
+} from "./markdown-links";
 
 interface Context {
   jobId: number;
   runId: string;
+  sourceUri?: string;
+}
+
+function fileUrlQueryOptions({
+  jobId,
+  runId,
+  filename,
+  storageUri,
+}: Context & Omit<MarkdownFile, "fragment">) {
+  return storageUri
+    ? storageFileUrlQueryOptions(storageUri)
+    : runFileUrlQueryOptions(jobId, runId, filename);
 }
 
 /** S3 이미지 주소는 서명 URL 로더에 전달하고, 다른 URL은 기본 필터로 검증한다. */
@@ -19,30 +35,31 @@ export const markdownAssetUrlTransform: UrlTransform = (url, key, node) =>
     ? url
     : defaultUrlTransform(url);
 
+/** 원본의 S3 파일 링크는 브라우저 href 대신 서명 URL 동작으로 연결한다. */
+export const sourceMarkdownUrlTransform: UrlTransform = (url, key, node) =>
+  key === "href" && node.tagName === "a" && /^s3:\/\/[^/]+\/.+/.test(url)
+    ? url
+    : markdownAssetUrlTransform(url, key, node);
+
 export function MarkdownImage({
   src,
   alt,
   title,
   ...context
 }: Context & { src?: string; alt?: string; title?: string }) {
-  let file;
+  let file: MarkdownFile | null;
   try {
-    if (src?.startsWith("s3://")) {
+    file = context.sourceUri ? resolveSourceMarkdownFile(src ?? "", context.sourceUri) : null;
+    if (!file && src?.startsWith("s3://")) {
       const hashIndex = src.indexOf("#");
       const storageUri = decodeURIComponent(hashIndex < 0 ? src : src.slice(0, hashIndex));
-      return (
-        <SignedImage
-          key={storageUri}
-          {...context}
-          storageUri={storageUri}
-          filename={storageUri}
-          fragment={hashIndex < 0 ? "" : src.slice(hashIndex)}
-          alt={alt}
-          title={title}
-        />
-      );
+      file = {
+        storageUri,
+        filename: storageUri,
+        fragment: hashIndex < 0 ? "" : src.slice(hashIndex),
+      };
     }
-    file = resolveMarkdownFile(src ?? "");
+    file ??= resolveMarkdownFile(src ?? "");
   } catch (error) {
     return (
       <span role="status" className="text-status-error text-xs">
@@ -59,10 +76,9 @@ export function MarkdownImage({
     );
   return (
     <SignedImage
-      key={file.filename}
+      key={file.storageUri ?? file.filename}
       {...context}
-      filename={file.filename}
-      fragment={file.fragment}
+      {...file}
       alt={alt}
       title={title}
     />
@@ -77,26 +93,19 @@ function SignedImage({
   alt,
   title,
   storageUri,
-}: Context & {
-  filename: string;
-  fragment: string;
-  alt?: string;
-  title?: string;
-  storageUri?: string;
-}) {
+}: Context &
+  MarkdownFile & {
+    alt?: string;
+    title?: string;
+  }) {
   const container = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const renewed = useRef(false);
-  const runFile = useQuery({
-    ...runFileUrlQueryOptions(jobId, runId, filename),
-    enabled: visible && !storageUri,
+  const query = useQuery({
+    ...fileUrlQueryOptions({ jobId, runId, filename, storageUri }),
+    enabled: visible,
   });
-  const storageFile = useQuery({
-    ...storageFileUrlQueryOptions(storageUri ?? ""),
-    enabled: visible && !!storageUri,
-  });
-  const query = storageUri ? storageFile : runFile;
   useEffect(() => {
     if (!container.current) return;
     if (typeof IntersectionObserver === "undefined") {
@@ -174,9 +183,11 @@ export function MarkdownLink({
   children,
   ...context
 }: Context & { href?: string; title?: string; children?: ReactNode }) {
-  let file;
+  let file: MarkdownFile | null;
   try {
-    file = resolveMarkdownFile(href ?? "");
+    file = context.sourceUri
+      ? resolveSourceMarkdownFile(href ?? "", context.sourceUri)
+      : resolveMarkdownFile(href ?? "");
   } catch (error) {
     return <span title={(error as Error).message}>{children}</span>;
   }
@@ -187,7 +198,7 @@ export function MarkdownLink({
       </a>
     );
   return (
-    <SignedFileLink {...context} filename={file.filename} fragment={file.fragment} title={title}>
+    <SignedFileLink {...context} {...file} title={title}>
       {children}
     </SignedFileLink>
   );
@@ -200,7 +211,12 @@ function SignedFileLink({
   fragment,
   title,
   children,
-}: Context & { filename: string; fragment: string; title?: string; children?: ReactNode }) {
+  storageUri,
+}: Context &
+  MarkdownFile & {
+    title?: string;
+    children?: ReactNode;
+  }) {
   const client = useQueryClient();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -215,7 +231,9 @@ function SignedFileLink({
     setPending(true);
     setError("");
     try {
-      const { url } = await client.fetchQuery(runFileUrlQueryOptions(jobId, runId, filename));
+      const { url } = await client.fetchQuery(
+        fileUrlQueryOptions({ jobId, runId, filename, storageUri }),
+      );
       target.location.replace(url + fragment);
     } catch (cause) {
       target.close();

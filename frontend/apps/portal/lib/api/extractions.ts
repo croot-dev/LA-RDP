@@ -1,5 +1,5 @@
 import { readJsonLines, type JsonLines } from "@/lib/jsonl";
-import { getRunArtifactResponse, getRunArtifactText } from "./artifacts";
+import { getRunArtifactResponse, getRunArtifactText, getStorageTextPreview } from "./artifacts";
 import { apiClient, detailOf } from "./client";
 
 /**
@@ -44,6 +44,15 @@ export async function getExtractionInputUri(
     throw new Error("요청한 추출 실행과 입력 정보가 다릅니다.");
   }
   return data.input_uri;
+}
+
+/** 실제 추출 입력을 조회한다. extracted.md를 원본으로 대신 사용하지 않는다. */
+export async function getExtractionSourceText(jobId: number, runId: string, signal?: AbortSignal) {
+  const uri = await getExtractionInputUri(jobId, runId, signal);
+  if (!/^s3:\/\/[^/]+\/.+/i.test(uri) || uri.endsWith("/")) {
+    throw new Error("원본 파일의 스토리지 경로를 확인할 수 없습니다.");
+  }
+  return { ...(await getStorageTextPreview(uri, signal)), uri };
 }
 
 /** 블록 파일은 전체 문자열 변환을 거치지 않고 줄 단위로 파싱한다. */

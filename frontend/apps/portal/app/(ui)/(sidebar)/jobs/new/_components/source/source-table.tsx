@@ -12,6 +12,7 @@ import type { Scan } from "@/lib/api/scans";
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+import { WizardEmptyState } from "../wizard-section";
 import {
   sourceState,
   sourceStateLabel,
@@ -52,20 +53,17 @@ export function SourceTable({
   // 다음 조작을 알려 줄 자리가 없어, 이 절만 표 대신 안내 상자를 쓴다.
   if (sources.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed px-6 py-12 text-center">
-        <Database className="text-muted-foreground/40 size-10" strokeWidth={1.5} />
-        <div className="space-y-1">
-          <p className="text-sm font-medium">추가된 Source 가 없습니다</p>
-          <p className="text-muted-foreground text-sm">
-            수집할 원천과 경로를 추가하면 파일을 스캔합니다.
-          </p>
-        </div>
-      </div>
+      <WizardEmptyState
+        icon={<Database className="size-7" strokeWidth={1.5} />}
+        title="추가된 Source가 없습니다"
+        description="수집할 Connection을 추가하면 파일을 스캔합니다."
+      />
     );
   }
 
   return (
     <DataTable
+      className="[&_table]:min-w-[720px]"
       rows={sources}
       rowKey={(source) => source.key}
       columnCount={6}

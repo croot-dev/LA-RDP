@@ -1,4 +1,4 @@
-"""분류표 3종(xlsx)으로 도메인 코드와 부모 관계 SQL을 함께 만드는 생성기.
+"""분류표 3종(xlsx)으로 도메인 코드 SQL과 산업 예외 Map을 만드는 생성기.
 
 `gov_domain.domain_cd` 는 `{접두사}-{분류코드}` 형식. 산업 `IND` · 기술 `TEC` · 기능 `BFN`,
 분류코드는 분류표의 코드 그대로(앞자리 0 유지). 의미 분석 이미지(`ardp-context-engine`)가
@@ -6,8 +6,8 @@ gov.json 의 `terms[].domain_cd` 를 이 형식으로만 받고, 축 뒤의 코�
 도메인 트리와 같은 코드로 읽기 때문.
 
 원본 xlsx는 TEST_DATA/expert에 있다. 한 번 읽고 검증한 데이터로
-010_domain_classification.sql과 013_domain_metadata.sql을 함께 생성한다.
-기본 출력은 schema/이며 --out-dir로 다른 디렉터리를 지정할 수 있다.
+010_domain_classification.sql과 src/industry_parents.py를 함께 생성한다.
+--out-dir는 SQL 디렉터리, --map-out은 산업 예외 Map의 출력 파일이다.
 
 Examples:
     cd backend/ardp-governance
@@ -20,12 +20,28 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from importlib import import_module
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
-SCHEMA_DIR = Path(__file__).resolve().parent.parent / "schema"
+COMPONENT_DIR = Path(__file__).resolve().parent.parent
+SCHEMA_DIR = COMPONENT_DIR / "schema"
+SRC_DIR = COMPONENT_DIR / "src"
+
+# 소스 루트 이름 src는 컴포넌트마다 같으므로 이 생성기만의 별칭으로 연다.
+_PACKAGE = "_domain_codegen"
+_spec = spec_from_file_location(
+    _PACKAGE, SRC_DIR / "__init__.py", submodule_search_locations=[str(SRC_DIR)]
+)
+assert _spec and _spec.loader
+_package = module_from_spec(_spec)
+sys.modules[_PACKAGE] = _package
+_spec.loader.exec_module(_package)
+parent_of = import_module(f"{_PACKAGE}.domain_scope").parent_of
 
 CLASSIFICATIONS = (
     ("industry", "IND", "산업"),
@@ -185,7 +201,7 @@ def render_codes(domains: list[Domain], sources: list[str]) -> str:
 -- domain_cd = {{접두사}}-{{분류코드}}. 산업 IND · 기술 TEC · 기능 BFN, 분류코드는 분류표 그대로.
 -- 의미 분석 이미지(ardp-context-engine)가 gov.json 의 terms[].domain_cd 를 이 형식으로만 받는다.
 -- 접두사 뒤의 코드는 ardp-expert-builder 의 도메인 트리와 같은 코드다.
--- 부모 관계는 동일한 분류표로 생성한 013_domain_metadata.sql에서 적재한다.
+-- 부모 관계는 domain_scope.py의 코드 규칙과 industry_parents.py의 산업 예외 Map으로 계산한다.
 --
 -- 원본 ({len(domains)}행):
 {source_lines}
@@ -205,100 +221,55 @@ ON CONFLICT (domain_cd) DO UPDATE
 """
 
 
-def render_metadata(domains: list[Domain], sources: list[str]) -> str:
-    values = ",\n".join(
-        f"    ({literal(row.domain_cd)}, {literal(row.parent_cd)})"
-        for row in sorted(domains, key=lambda row: row.domain_cd)
+def industry_parent_map(domains: list[Domain]) -> dict[str, str]:
+    """산업 숫자 2자리 → 영문 대분류만 추출하고 전체 원본 계층을 계산 규칙과 대조한다."""
+    parents: dict[str, str] = {}
+    for row in domains:
+        if re.fullmatch(r"IND-[0-9]{2}", row.domain_cd):
+            if not row.parent_cd or not re.fullmatch(r"IND-[A-Z]", row.parent_cd):
+                raise ValueError(f"{row.domain_cd}: 산업 중분류의 부모는 영문 대분류여야 한다")
+            parents[row.domain_cd[4:]] = row.parent_cd[4:]
+    for row in domains:
+        derived = parent_of(row.domain_cd, industry_parents=parents)
+        if derived != row.parent_cd:
+            raise ValueError(
+                f"{row.domain_cd}: 코드 규칙과 원본 부모 불일치 ({derived!r} != {row.parent_cd!r})"
+            )
+    return dict(sorted(parents.items()))
+
+
+def render_industry_parents(parents: dict[str, str]) -> str:
+    entries = "\n".join(f'    "{code}": "{parent}",' for code, parent in parents.items())
+    return (
+        '"""산업 중분류 → 대분류. scripts/build_domain_codes.py 생성물; 직접 수정하지 않는다."""\n'
+        "\nIND_DIVISION_PARENT: dict[str, str] = {\n" + entries + "\n}\n"
     )
-    source_lines = "\n".join(f"--   {source}" for source in sources)
-    return f"""-- 분류표 3종, {len(domains)}행의 부모 관계.
--- 생성물: scripts/build_domain_codes.py. 010과 함께 동일한 데이터로 생성한다.
--- 산업은 상위코드를 사용하고 분류명 경로와 대조한다.
--- 기술·업무기능은 전체 분류명 경로로 연결한다. 코드 길이·행 순서로 추론하지 않는다.
--- 원본:
-{source_lines}
--- 010 이후 실행. 원본에 없는 기존 코드와 활성 상태는 보존한다.
-
-SELECT set_config('ardp.actor', 'migration:013_domain_metadata', true);
-ALTER TABLE ardp.gov_domain DROP COLUMN IF EXISTS domain_nm_en;
-ALTER TABLE ardp.gov_domain ADD COLUMN IF NOT EXISTS parent_cd text;
-
-DO $$ BEGIN
-    -- 개발 중 적용한 domain_axis와 복합 FK를 정리한다. 기존 부모 관계는 보존한다.
-    IF EXISTS (SELECT 1 FROM pg_attribute
-               WHERE attrelid = 'ardp.gov_domain'::regclass
-                 AND attname = 'domain_axis' AND NOT attisdropped) THEN
-        ALTER TABLE ardp.gov_domain DROP CONSTRAINT IF EXISTS gov_domain_parent_fkey;
-        ALTER TABLE ardp.gov_domain DROP CONSTRAINT IF EXISTS gov_domain_parent_check;
-        ALTER TABLE ardp.gov_domain DROP CONSTRAINT IF EXISTS gov_domain_axis_code_key;
-        ALTER TABLE ardp.gov_domain DROP COLUMN domain_axis;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                   WHERE conrelid = 'ardp.gov_domain'::regclass
-                     AND conname = 'gov_domain_parent_check') THEN
-        ALTER TABLE ardp.gov_domain ADD CONSTRAINT gov_domain_parent_check
-            CHECK (parent_cd IS NULL OR (parent_cd <> domain_cd AND
-                (CASE WHEN strpos(domain_cd, '-') = 0 THEN ''
-                      ELSE split_part(domain_cd, '-', 1) END) =
-                (CASE WHEN strpos(parent_cd, '-') = 0 THEN ''
-                      ELSE split_part(parent_cd, '-', 1) END)));
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                   WHERE conrelid = 'ardp.gov_domain'::regclass
-                     AND conname = 'gov_domain_parent_fkey') THEN
-        ALTER TABLE ardp.gov_domain ADD CONSTRAINT gov_domain_parent_fkey
-            FOREIGN KEY (parent_cd) REFERENCES ardp.gov_domain (domain_cd);
-    END IF;
-END $$;
-CREATE INDEX IF NOT EXISTS gov_domain_parent_idx ON ardp.gov_domain (parent_cd);
-
-CREATE TEMP TABLE domain_metadata_seed (
-    domain_cd text PRIMARY KEY, parent_cd text
-) ON COMMIT DROP;
-INSERT INTO domain_metadata_seed VALUES
-{values};
-
--- 010에 없는 코드가 있으면 일부만 반영하지 않고 마이그레이션을 중단한다.
-DO $$ BEGIN
-    IF EXISTS (
-        SELECT 1 FROM domain_metadata_seed s
-        LEFT JOIN ardp.gov_domain d USING (domain_cd)
-        WHERE d.domain_cd IS NULL
-    ) THEN
-        RAISE EXCEPTION 'classification codes do not match gov_domain (regenerate 010 and 013)';
-    END IF;
-END $$;
-
-UPDATE ardp.gov_domain d
-   SET parent_cd = s.parent_cd
-  FROM domain_metadata_seed s
- WHERE d.domain_cd = s.domain_cd
-   AND d.parent_cd IS DISTINCT FROM s.parent_cd;
-DROP TABLE domain_metadata_seed;
-
-COMMENT ON COLUMN ardp.gov_domain.parent_cd IS
-    '동일 분류의 상위 도메인 참조 코드. 대분류는 NULL. 코드 패턴 대신 계층 조회에 사용';
-"""
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="분류표 3종 → 도메인 코드·부모 관계 SQL")
+    parser = argparse.ArgumentParser(description="분류표 3종 → 도메인 코드 SQL·산업 예외 Map")
     for name, _, label in CLASSIFICATIONS:
         parser.add_argument(f"--{name}", type=Path, required=True, help=f"{label}분류표 xlsx")
     parser.add_argument("--out-dir", type=Path, default=SCHEMA_DIR, help="SQL 출력 디렉터리")
+    parser.add_argument(
+        "--map-out",
+        type=Path,
+        default=SRC_DIR / "industry_parents.py",
+        help="산업 예외 Map Python 파일",
+    )
     args = parser.parse_args(argv)
 
     domains, sources = read_sources(args)
-    # 입력 검증과 두 SQL 렌더링을 모두 끝낸 뒤 출력한다.
+    # 모든 입력·계층을 검증하고 두 산출물을 렌더링한 뒤에만 파일을 쓴다.
+    parents = industry_parent_map(domains)
     outputs = {
-        "010_domain_classification.sql": render_codes(domains, sources),
-        "013_domain_metadata.sql": render_metadata(domains, sources),
+        args.out_dir / "010_domain_classification.sql": render_codes(domains, sources),
+        args.map_out: render_industry_parents(parents),
     }
-    args.out_dir.mkdir(parents=True, exist_ok=True)
-    for filename, sql in outputs.items():
-        path = args.out_dir / filename
-        path.write_text(sql, encoding="utf-8", newline="\n")
-        print(f"{path} — {len(domains)}행", file=sys.stderr)
+    for path, content in outputs.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8", newline="\n")
+        print(path, file=sys.stderr)
     for source in sources:
         print(f"  {source}", file=sys.stderr)
     return 0

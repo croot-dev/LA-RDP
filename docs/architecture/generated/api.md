@@ -90,6 +90,7 @@
 | `POST` | `/expressions/{expression_id}/status` |
 | `GET` | `/health` |
 | `GET` | `/origins` |
+| `GET` | `/relations` |
 | `GET` | `/rule-policies` |
 | `GET` | `/rule-types` |
 | `GET` | `/rules` |

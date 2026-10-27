@@ -121,7 +121,7 @@ model {
         source 'backend/ardp-governance'
         url_key 'ARDP_GOVERNANCE_URL'
         port '8103'
-        routes '27'
+        routes '28'
         compose 'governance'
       }
     }

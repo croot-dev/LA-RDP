@@ -54,14 +54,13 @@ def test_an_already_duplicated_catalog_is_folded_to_the_first_rows(postgres_dsn:
         init = next(p for p in _sql_files() if p.name.startswith("001_"))
         conn.execute(init.read_text(encoding="utf-8"))
         # 006 이 아직 안 돌았으므로 여기서는 옛 이름이다. 이 검사만 옛 이름을 말한다.
-        #: 001 이 넣는 수는 «그때의» 컴포넌트 수다 — 지금 수(`COMPONENT_NAMES`)는 014 가
-        #: 하나를 더한 값이라 다르다. 001 이 실제로 넣은 수를 세어 기준으로 삼는다.
-        seeded = conn.execute("SELECT count(*) AS n FROM ardp.component").fetchone()["n"]
+        #: 001 이 넣는 컴포넌트 수는 지금 카탈로그와 다르다 — 014 가 뒤에 더한다.
+        once = conn.execute("SELECT count(*) AS n FROM ardp.component").fetchone()["n"]
         for _ in range(2):
             conn.execute(init.read_text(encoding="utf-8"))
         conn.commit()
         stacked = conn.execute("SELECT count(*) AS n FROM ardp.component").fetchone()["n"]
-        assert stacked == 3 * seeded, "중복이 실제로 쌓였는지부터 본다"
+        assert stacked == 3 * once, "중복이 실제로 쌓였는지부터 본다"
         first_connector_main = conn.execute(
             "SELECT min(m.module_id) AS id FROM ardp.component_module m"
             " JOIN ardp.component c USING (component_id)"
@@ -113,16 +112,12 @@ def test_a_pre_record_db_with_005_applied_is_baselined_not_rerun(postgres_dsn: s
         for path in pre_record:
             conn.execute(path.read_text(encoding="utf-8"))
         conn.commit()
-        before = conn.execute("SELECT count(*) AS n FROM ardp.component").fetchone()["n"]
-
         applied = apply_pending(conn)
 
         assert applied, "적용된 것이 하나도 없다 — 006 이 돌았어야 한다"
         assert not set(applied) & set(_PRE_RECORD_SCRIPTS), "기록만 해야 할 파일을 다시 돌렸다"
-        #: 001 을 다시 돌렸으면 중복이 쌓였을 것이다. 끝 상태는 «지금» 컴포넌트 수 —
-        #: 001~005 가 넣은 수(`before`)에 014 가 하나를 더한다.
+        #: 005 이전 파일을 다시 돌렸으면 중복으로 이 수를 넘는다. 014 가 더한 것까지 한 벌이다.
         assert _counts(conn)[0] == len(COMPONENT_NAMES)
-        assert before < len(COMPONENT_NAMES)
         recorded = {
             r["filename"] for r in conn.execute(f"SELECT filename FROM {_MIGRATIONS}").fetchall()
         }

@@ -7,15 +7,29 @@ import { useLeaveGuard } from "@/hooks/use-leave-guard";
 import type { ConnectionRow } from "@/lib/api/connections";
 import { cn } from "@/lib/utils";
 
-import { DestinationStep } from "./destination-step";
-import { JobConfirmStep } from "./job-confirm-step";
-import type { JobSourceSelection } from "./job-source-selection";
-import { SourceStep } from "./source-step";
+import { DEFAULT_ANALYSIS_PREVIEW } from "../_lib/analysis-options";
+import type { JobSourceSelection } from "../_lib/job-source-selection";
+import { AnalysisStep } from "./analysis/analysis-step";
+import { JobConfirmStep } from "./confirm/job-confirm-step";
+import { DestinationStep } from "./destination/destination-step";
+import { SourceStep } from "./source/source-step";
+
+const WIZARD_STEPS = [
+  { id: "source", label: "Source 설정" },
+  { id: "analysis", label: "분석 옵션" },
+  { id: "destination", label: "Destination 설정" },
+  { id: "confirm", label: "생성 확인" },
+] as const;
+type WizardStep = (typeof WIZARD_STEPS)[number]["id"];
 
 export function JobWizard() {
-  const [step, setStep] = useState<"source" | "destination" | "confirm">("source");
+  const [step, setStep] = useState<WizardStep>("source");
   const [destination, setDestination] = useState<ConnectionRow | null>(null);
   const [sourceSelection, setSourceSelection] = useState<JobSourceSelection | null>(null);
+  const [enrichment, setEnrichment] = useState(true);
+  const [governance, setGovernance] = useState(true);
+  const [domainExpert, setDomainExpert] = useState(true);
+  const [analysisPreview, setAnalysisPreview] = useState(DEFAULT_ANALYSIS_PREVIEW);
   /** 지킬 내용이 있는가. 등록을 마치면 해제되어 이동을 막지 않는다. */
   const [dirty, setDirty] = useState(false);
 
@@ -30,19 +44,15 @@ export function JobWizard() {
    * 입력 단계는 값을 유지하기 위해 `hidden` 으로 전환하므로 스크롤을 직접 초기화한다.
    * Source 단계에서 파일 표까지 내린 위치가 그대로 남아 다음 단계의 첫 입력이 화면 밖.
    */
-  function go(next: "source" | "destination" | "confirm") {
+  function go(next: WizardStep) {
     setStep(next);
     window.scrollTo({ top: 0 });
   }
-  const steps: ArdpStep[] = [
-    { id: "source", label: "Source 설정", state: step === "source" ? "current" : "completed" },
-    {
-      id: "destination",
-      label: "Destination 설정",
-      state: step === "destination" ? "current" : step === "confirm" ? "completed" : "waiting",
-    },
-    { id: "confirm", label: "생성 확인", state: step === "confirm" ? "current" : "waiting" },
-  ];
+  const currentIndex = WIZARD_STEPS.findIndex((item) => item.id === step);
+  const steps: ArdpStep[] = WIZARD_STEPS.map((item, index) => ({
+    ...item,
+    state: index === currentIndex ? "current" : index < currentIndex ? "completed" : "waiting",
+  }));
 
   return (
     <>
@@ -54,16 +64,32 @@ export function JobWizard() {
           onDirty={setDirty}
           onNext={(selection) => {
             setSourceSelection(selection);
-            go("destination");
+            go("analysis");
           }}
         />
+      </div>
+      <div className={cn(step !== "analysis" && "hidden")}>
+        {sourceSelection ? (
+          <AnalysisStep
+            enrichment={enrichment}
+            governance={governance}
+            domainExpert={domainExpert}
+            onEnrichmentChange={setEnrichment}
+            onGovernanceChange={setGovernance}
+            onDomainExpertChange={setDomainExpert}
+            preview={analysisPreview}
+            onPreviewChange={setAnalysisPreview}
+            onBack={() => go("source")}
+            onNext={() => go("destination")}
+          />
+        ) : null}
       </div>
       <div className={cn(step !== "destination" && "hidden")}>
         {sourceSelection ? (
           <DestinationStep
             destination={destination}
             onChange={setDestination}
-            onBack={() => go("source")}
+            onBack={() => go("analysis")}
             onNext={() => go("confirm")}
           />
         ) : null}
@@ -72,8 +98,13 @@ export function JobWizard() {
         <JobConfirmStep
           source={sourceSelection}
           destination={destination}
+          enrichment={enrichment}
+          governance={governance}
+          domainExpert={domainExpert}
+          analysisPreview={analysisPreview}
           onBack={() => go("destination")}
           onEditSource={() => go("source")}
+          onEditAnalysis={() => go("analysis")}
           onRegistered={() => setDirty(false)}
         />
       ) : null}

@@ -200,7 +200,7 @@ sha256 · role) · `inputs[]` · `steps[]`(컴포넌트 안의 과정). 규격�
 | `OR-IF-007` | 실행 계보 조회 | `ardp-handler` | 「이 run 다음은 어느 run 인가」 | HTTP | GET | `GET /runs/{run_id}/lineage` · `GET /jobs/{job_id}/lineage?limit=`. 정본은 `ardp.orc_run_edge` — **다음 run 을 만드는 그 트랜잭션에서 쓴 행**이지 추정이 아니다. 관계 하나가 행 하나(n:m)이고 부모의 «성공한 시도 번호»를 고정한다. 응답의 `next_runs_state` 는 `CREATED` · `NOT_CREATED`(배리어가 형제를 기다리는 중) · `TERMINAL`(마지막 단계) 셋이다. 007 이전의 run 은 `lineage_coverage=UNRECORDED` — 같은 경로·시각으로 관계를 «확정»하지 않는다 |
 | `OR-IF-008` | Job 버전 조회 | `ardp-handler` | 「이 데이터의 버전들」 — 같은 계열의 Job 사슬 | HTTP | GET | `GET /jobs/{job_id}/versions`. 계열은 `orc_job.supersedes_job_id` 사슬이고 뿌리가 곧 데이터셋의 신원이다. Job 마다 `published_at`(마지막 성공한 publishing 시도)이 있고, 같은 목적지로 나간 것 중 가장 늦게 발행된 것이 `is_current` 다. **현재는 저장하지 않고 계산한다** |
 | `OR-IF-009` | 재발행 (복원) | `ardp-handler` | 옛 버전의 팩을 목적지로 다시 보낸다 | HTTP | POST | `POST /jobs/{job_id}/publish`. 그 Job 의 publishing run 에 **새 시도**를 연다 — run_id 는 그대로, `attempt_seq + 1`. 팩은 다시 만들지 않는다 (재계산은 새 Job). Job 이 `DONE` 이 아니거나 publishing 이 성공한 적 없거나 시도가 열려 있으면 409 |
-| `OR-IF-010` | Job 목록 조회 | `ardp-handler` | 화면 Job 목록 — 검색 · 상태 필터 · 페이지 · 상태별 건수 | HTTP | GET | `GET /jobs?q=&state=&page=&size=` · `GET /jobs/{job_id}/details`. `state` 는 `orc_job.status` 값을 **콤마로 여럿** 받는다(`DRAFT,RUNNING`), 대문자 그대로이고 모르는 값은 0건이다. 행마다 **항목 다섯**을 싣는다 — `id` 는 화면 칸 이름이다: `ingest` · `extract` · `semantic` · `relation` · `package`. 봉인·발행은 `package` 한 칸으로 합친다. 목록은 `id`·`status`·`failed`, 상세는 거기에 `percent`·`counts` 를 더한다. `status` 는 `DRAFT`(0%) · `RUNNING`(1~99%) · `DONE`(100%) · `FAILED`(끝났는데 성공이 0건) 넷이고 **퍼센트에서 파생시킨 임시값**이다 — 단계 상태 컬럼이 생기면 그 표를 읽는다. `counts.total` 은 여섯의 합이 아니라 「그 항목이 최종적으로 가질 수」다 — `1-file` 은 그 단계까지 살아온 파일 수, `relation` 은 `n(n-1)/2`, `package` 는 2. 행의 `file_count` 는 1단계 run 수(= 대상 파일 수)다. 진행은 **저장하지 않고 조회 때 만든다** — `ardp.orc_run` «최신 시도»의 집계다. 쪽 형식은 `page`·`size`·`total`·`total_pages` 로 커넥터 `ConnectionPage` 와 같다 (2026-09-18) — `counts` 는 이 조회에만 있고 필터와 «무관한» 상태별 Job 수다. 설계: [`docs/design/0002`](../docs/design/0002-job-list-and-detail-query.md) |
+| `OR-IF-010` | Job 목록 조회 | `ardp-handler` | 화면 Job 목록 — 검색 · 상태 필터 · 페이지 · 상태별 건수 | HTTP | GET | `GET /jobs?q=&state=&page=&size=` · `GET /jobs/{job_id}/details`. `state` 는 `orc_job.status` 값을 **콤마로 여럿** 받는다(`DRAFT,RUNNING`), 대문자 그대로이고 모르는 값은 0건이다. 행마다 **항목 다섯**을 싣는다 — `id` 는 화면 칸 이름이다: `ingest` · `extract` · `semantic` · `relation` · `package`. 봉인·발행은 `package` 한 칸으로 합친다. 목록은 `id`·`status`·`failed`, 상세는 거기에 `percent`·`counts` 를 더한다. `status` 는 `DRAFT`(0%) · `RUNNING`(1~99%) · `DONE`(100%) · `FAILED`(끝났는데 성공이 0건) 넷이고 **퍼센트에서 파생시킨 임시값**이다 — 단계 상태 컬럼이 생기면 그 표를 읽는다. `counts.total` 은 여섯의 합이 아니라 「그 항목이 최종적으로 가질 수」다 — `1-file` 은 그 단계까지 살아온 파일 수, `relation` 은 1(Job 당 run 한 행, 2026-10-26), `package` 는 2. 행의 `file_count` 는 1단계 run 수(= 대상 파일 수)다. 진행은 **저장하지 않고 조회 때 만든다** — `ardp.orc_run` «최신 시도»의 집계다. 쪽 형식은 `page`·`size`·`total`·`total_pages` 로 커넥터 `ConnectionPage` 와 같다 (2026-09-18) — `counts` 는 이 조회에만 있고 필터와 «무관한» 상태별 Job 수다. 설계: [`docs/design/0002`](../docs/design/0002-job-list-and-detail-query.md) |
 | `OR-IF-011` | 단계 진행 조회 | `ardp-handler` | 화면 칸 하나의 상태별 run 수 | HTTP | GET | `GET /jobs/{job_id}/steps/{stage_id}/pipeline`. `stage_id` 는 화면 칸 다섯(`ingest`·`extract`·`semantic`·`relation`·`package`) 중 하나이고 그 밖의 값은 404 다. `OR-IF-010` 의 `/details` 가 내는 같은 칸과 값이 «언제나» 같다 — 집계가 한 자리에서 나온다. 칸 하나만 짧은 주기로 갱신할 때 쓴다. `counts.total` 이 `null` 이면 그 칸에 run 이 아직 하나도 없다는 뜻이고, `0` 과 다른 사건이다 |
 | `OR-IF-012` | Job 커넥션 조회 | `ardp-handler` | Job 의 원천 커넥션별 수집 결과 | HTTP | GET | `GET /jobs/{job_id}/connections`. 단계가 아니라 **Job 범위**다 — 커넥션은 Job 에 딸린 것이다. `orc_job_connection` 의 `direction_type = 'source'` 만 내고 목적지 사본은 안 낸다. 수치는 1단계 run 을 `job_connection_id` 로 접은 것(«최신 시도» 기준)이고, run 이 없는 커넥션도 0 으로 나온다 — 빠지면 화면에서 사라진다. **`secret` 은 내보내지 않는다** (평문이다). `config` 는 해석하지 않고 그대로 낸다 — 모양은 유형이 정하고 유형별 분기는 커넥터의 `drivers/` 안에서 끝난다 (ddl/003). 「제외」 수치는 커넥터의 스캔 선택 정보라 여기 없다 |
 | `OR-IF-013` | 단계 산출물 조회 | `ardp-handler` | 화면 칸 하나가 «만들어 낸» 것 — 이름 검색 · 상태 필터 · 페이지 | HTTP | GET | `GET /jobs/{job_id}/steps/{stage_id}/outputs?q=&status=&page=&size=`. **기본은 전체 상태다** — `status` 는 `orc_run.status` 값을 **콤마로 여럿** 받는다(`COMPLETED,FAILED`), 비어 있으면 좁히지 않고 모르는 값은 0건이다. 1행이 run 한 건의 «최신 시도»이고 시도 이력은 `OR-IF-006` 이 낸다. `name` 은 `input_uri` 의 마지막 세그먼트이고, `input_uri` 는 URI 가 아니라 원천 «안»의 경로다(FTP 는 `/download/…`, PostgreSQL 은 `schema.table` 처럼 유형마다 다르다). `size_text` 는 `orc_run.status_msg` 에서 읽은 크기를 사람이 읽는 문구로 바꾼 값이다 — 그 칸은 `text` 이고 JSON 이라는 보장이 없어 못 읽으면 `null` 이다(실패·중단이라 산출물이 없으면 `output_uri` 도 없다). `total` 은 거른 뒤의 건수이고 쪽이 범위를 넘어도 실제 건수다. **`OR-IF-011` 의 `counts.total` 과 다른 수다** — 저쪽은 그 단계의 분모이고 이쪽은 (필터를 적용한) 실제로 나온 산출물 수다. 쪽 형식에 `total_pages` 가 같이 나간다 (2026-09-18, 커넥터 `ConnectionPage` 와 한 규칙) |
@@ -464,10 +464,25 @@ bundling 은 run 경로에 아래 4개 파일을 쓴다. 콜백 `output_uri` 는
 | `parameters.documents` | `array` | ✅ | `[{document_id, uri}]`. 1-file 이라 언제나 1개이고 `uri` 는 `input_uri` 와 같다 |
 | `parameters.documents[].document_id` | `string` | ✅ | 문서의 신원 — 계보의 뿌리인 **수집(1단계) run_id**. 산출물의 `document_id` 로 쓴다 |
 | `parameters.documents[].uri` | `string` | ✅ | 앞 run(extractor)이 콜백으로 보고한 `output_uri`. 같은 폴더의 `blocks.jsonl` 도 읽는다 |
+| `parameters.enrichment` | `boolean` | | DCE 의미 보강 사용 여부. 기본값 `true`. Job 생성 화면에서 선택하고 `job.parameters` 에 저장해 그대로 전달한다 |
+| `parameters.governance` | `boolean` | | DCE 거버넌스 정책 적용 여부. 기본값 `true`. Job 생성 화면에서 다른 옵션과 독립적으로 선택하고 그대로 저장·전달한다 |
+| `parameters.domain_expert` | `boolean` | | DCE 도메인 expert 용어·지식 활용 여부. 기본값 `true`. Job 생성 화면에서 다른 옵션과 독립적으로 선택하고 그대로 저장·전달한다 |
+
+- UI에서는 세 옵션을 독립적으로 설정한다. 다른 옵션을 끄더라도 선택값을 변경하거나
+  비활성화하지 않는다.
+- **`enrichment: false` 는 DCE의 의미 보강을 생략한다.** 분석 모델로 원문을 보강하지 않고
+  그대로 사용하므로 `enrichment.jsonl` 의 `text` 와 `enrichment` 가 같다.
+- 이때 DCE는 요청의 `domain_expert` · `governance` 값에 관계없이 **실행 시 둘 다 `false` 로
+  취급**하며, 도메인 expert 용어·지식과 `gov.json` 을 조회하지 않는다.
+- **요청값과 실행에 적용하는 값은 구분한다.** Job 저장·오케스트레이터 전송에서는 요청값을
+  덮어쓰지 않는다. DCE의 `semantic_manifest.json.parameters` 에도 요청값 그대로 기록한다.
+  예를 들어 `enrichment: false, domain_expert: true, governance: true` 로 요청하면 실행 시
+  참조 조회는 생략하지만 manifest에는 해당 요청값을 유지한다. 생략한 `enrichment` 의
+  기본값 해석 역시 DCE의 책임이다.
 
 - **판정 기준(`gov.json`)은 `output_uri` 바로 밑에 있다.** 보내기 전에 놓이고, 형식은
   [`governance-policy-exchange.md`](governance-policy-exchange.md) §1(`ardp.governance.policy/1`)이다.
-  없으면 정책 없이 진행하고 그렇다고 `status_msg` 에 남긴다.
+  정책을 사용하는 실행에서 파일이 없으면 정책 없이 진행하고 그렇다고 `status_msg` 에 남긴다.
 - 제안 묶음(`ardp.governance.proposals/1`)을 내면 `batch_id` 는 이 run 의 `run_id` 다 (같은 문서 §2.1).
 
 ### `DC-IF-002` — 관계 분석 요청  request (2026-10-15)

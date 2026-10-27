@@ -45,7 +45,7 @@ def list_terms(
     - `status` 는 반복해서 줄 수 있습니다. 검토 대기 목록은 `status=CANDIDATE` 입니다.
       생략하면 상태를 거르지 않습니다.
     - `sort` 는 `term_nm` · `domain_cd` · `updated_at` · `status` 를 받습니다.
-    - `domain_cd`를 지정하면 해당 도메인과 저장된 `parent_cd` 관계의 하위 도메인에
+    - `domain_cd`를 지정하면 해당 도메인과 코드 규칙으로 계산한 하위 도메인에
       속한 용어까지 포함합니다. 생략하면 도메인을 거르지 않습니다.
     """
     return TermPage(

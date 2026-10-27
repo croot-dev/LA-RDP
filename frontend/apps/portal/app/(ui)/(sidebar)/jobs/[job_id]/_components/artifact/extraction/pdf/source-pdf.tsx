@@ -130,9 +130,7 @@ export function SourcePdf({
 
   return (
     <>
-      <PanelHeader
-        title={useImages ? "변환 이미지" : source === "converted" ? "변환 PDF" : "원본 PDF"}
-      >
+      <PanelHeader title="원본">
         <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
           {pdf && <span className="text-muted-foreground text-xs">총 {pdf.numPages}페이지</span>}
           <label className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs">

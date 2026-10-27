@@ -4,8 +4,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ConnectionRow } from "@/lib/api/connections";
 
+import { DEFAULT_ANALYSIS_PREVIEW, type AnalysisPreviewOptions } from "../../_lib/analysis-options";
+import type { JobSourceSelection } from "../../_lib/job-source-selection";
 import { JobConfirmStep } from "./job-confirm-step";
-import type { JobSourceSelection } from "./job-source-selection";
 
 const mocks = vi.hoisted(() => ({
   create: vi.fn(),
@@ -59,14 +60,25 @@ const destination = {
   connection_type: "postgres",
   config: { host: "db.internal", port: 5432, database: "analytics", username: "writer" },
 } as unknown as ConnectionRow;
-function render(onRegistered = vi.fn()) {
+function render(
+  onRegistered = vi.fn(),
+  enrichment = true,
+  governance = true,
+  domainExpert = true,
+  analysisPreview?: AnalysisPreviewOptions,
+) {
   return renderToStaticMarkup(
     createElement(JobConfirmStep, {
       source,
       destination,
+      enrichment,
+      governance,
+      domainExpert,
+      analysisPreview,
       onRegistered,
       onBack: vi.fn(),
       onEditSource: vi.fn(),
+      onEditAnalysis: vi.fn(),
     }),
   );
 }
@@ -77,6 +89,51 @@ beforeEach(() => {
 });
 
 describe("Job registration confirmation", () => {
+  it("shows additional UI options without sending them to the job API", async () => {
+    const html = render(vi.fn(), false, true, false, {
+      ...DEFAULT_ANALYSIS_PREVIEW,
+      confidenceThresholds: [0.6, 0.9],
+      generateCandidates: false,
+      analyzeRelations: false,
+    });
+    for (const value of ["0.60", "0.90"]) expect(html).toContain(value);
+    await mocks.submit!();
+    expect(mocks.create).toHaveBeenCalledWith({
+      job_name: source.jobName,
+      scan_ids: source.scanIds,
+      destination_connection_id: destination.connection_id,
+      priority: 0,
+      parameters: { domain_expert: false, governance: true, enrichment: false },
+    });
+  });
+
+  it.each([
+    [true, true, true],
+    [true, true, false],
+    [true, false, true],
+    [true, false, false],
+    [false, true, true],
+    [false, true, false],
+    [false, false, true],
+    [false, false, false],
+  ])(
+    "preserves enrichment=%s, governance=%s and domain_expert=%s independently",
+    async (enrichment, governance, domainExpert) => {
+      const html = render(vi.fn(), enrichment, governance, domainExpert);
+      expect(html).toContain("분석 옵션");
+      expect(html).toContain(enrichment ? "사용" : "사용 안 함");
+      expect(html).toContain(governance ? "적용" : "적용 안 함");
+      expect(html).toContain(domainExpert ? "활용" : "활용 안 함");
+      expect(html).not.toContain('id="job-enrichment"');
+      await mocks.submit!();
+      expect(mocks.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          parameters: { domain_expert: domainExpert, governance, enrichment },
+        }),
+      );
+    },
+  );
+
   // Source 는 Host 를 펴서 보이고 나머지 config 는 Popover 로 넘긴다.
   it("summarizes each Source with its host and the selected total", () => {
     const html = render();
@@ -95,12 +152,15 @@ describe("Job registration confirmation", () => {
     expect(mocks.start).not.toHaveBeenCalled();
   });
 
-  // Destination 은 접속 정보를 JSON 으로 펴서 보인다.
-  it("shows the Destination config as JSON", () => {
+  // 접속 정보는 요약하고 전체 config는 상세 보기에서 확인한다.
+  it("summarizes the Destination alongside Source without expanding its config", () => {
     const html = render();
 
-    expect(html).toContain("db.internal");
-    expect(html).toContain("analytics");
+    expect(html).toContain("분석 DB");
+    expect(html).toContain("db.internal:5432");
+    expect(html).toContain("postgres");
+    expect(html).toContain("상세 보기");
+    expect(html).not.toContain("analytics");
   });
   it("registers without starting and returns to the list", async () => {
     const onRegistered = vi.fn();

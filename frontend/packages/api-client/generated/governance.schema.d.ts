@@ -179,6 +179,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/governance/relations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 거버넌스 관계 탐색
+         * @description 실제 저장된 참조 관계만 반환합니다. 전체 관계망이나 정책 스냅샷은 아닙니다.
+         *
+         *     - 기본 조회는 등록된 용어·표현·규칙에서 시작합니다.
+         *     - `q`는 이름·설명·식별자를 검색하고, `focus`는 해당 객체의 이웃을 탐색합니다.
+         *       둘 다 전달하면 `focus`가 우선합니다. 없는 객체는 404입니다.
+         *     - `domain_cd`는 하위 도메인까지, `status`는 반복해서 지정할 수 있습니다.
+         *       필터는 검색 결과와 이웃에 적용합니다. 명시한 중심 객체와 상위 참조 객체는
+         *       필터 밖이어도 연결 맥락을 위해 포함될 수 있습니다.
+         *     - `limit`은 상위 객체를 포함한 노드 수의 상한입니다. `truncated=true`이면 검색이나
+         *       연결 범위 일부가 생략되었으므로 중심 객체나 필터로 범위를 좁혀야 합니다.
+         */
+        get: operations["get_relations_relations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/governance/rule-policies": {
         parameters: {
             query?: never;
@@ -237,7 +266,7 @@ export interface paths {
          *       생략하면 상태를 거르지 않습니다.
          *     - 정렬은 최근 수정순으로 고정이며 바꿀 수 없습니다.
          *     - 대상 용어의 이름과 상태가 각 행에 함께 담깁니다.
-         *     - `domain_cd`를 지정하면 해당 도메인과 저장된 `parent_cd` 관계의 하위 도메인에
+         *     - `domain_cd`를 지정하면 해당 도메인과 코드 규칙으로 계산한 하위 도메인에
          *       속한 규칙까지 포함합니다. 생략하면 도메인을 거르지 않습니다.
          */
         get: operations["list_rules_rules_get"];
@@ -369,7 +398,7 @@ export interface paths {
          *     - `status` 는 반복해서 줄 수 있습니다. 검토 대기 목록은 `status=CANDIDATE` 입니다.
          *       생략하면 상태를 거르지 않습니다.
          *     - `sort` 는 `term_nm` · `domain_cd` · `updated_at` · `status` 를 받습니다.
-         *     - `domain_cd`를 지정하면 해당 도메인과 저장된 `parent_cd` 관계의 하위 도메인에
+         *     - `domain_cd`를 지정하면 해당 도메인과 코드 규칙으로 계산한 하위 도메인에
          *       속한 용어까지 포함합니다. 생략하면 도메인을 거르지 않습니다.
          */
         get: operations["list_terms_terms_get"];
@@ -586,7 +615,7 @@ export interface components {
             name: string;
             /**
              * Parent Cd
-             * @description 같은 분류의 상위 도메인 참조 코드(예: IND-A). 최상위는 null입니다.
+             * @description 코드 규칙으로 계산한 상위 도메인 코드(예: IND-A). 최상위는 null입니다.
              */
             parent_cd: string | null;
         };
@@ -721,6 +750,64 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** RelationEdge */
+        RelationEdge: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "domain_parent" | "domain_term" | "domain_rule" | "term_parent" | "term_expression" | "term_rule";
+            /** Label */
+            label: string;
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+        };
+        /** RelationGraph */
+        RelationGraph: {
+            /** Edges */
+            edges: components["schemas"]["RelationEdge"][];
+            /** Focus Id */
+            focus_id: string | null;
+            /** Limit */
+            limit: number;
+            /** Nodes */
+            nodes: components["schemas"]["RelationNode"][];
+            /**
+             * Truncated
+             * @description 표시 한도로 생략한 검색 결과나 연결 객체가 있는지 여부
+             */
+            truncated: boolean;
+        };
+        /** RelationNode */
+        RelationNode: {
+            /** Description */
+            description: string;
+            /** Domain Cd */
+            domain_cd: string | null;
+            /** Entity Id */
+            entity_id: string;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "domain" | "term" | "expression" | "rule";
+            /** Label */
+            label: string;
+            /** Metadata */
+            metadata: {
+                [key: string]: string | null;
+            };
+            /** Origin */
+            origin: string | null;
+            /** Status */
+            status: string | null;
         };
         /**
          * RuleChangeOut
@@ -1398,6 +1485,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CodeOut"][];
+                };
+            };
+        };
+    };
+    get_relations_relations_get: {
+        parameters: {
+            query?: {
+                domain_cd?: string;
+                focus?: string | null;
+                limit?: number;
+                q?: string;
+                status?: ("CANDIDATE" | "ACTIVE" | "INACTIVE" | "REJECTED")[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelationGraph"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
