@@ -76,8 +76,9 @@
 
 | 메서드 | 경로 |
 |---|---|
-| `POST` | `/candidates/terms` |
-| `POST` | `/candidates/terms/{term_id}/expressions` |
+| `GET` | `/candidates` |
+| `POST` | `/candidates` |
+| `GET` | `/candidates/{candidate_type}/{subject_id}` |
 | `GET` | `/domains` |
 | `GET` | `/expression-types` |
 | `DELETE` | `/expressions/{expression_id}` |

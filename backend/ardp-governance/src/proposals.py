@@ -14,10 +14,27 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
-from .api.candidates_schemas import EvidenceIn
-
 #: 문서 형식의 이름과 판. 키를 빼거나 의미를 바꾸면 판 번호를 올려야 함.
 FORMAT = "ardp.governance.proposals/1"
+
+
+#: 근거의 종류. `gov_ref_type` 코드표와 일치해야 한다. 값이 늘면 코드표에 INSERT
+#: 한 줄이므로 여기서 Literal 로 묶지 않는다 — 코드표 확인은 서비스가 한다.
+RefType = str
+
+
+class EvidenceIn(BaseModel):
+    """제안의 근거 한 줄입니다.
+
+    `ref_id` 를 읽는 법은 `ref_type` 이 정합니다. `doc` 이면 완전한 URI 입니다
+    (`s3://…`) — 조립해야 아는 위치는 과거 행이 어디였는지 잃기 때문입니다.
+    """
+
+    ref_type: RefType = Field(description="doc · block · section · page · chunk")
+    ref_id: str = Field(min_length=1, description="그 종류에서 대상을 가리키는 식별자")
+    ref_reason: str | None = Field(default=None, description="왜 이것이 근거가 되는가")
+    #: 0.000~1.000. `numeric(4,3)` 이라 소수점 이하 세 자리까지 저장된다.
+    ref_confidence: float | None = Field(default=None, ge=0, le=1)
 
 
 class TermRef(BaseModel):
@@ -101,6 +118,7 @@ class ProposalBatch(BaseModel):
 
 __all__ = [
     "FORMAT",
+    "EvidenceIn",
     "ExpressionProposal",
     "ProposalBatch",
     "RuleProposal",
