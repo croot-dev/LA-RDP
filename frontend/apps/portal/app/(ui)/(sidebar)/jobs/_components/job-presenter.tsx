@@ -36,6 +36,7 @@ import {
 export const ACCENT: Record<JobRow["status"], string> = {
   DRAFT: "bg-status-waiting-solid",
   RUNNING: "bg-status-running-solid",
+  STANDBY: "bg-status-review-solid",
   DONE: "bg-status-success-solid",
   FAILED: "bg-status-error-solid",
   CANCELED: "bg-status-waiting-solid",

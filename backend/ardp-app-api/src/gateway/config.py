@@ -20,13 +20,13 @@ class GatewaySettings(BaseSettings):
     packager_prefix: str
     #: extractor 는 오케스트레이터가 «보내는» 컴포넌트지만, 화면 · Swagger 에서 그 표면
     #: (/health · /{run}/execute)을 보기 위해 중계 표에도 둔다.
-    #: URL 키는 [orchestrator] 절과 같은 것.
+    #: URL 키는 [handler] 절과 같은 것.
     extractor_url: str
     extractor_prefix: str
     dce_url: str
     dce_prefix: str
-    orchestrator_callback_url: str
-    orchestrator_prefix: str
+    handler_callback_url: str
+    handler_prefix: str
     outsourced_timeout_s: float
     component_spec_timeout_s: float = 1.5
     component_spec_cache_ttl_s: float = 60.0
@@ -48,7 +48,7 @@ _COMPONENT_FIELDS: tuple[tuple[str, str, str], ...] = (
     ("packager", "packager_url", "packager_prefix"),
     ("extractor", "extractor_url", "extractor_prefix"),
     ("domain-context", "dce_url", "dce_prefix"),
-    ("orchestrator", "orchestrator_callback_url", "orchestrator_prefix"),
+    ("handler", "handler_callback_url", "handler_prefix"),
 )
 
 

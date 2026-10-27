@@ -17,7 +17,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ROOT = Path(__file__).resolve().parents[2]
 _BACKEND = _ROOT.parent
-_ORCHESTRATOR_SCHEMA = _BACKEND / "ardp-app-orchestrator" / "schema" / "ddl"
+_ORCHESTRATOR_SCHEMA = _BACKEND / "ardp-handler" / "schema" / "ddl"
 _CONNECTOR_SCHEMA = _BACKEND / "ardp-connector" / "schema"
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 

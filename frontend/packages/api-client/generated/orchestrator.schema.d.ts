@@ -132,6 +132,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/definitions/jobs/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Job 취소
+         * @description 진행 중인 Job 을 취소합니다 — 열린 run 을 전부 `ABORTED` 로 접습니다.
+         *
+         *     - 대기열 · 검수 대기의 run 은 바로 접힙니다.
+         *     - 이미 보낸 run 은 컴포넌트가 끝까지 처리합니다(취소를 전달하지 않습니다). 그 결과는
+         *       버립니다 — 콜백은 200 으로 받고 늦게 쓰인 파일은 지웁니다.
+         *     - 열린 run 이 없어지므로 Job 은 `DONE` 입니다. 다시 돌리려면 범위 재수행을 씁니다.
+         */
+        post: operations["cancel_job_jobs__job_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/definitions/jobs/{job_id}/connections": {
         parameters: {
             query?: never;
@@ -523,6 +548,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 검수 승인
+         * @description 그 칸의 검수 대기(`STANDBY`) run 을 승인합니다 — 큐(`REQUESTED`)로 들어가 다음 센서
+         *     주기에 보내집니다. Job 이 `STANDBY` 면 `RUNNING` 이 됩니다.
+         */
+        post: operations["approve_stage_jobs__job_id__steps__stage_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/outputs": {
         parameters: {
             query?: never;
@@ -572,6 +618,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 검수 반려
+         * @description 그 칸의 검수 대기(`STANDBY`) run 을 반려합니다 — `ABORTED` 로 접고 다음 칸은 열지
+         *     않습니다. 열린 run 이 없어지면 Job 은 `DONE` 입니다.
+         */
+        post: operations["reject_stage_jobs__job_id__steps__stage_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/retry": {
         parameters: {
             query?: never;
@@ -592,6 +659,62 @@ export interface paths {
          *     - 재개된 run 은 엔진 백필이 아니라 이 API 가 연 것으로 기록됩니다 (`reopened_by`).
          */
         post: operations["retry_stage_jobs__job_id__steps__stage_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/standby": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 단계 standby
+         * @description 칸의 standby 를 켜거나 끕니다. 동작은 칸의 종류가 정합니다.
+         *
+         *     - `ingest` · `extract` · `semantic` 은 **pass** — 컴포넌트를 부르지 않고 그 문서의 기존
+         *       결과를 채택해 다음 칸으로 갑니다. 채택할 결과가 없는 문서가 있으면 409 입니다.
+         *     - `relation` · `package` 는 **hold** — run 이 `STANDBY`(검수 대기)로 열립니다. 승인해야
+         *       큐에 들어갑니다. 열린 run 이 전부 검수 대기면 Job 도 `STANDBY` 입니다.
+         *     - 실행 중에 켜면 대기열의 run 에 바로 적용됩니다. 보낸 run 은 끝까지 돕니다.
+         *     - 끄면 이후 도착분부터 그냥 실행합니다. 이미 검수 대기인 run 은 승인 · 반려로만 움직입니다.
+         */
+        put: operations["set_standby_jobs__job_id__steps__stage_id__standby_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/jobs/{job_id}/steps/rerun-range": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 범위 재수행
+         * @description 수행된 Job 의 `from` ~ `to` 칸을 **이어서 다시** 수행합니다. 결과가 있으면 덮어씁니다.
+         *
+         *     - 값은 retry 와 같은 화면 칸입니다 — `ingest` · `extract` · `semantic` · `relation` ·
+         *       `package`. `package` 는 봉인과 발행을 함께 돕니다. 생략하면 `ingest` ~ `package`.
+         *     - 입력은 이 Job 안의 «from 바로 앞 칸» 결과입니다. 없으면 409, 일부 문서만 있으면
+         *       있는 것만 돌고 `skipped` 로 알립니다.
+         *     - 같은 run_id 에 새 시도를 엽니다(`attempt_seq + 1`). 산출물 자리가 같아 덮어써지고,
+         *       재시도 횟수는 새로 셉니다.
+         *     - `to` 칸을 마치면 다음 칸을 열지 않습니다. 범위 밖 뒤쪽의 지난 결과는 그대로 남습니다.
+         *     - 범위 안의 standby 칸은 pass(기존 결과 채택) · hold(검수 대기)로 동작합니다.
+         */
+        post: operations["rerun_range_jobs__job_id__steps_rerun_range_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -798,6 +921,20 @@ export interface components {
             [key: string]: unknown;
         };
         /**
+         * CancelOut
+         * @description `POST /jobs/{job_id}/cancel` 의 응답.
+         */
+        CancelOut: {
+            /**
+             * Aborted
+             * @description `ABORTED` 로 접은 run 수 (대기열 · 검수 대기 · 보낸 것)
+             */
+            aborted: number;
+            /** Job Id */
+            job_id: number;
+            job_status: components["schemas"]["JobStatus"];
+        };
+        /**
          * DocumentLineageOut
          * @description 원천 문서 하나의 흐름 — 1단계 run(뿌리)에서 간선을 따라 내려간 run 전부.
          */
@@ -999,8 +1136,14 @@ export interface components {
             /** Running */
             running: number;
             /**
+             * Standby
+             * @description 검수 대기 Job — 검수 요청 목록의 수 (019)
+             * @default 0
+             */
+            standby: number;
+            /**
              * Total
-             * @description 아래 네 상태의 합. 취소된 Job 은 세지 않는다
+             * @description 아래 상태의 합. 취소된 Job 은 세지 않는다
              */
             total: number;
         };
@@ -1339,6 +1482,13 @@ export interface components {
              * @default 0
              */
             priority: number;
+            /** @description 마지막 범위 재수행. 다음 재수행이 덮어쓴다. 한 번도 안 했으면 `null` (019) */
+            rerun?: components["schemas"]["RerunStateOut"] | null;
+            /**
+             * Standby Stages
+             * @description standby 가 걸린 칸 (019). 동작은 칸의 종류가 정한다 — 수집 · 추출 · 의미 분석은 pass, 관계 분석 · 패키징은 hold(검수 대기)
+             */
+            standby_stages?: string[];
             /**
              * Started At
              * @description 1단계 run 을 처음 보낸 시각입니다. 보낸 run 이 없으면 `null` 입니다
@@ -1601,6 +1751,18 @@ export interface components {
             /** Percent */
             percent: number;
             /**
+             * Standby
+             * @description 이 칸에 standby 가 걸려 있나 (019)
+             * @default false
+             */
+            standby: boolean;
+            /**
+             * Standby Kind
+             * @description standby 를 걸면 어떻게 되나 — `pass`(기존 결과 채택) · `hold`(검수 대기)
+             * @default
+             */
+            standby_kind: string;
+            /**
              * Started At
              * @description 이 칸의 run 을 처음 보낸 시각입니다. 보낸 run 이 없으면 `null` 입니다
              */
@@ -1631,9 +1793,10 @@ export interface components {
          *     - `DRAFT → RUNNING` 은 사용자가 「시작」을 누를 때. 자동 승격 없음
          *     - `RUNNING → DONE` 은 `settle_job()`. Job 의 run 이 전부 terminal 인 순간
          *     - `RUNNING → FAILED` 는 `abort_job()`. 대상 0건 · 목적지 없음
+         *     - `RUNNING → STANDBY` 는 `settle_job()`. 열린 run 이 전부 검수 대기일 때 (019)
          * @enum {string}
          */
-        JobStatus: "DRAFT" | "RUNNING" | "DONE" | "FAILED" | "CANCELED";
+        JobStatus: "DRAFT" | "RUNNING" | "STANDBY" | "DONE" | "FAILED" | "CANCELED";
         /**
          * JobVersionRowOut
          * @description 버전 사슬의 한 칸.
@@ -1918,6 +2081,62 @@ export interface components {
             supersedes_job_id: number;
         };
         /**
+         * RerunRangeIn
+         * @description `POST /jobs/{job_id}/steps/rerun-range` 본문. 값은 retry 와 같은 화면 칸 이름이다.
+         */
+        RerunRangeIn: {
+            /**
+             * From
+             * @description 다시 시작할 칸. `ingest` · `extract` · `semantic` · `relation` · `package`
+             * @default ingest
+             */
+            from: string;
+            /**
+             * To
+             * @description 여기까지 다시 하고 멈춘다. `from` 보다 앞이면 422
+             * @default package
+             */
+            to: string;
+        };
+        /**
+         * RerunRangeOut
+         * @description 범위 재수행을 «열었다». 보내는 것은 센서다 — 202.
+         */
+        RerunRangeOut: {
+            /** From */
+            from: string;
+            /** Job Id */
+            job_id: number;
+            job_status: components["schemas"]["JobStatus"];
+            /**
+             * Reopened
+             * @description from 칸에서 새 시도를 연(덮어쓰기) · 새로 연 · 패스한 run 수
+             */
+            reopened: number;
+            /**
+             * Skipped
+             * @description 앞 칸 결과가 없어 이번에 돌지 않는 run 수
+             */
+            skipped: number;
+            /** Started At */
+            started_at: string | null;
+            /** To */
+            to: string;
+        };
+        /**
+         * RerunStateOut
+         * @description 마지막 범위 재수행 — `orc_job.rerun_to_stage` · `rerun_started_at` (019).
+         */
+        RerunStateOut: {
+            /** Started At */
+            started_at: string | null;
+            /**
+             * To
+             * @description 범위의 끝 칸. 이 칸을 마치면 다음 칸을 열지 않는다
+             */
+            to: string;
+        };
+        /**
          * RetryOut
          * @description `POST /jobs/{job_id}/steps/{stage_id}/retry` 의 응답 — 한 일의 수.
          */
@@ -1945,6 +2164,22 @@ export interface components {
              * @description `COMPLETED` · 열린 시도가 있는 run — 손대지 않았다
              */
             skipped: number;
+            /** Stage Id */
+            stage_id: string;
+        };
+        /**
+         * ReviewOut
+         * @description 검수 승인 · 반려의 응답.
+         */
+        ReviewOut: {
+            /** Job Id */
+            job_id: number;
+            job_status: components["schemas"]["JobStatus"];
+            /**
+             * Moved
+             * @description 승인이면 큐로 보낸 수, 반려면 접은 수
+             */
+            moved: number;
             /** Stage Id */
             stage_id: string;
         };
@@ -2108,10 +2343,11 @@ export interface components {
          *     | 등록 | `REGISTERED` | Job 생성 — 아직 보낼 때가 아니다 |
          *     | 작업등록 | `REQUESTED` | Job 시작 · 앞 run 의 콜백(`open_next`) |
          *     | 작업요청 | `RUNNING` | `run_submit()` — 202 수신 후 |
-         *     | 작업완료 | `COMPLETED` · `FAILED` · `ABORTED` | 콜백 · 타임아웃 스윕 |
+         *     | 검수 대기 | `STANDBY` | standby 가 걸린 hold 칸에 도착 (019) |
+         *     | 작업완료 | `COMPLETED` · `FAILED` · `ABORTED` | 콜백 · 타임아웃 스윕 · 패스 · 반려 |
          * @enum {string}
          */
-        RunStatus: "REGISTERED" | "REQUESTED" | "RUNNING" | "COMPLETED" | "FAILED" | "ABORTED";
+        RunStatus: "REGISTERED" | "REQUESTED" | "STANDBY" | "RUNNING" | "COMPLETED" | "FAILED" | "ABORTED";
         /**
          * StageCounts
          * @description 단계 한 칸의 상태별 run 수. 키는 `ardp.orc_run.status` 를 소문자로 한 것이다.
@@ -2132,6 +2368,12 @@ export interface components {
             requested: number;
             /** Running */
             running: number;
+            /**
+             * Standby
+             * @description 검수 대기(`STANDBY`) — 승인해야 큐에 들어간다 (019)
+             * @default 0
+             */
+            standby: number;
             /**
              * Total
              * @description 상태의 합이 아니라 «분모»다. 그 단계에 run 이 하나도 없으면 `null` 이고, 그것이 「없다」와 「0건이다」를 가른다
@@ -2224,6 +2466,31 @@ export interface components {
              * @description `DRAFT` · `RUNNING` · `DONE` · `FAILED`. 퍼센트에서 파생시킨 «칸»의 표시 상태이고 `orc_run.status` 어휘가 아니다
              */
             status: string;
+        };
+        /** StandbyIn */
+        StandbyIn: {
+            /**
+             * On
+             * @description `true` 면 켜고 `false` 면 끈다
+             */
+            on: boolean;
+        };
+        /** StandbyOut */
+        StandbyOut: {
+            /** Job Id */
+            job_id: number;
+            job_status: components["schemas"]["JobStatus"];
+            /**
+             * Kind
+             * @description `pass`(기존 결과 채택) · `hold`(검수 대기)
+             */
+            kind: string;
+            /** On */
+            on: boolean;
+            /** Stage Id */
+            stage_id: string;
+            /** Standby Stages */
+            standby_stages: string[];
         };
         /** ValidationError */
         ValidationError: {
@@ -2474,6 +2741,58 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_job_jobs__job_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Ardp-User"?: string | null;
+            };
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelOut"];
+                };
+            };
+            /** @description 모르는 job */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description 진행 중이 아니다 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -3244,6 +3563,58 @@ export interface operations {
             };
         };
     };
+    approve_stage_jobs__job_id__steps__stage_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+                /** @description 화면 칸 이름 */
+                stage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewOut"];
+                };
+            };
+            /** @description 모르는 job 이거나 모르는 stage_id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description 그 칸에 검수 대기(STANDBY) run 이 없다 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_stage_outputs_jobs__job_id__steps__stage_id__outputs_get: {
         parameters: {
             query?: {
@@ -3339,6 +3710,60 @@ export interface operations {
             };
         };
     };
+    reject_stage_jobs__job_id__steps__stage_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Ardp-User"?: string | null;
+            };
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+                /** @description 화면 칸 이름 */
+                stage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewOut"];
+                };
+            };
+            /** @description 모르는 job 이거나 모르는 stage_id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description 그 칸에 검수 대기(STANDBY) run 이 없다 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     retry_stage_jobs__job_id__steps__stage_id__retry_post: {
         parameters: {
             query?: never;
@@ -3389,6 +3814,118 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_standby_jobs__job_id__steps__stage_id__standby_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+                /** @description 화면 칸 이름 */
+                stage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StandbyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StandbyOut"];
+                };
+            };
+            /** @description 모르는 job 이거나 모르는 stage_id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description pass 칸인데 채택할 기존 결과가 없는 문서가 있다 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rerun_range_jobs__job_id__steps_rerun_range_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Ardp-User"?: string | null;
+            };
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RerunRangeIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RerunRangeOut"];
+                };
+            };
+            /** @description 모르는 job */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description 등록만 된 Job · 실행 중 · 검수 대기 · 이전 결과 없음 · 패스할 결과 없음 · 목적지 없음 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description 모르는 칸이거나 from 이 to 보다 뒤 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };

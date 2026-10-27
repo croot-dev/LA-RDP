@@ -23,7 +23,7 @@ def _get(url: str) -> dict:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("job_id", type=int)
-    p.add_argument("--base", default="http://localhost:3071", help="orchestrator-api 주소")
+    p.add_argument("--base", default="http://localhost:3071", help="handler-api 주소")
     a = p.parse_args(argv)
 
     graph = _get(f"{a.base}/jobs/{a.job_id}/lineage/graph")

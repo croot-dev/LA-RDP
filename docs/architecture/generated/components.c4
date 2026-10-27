@@ -28,39 +28,39 @@ model {
         compose 'app-api'
       }
     }
-    orchestrator = container 'ardp-app-orchestrator' {
+    orchestrator = container 'ardp-handler' {
       #ours
       technology 'FastAPI + Dagster'
       description '순서 · 상태 기계 · 계보. 상태를 갖는 것은 run 하나 (orc_run), 실행 «사이»는 orc_run_edge'
       metadata {
-        source 'backend/ardp-app-orchestrator'
-        url_key '-'
-        port '-'
-        routes '29'
+        source 'backend/ardp-handler'
+        url_key 'ARDP_HANDLER_URL'
+        port '3070'
+        routes '34'
         compose '-'
       }
-      api = component 'orchestrator-api' {
+      api = component 'handler-api' {
         #ours
         technology 'FastAPI · :3071'
         description '콜백 수신 + Job · run · 계보 REST. 엔진을 모른다'
         metadata {
-          source 'backend/ardp-app-orchestrator'
-          url_key 'ARDP_ORCHESTRATOR_CALLBACK_URL'
+          source 'backend/ardp-handler'
+          url_key 'ARDP_HANDLER_CALLBACK_URL'
           port '3071'
-          routes '29'
-          compose 'orchestrator-api'
+          routes '34'
+          compose 'handler-api'
         }
       }
-      ui = component 'orchestrator-ui' {
+      ui = component 'handler-ui' {
         #ours
         technology 'Dagster · :3070'
         description '센서가 보내고, 에셋이 기록·재개한다. 전부 기본 STOPPED'
         metadata {
-          source 'backend/ardp-app-orchestrator'
-          url_key 'ARDP_ORCHESTRATOR_URL'
+          source 'backend/ardp-handler'
+          url_key 'ARDP_HANDLER_URL'
           port '3070'
           routes '-'
-          compose 'orchestrator-ui'
+          compose 'handler-ui'
         }
       }
     }
@@ -121,7 +121,7 @@ model {
         source 'backend/ardp-governance'
         url_key 'ARDP_GOVERNANCE_URL'
         port '8103'
-        routes '26'
+        routes '27'
         compose 'governance'
       }
     }

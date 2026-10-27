@@ -12,7 +12,7 @@ info:
     ### 부르는 쪽이 둘이다
 
     - **포털(화면)** — `ardp-app-api` 가 `/api/v1/data-connector/*` 로 그대로 중계한다. 커넥션 관리 · 스캔 · 항목 선택이 여기다.
-    - **오케스트레이터(`ardp-app-orchestrator`)** — 파이프라인 1단계(`ardp-connector/main`)를 이 컴포넌트에 «보낸다». `GET /health` 로 받을 수 있는지 보고 `POST /main/execute` 로 항목 1건씩 넘긴 뒤, 끝났다는 것을 `callback_url` 로 «받는다». 각 operation 의 `x-ardp-caller` 가 누가 부르는지를 적는다.
+    - **오케스트레이터(`ardp-handler`)** — 파이프라인 1단계(`ardp-connector/main`)를 이 컴포넌트에 «보낸다». `GET /health` 로 받을 수 있는지 보고 `POST /main/execute` 로 항목 1건씩 넘긴 뒤, 끝났다는 것을 `callback_url` 로 «받는다». 각 operation 의 `x-ardp-caller` 가 누가 부르는지를 적는다.
 
     ### 알아 둘 것
 
@@ -53,7 +53,7 @@ externalDocs:
   description: 컴포넌트가 열어야 하는 표면 — 구현자 체크리스트
   url: contracts/component-surface.md
 x-ardp-callers:
-  orchestrator: ardp-app-orchestrator 가 부른다 (backend/ardp-app-orchestrator/src/adapters/component.py)
+  orchestrator: ardp-handler 가 부른다 (backend/ardp-handler/src/adapters/component.py)
   portal: 포털 화면이 app-api 중계(/api/v1/data-connector)를 거쳐 부른다
   ops: 운영 · 모니터링(헬스체크 · compose healthcheck)
 paths:
@@ -135,7 +135,7 @@ paths:
 
         산출물 이름은 커넥터가 정한다: FTP 는 원본 파일 이름 그대로, PostgreSQL 은 `schema.table.csv`. `output_uri` 프리픽스 밑에 그 한 장을 쓰고, 콜백의 `output_uri` 는 그 파일의 전체 주소다.
 
-        **오케스트레이터가 부르는 방식** (`stages/external.py` `run_submit` · `_parameters`): 1단계 run 이 `REQUESTED` 가 되면 `dispatch_connector_main` 센서가 `input_uri = 스캔 항목의 source_path`, `output_uri = s3://ardp/job/{job_id}/{component_id}/{run_id}/`, `callback_url = {ARDP_ORCHESTRATOR_CALLBACK_URL}/callback/{run_id}?a={attempt_seq}&t={token}`, `parameters = job.parameters + {job_connection_id}` 로 보낸다. 202 를 받으면 run 을 `RUNNING` 으로 옮기고 `ARDP_EXECUTE_TIMEOUT_MINUTES`(120) 안에 콜백이 없으면 스윕이 재제출한다.
+        **오케스트레이터가 부르는 방식** (`stages/external.py` `run_submit` · `_parameters`): 1단계 run 이 `REQUESTED` 가 되면 `dispatch_connector_main` 센서가 `input_uri = 스캔 항목의 source_path`, `output_uri = s3://ardp/job/{job_id}/{component_id}/{run_id}/`, `callback_url = {ARDP_HANDLER_CALLBACK_URL}/callback/{run_id}?a={attempt_seq}&t={token}`, `parameters = job.parameters + {job_connection_id}` 로 보낸다. 202 를 받으면 run 을 `RUNNING` 으로 옮기고 `ARDP_EXECUTE_TIMEOUT_MINUTES`(120) 안에 콜백이 없으면 스윕이 재제출한다.
       operationId: executeMain
       x-ardp-id: CN-IF-002
       x-ardp-caller:
@@ -150,7 +150,7 @@ paths:
             example:
               input_uri: /upload/XCAL5.docx
               output_uri: s3://ardp/job/81/3/0284ad5a-f50a-5a33-bd05-cd5e73286199/
-              callback_url: http://orchestrator-api:3071/callback/0284ad5a-f50a-5a33-bd05-cd5e73286199?a=1&t=9c1e4a7b2f
+              callback_url: http://handler-api:3071/callback/0284ad5a-f50a-5a33-bd05-cd5e73286199?a=1&t=9c1e4a7b2f
               parameters:
                 job_connection_id: 17
                 destination_connection_id: 5
@@ -1216,7 +1216,7 @@ components:
           type: string
           format: uri
           description: 끝났을 때 결과를 보낼 곳. **쿼리까지 그대로** 부른다. 경로의 마지막 세그먼트가 `run_id`(UUID) 이고 커넥터의 멱등 판정이 그것을 쓴다
-          example: http://orchestrator-api:3071/callback/0284ad5a-f50a-5a33-bd05-cd5e73286199?a=1&t=9c1e4a7b2f
+          example: http://handler-api:3071/callback/0284ad5a-f50a-5a33-bd05-cd5e73286199?a=1&t=9c1e4a7b2f
         parameters:
           $ref: '#/components/schemas/MainParameters'
     MainParameters:

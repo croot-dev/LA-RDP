@@ -48,9 +48,9 @@ ardp-app-api  `ardp-app-api` :8000 ── FastAPI 리버스 프록시, gateway. 
    ├─▶ ardp-domain-context   :8102   의미 분석·관계 분석 (외주 컨테이너)
    ├─▶ ardp-governance       :8103   판정            (우리 컴포넌트)
    ├─▶ ardp-packager         :8104   팩 봉인         (우리 컴포넌트)
-   └─▶ ardp-app-orchestrator :3070   실행 상태 조회    (우리 컴포넌트)
+   └─▶ ardp-handler :3070   실행 상태 조회    (우리 컴포넌트)
 
-ardp-app-orchestrator ──POST /execute (httpx)──▶ 담당 컴포넌트
+ardp-handler ──POST /execute (httpx)──▶ 담당 컴포넌트
                       ◀── POST /callback/{run_id}?t={token} ── 담당 컴포넌트 (:3071 로 받는다)
 ```
 
@@ -61,6 +61,13 @@ connector · extractor · domain-context · packager  ──판정 요청──�
                          domain-context  ──신규 후보 규칙 생성(사용자 승인은 UI에서)──▶  governance
 ```
 
+의미 분석이 남긴 후보(`candidates.json`)를 governance 에 넣는 것은 오케스트레이터다. 의미 분석이
+전부 끝나면 관계 분석 «대신» 제안 가져오기 run 을 연다. 보내기 직전에 문서마다 `candidates.json` 을
+그 run 폴더(`…/candidates/{document_id}.json`)로 **서버 쪽 복사**하고
+`POST /v1/proposal_import/execute` 를 보낸다 — governance 는 자기 run 폴더만 읽는다. 새 후보가 있으면
+관계 분석을 검수 대기(`STANDBY`)로 연다 — 사람이 후보를 검토하고 승인해야 관계 분석이 돈다
+(`contracts/interface.md` `GV-IF-002`).
+
 의미 분석과 관계 분석은 외주 이미지 하나(`ardp-domain-context`, compose `domain-context`)가
 두 모듈로 연다. 오케스트레이터 카탈로그는 두 컴포넌트(`ardp-domain-context-semantic` ·
 `ardp-domain-context-relation`) 그대로다 — `component_id` 가 산출물 경로와 계보에 남기 때문이다.
@@ -69,13 +76,13 @@ connector · extractor · domain-context · packager  ──판정 요청──�
 **판(gov.json)은 Job 마다 하나다.** Job 이 시작되면 오케스트레이터가 governance 에
 `POST /v1/policy_snapshot/execute` 를 보내고(다른 컴포넌트와 같은 execute · 콜백), governance 는
 자기 run 폴더에 gov.json 을 쓴다. 의미 분석 run 을 보내기 직전에 오케스트레이터가 그 파일을
-의미 분석 `output_uri` 밑으로 **서버 쪽 복사**한다 — **오케스트레이터가 S3 에 쓰는 유일한 자리**이고,
-내용을 만들거나 고치지 않는다 (`contracts/interface.md` `GV-IF-001`).
+의미 분석 `output_uri` 밑으로 **서버 쪽 복사**한다. **오케스트레이터가 S3 에 쓰는 자리는 이 둘뿐이다**
+(gov.json · candidates.json). 내용을 만들거나 고치지 않는다 (`contracts/interface.md` `GV-IF-001` · `GV-IF-002`).
 
 | 컴포넌트 | 성격 | 진입점 |
 |---|---|---|
 | `ardp-app-api` | 서비스 — 유일한 문. 중계만 | `uvicorn src.main:app` |
-| `ardp-app-orchestrator` | 일은 각 컴포넌트 API 를 불러서 진행. 각 컴포넌트간 일(=작업, 모듈)의 연결(=파이프라인)을 관리. 특정 파이프라인의 실행에 있어서 재시도와 특정 스탭의 실행결과를 보존하기 위해 dagster를 도입하여 asset 파이프라인, 컴포넌트 결과의 에셋화를 담당함 | `dagster dev -m …definitions` |
+| `ardp-handler` | 일은 각 컴포넌트 API 를 불러서 진행. 각 컴포넌트간 일(=작업, 모듈)의 연결(=파이프라인)을 관리. 특정 파이프라인의 실행에 있어서 재시도와 특정 스탭의 실행결과를 보존하기 위해 dagster를 도입하여 asset 파이프라인, 컴포넌트 결과의 에셋화를 담당함 | `dagster dev -m …definitions` |
 | `ardp-connector` | 서비스(:8110) — 수집. **워크스페이스 밖**(자기 락·자기 테스트) | `connector` / `python -m src serve` |
 | `ardp-governance` | 서비스(:8103) — 판정. **라이브러리에서 전환해야 한다** | `python -m src` |
 | `ardp-packager` | 서비스(:8104) — 팩 봉인. **라이브러리에서 전환해야 한다** | `python -m src` |
@@ -151,7 +158,7 @@ backend/<컴포넌트>/
 > **잃은 것을 적어 둔다** — 「계약 하나가 통째로 잊혔다」를 잡는 그물이 지금 없다.
 > `contracts/interface.md` 가 인터페이스를 선언해도 아무도 짝을 요구하지 않는다.
 > 되살린다면 자리는 루트가 아니라 **컴포넌트 안**이다 (`backend/<이름>/tests/`) —
-> `ardp-connector` 와 `ardp-app-orchestrator` 는 이미 자기 tests/ 를 갖고 있고,
+> `ardp-connector` 와 `ardp-handler` 는 이미 자기 tests/ 를 갖고 있고,
 > 계약을 지는 코드 옆이 그 검사의 자리다. **미정.**
 
 
@@ -173,7 +180,7 @@ backend/<컴포넌트>/
 
 오케스트레이터가 담당 컴포넌트에 **작업을 보내고 기다리지 않는다.** 실제 처리는
 1분~1시간이고 예측 불가라서, 끝날 때까지 붙잡고 있으면 런이 실행 슬롯을 그만큼 점유한다.
-정본 구현은 `backend/ardp-app-orchestrator/` 의 `stages/` · `adapters/` 다.
+정본 구현은 `backend/ardp-handler/` 의 `stages/` · `adapters/` 다.
 
 
 ### 핵심 관리 ID 

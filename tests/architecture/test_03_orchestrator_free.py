@@ -1,9 +1,9 @@
-"""규칙 3 — ardp-app-orchestrator 를 지워도 파이프라인이 돈다.
+"""규칙 3 — ardp-handler 를 지워도 파이프라인이 돈다.
 
 **이 리포에서 가장 중요한 테스트다.** 워크플로우 엔진 종속은 말이 아니라
 이 검사로만 막힌다. 두 겹으로 확인한다.
 
-  (a) 엔진 import 가 ardp-app-orchestrator 밖에 있으면 실패
+  (a) 엔진 import 가 ardp-handler 밖에 있으면 실패
   (b) 오케스트레이터 «안»에서도 엔진을 아는 곳이 `definitions.py` 하나여야 한다
 
 ── (b) 가 규칙 3 의 실체가 된 이유 (2026-08-20) ────────────────────
@@ -27,11 +27,11 @@ from pathlib import Path
 from tests.architecture.test_01_boundary import load, python_sources, top_level_imports
 
 #: 내부를 볼 때의 지목 — `load()` 는 컴포넌트를 «배포 이름»으로 받는다.
-ORCHESTRATOR_PKG = "ardp-app-orchestrator"
+ORCHESTRATOR_PKG = "ardp-handler"
 
 REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "backend"
-ORCHESTRATOR = BACKEND / "ardp-app-orchestrator"
+ORCHESTRATOR = BACKEND / "ardp-handler"
 #: `dagster_pipes` 도 포함한다 — 의존성이 없는 작은 패키지라도 «출력 계약»이 묶인다.
 #: 근거: docs/adr/0003-dagster-pipes.md
 ENGINES = {
@@ -58,7 +58,7 @@ def test_engine_imports_are_confined_to_the_orchestrator_module() -> None:
         for p in python_sources(BACKEND)
         if ORCHESTRATOR not in p.parents and (top_level_imports(p) & ENGINES)
     ]
-    assert not offenders, "워크플로우 엔진은 ardp-app-orchestrator 안에서만 쓴다:\n" + "\n".join(
+    assert not offenders, "워크플로우 엔진은 ardp-handler 안에서만 쓴다:\n" + "\n".join(
         offenders
     )
 

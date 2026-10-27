@@ -91,7 +91,7 @@
 {
   "input_uri":    "s3://ardp/job/81/3/5b1e…c2/20260710_company_575054000.pdf",
   "output_uri":   "s3://ardp/job/81/4/9a07…11/",
-  "callback_url": "http://orchestrator-api:3071/callback/9a07…11?a=1&t=9c1e4a…",
+  "callback_url": "http://handler-api:3071/callback/9a07…11?a=1&t=9c1e4a…",
   "parameters":   { "domain_code": "finance" }
 }
 ```

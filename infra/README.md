@@ -115,7 +115,7 @@ ARDP_S3_SECRET_KEY=ardp-secret
 ```bash
 make install-modules                                        # 모듈별 런타임 venv
 (cd backend/ardp-connector        && .venv/bin/python -m src migrate)
-(cd backend/ardp-app-orchestrator && .venv/bin/python -m src migrate)
+(cd backend/ardp-handler && .venv/bin/python -m src migrate)
 (cd backend/ardp-governance       && .venv/bin/python -m src migrate)
 ```
 

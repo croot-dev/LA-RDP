@@ -134,7 +134,7 @@ def load(component: str, module: str = ""):
     규칙 9 로 소스 루트가 전원 `src` 라, 루트 `.venv` 에서 `import src` 는
     컴포넌트 하나로만 해석된다. 형제의 내부를 보려면 이름을 부를 수 없다.
 
-        load("ardp-app-orchestrator", "stages.table")
+        load("ardp-handler", "stages.table")
 
     컴포넌트는 «배포 이름»으로 지목하고, 그 안의 자리를 점으로 적는다.
 

@@ -214,7 +214,7 @@ def test_a_refusal_is_called_back_as_failed(monkeypatch) -> None:
     assert json.loads(body["status_msg"])["error_code"] == "policy_not_found"
 
 
-def test_health_says_which_module_it_opens() -> None:
+def test_health_says_which_modules_it_opens() -> None:
     from ardp_governance.api.health import health
 
-    assert health().runs == ["policy_snapshot"]
+    assert health().runs == ["policy_snapshot", "proposal_import"]

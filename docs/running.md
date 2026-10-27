@@ -33,8 +33,8 @@ docker compose ps                                               # 전부 Up (hea
 | seaweedfs                | 8333 (S3) · 8888 (filer) · 9333 | 산출물 `s3://ardp/job/{job}/{component}/{run}/`          |                                                                  |
 | ftp                      | 2121 → 21 · 30000-30009         | 수집 소스 흉내                                             | PASV 는 `ARDP_FTP_HOST` 가 «클라이언트가 보는 IP»            |
 | connector(-migrate)      | 8110                              | 커넥션 · 스캔 · 수집                                     | 자기 Dockerfile                                                  |
-| orchestrator-api         | 3071                              | 콜백 수신 · Job/run/계보 REST                             |                                                                  |
-| orchestrator-ui          | 3070                              | Dagster — 센서가 보낸다                                   | **센서는 기본 STOPPED** (§3)                              |
+| handler-api         | 3071                              | 콜백 수신 · Job/run/계보 REST                             |                                                                  |
+| handler-ui          | 3070                              | Dagster — 센서가 보낸다                                   | **센서는 기본 STOPPED** (§3)                              |
 | governance(-migrate)     | 8103                              | 판정                                                       |                                                                  |
 | **extractor**      | 8101                              | 문서 추출 — 외주 이미지 (`ARDP_EXTRACTOR_IMAGE`)        | 산출물 6종. 명세 `contracts/extractor-interface.md`            |
 | **domain-context** | 8102                              | 의미 분석 · 관계 분석 — 외주 이미지 (`ARDP_DCE_IMAGE`) | SeaweedFS 가 healthy 가 된 뒤 뜬다. 버킷 `ardp` 가 있어야 한다 |
@@ -67,9 +67,9 @@ docker compose --env-file .env up -d --force-recreate frontend app-api
 | 서비스                                   | 소스                                                                   | 코드를 고쳤을 때                                               | `.env` 를 고쳤을 때                                                       |
 | ---------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | `connector` (+`connector-migrate`)   | bind (`backend/ardp-connector/src`)                                  | `docker compose --env-file .env restart connector`           | `… up -d --force-recreate connector`                                     |
-| `orchestrator-api`                     | bind (`backend/`)                                                    | `… restart orchestrator-api`                                | `… up -d --force-recreate orchestrator-api`                              |
-| `orchestrator-ui` (Dagster)            | bind (`backend/`)                                                    | `… restart orchestrator-ui` (센서 상태는 DB 에 남는다)      | `… up -d --force-recreate orchestrator-ui`                               |
-| `orchestrator-migrate`                 | bind                                                                   | DDL 을 더했으면 `… up orchestrator-migrate` (한 번 돌고 끝) | —                                                                          |
+| `handler-api`                     | bind (`backend/`)                                                    | `… restart handler-api`                                | `… up -d --force-recreate handler-api`                              |
+| `handler-ui` (Dagster)            | bind (`backend/`)                                                    | `… restart handler-ui` (센서 상태는 DB 에 남는다)      | `… up -d --force-recreate handler-ui`                               |
+| `handler-migrate`                 | bind                                                                   | DDL 을 더했으면 `… up handler-migrate` (한 번 돌고 끝) | —                                                                          |
 | `app-api`                              | bind (`backend/`, `--reload`)                                      | 저절로 리로드. 안 먹으면 `… restart app-api`                | `… up -d --force-recreate app-api`                                       |
 | `frontend`                             | bind (`frontend/`, `next dev`)                                     | 저절로 리로드                                                  | `… up -d --force-recreate frontend` (`NEXT_PUBLIC_*` 가 번들에 박힌다) |
 | `governance` (+`-migrate`)           | **이미지** (`build/Dockerfile.governance`)                     | `… up -d --build governance`                                | `… up -d --force-recreate governance`                                    |
@@ -81,13 +81,13 @@ docker compose --env-file .env up -d --force-recreate frontend app-api
 
 ```bash
 # 1. 백엔드(bind) 코드만 고쳤다 — 오케스트레이터 · 커넥터
-docker compose --env-file .env restart orchestrator-api orchestrator-ui connector
+docker compose --env-file .env restart handler-api handler-ui connector
 
 # 2. 이미지에 들어가는 것을 고쳤다 — packager · governance · uv.lock
 docker compose --env-file .env up -d --build packager governance
 
 # 3. .env 를 고쳤다 — 읽는 서비스만 다시 만든다 (ARDP_API_HOST 면 frontend, URL·PREFIX 면 app-api …)
-docker compose --env-file .env up -d --force-recreate frontend app-api orchestrator-api orchestrator-ui connector governance packager extractor domain-context
+docker compose --env-file .env up -d --force-recreate frontend app-api handler-api handler-ui connector governance packager extractor domain-context
 
 # 4. 전부 — 처음이거나 무엇을 고쳤는지 모를 때 (이미지 재빌드 + 재생성)
 docker compose --env-file .env up -d --build --force-recreate
@@ -135,7 +135,7 @@ docker compose logs -f --tail 50 <서비스>
 
 | 증상                                                                          | 원인                                                                     | 조치                                                                                                             |
 | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| Job 목록이 안 나오고 app-api 로그에 `orchestrator-api:3071 … ConnectError` | orchestrator-api 컨테이너가 없다 (up 도중 다른 서비스 실패로 안 뜬 경우) | `docker compose up -d orchestrator-api orchestrator-ui`                                                        |
+| Job 목록이 안 나오고 app-api 로그에 `handler-api:3071 … ConnectError` | handler-api 컨테이너가 없다 (up 도중 다른 서비스 실패로 안 뜬 경우) | `docker compose up -d handler-api handler-ui`                                                        |
 | domain-context 가 `NoSuchBucket` 으로 죽는다                                | SeaweedFS 에 버킷 `ardp` 가 없다                                       | `docker compose exec seaweedfs sh -c "echo 's3.bucket.create -name ardp' \| weed shell -master=localhost:9333"` |
 | 목적지 테스트 `Connection refused` (localhost:5500)                         | 컨테이너 안의 localhost 는 자기 자신                                     | Host `postgres` · Port `5432`                                                                               |
 | `rejected SSL upgrade`                                                      | `is_ssl=true` 기본값                                                   | 커넥션 관리에서 SSL 끄고 불러오기                                                                                |

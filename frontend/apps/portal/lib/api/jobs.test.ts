@@ -106,7 +106,7 @@ const serverPage: components["schemas"]["Orchestrator_JobPageOut"] = {
   page: 1,
   size: 10,
   total_pages: 1,
-  counts: { total: 5, draft: 1, running: 1, done: 2, failed: 1 },
+  counts: { total: 5, draft: 1, running: 1, standby: 0, done: 2, failed: 1 },
   items: [
     {
       job_id: 42,
@@ -129,11 +129,14 @@ const serverDetails: components["schemas"]["Orchestrator_JobDetailsOut"] = {
       status: "FAILED",
       percent: 16,
       held: false,
+      standby: false,
+      standby_kind: "pass",
       counts: {
         total: 150,
         registered: 8,
         requested: 2,
         running: 3,
+        standby: 0,
         completed: 20,
         failed: 3,
         aborted: 1,

@@ -24,7 +24,7 @@ import pytest
 os.environ.setdefault("ARDP_CONNECTOR_PREFIX", "/data-connector")
 os.environ.setdefault("ARDP_GOVERNANCE_PREFIX", "/governance")
 os.environ.setdefault("ARDP_PACKAGER_PREFIX", "/packager")
-os.environ.setdefault("ARDP_ORCHESTRATOR_PREFIX", "/jobs/definitions")
+os.environ.setdefault("ARDP_HANDLER_PREFIX", "/jobs/definitions")
 
 pytest.importorskip("fastapi")
 

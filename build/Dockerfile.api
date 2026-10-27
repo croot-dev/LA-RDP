@@ -1,6 +1,6 @@
 # ardp-app-api — 유일한 문. 중계만 한다 (CLAUDE.md 3장).
 #
-# build/Dockerfile.orchestrator 와 같은 골격이다. 컨텍스트는 저장소 루트다 —
+# build/Dockerfile.handler 와 같은 골격이다. 컨텍스트는 저장소 루트다 —
 # 워크스페이스 멤버라 uv.lock 이 루트에 하나뿐이기 때문이다.
 #
 # `--package ardp-app-api` 로 «이 컴포넌트만» 설치한다. 루트 프로젝트를 sync 하면

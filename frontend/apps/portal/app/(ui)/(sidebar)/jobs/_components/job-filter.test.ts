@@ -2,15 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import type { JobCounts } from "@/lib/api/jobs";
 
-import {
-  isFiltered,
-  STATE_OPTIONS,
-  toggleState,
-  toQuery,
-  type JobFilterState,
-} from "./job-filter";
+import { isFiltered, STATE_OPTIONS, toggleState, toQuery, type JobFilterState } from "./job-filter";
 
-const COUNTS: JobCounts = { total: 24, draft: 4, running: 3, done: 16, failed: 1 };
+const COUNTS: JobCounts = { total: 24, draft: 4, running: 3, standby: 0, done: 16, failed: 1 };
 
 function filter(overrides: Partial<JobFilterState> = {}): JobFilterState {
   return { keyword: "", states: [], page: 1, pageSize: 10, ...overrides };

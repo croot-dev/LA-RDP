@@ -1,7 +1,8 @@
 """거버넌스 HTTP 진입점. `ARDP_GOVERNANCE_PORT`(기본 8103)에서 수신.
 
 파이프라인 표면은 다른 컴포넌트와 같다 — `GET /health` 와 `POST /v1/policy_snapshot/execute`
-(판 스냅샷 gov.json 을 output_uri 밑에 쓰고 콜백). 판정 요청의 스키마는 `contracts/interface.md`
+(판 스냅샷 gov.json 을 output_uri 밑에 쓰고 콜백) · `POST /v1/proposal_import/execute`
+(의미 분석의 candidates.json 을 후보로 등록하고 콜백). 판정 요청의 스키마는 `contracts/interface.md`
 에 아직 없다. 계약 없이 구현하면 확정된 규격과 불일치하고, 그 시점에는 호출부가 이미
 존재한다. 판정은 `bundle.py` 의 `BundleGovernance` 가 이미 수행하므로
 계약 확정 시 라우터만 추가한다.
@@ -16,7 +17,7 @@ from fastapi import FastAPI
 
 from ..db import create_pool
 from ..settings import GovernanceSettings
-from . import candidates, health, problem, rules, snapshot, terms
+from . import candidates, health, problem, proposals_run, rules, snapshot, terms
 
 _DESCRIPTION = """
 표준용어와 변형표현을 관리하고, 판정과 근거를 함께 반환한다.
@@ -56,6 +57,7 @@ def create_app() -> FastAPI:
     app.include_router(rules.router)
     app.include_router(candidates.router)
     app.include_router(snapshot.router)
+    app.include_router(proposals_run.router)
     return app
 
 

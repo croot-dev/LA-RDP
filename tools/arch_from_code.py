@@ -51,7 +51,7 @@ BACKEND = REPO / "backend"
 COMPOSE = REPO / "docker-compose.yml"
 ENV_EXAMPLE = REPO / ".env.example"
 GATEWAY_CONFIG = BACKEND / "ardp-app-api" / "src" / "gateway" / "config.py"
-ORCHESTRATOR_SRC = BACKEND / "ardp-app-orchestrator" / "src"
+ORCHESTRATOR_SRC = BACKEND / "ardp-handler" / "src"
 CONTRACTS = REPO / "contracts"
 
 HEADER = (
@@ -78,7 +78,7 @@ def env_example() -> dict[str, str]:
 
 def load_table():
     """오케스트레이터의 표를 «import» 해서 읽는다 — 정규식으로 흉내 내지 않는다."""
-    alias = "ardp_app_orchestrator_arch"
+    alias = "ardp_handler_arch"
     spec = spec_from_file_location(
         alias, ORCHESTRATOR_SRC / "__init__.py", submodule_search_locations=[str(ORCHESTRATOR_SRC)]
     )
@@ -268,7 +268,9 @@ def build(meaning: dict) -> dict:
     #: `.env` 키 어간은 표의 `Stage.component` 다 — 오케스트레이터가 그 이름으로 주소를 찾는다.
     #: 표에 없는 컴포넌트만 이름에서 만든다.
     stems = {
-        s.component_nm: s.component.upper() for s in (*table.PIPELINE, table.POLICY) if s.component
+        s.component_nm: s.component.upper()
+        for s in (*table.PIPELINE, *table.SIDE_STAGES)
+        if s.component
     }
     elements: list[Element] = []
     for component_nm in table.COMPONENT_NAMES:
@@ -469,8 +471,8 @@ def render_pipeline(m: dict) -> str:
     order = " → ".join(f"{s.component_nm.removeprefix('ardp-')}/{s.module_nm}" for s in stages)
     out = [HEADER, f"// 실행 경로 — stages/table.py 의 PIPELINE {len(stages)}단계: {order}"]
     out.append("model {")
-    #: 판 스냅샷(`POLICY`)은 사슬 밖이지만 execute · 콜백은 같다 — 빼면 그림이 거짓.
-    sent = (*stages, table.POLICY)
+    #: 사슬 밖 단계(판 스냅샷 · 제안 가져오기)도 execute · 콜백은 같다 — 빼면 그림이 거짓.
+    sent = (*stages, *table.SIDE_STAGES)
     seen: list[str] = []
     for stage in sent:
         if stage.component_nm in seen:

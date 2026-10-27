@@ -41,7 +41,7 @@ STORAGE_DRIVERS = {
 
 #: 파이프라인 구현 모듈. `ardp-app-api` 가 이것을 import 하면
 #: 실행이 그 안으로 들어온 것이다.
-PIPELINE_MODULES = ("connector", "governance", "packager", "orchestrator")
+PIPELINE_MODULES = ("connector", "governance", "packager", "handler", "orchestrator")
 
 #: 외주 컨테이너는 HTTP 로 부른다. 클라이언트가 여럿이면 타임아웃·재시도가 갈린다.
 OTHER_HTTP_CLIENTS = {"requests", "urllib3", "aiohttp", "http"}

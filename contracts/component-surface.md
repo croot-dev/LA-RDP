@@ -29,7 +29,7 @@
 
 ## 2. `GET /health` — 「받을 수 있는가」
 
-근거: `backend/ardp-app-orchestrator/src/adapters/component.py` `health()` · `HealthReport`.
+근거: `backend/ardp-handler/src/adapters/component.py` `health()` · `HealthReport`.
 
 ```
 200  { "status": "ok", "component": "ardp-extractor", "component_version": "0.5.3",
@@ -58,7 +58,7 @@
 |---|---|---|
 | `input_uri` | 읽을 것 | 1-file 단계: `s3://ardp/job/{job}/{component}/{run}/2146252.pdf` (앞 run 의 대표 산출물 «하나»). n-file 단계: `s3://ardp/job/{job}/` (Job 전체 — 무엇을 읽을지는 컴포넌트가 정한다) |
 | `output_uri` | 쓸 자리 | `s3://ardp/job/{job}/{component}/{run}/` — **슬래시로 끝나는 프리픽스.** 파일 이름은 컴포넌트가 정한다. 재시도해도 같은 자리라 덮어써도 된다 |
-| `callback_url` | 끝나면 부를 곳 | `http://orchestrator-api:3071/callback/{run_id}?a={attempt_seq}&t={token}` — **쿼리까지 받은 그대로.** `a` · `t` 를 해석하지 않는다 |
+| `callback_url` | 끝나면 부를 곳 | `http://handler-api:3071/callback/{run_id}?a={attempt_seq}&t={token}` — **쿼리까지 받은 그대로.** `a` · `t` 를 해석하지 않는다 |
 | `parameters` | Job 의 실행 옵션 | 객체. 사용자가 고른 값 그대로(`destination_connection_id` · `domain_code` …). 해석은 컴포넌트가 |
 
 응답 — **202 만 «받았다»다.**
@@ -188,7 +188,7 @@ curl -s $URL/health                       # 200 · runs 에 표의 모듈이 있
 curl -s $URL/openapi.json | jq .paths     # /health · /{module}/execute 가 보이는가
 curl -s -X POST $URL/main/execute -H 'content-type: application/json' -d '{
   "input_uri":"s3://ardp/job/1/3/<run>/a.docx","output_uri":"s3://ardp/job/1/4/<run>/",
-  "callback_url":"http://orchestrator-api:3071/callback/<run>?a=1&t=x","parameters":{}}'
+  "callback_url":"http://handler-api:3071/callback/<run>?a=1&t=x","parameters":{}}'
                                           # 202 {accepted:true, component_version}
 ```
 끝까지 붙는지는 Job 하나를 돌리고 `python3 tools/lineage_check.py <job_id>` — 그 컴포넌트 단계가

@@ -62,6 +62,7 @@ export const EMPTY_COUNTS: JobCounts = {
   total: 0,
   draft: 0,
   running: 0,
+  standby: 0,
   done: 0,
   failed: 0,
 };

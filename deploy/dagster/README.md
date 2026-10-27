@@ -27,7 +27,7 @@ DB·롤 생성은 `infra/postgres/init/10-dagster.sh` 가 한다.
 - **커넥션 풀 상한 분리** — 엔진의 런 폭주가 업무 질의를 굶기지 않는다.
 - **버릴 수 있음** — 엔진을 바꾸기로 하면 이 DB 를 통째로 버린다.
   스키마로 나누면 남길 것을 골라내야 하고, 그 작업은 언제나 마이그레이션 중에 한다.
-  `backend/ardp-app-orchestrator/…/handoff.py` 가 같은 근거를 적어 두고 있다.
+  `backend/ardp-handler/…/handoff.py` 가 같은 근거를 적어 두고 있다.
 
 > 예전에는 이 문서가 `ardp` DB 의 `ardp_meta` 스키마와 롤 `ardp_engine` 을 적고
 > 그 근거로 `00-roles-and-schemas.sql` 을 가리켰다. **그 파일은 존재한 적이 없고**,

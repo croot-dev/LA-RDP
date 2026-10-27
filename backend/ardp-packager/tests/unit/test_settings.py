@@ -13,4 +13,4 @@ def test_settings_read_the_shared_db_key(monkeypatch) -> None:
 
     assert settings.pg_dsn == "postgresql://u:p@db:5432/ardp"
     assert settings.s3_bucket == "ardp"
-    assert not hasattr(settings, "orchestrator_callback_url")
+    assert not hasattr(settings, "handler_callback_url")

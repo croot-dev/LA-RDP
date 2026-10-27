@@ -7,7 +7,7 @@ model {
   ardp.orchestrator.ui -[execute]-> ardp.domainContextSemantic 'POST /semantic_analysis/execute' { technology 'ARDP_DCE_URL' }
   ardp.orchestrator.ui -[execute]-> ardp.domainContextRelation 'POST /relation_analysis/execute' { technology 'ARDP_DCE_URL' }
   ardp.orchestrator.ui -[execute]-> ardp.packager 'POST /bundling/execute · /publishing/execute' { technology 'ARDP_PACKAGER_URL' }
-  ardp.orchestrator.ui -[execute]-> ardp.governance 'POST /policy_snapshot/execute' { technology 'ARDP_GOVERNANCE_URL' }
+  ardp.orchestrator.ui -[execute]-> ardp.governance 'POST /policy_snapshot/execute · /proposal_import/execute' { technology 'ARDP_GOVERNANCE_URL' }
 
   ardp.connector -[callback]-> ardp.orchestrator.api 'POST /callback/{run_id}?a=&t='
   ardp.extractor -[callback]-> ardp.orchestrator.api 'POST /callback/{run_id}?a=&t='
