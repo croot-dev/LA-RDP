@@ -52,10 +52,10 @@ def test_the_registered_copy_wins_over_a_user_supplied_key() -> None:
 
 
 def test_a_stage_without_a_connection_sends_the_user_parameters_untouched() -> None:
-    """extractor 부터는 원천이 우리 스토리지라 사본이 없다. 키 자체가 없어야 한다."""
+    """수집 다음부터는 원천이 우리 스토리지라 사본이 없다. 키 자체가 없어야 한다."""
     repo = JobRepo({"domain_code": "DOM-001"})
-    run = _run(module_nm="main", job_connection_id=None)
-    run.component_nm = "ardp-extractor"
+    run = _run(module_nm="bundling", job_connection_id=None)
+    run.component_nm = "ardp-packager"
 
     assert _parameters(repo, run) == {"domain_code": "DOM-001"}
 

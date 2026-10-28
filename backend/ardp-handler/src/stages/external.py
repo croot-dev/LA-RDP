@@ -271,10 +271,14 @@ def _sender(
                             for document in parameters["documents"]
                         ],
                     }
-                    if stage.module_nm == "semantic_analysis":
-                        input_uri = output_uri
+                # extractor(0.0.2~)는 input_uri로 폴더를 받는다. 앞 단계(수집) run의 출력
+                # 폴더를 넘기고, 읽을 원본 파일은 documents로 준다.
+                if stage.component == "extractor" and not input_uri.endswith("/"):
+                    input_uri = input_uri.rsplit("/", 1)[0] + "/"
+                if stage.module_nm == "semantic_analysis":
+                    input_uri = output_uri
                 request = ExecuteRequest(
-                    #: DCE 외에는 원래 입력 주소를 그대로 넘긴다 (ADR 0014).
+                    #: 그 밖의 단계는 원래 입력 주소를 그대로 넘긴다 (ADR 0014).
                     input_uri=input_uri,
                     #: 산출물 위치를 우리가 정한다. 저장하지 않는다. `run_id` 로
                     #: 계산되므로 재시도해도 같은 자리이고, 두 번 써도 안전하다.

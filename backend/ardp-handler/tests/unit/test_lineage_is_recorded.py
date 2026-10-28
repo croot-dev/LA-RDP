@@ -142,12 +142,12 @@ def test_the_callback_url_carries_the_attempt_and_its_token() -> None:
         run_type=RunType.ONE_FILE,
         input_uri="s3://ardp/job/42/3/x/a.pdf",
         attempt_seq=2,
-        component_id=4,
-        component_nm="ardp-extractor",
+        component_id=3,
+        component_nm="ardp-connector",
         module_nm="main",
     )
-    #: 추출은 판을 기다리지 않으므로 저장소를 쓰지 않는다.
-    work = external._sender(repo, client, _settings(), stage_of("ardp-extractor", "main"), None)
+    #: 수집은 판도 앞 단계 문서도 읽지 않으므로 저장소를 쓰지 않는다.
+    work = external._sender(repo, client, _settings(), stage_of("ardp-connector", "main"), None)
 
     outcomes = list(work([run]))
 

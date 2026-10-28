@@ -87,6 +87,14 @@
 
 ### 3.1 요청
 
+> **extractor 0.0.2 전송 형식 (2026-10-28):** 0.0.2 는 `input_uri` 에 UUID 로 끝나는 폴더를
+> 요구하고 원본은 `parameters.documents` 로 받는다 — `[{document_id, uri}]` 정확히 1개, `uri` 는
+> 아래 `input_uri` 의 원본 파일, `document_id` 는 수집 run_id. 앞 컴포넌트의 출력이 다음 컴포넌트의
+> 입력이므로 핸들러 `stages/external.py` 의 `_sender()` 가 보낼 때 `input_uri` 를 원본 파일의
+> 부모, 곧 수집 run 의 출력 폴더(`job/{job_id}/{component_id}/{수집 run_id}/`)로 바꾼다.
+> DB 의 입력 주소 · 계보는 원본 파일 그대로 둔다.
+> 0.0.1 은 `input_uri` 를 원본 파일로 읽으므로, 이 핸들러는 extractor 0.0.2 와 같이 배포한다.
+
 ```json
 {
   "input_uri":    "s3://ardp/job/81/3/5b1e…c2/20260710_company_575054000.pdf",

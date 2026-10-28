@@ -139,6 +139,7 @@ PIPELINE: tuple[Stage, ...] = (
         "extractor",
         RunType.ONE_FILE,
         stage_id="extract",
+        documents=True,
         standby=STANDBY_PASS,
     ),
     Stage(
