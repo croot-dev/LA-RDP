@@ -535,6 +535,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/governance/v1/proposal_import/execute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 제안 가져오기 — candidates.json 을 후보로 등록
+         * @description 문서마다 `candidates.json` 을 후보로 등록하고 결과를 콜백으로 보냅니다.
+         */
+        post: operations["execute_v1_proposal_import_execute_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -782,31 +802,6 @@ export interface components {
              * @description doc · block · section · page · chunk
              */
             ref_type: string;
-        };
-        /**
-         * ExecuteIn
-         * @description 공통 본문 4필드 (interface.md §2.2).
-         */
-        ExecuteIn: {
-            /** Callback Url */
-            callback_url: string;
-            /**
-             * Input Uri
-             * @description Job 프리픽스. 읽지 않는다 — run 의 신원 재료일 뿐이다
-             */
-            input_uri: string;
-            /**
-             * Output Uri
-             * @description run 프리픽스. 슬래시로 끝난다. gov.json 이 여기 놓인다
-             */
-            output_uri: string;
-            /**
-             * Parameters
-             * @description `policy_version` 이 있으면 그 판, 없으면 지금의 ACTIVE 기준을 봉인한 판
-             */
-            parameters?: {
-                [key: string]: unknown;
-            };
         };
         /**
          * ExpressionCreate
@@ -1250,6 +1245,56 @@ export interface components {
              * @enum {string}
              */
             status: "CANDIDATE" | "ACTIVE" | "INACTIVE" | "REJECTED";
+        };
+        /**
+         * ExecuteIn
+         * @description 공통 본문 4필드 (interface.md §2.2).
+         */
+        src__api__proposals_run__ExecuteIn: {
+            /** Callback Url */
+            callback_url: string;
+            /**
+             * Input Uri
+             * @description 의미 분석 컴포넌트 프리픽스. 읽지 않는다 — run 의 신원 재료
+             */
+            input_uri: string;
+            /**
+             * Output Uri
+             * @description run 프리픽스. 슬래시로 끝난다. 결과 보고서가 여기 놓인다
+             */
+            output_uri: string;
+            /**
+             * Parameters
+             * @description `documents` — [{document_id, uri}]. uri 는 output_uri 밑에 놓인 묶음 사본
+             */
+            parameters?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * ExecuteIn
+         * @description 공통 본문 4필드 (interface.md §2.2).
+         */
+        src__api__snapshot__ExecuteIn: {
+            /** Callback Url */
+            callback_url: string;
+            /**
+             * Input Uri
+             * @description Job 프리픽스. 읽지 않는다 — run 의 신원 재료일 뿐이다
+             */
+            input_uri: string;
+            /**
+             * Output Uri
+             * @description run 프리픽스. 슬래시로 끝난다. gov.json 이 여기 놓인다
+             */
+            output_uri: string;
+            /**
+             * Parameters
+             * @description `policy_version` 이 있으면 그 판, 없으면 지금의 ACTIVE 기준을 봉인한 판
+             */
+            parameters?: {
+                [key: string]: unknown;
+            };
         };
         /**
          * StatusChange
@@ -2337,7 +2382,40 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ExecuteIn"];
+                "application/json": components["schemas"]["src__api__snapshot__ExecuteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    execute_v1_proposal_import_execute_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["src__api__proposals_run__ExecuteIn"];
             };
         };
         responses: {
