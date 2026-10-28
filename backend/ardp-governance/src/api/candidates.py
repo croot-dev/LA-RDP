@@ -1,81 +1,102 @@
-"""Domain Agent 가 후보를 제안하는 라우트.
-
-`/terms` 와 나누는 이유는 «만드는 것»이 다르기 때문이다. 그쪽은 레거시 조직
-담당자가 화면에서 넣는 활성 항목(`ACTIVE` · `LEGACY`)이고, 여기는 기계가 문서에서
-추론해 제안한 후보(`CANDIDATE` · `AGENT`)다. 한 경로에서 둘을 받으면 `status` 와
-`origin` 을 요청이 정하게 되고, 그 순간 화면에서도 후보를 만들 수 있게 된다.
-"""
+"""Domain Agent의 용어·표현·규칙 제안 JSON을 하나의 묶음으로 등록한다."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request, status
+from dataclasses import asdict
 
-from ..service import TermService
-from .candidates_schemas import CandidateExpressionCreate, CandidateTermCreate
-from .terms_schemas import ExpressionOut, TermDetail
+from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
+from psycopg_pool import ConnectionPool
 
-router = APIRouter(prefix="/candidates", tags=["candidates"])
+from .. import candidate_queries, proposal_import
+from ..db import reading
+from ..proposals import ProposalBatch
+from .candidates_schemas import CandidateDetail, CandidateImportReport, CandidatePage, CandidateType
+from .terms_schemas import Status
+
+router = APIRouter(tags=["candidates"])
 
 
-def get_service(request: Request) -> TermService:
-    """lifespan 이 연 풀로 서비스를 만든다."""
-    return TermService(request.app.state.pool)
+def get_pool(request: Request) -> ConnectionPool:
+    return request.app.state.pool
+
+
+@router.get("/candidates", response_model=CandidatePage, summary="후보 검토 목록")
+def list_candidates(
+    status_filter: Status = Query(default="CANDIDATE", alias="status"),  # noqa: B008
+    candidate_type: CandidateType | None = None,
+    domain_cd: str = "",
+    job_id: int | None = Query(
+        default=None, ge=1, description="발견 근거의 S3 경로에 기록된 Job ID"
+    ),
+    q: str = "",
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=10, ge=1, le=200),
+    pool: ConnectionPool = Depends(get_pool),  # noqa: B008
+) -> CandidatePage:
+    """AGENT 제안을 통합 조회한다. 상태별 건수는 같은 유형·검색·도메인 조건으로 집계한다."""
+    with reading(pool) as conn:
+        return CandidatePage(
+            **candidate_queries.list_candidates(
+                conn,
+                status=status_filter,
+                candidate_type=candidate_type,
+                domain_cd=domain_cd,
+                job_id=job_id,
+                q=q,
+                page=page,
+                size=size,
+            )
+        )
+
+
+@router.get(
+    "/candidates/{candidate_type}/{subject_id}",
+    response_model=CandidateDetail,
+    summary="후보 상세와 발견 근거",
+)
+def get_candidate(
+    candidate_type: CandidateType,
+    subject_id: int = Path(ge=1),
+    evidence_page: int = Query(default=1, ge=1),
+    pool: ConnectionPool = Depends(get_pool),  # noqa: B008
+) -> CandidateDetail:
+    """발견 근거를 5건씩 반환한다. 승인·반려는 기존 유형별 상태 전환 API를 사용한다."""
+    with reading(pool) as conn:
+        return CandidateDetail(
+            **candidate_queries.get_candidate(
+                conn,
+                candidate_type,
+                subject_id,
+                evidence_page=evidence_page,
+            )
+        )
 
 
 @router.post(
-    "/terms",
-    status_code=status.HTTP_201_CREATED,
-    response_model=TermDetail,
-    summary="후보 표준용어 제안",
+    "/candidates",
+    response_model=CandidateImportReport,
+    responses={400: {"model": CandidateImportReport, "description": "항목 거부로 전체 롤백"}},
+    summary="후보 제안 묶음 등록",
 )
-def propose_term(
-    payload: CandidateTermCreate,
-    service: TermService = Depends(get_service),  # noqa: B008
-) -> TermDetail:
-    """발견한 표준용어를 후보로 등록합니다.
+def propose_candidates(
+    payload: ProposalBatch,
+    response: Response,
+    dry_run: bool = Query(default=False, description="검증 후 롤백하고 결과만 반환"),
+    pool: ConnectionPool = Depends(get_pool),  # noqa: B008
+) -> CandidateImportReport:
+    """terms·expressions·rules를 포함한 제안 JSON 전체를 한 번에 처리합니다.
 
-    등록된 용어는 `status=CANDIDATE` · `origin=AGENT` 이며 `source_ref` 에 `run_id`
-    가 들어갑니다. 세 값 모두 서버가 정하므로 요청으로 바꿀 수 없습니다.
-
-    근거(`evidence`)를 최소 한 건 받습니다. 근거가 없으면 왜 제안했는지 답할 수
-    없기 때문입니다. 후보와 근거는 같은 트랜잭션에 기록됩니다.
-
-    같은 도메인에 같은 용어명이 있으면 409, 모르는 도메인이나 근거 유형이면 400을
-    반환합니다.
+    - 모든 신규 항목은 CANDIDATE·AGENT이며 batch_id가 source_ref와 근거의 run_id입니다.
+    - 같은 묶음의 새 용어는 key로 참조합니다. 이미 있는 항목은 skipped로 처리합니다.
+    - 거부가 하나라도 있으면 전체 롤백하고 HTTP 400과 항목별 사유를 반환합니다.
+    - 성공과 dry_run은 HTTP 200입니다. applied=false이면 created 결과도 저장되지 않습니다.
+    - 요청 형식·근거·묶음 내부 참조 검증 실패는 HTTP 422입니다.
     """
-    return TermDetail(
-        **service.propose_term(
-            domain_cd=payload.domain_cd,
-            term_nm=payload.term_nm,
-            description=payload.description,
-            run_id=str(payload.run_id),
-            evidence=[item.model_dump() for item in payload.evidence],
+    # apply가 트랜잭션을 소유하므로 writing()이나 conn.transaction()으로 감싸지 않는다.
+    with pool.connection() as conn:
+        report = proposal_import.apply(
+            conn, payload, actor=f"agent:{payload.proposed_by}", dry_run=dry_run
         )
-    )
-
-
-@router.post(
-    "/terms/{term_id}/expressions",
-    status_code=status.HTTP_201_CREATED,
-    response_model=ExpressionOut,
-    summary="후보 변형표현 제안",
-)
-def propose_expression(
-    term_id: int,
-    payload: CandidateExpressionCreate,
-    service: TermService = Depends(get_service),  # noqa: B008
-) -> ExpressionOut:
-    """발견한 변형표현을 후보로 등록합니다.
-
-    고정되는 값과 근거 요구는 후보 용어와 같습니다. 모르는 `term_id` 면 404, 같은
-    용어에 같은 표현이 있으면 409를 반환합니다.
-    """
-    return ExpressionOut(
-        **service.propose_expression(
-            term_id,
-            expression=payload.expression,
-            expression_type=payload.expression_type,
-            run_id=str(payload.run_id),
-            evidence=[item.model_dump() for item in payload.evidence],
-        )
-    )
+    if report.rejected:
+        response.status_code = status.HTTP_400_BAD_REQUEST
+    return CandidateImportReport(**asdict(report), counts=report.counts(), dry_run=dry_run)

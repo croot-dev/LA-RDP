@@ -20,6 +20,28 @@ function chunkedResponse(text: string, chunkSize = 1) {
 }
 
 describe("streaming JSONL", () => {
+  it("enforces preview byte limits even when Content-Length is absent and cancels the stream", async () => {
+    let cancelled = false;
+    const response = new Response(
+      new ReadableStream<Uint8Array>({
+        start(stream) {
+          stream.enqueue(new TextEncoder().encode('{"text":"한글"}'));
+        },
+        cancel() {
+          cancelled = true;
+        },
+      }),
+    );
+    await expect(readJsonLines(response, undefined, 8)).rejects.toThrow("크기 제한");
+    expect(cancelled).toBe(true);
+  });
+
+  it("rejects an oversized Content-Length before reading the file", async () => {
+    const response = new Response("{}", { headers: { "content-length": "100" } });
+    await expect(readJsonLines(response, undefined, 8)).rejects.toThrow("크기 제한");
+    expect(response.bodyUsed).toBe(true);
+  });
+
   it("handles UTF-8 split across chunks, BOM, CRLF, blank lines and the final unterminated line", async () => {
     const text = '\uFEFF{"text":"한글 😀"}\r\n\r\ninvalid\r\n{"text":"last"}';
     const result = await readJsonLines(chunkedResponse(text));
