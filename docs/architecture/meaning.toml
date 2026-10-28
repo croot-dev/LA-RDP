@@ -4,7 +4,7 @@
 # 이 파일이 답하지 «않는» 것: 어느 포트인가, 어떤 API 를 여나, 누가 누구를 부르나, 어디서 뜨나.
 # 그것들을 여기 적으면 코드와 갈린다 — tools/arch_from_code.py 가 코드에서 읽는다.
 #
-# 컴포넌트 목록의 정본은 backend/ardp-app-orchestrator/src/stages/table.py 의 COMPONENT_NAMES 다.
+# 컴포넌트 목록의 정본은 backend/ardp-handler/src/stages/table.py 의 COMPONENT_NAMES 다.
 # 거기 있는데 여기 없으면 생성기가 KeyError 로 멈춘다 — 뜻 없는 요소를 그리지 않는다.
 
 [system]
@@ -31,23 +31,23 @@ description = """
 유일한 문. 라우팅표 · CORS · Swagger 취합.
 도메인 로직 없음 — 뒤가 죽으면 502 만 낸다"""
 
-[elements."ardp-app-orchestrator"]
+[elements."ardp-handler"]
 id = "orchestrator"
 owner = "ours"
 description = "순서 · 상태 기계 · 계보. 상태를 갖는 것은 run 하나 (orc_run), 실행 «사이»는 orc_run_edge"
 table_prefix = "orc_"
 
-[elements."ardp-app-orchestrator".processes.api]
-title = "orchestrator-api"
+[elements."ardp-handler".processes.api]
+title = "handler-api"
 framework = "FastAPI"
-url_key = "ARDP_ORCHESTRATOR_CALLBACK_URL"
+url_key = "ARDP_HANDLER_CALLBACK_URL"
 serves_http = true
 description = "콜백 수신 + Job · run · 계보 REST. 엔진을 모른다"
 
-[elements."ardp-app-orchestrator".processes.ui]
-title = "orchestrator-ui"
+[elements."ardp-handler".processes.ui]
+title = "handler-ui"
 framework = "Dagster"
-url_key = "ARDP_ORCHESTRATOR_URL"
+url_key = "ARDP_HANDLER_URL"
 description = "센서가 보내고, 에셋이 기록·재개한다. 전부 기본 STOPPED"
 
 [elements."ardp-connector"]
@@ -101,8 +101,8 @@ description = "버킷 ardp. s3://ardp/job/{job_id}/{component_id}/{run_id}/"
 
 [compose.services]
 frontend = "portal"
-orchestrator-api = "orchestrator.api"
-orchestrator-ui = "orchestrator.ui"
+handler-api = "orchestrator.api"
+handler-ui = "orchestrator.ui"
 
 # 인프라 서비스 — 같은 compose 파일에 있지만 컴포넌트가 아니다. 값은 모델 요소 id,
 # "" 은 요소가 없는 것(설명에만 적힌다). 여기 없는 서비스는 컴포넌트로 간주한다.

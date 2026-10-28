@@ -13,8 +13,9 @@ router = APIRouter(tags=["system"])
 #: 계약(`contracts/interface.md`)이 사용하는 이름. 패키지 이름과 상이.
 COMPONENT = "ardp-governance"
 
-#: 여는 실행 모듈. `api/snapshot.py` 의 경로와 같아야 한다 — 오케스트레이터가 보내기 전에 본다.
-RUNS = ("policy_snapshot",)
+#: 여는 실행 모듈. `api/snapshot.py` · `api/proposals_run.py` 의 경로와 같아야 한다 —
+#: 오케스트레이터가 보내기 전에 본다. 여기 없으면 그 모듈로는 보내지 않는다.
+RUNS = ("policy_snapshot", "proposal_import")
 
 
 def component_version() -> str:

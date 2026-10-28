@@ -40,7 +40,7 @@ import urllib.request
 
 #: 설정의 소스는 루트 `.env` 하나다 (규칙 2). 여기서는 이미 export 된 값만 읽고,
 #: 없으면 `--url` 을 요구한다 — 주소를 코드에 박으면 그것이 두 번째 정본이 된다.
-DEFAULT_URL = os.environ.get("ARDP_ORCHESTRATOR_URL", "http://localhost:3070").rstrip("/")
+DEFAULT_URL = os.environ.get("ARDP_HANDLER_URL", "http://localhost:3070").rstrip("/")
 
 TIMEOUT_S = 15.0
 

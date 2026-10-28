@@ -39,10 +39,10 @@ dev = [
 nuitka = ["nuitka>=2.5", "ordered-set>=4.1", "zstandard>=0.23"]
 
 # 옛 `orchestrator` extra 는 컴포넌트로 갔다 (2026-09-04) —
-# `backend/ardp-app-orchestrator/pyproject.toml` 의 `engine` extra 다.
+# `backend/ardp-handler/pyproject.toml` 의 `engine` extra 다.
 # 오케스트레이터의 import 패키지명이 `src`(ardp-app-api 와 같은 규약)가 되면서
 # 루트 .venv 에는 설치할 수 없다 — top-level `src` 는 한 환경에 하나만 산다.
-# ui·doctor·테스트·이미지 전부 모듈 venv 로 돈다 (Makefile · build/Dockerfile.orchestrator).
+# ui·doctor·테스트·이미지 전부 모듈 venv 로 돈다 (Makefile · build/Dockerfile.handler).
 
 # 관측 — SDK 와 exporter 는 «인프라»다. core 는 API 만 안다.
 otel = [
@@ -62,7 +62,7 @@ members = [
     "backend/ardp-governance",
     "backend/ardp-packager",
     "backend/ardp-app-api",
-    "backend/ardp-app-orchestrator",
+    "backend/ardp-handler",
 ]
 # 워크스페이스 멤버가 «아니다». backend/ 안에 있다는 이유로 멤버로 읽히지 않게
 # 여기에 적어 둔다 — 안전장치가 아니라 선언이다.
@@ -89,7 +89,7 @@ constraint-dependencies = [
 ardp-governance = { workspace = true }
 ardp-packager = { workspace = true }
 ardp-app-api = { workspace = true }
-ardp-app-orchestrator = { workspace = true }
+ardp-handler = { workspace = true }
 
 [tool.ruff]
 line-length = 100

@@ -1,0 +1,20 @@
+# 루트를 빌드 컨텍스트로 쓰는 이미지(handler · governance · packager · app-api · engine · web)가
+# 같이 쓴다. Dockerfile 이 COPY 하는 것은 pyproject.toml · uv.lock · backend/ · tools/ ·
+# build/nuitka/ · frontend/ 뿐이다 — 나머지를 보내면 컨텍스트만 커지고, WSL 에서 /mnt/d 를
+# 넘어 Windows 쪽 venv · pnpm junction 을 읽다가 「error from sender」로 끊긴다.
+#
+# 호스트에서 만든 가상환경은 이미지에 들어가면 안 된다 — 이미지는 자기 안에서 uv sync 한다.
+
+.git
+**/.venv
+**/node_modules
+**/.next
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+**/.dagster_home
+.env
+.env.*
+!.env.example

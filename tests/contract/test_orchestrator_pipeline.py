@@ -38,7 +38,7 @@ from psycopg.types.json import Json  # noqa: E402
 #: 못 부른다. 지목은 «배포 이름»으로 한다.
 from tests.architecture.test_01_boundary import load  # noqa: E402
 
-_ORCH = "ardp-app-orchestrator"
+_ORCH = "ardp-handler"
 
 identity = load(_ORCH, "identity")
 uri = load(_ORCH, "uri")
@@ -73,7 +73,7 @@ def dsn() -> str:
     """`ARDP_PG_DSN` 으로 실제 Postgres. 스키마가 없으면 건너뛴다."""
     try:
         settings = OrchestratorSettings(
-            orchestrator_callback_url="http://unused",
+            handler_callback_url="http://unused",
             callback_secret=SECRET,
         )
     except Exception as exc:  # noqa: BLE001
@@ -92,7 +92,7 @@ def dsn() -> str:
 
     if "orc_run" not in have:
         pytest.skip(
-            "ardp.orc_run 이 없다 — uv run --package ardp-app-orchestrator python -m src migrate"
+            "ardp.orc_run 이 없다 — uv run --package ardp-handler python -m src migrate"
         )
     return settings.pg_dsn
 
@@ -167,7 +167,7 @@ def _wait_for(urls, timeout: float = 15.0) -> None:
 def settings(dsn: str, components: dict[str, str], callback_url: str) -> OrchestratorSettings:
     return OrchestratorSettings(
         pg_dsn=dsn,
-        orchestrator_callback_url=callback_url,
+        handler_callback_url=callback_url,
         callback_secret=SECRET,
         connector_url=components["connector"],
         extractor_url=components["extractor"],
@@ -269,7 +269,7 @@ def job(settings: OrchestratorSettings):
 def _dispatch(settings: OrchestratorSettings, monkeypatch, component_nm: str, module_nm: str):
     """`run_submit` 은 설정을 스스로 읽으므로 이 픽스처 값으로 바꿔 끼운다."""
     monkeypatch.setattr(
-        "ardp_app_orchestrator.stages.external.OrchestratorSettings", lambda: settings
+        "ardp_handler.stages.external.OrchestratorSettings", lambda: settings
     )
     return external.run_submit(component_nm, module_nm, run_ref=f"contract-{uuid.uuid4().hex[:6]}")
 

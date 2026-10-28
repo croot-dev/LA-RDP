@@ -38,7 +38,7 @@ const services = [
   },
   {
     name: "orchestrator",
-    dir: "ardp-app-orchestrator",
+    dir: "ardp-handler",
     module: "src.api",
     attr: "create_app",
     prefix: "/api/v1/jobs/definitions",

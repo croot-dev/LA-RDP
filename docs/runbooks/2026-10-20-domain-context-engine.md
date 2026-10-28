@@ -291,8 +291,8 @@ docker compose ps domain-context domain-context-adapter        # 둘 다 Up (hea
 `.env` 의 URL 을 바꿨으므로 그것을 읽는 서비스만 다시 만든다 (이미지는 그대로).
 
 ```bash
-docker compose --env-file .env up -d --force-recreate orchestrator-api orchestrator-ui app-api
-docker compose ps orchestrator-api orchestrator-ui app-api
+docker compose --env-file .env up -d --force-recreate handler-api handler-ui app-api
+docker compose ps handler-api handler-ui app-api
 ```
 
 `docker compose ps` 의 PORTS 칸이 비어 있지 않은지 본다 — app-api 는 `0.0.0.0:8000->8000/tcp`.
@@ -415,7 +415,7 @@ s3://ardp/job/<N>/6/<관계 분석 run>/   relations.jsonl · relation_tables.zi
 ### 7.1 요청이 흐르는 길
 
 ```
-orchestrator-ui (Dagster 센서 30초)
+handler-ui (Dagster 센서 30초)
    │ POST /v1/semantic_analysis/execute   (ARDP_DOMAIN_CONTEXT_SEMANTIC_URL)
    │ POST /v1/relation_analysis/execute   (ARDP_DOMAIN_CONTEXT_RELATION_URL)
    ▼
@@ -428,7 +428,7 @@ domain-context :8102  (ardp-context-engine 0.1.4, CMD 의 8103 을 compose comma
    │  LLM:   vllm provider → https://vessl.ai:31923/v1  (vessl.ai → ARDP_VESSL_IP, 인증서 infra/certs/vessl-ai.pem)
    │  저장:  STORAGE_* · DATABASE_* → SeaweedFS (LanceDB 파일 s3://ardp/component/domain-context-semantic/lance)
    ▼
-POST {callback_url} → orchestrator-api :3071   (콜백은 이미지가 직접 보낸다)
+POST {callback_url} → handler-api :3071   (콜백은 이미지가 직접 보낸다)
 ```
 
 ### 7.2 이미지와 계약이 어긋나는 곳 (외주에 고쳐 달라고 할 것)
@@ -443,7 +443,7 @@ POST {callback_url} → orchestrator-api :3071   (콜백은 이미지가 직접 
 | 포트 | 8102 | 8103 | compose `command` |
 | `/health` 본문 | `{status, component, component_version}` | 봉투 `{code, message, component_version, data}` | 오케스트레이터는 200 · `component_version` 만 본다 — 문제없음 |
 
-외주가 고치면: `.env` 의 두 URL 을 `http://domain-context:8102` 로 바꾸고 `orchestrator-api orchestrator-ui app-api` 를
+외주가 고치면: `.env` 의 두 URL 을 `http://domain-context:8102` 로 바꾸고 `handler-api handler-ui app-api` 를
 `--force-recreate`, 어댑터 서비스와 `ARDP_DOMAIN_CONTEXT_ADAPTER_UPSTREAM_URL` 을 지운다.
 
 ### 7.3 모델 provider 를 `vllm` 으로 둔 이유
@@ -542,7 +542,7 @@ uv run --no-project --with openpyxl python scripts/build_domain_codes.py \
 git checkout <§2 에서 적어 둔 커밋>
 cp ~/backup/.env-<시각> .env
 docker compose --env-file .env up -d --remove-orphans --build
-docker compose --env-file .env up -d --force-recreate orchestrator-api orchestrator-ui app-api
+docker compose --env-file .env up -d --force-recreate handler-api handler-ui app-api
 ```
 
 옛 의미 분석 이미지는 `gov.json` 의 옛 형식(`COMMON` · `DEFENSE`)을 기대한다 — DB 도 같이 되돌려야 판이 맞는다.
@@ -576,9 +576,9 @@ COMMIT;
 ### 10.3 통째로 (덤프)
 
 ```bash
-docker compose stop orchestrator-ui orchestrator-api governance packager app-api connector
+docker compose stop handler-ui handler-api governance packager app-api connector
 docker compose exec -T postgres pg_restore -U ardp -d ardp --clean --if-exists < ~/backup/ardp-<시각>-before-domain-context.dump
-docker compose start orchestrator-ui orchestrator-api governance packager app-api connector
+docker compose start handler-ui handler-api governance packager app-api connector
 ```
 
 덤프 이후에 들어온 Job · 승인은 사라진다.

@@ -13,7 +13,7 @@
    UndefinedTable 이고, 주석에 남으면 읽는 사람이 없는 표를 찾는다.
 
 짝이 되는 검사가 오케스트레이터에도 있다
-(`backend/ardp-app-orchestrator/tests/unit/test_orc_prefix.py`).
+(`backend/ardp-handler/tests/unit/test_orc_prefix.py`).
 """
 
 from __future__ import annotations

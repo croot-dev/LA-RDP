@@ -1,4 +1,4 @@
-"""오브젝트 스토리지 쓰기. `s3://bucket/key` 에 바이트를 놓는다.
+"""오브젝트 스토리지 읽기 · 쓰기. `s3://bucket/key` 에 바이트를 놓고 읽는다.
 
 boto3 는 이 파일에서만 부른다. 스냅샷 로직은 `Storage` 프로토콜만 알고,
 테스트는 메모리 구현을 쓴다.
@@ -13,6 +13,10 @@ from .settings import GovernanceSettings
 
 class Storage(Protocol):
     def put(self, uri: str, data: bytes, content_type: str) -> None: ...
+
+    def get(self, uri: str) -> bytes | None:
+        """그 자리의 바이트. 없으면 `None` — 「없다」는 오류가 아니다."""
+        ...
 
 
 def split(uri: str) -> tuple[str, str]:
@@ -46,6 +50,13 @@ class S3Storage:
     def put(self, uri: str, data: bytes, content_type: str) -> None:
         bucket, key = split(uri)
         self._client.put_object(Bucket=bucket, Key=key, Body=data, ContentType=content_type)
+
+    def get(self, uri: str) -> bytes | None:
+        bucket, key = split(uri)
+        try:
+            return self._client.get_object(Bucket=bucket, Key=key)["Body"].read()
+        except self._client.exceptions.NoSuchKey:
+            return None
 
     def check(self, bucket: str) -> None:
         """버킷에 닿는가. `doctor` 전용."""

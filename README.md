@@ -64,7 +64,7 @@ PostgreSQL · 벡터DB · 그래프DB · S3 호환 스토리지(SeaweedFS)는 �
 ```
 backend/
 ├── ardp-app-api/          FastAPI 리버스 프록시  ← 유일한 문
-├── ardp-app-orchestrator/ Dagster 배선           ← 순서와 트리거만
+├── ardp-handler/ Dagster 배선           ← 순서와 트리거만
 ├── ardp-governance/       판정
 ├── ardp-packager/         AIReadyDataPack 봉인
 │
@@ -80,7 +80,7 @@ backend/
 | 모듈 | 패키지 | 역할 |
 |---|---|---|
 | `ardp-app-api` | `src` | 인증 · 라우팅 · 관측. **로직을 갖지 않는다** |
-| `ardp-app-orchestrator` | `orchestrator` | 순서 · 트리거 · 상태. 일은 컴포넌트가 한다 |
+| `ardp-handler` | `orchestrator` | 순서 · 트리거 · 상태. 일은 컴포넌트가 한다 |
 | `ardp-governance` | `governance` | 규칙 판정 + 근거 + 사용조건 |
 | `ardp-packager` | `packager` | 구획 digest 로 팩을 봉인한다 |
 | `ardp-connector` | `src` | 원천에서 문서를 가져온다 |
@@ -99,7 +99,7 @@ backend/
 브라우저 ──fetch/TanStack Query──► ardp-app-api (FastAPI 리버스 프록시)
                                         ├──► 외주 컨테이너 (파싱 · 청크 · 임베딩 · 분석)
                                         ├──► 스토리지 (개발서버: PG · 벡터 · 그래프 · SeaweedFS)
-                                        └──► ardp-app-orchestrator (실행 상태)
+                                        └──► ardp-handler (실행 상태)
 ```
 
 프론트엔드는 **오직 이 주소 하나**를 안다. 다른 백엔드 주소가 프론트 코드에
@@ -182,7 +182,7 @@ ARDP_OTEL_EXPORTER=…
 | # | 규칙 | 강제 장치 |
 |---|------|----------|
 | 2 | **설정을 읽는 경로는 `.env` 뿐이다** | `test_02_config` |
-| 3 | **`ardp-app-orchestrator` 를 지워도 파이프라인이 돈다** | `test_03_orchestrator_free` |
+| 3 | **`ardp-handler` 를 지워도 파이프라인이 돈다** | `test_03_orchestrator_free` |
 | 4 | **모듈은 형제 모듈을 import 하지 않는다** — **예외 없다** | `test_06_module_independence` |
 | 5 | **네이티브 빌드에서 깨질 코드가 없다** | `test_08_native_artifact` |
 | 6 | **오케스트레이터가 로직을 갖지 않는다** | `test_09_orchestrator_thinness` |
@@ -261,7 +261,7 @@ Dagster 자산 → op → StepDispatcher ──POST──▶ 담당 컴포넌트
 
 덕분에 오케스트레이터 이미지는 파이프라인 로직도 컴포넌트 구현도 **import 하지
 않는다.** 규칙 3이 문서가 아니라 «모듈별 런타임 환경 수준»에서 보장된다 —
-`ardp-app-orchestrator/.venv` 에는 `boto3` 도 형제 모듈도 없다
+`ardp-handler/.venv` 에는 `boto3` 도 형제 모듈도 없다
 ([ADR 0006](docs/adr/0006-per-module-environments.md)).
 
 ---
@@ -274,7 +274,7 @@ Dagster 자산 → op → StepDispatcher ──POST──▶ 담당 컴포넌트
 | 무엇 | 어디 | 아티팩트 | Dagster 를 아는가 |
 |---|---|---|---|
 | **파이프라인 로직** (진짜 일) | `ardp-core/…/pipeline/` | `ardp-engine` (컴파일됨) | 모른다 |
-| **자산 선언** (순서 · 풀 · 메타데이터) | `ardp-app-orchestrator/…/assets.py` | `ardp-orchestrator` | 안다 — 유일한 구역 |
+| **자산 선언** (순서 · 풀 · 메타데이터) | `ardp-handler/…/assets.py` | `ardp-orchestrator` | 안다 — 유일한 구역 |
 | **인스턴스 설정** (스토리지 · 런 런처) | `deploy/dagster/dagster-<env>.yaml` | ConfigMap | Dagster 제품의 스키마 |
 | **실행 위치** (Job · 자원) | `deploy/jobs/pipeline-run.yaml` | K8s | 모른다 |
 

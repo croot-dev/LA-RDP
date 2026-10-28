@@ -15,7 +15,7 @@ flowchart LR
     appApi -->|/api/v1/data-connector/*| connector[ardp-connector]
     appApi -->|/api/v1/governance/*| governance[ardp-governance]
     appApi -->|/api/v1/packager/*| packager[ardp-packager]
-    appApi -->|/api/v1/jobs/definitions/*| orchestrator[ardp-app-orchestrator]
+    appApi -->|/api/v1/jobs/definitions/*| orchestrator[ardp-handler]
 ```
 
 외부 공개 경로와 컴포넌트 내부 주소는 루트 `.env`에서 설정합니다. Gateway는 공개 경로의
@@ -114,7 +114,7 @@ GET /docs/specs/app-api
 GET /docs/specs/connector
 GET /docs/specs/governance
 GET /docs/specs/packager
-GET /docs/specs/orchestrator
+GET /docs/specs/handler
 ```
 
 컴포넌트 스키마의 `servers`는 app-api의 Gateway 경로로 변경합니다. 따라서 Swagger의
@@ -190,8 +190,8 @@ http://localhost:3001/docs
 | `ARDP_GOVERNANCE_PREFIX` | Governance 외부 공개 prefix |
 | `ARDP_PACKAGER_URL` | Packager 내부 API 주소 |
 | `ARDP_PACKAGER_PREFIX` | Packager 외부 공개 prefix |
-| `ARDP_ORCHESTRATOR_URL` | Orchestrator 내부 API 주소 |
-| `ARDP_ORCHESTRATOR_PREFIX` | Orchestrator 외부 공개 prefix |
+| `ARDP_HANDLER_URL` | Orchestrator 내부 API 주소 |
+| `ARDP_HANDLER_PREFIX` | Orchestrator 외부 공개 prefix |
 
 컴포넌트 URL은 Gateway 요청뿐 아니라 `/health`와 `/openapi.json` 조회에도 사용합니다.
 따라서 관리 UI가 아니라 실제 API 서버 주소를 설정해야 합니다. 예를 들어 Orchestrator의

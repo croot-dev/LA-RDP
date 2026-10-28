@@ -8,7 +8,7 @@
 | 방향 | 형식 이름 | 무엇 | 만드는 명령 |
 |---|---|---|---|
 | governance → domain-context | `ardp.governance.policy/1` | 봉인된 판 하나: 표준용어 · 규칙 · 변형표현 | `python -m src export` |
-| domain-context → governance | `ardp.governance.proposals/1` | 제안 묶음: 새 용어 · 표현 · 규칙과 각각의 근거 | `POST /candidates` 또는 `python -m src import` |
+| domain-context → governance | `ardp.governance.proposals/1` | 제안 묶음: 새 용어 · 표현 · 규칙과 각각의 근거 | (의미 분석이 `candidates.json` 으로 작성) → `POST /v1/proposal_import/execute` ([`interface.md`](interface.md) `GV-IF-002`) · 손으로는 `POST /candidates` 또는 `python -m src import` |
 
 제안은 전부 **후보(`CANDIDATE`)** 로 들어간다. 판정 기준이 되는 것은 사람이 화면에서
 승인하고 새 판을 봉인한 뒤다. 제안 묶음으로 기존 데이터를 고치거나 지울 수는 없다.
@@ -193,6 +193,9 @@ HTTP와 `python -m src import <파일> [--dry-run] [--report 결과.json]`은 �
 
 ### 4.2 미정
 
-- 제안의 전달 시점. 의미 분석 산출물(`candidates.json`)을 실행 중 `POST /candidates`로 보낼지,
-  후속 단계에서 CLI `import`로 등록할지는 아직 정하지 않았다.
+- ~~제안의 경로~~ — **정함 (2026-10-27).** 파이프라인 단계로 가져온다: 의미 분석이 전부 끝나면
+  오케스트레이터가 문서마다 `candidates.json` 을 제안 가져오기 run 폴더로 복사해 두고
+  `POST /v1/proposal_import/execute` 로 한 번에 등록시킨다(governance 는 자기 run 폴더만 읽는다).
+  새 후보가 있으면 관계 분석을 검수 대기로 연다 ([`interface.md`](interface.md) `GV-IF-002`).
+  `POST /candidates` 와 CLI `import` 는 같은 형식을 손으로 넣는 경로로 남는다.
 - 기존 항목의 수정 · 비활성화 제안. 지금은 새로 만드는 제안만 받는다.

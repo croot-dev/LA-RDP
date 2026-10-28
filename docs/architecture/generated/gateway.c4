@@ -9,5 +9,5 @@ model {
   ardp.appApi -[gateway]-> ardp.extractor '/extractor/*' { technology 'ARDP_EXTRACTOR_URL' }
   ardp.appApi -[gateway]-> ardp.domainContextSemantic '/domain-context/*' { technology 'ARDP_DCE_URL' }
   ardp.appApi -[gateway]-> ardp.domainContextRelation '/domain-context/*' { technology 'ARDP_DCE_URL' }
-  ardp.appApi -[gateway]-> ardp.orchestrator.api '/jobs/definitions/*' { technology 'ARDP_ORCHESTRATOR_CALLBACK_URL' }
+  ardp.appApi -[gateway]-> ardp.orchestrator.api '/jobs/definitions/*' { technology 'ARDP_HANDLER_CALLBACK_URL' }
 }

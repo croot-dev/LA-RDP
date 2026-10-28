@@ -41,7 +41,7 @@ jobs:
               frontend/*) frontend=true ;;
               backend/ardp-app-api/*|build/Dockerfile.api) app_api=true ;;
               backend/ardp-connector/*) connector=true ;;
-              backend/ardp-app-orchestrator/*|build/Dockerfile.orchestrator) orchestrator=true ;;
+              backend/ardp-handler/*|build/Dockerfile.handler) orchestrator=true ;;
               backend/ardp-governance/*|build/Dockerfile.governance) governance=true ;;
               backend/ardp-packager/*|build/Dockerfile.packager) packager=true ;;
               deploy/dagster/dagster-local.yaml) orchestrator=true ;;
@@ -64,7 +64,7 @@ jobs:
           if [ "$frontend" = true ] && ! has_service frontend; then full=true; fi
           if [ "$app_api" = true ] && ! has_service app-api; then full=true; fi
           if [ "$connector" = true ] && ! has_service connector; then full=true; fi
-          if [ "$orchestrator" = true ] && { ! has_service orchestrator-api || ! has_service orchestrator-ui; }; then full=true; fi
+          if [ "$orchestrator" = true ] && { ! has_service handler-api || ! has_service handler-ui; }; then full=true; fi
           if [ "$governance" = true ] && ! has_service governance; then full=true; fi
           if [ "$packager" = true ] && ! has_service packager; then full=true; fi
 
@@ -119,10 +119,10 @@ jobs:
 
           if [ "$CONNECTOR" = true ]; then deploy_with_migration connector-migrate connector; fi
           if [ "$ORCHESTRATOR" = true ]; then
-            docker compose build orchestrator-api
-            docker compose run --rm --no-deps orchestrator-migrate
-            docker compose up -d --force-recreate --no-deps --wait --wait-timeout 600 orchestrator-api
-            docker compose up -d --force-recreate --no-deps --wait --wait-timeout 600 orchestrator-ui
+            docker compose build handler-api
+            docker compose run --rm --no-deps handler-migrate
+            docker compose up -d --force-recreate --no-deps --wait --wait-timeout 600 handler-api
+            docker compose up -d --force-recreate --no-deps --wait --wait-timeout 600 handler-ui
           fi
           if [ "$GOVERNANCE" = true ]; then deploy_with_migration governance-migrate governance; fi
           if [ "$PACKAGER" = true ]; then deploy_service packager; fi

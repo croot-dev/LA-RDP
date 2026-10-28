@@ -40,7 +40,7 @@ env:  ## .env 가 없으면 예시에서 만든다 — 설정의 유일한 소�
 # 락파일은 워크스페이스 «안»에서는 하나(uv.lock)다. 모듈마다 프로젝트를 쪼개면
 # 락이 여러 벌이 되고 버전이 갈린다 — 루트의 constraint-dependencies 가 막는 것이 그것이다.
 # `ardp-connector`는 워크스페이스 «밖»이라 자기 락을 갖는다.
-MODULES := ardp-app-api ardp-app-orchestrator ardp-governance ardp-packager
+MODULES := ardp-app-api ardp-handler ardp-governance ardp-packager
 
 # 워크스페이스 «밖»이라 `uv sync --package` 가 안 먹는 것들 — 자기 폴더에서
 # 자기 락으로 따로 돈다. 그래서 MODULES 에 넣을 수 없고, 넣을 수 없으니
@@ -59,7 +59,7 @@ STANDALONE_MODULES := ardp-connector
 # NOTE: 넷 다 top-level `src` 라 한 환경에 하나만 설치 가능.
 #       그래서 오케스트레이터 test, ui 는 모듈 venv 에서 실행.
 PKG_ardp-app-api          := src
-PKG_ardp-app-orchestrator := src
+PKG_ardp-handler := src
 PKG_ardp-governance       := src
 PKG_ardp-packager         := src
 
@@ -99,7 +99,7 @@ infra-reset: ## 데이터까지 지운다 — 콜드스타트용. **되돌릴 �
 	docker volume rm -f ardp-dev_pg-data ardp-dev_seaweed-data ardp-dev_ftp-data
 
 # ── 검사 — 커밋 전에 이것부터 ────────────────────────────────────
-check: lint arch-model test-architecture test-orchestrator test-contract test-e2e  ## 구조·계약 전체 검사
+check: lint arch-model test-architecture test-handler test-contract test-e2e  ## 구조·계약 전체 검사
 
 # ── 아키텍처 모델 (LikeC4) ──────────────────────────────────────
 # 그림은 손으로 그리지 않는다 — docs/architecture/*.c4 가 모델이고 그림은 거기서 나온다.
@@ -141,10 +141,10 @@ test-e2e:  ## 수직 슬라이스 — 원천에서 DataPack 까지
 
 # check 에 «들어 있다». 여기 있는 것은 Job 이 안 닫히는 경로·무한 재시도처럼
 # 조용한 결함을 막는 테스트다 — check 밖에 두면 커밋 전 검사가 그것을 안 본다.
-test-orchestrator:  ## 실패 분류 · Job 종료 경로 (워크플로우 엔진 없이) — 자기 환경에서
-	UV_PROJECT_ENVIRONMENT="backend/ardp-app-orchestrator/.venv" \
-	  uv run --package ardp-app-orchestrator --with pytest pytest \
-	  backend/ardp-app-orchestrator/tests backend/ardp-app-orchestrator/integration-tests -q
+test-handler:  ## 실패 분류 · Job 종료 경로 (워크플로우 엔진 없이) — 자기 환경에서
+	UV_PROJECT_ENVIRONMENT="backend/ardp-handler/.venv" \
+	  uv run --package ardp-handler --with pytest pytest \
+	  backend/ardp-handler/tests backend/ardp-handler/integration-tests -q
 
 test-packager:  ## 팩 봉인 · 서비스 API. 통합 테스트는 DB · S3 가 없으면 skip — 자기 환경에서
 	UV_PROJECT_ENVIRONMENT="backend/ardp-packager/.venv" \
@@ -171,8 +171,13 @@ lint-web:
 # ── 개발 서버 ────────────────────────────────────────────────────
 # 포트가 막혀 있으면 «멈추고 알려준다». Next 가 3001 로 슬쩍 옮겨 뜨면
 # 화면이 «정상처럼 보이는 채로» 비어 버린다.
-API_PORT ?= $(ARDP_API_PORT)
-WEB_PORT ?= $(ARDP_PORTAL_PORT)
+#
+# 포트는 `.env` 의 ARDP_API_PORT · ARDP_PORTAL_PORT 다. make 는 `.env` 를 모르므로
+# 키만 골라 읽는다 — 통째로 include 하면 값의 `$`·`#` 를 make 문법으로 읽는다.
+# 둘 다 비면 빈 포트로 뜨지 않고 개발 기본값으로 떨어진다 (CLAUDE.md 5장의 예외).
+env_get = $(shell sed -n 's/^$(1)=//p' .env 2>/dev/null | tail -n 1 | tr -d '\r')
+API_PORT ?= $(or $(ARDP_API_PORT),$(call env_get,ARDP_API_PORT),8000)
+WEB_PORT ?= $(or $(ARDP_PORTAL_PORT),$(call env_get,ARDP_PORTAL_PORT),3000)
 # export ARDP_API_BASE_URL             ?= http://localhost:$(API_PORT)
 # export NEXT_PUBLIC_ARDP_API_BASE_URL ?= http://localhost:$(API_PORT)
 # export ARDP_WEB_ORIGIN               ?= http://localhost:$(WEB_PORT)
@@ -195,7 +200,10 @@ dev-web: ## 화면만 (3000). ardp-app-api 가 떠 있어야 데이터가 찬다
 	@FORCE=$(FORCE) tools/dev.sh check $(WEB_PORT)
 	cd frontend && PORT=$(WEB_PORT) pnpm dev
 
+# uv 가 없으면 화면을 띄우기 «전에» 멈춘다. WSL 에서 돌리면 uv 는 없고 pnpm 만
+# Windows 것이 interop 으로 떠서, 실패한 뒤에도 Ctrl+C·dev-down 이 못 닿는 화면이 남는다.
 dev-check:
+	@command -v uv >/dev/null || { echo "uv 가 없다 — Windows 에서는 Git Bash 로 돌린다 (CLAUDE.md 6장)" >&2; exit 127; }
 	@FORCE=$(FORCE) tools/dev.sh check $(API_PORT) $(WEB_PORT)
 
 dev-down:  ## 두 포트의 리스너를 종료한다
@@ -254,9 +262,9 @@ ui: env  ## 워크플로우 엔진 UI (오케스트레이터를 «켤» 때만)
 	 echo "  DAGSTER_HOME=$$DAGSTER_HOME  (dagster.yaml ← deploy/dagster/dagster-local.yaml)"; \
 	 echo "  스토리지     $${ARDP_DAGSTER_PG_DSN%%\?*}"; \
 	 echo "  UI  http://localhost:3070"; \
-	 DAGSTER_HOME="$$DAGSTER_HOME" UV_PROJECT_ENVIRONMENT="backend/ardp-app-orchestrator/.venv" \
-	   uv run --package ardp-app-orchestrator --extra engine dagster dev -p 3070 \
-	   -m $(PKG_ardp-app-orchestrator).definitions
+	 DAGSTER_HOME="$$DAGSTER_HOME" UV_PROJECT_ENVIRONMENT="backend/ardp-handler/.venv" \
+	   uv run --package ardp-handler --extra engine dagster dev -p 3070 \
+	   -m $(PKG_ardp-handler).definitions
 
 # ── 아티팩트 — 개발 언어와 배포 형식은 다르다 ────────────────────
 # AOT 레지스트리 단계는 자동조립과 함께 사라졌다.
@@ -268,7 +276,7 @@ smoke-engine:  ## 컴파일 성공은 검증이 아니다 — 실제로 도는�
 
 images:  ## 아티팩트 3벌 (외주 이미지는 우리가 빌드하지 않는다)
 	docker build -f build/Dockerfile.engine       -t ardp-engine .
-	docker build -f build/Dockerfile.orchestrator -t ardp-orchestrator .
+	docker build -f build/Dockerfile.handler -t ardp-handler .
 	docker build -f build/Dockerfile.web          -t ardp-web .
 
 # ── 배포 ────────────────────────────────────────────────────────

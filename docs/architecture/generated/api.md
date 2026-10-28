@@ -14,10 +14,10 @@
 | `* /api/v1/packager/{rest}` | 중계 → `ardp-packager` (`ARDP_PACKAGER_URL`) |
 | `* /api/v1/extractor/{rest}` | 중계 → `ardp-extractor` (`ARDP_EXTRACTOR_URL`) |
 | `* /api/v1/domain-context/{rest}` | 중계 → `ardp-domain-context` (`ARDP_DCE_URL`) |
-| `* /api/v1/jobs/definitions/{rest}` | 중계 → `ardp-app-orchestrator` (`ARDP_ORCHESTRATOR_CALLBACK_URL`) |
+| `* /api/v1/jobs/definitions/{rest}` | 중계 → `ardp-handler` (`ARDP_HANDLER_CALLBACK_URL`) |
 | `GET /docs` · `/docs/specs/{component}` | Swagger 취합 |
 
-## ardp-app-orchestrator — `ARDP_ORCHESTRATOR_CALLBACK_URL` (:3071)
+## ardp-handler — `ARDP_HANDLER_CALLBACK_URL` (:3071)
 
 | 메서드 | 경로 |
 |---|---|
@@ -27,6 +27,7 @@
 | `POST` | `/jobs` |
 | `DELETE` | `/jobs/{job_id}` |
 | `GET` | `/jobs/{job_id}` |
+| `POST` | `/jobs/{job_id}/cancel` |
 | `GET` | `/jobs/{job_id}/connections` |
 | `GET` | `/jobs/{job_id}/details` |
 | `GET` | `/jobs/{job_id}/errors` |
@@ -42,9 +43,13 @@
 | `GET` | `/jobs/{job_id}/runs` |
 | `GET` | `/jobs/{job_id}/runs/{run_id}/download` |
 | `POST` | `/jobs/{job_id}/start` |
+| `POST` | `/jobs/{job_id}/steps/rerun-range` |
+| `POST` | `/jobs/{job_id}/steps/{stage_id}/approve` |
 | `GET` | `/jobs/{job_id}/steps/{stage_id}/outputs` |
 | `GET` | `/jobs/{job_id}/steps/{stage_id}/pipeline` |
+| `POST` | `/jobs/{job_id}/steps/{stage_id}/reject` |
 | `POST` | `/jobs/{job_id}/steps/{stage_id}/retry` |
+| `PUT` | `/jobs/{job_id}/steps/{stage_id}/standby` |
 | `GET` | `/jobs/{job_id}/versions` |
 | `GET` | `/queues` |
 | `GET` | `/runs/{run_id}` |

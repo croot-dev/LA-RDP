@@ -34,7 +34,7 @@ REPO = Path(__file__).resolve().parents[2]
 MODEL_JSON = REPO / "docs" / "architecture" / ".export" / "model.json"
 GENERATOR = REPO / "tools" / "arch_from_code.py"
 GATEWAY_CONFIG = REPO / "backend" / "ardp-app-api" / "src" / "gateway" / "config.py"
-PIPELINE_TABLE = REPO / "backend" / "ardp-app-orchestrator" / "src" / "stages" / "table.py"
+PIPELINE_TABLE = REPO / "backend" / "ardp-handler" / "src" / "stages" / "table.py"
 COMPOSE = REPO / "docker-compose.yml"
 
 #: compose 서비스 이름 → 모델 요소 id. 이름이 «계산되지 않는» 둘만 적는다.
@@ -42,8 +42,8 @@ COMPOSE = REPO / "docker-compose.yml"
 #: 나머지는 서비스 이름에 `ardp-` 를 붙이면 컴포넌트 제목(title)이다.
 COMPOSE_TO_ELEMENT = {
     "frontend": "ardp.portal",
-    "orchestrator-api": "ardp.orchestrator.api",
-    "orchestrator-ui": "ardp.orchestrator.ui",
+    "handler-api": "ardp.orchestrator.api",
+    "handler-ui": "ardp.orchestrator.ui",
 }
 
 

@@ -24,8 +24,9 @@ from .health import COMPONENT, RUNS, component_version
 
 router = APIRouter(tags=["pipeline"])
 
-#: 이 컴포넌트가 여는 모듈. `/health` 의 `runs` 가 정본이다.
-(MODULE,) = RUNS
+#: 이 라우트가 여는 모듈. `/health` 의 `runs` 가 정본이다.
+MODULE = "policy_snapshot"
+assert MODULE in RUNS
 #: 콜백 전송 시도 횟수. 연결 오류와 5xx 만 다시 시도한다 (component-surface.md §4).
 CALLBACK_ATTEMPTS = 3
 log = logging.getLogger(COMPONENT)

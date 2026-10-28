@@ -11,6 +11,8 @@ const stage: JobPipelineStage = {
   id: "extract",
   status: "DONE",
   held: false,
+  standby: false,
+  standby_kind: "pass",
   percent: 100,
   counts: {
     total: 3,
@@ -20,6 +22,7 @@ const stage: JobPipelineStage = {
     running: 0,
     failed: 0,
     aborted: 0,
+    standby: 0,
   },
   started_at: "2026-10-28T09:51:20",
   finished_at: "2026-10-28T09:53:50",

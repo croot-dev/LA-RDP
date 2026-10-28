@@ -26,6 +26,7 @@ const STAGE_EXECUTION: Record<JobState, { label: string; Icon: typeof Play } | n
   RUNNING: { label: "중지", Icon: Square },
   DONE: { label: "재시작", Icon: RotateCw },
   FAILED: { label: "재시작", Icon: RotateCw },
+  STANDBY: null,
   CANCELED: null,
 };
 

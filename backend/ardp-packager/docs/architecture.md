@@ -19,7 +19,7 @@
 
 ```mermaid
 flowchart LR
-    ORC["ardp-app-orchestrator<br/>Dagster 센서 · 콜백 수신 :3071"]
+    ORC["ardp-handler<br/>Dagster 센서 · 콜백 수신 :3071"]
     PKG["ardp-packager :8104"]
     DB[("Postgres<br/>ardp.orc_* 테이블")]
     S3[("SeaweedFS S3<br/>s3://ardp/job/…")]

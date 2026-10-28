@@ -26,13 +26,13 @@ BACKEND = REPO / "backend"
 
 #: 실제로 «프로세스로 뜨는» 컴포넌트. 여기 있는 것만 설치되는 명령을 갖는다.
 #:
-#: `ardp-app-orchestrator` 가 2026-08-25 에 들어왔다 — 콜백을 받는 문(:3071)이
+#: `ardp-handler` 가 2026-08-25 에 들어왔다 — 콜백을 받는 문(:3071)이
 #: 생겼기 때문이다 (ADR 0015 §5). 배선(dagster)은 `dagster dev` 가 띄우므로
 #: 그쪽은 여전히 명령을 갖지 않는다. **「프로세스로 뜨는가」가 기준이지
 #: 「중요한가」가 아니다** — 라이브러리에 명령을 달면 언젠가 누가 운영에서 그것을 돌린다.
 #: `ardp-packager` 는 2026-09-15 에 들어왔다 — 봉인(bundling) · 발행(publishing)을
 #: `POST /{module}/execute` 로 받는 문(:8104)이 생겼다. 그전엔 라이브러리였다.
-SERVICES = {"ardp-app-orchestrator", "ardp-connector", "ardp-governance", "ardp-packager"}
+SERVICES = {"ardp-handler", "ardp-connector", "ardp-governance", "ardp-packager"}
 
 #: 컴포넌트마다 같은 이름으로 있어야 하는 명령.
 REQUIRED_COMMANDS = ("doctor",)

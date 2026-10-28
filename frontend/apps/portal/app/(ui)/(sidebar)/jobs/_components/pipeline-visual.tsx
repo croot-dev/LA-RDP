@@ -1,4 +1,12 @@
-import { Check, CircleAlert, CircleDashed, CircleHelp, LoaderCircle, Square } from "lucide-react";
+import {
+  Check,
+  CircleAlert,
+  CircleDashed,
+  CircleHelp,
+  CirclePause,
+  LoaderCircle,
+  Square,
+} from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { StageStatus } from "@/lib/api/jobs";
@@ -17,6 +25,7 @@ export const PIPELINE_TONE: Record<JobTone, string> = {
 const ICON = {
   DRAFT: CircleDashed,
   RUNNING: LoaderCircle,
+  STANDBY: CirclePause,
   DONE: Check,
   FAILED: CircleAlert,
   CANCELED: CircleDashed,

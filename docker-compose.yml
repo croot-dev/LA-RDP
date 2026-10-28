@@ -37,16 +37,16 @@ x-connector: &connector
   extra_hosts:
     - host.docker.internal:host-gateway
 
-# ── 오케스트레이터 — 체크인된 build/Dockerfile.orchestrator ─────────────
+# ── ardp-handler — 체크인된 build/Dockerfile.handler ─────────────
 # 이미지의 ENTRYPOINT(`uv run dagster`)는 쓰지 않는다. 워크스페이스 루트(/app)에서
 # `uv run` 은 기동 때마다 «루트 프로젝트»를 다시 sync 해 app-api · governance 를
-# 오케스트레이터 venv 에 끼워 넣고, 그러면 top-level `src` 가 app-api 로 풀려
+# handler venv 에 끼워 넣고, 그러면 top-level `src` 가 app-api 로 풀려
 # `src.definitions` 를 못 찾는다. /app/.venv 의 실행 파일을 직접 부른다.
-x-orchestrator: &orchestrator
+x-handler: &handler
   build:
     context: .
-    dockerfile: build/Dockerfile.orchestrator
-  image: ardp-dev-orchestrator
+    dockerfile: build/Dockerfile.handler
+  image: ardp-dev-handler
   env_file: .env
   # 개발 전용. dagster-home 볼륨과 backend/ bind 마운트가 root 소유라 이미지의
   # USER 10002 로는 못 쓴다. 배포는 이미지의 USER 그대로 간다.
@@ -191,9 +191,9 @@ services:
       retries: 6
       start_period: 15s
 
-  # ═══ 오케스트레이터 (:3071 콜백 · :3070 엔진 UI) ═══════════════════
-  orchestrator-migrate:
-    <<: *orchestrator
+  # ═══ ardp-handler (:3071 콜백 · :3070 엔진 UI) ═══════════════════
+  handler-migrate:
+    <<: *handler
     entrypoint: ["/app/.venv/bin/python", "-m", "src"]
     command: ["migrate"]
     restart: "no"
@@ -202,15 +202,15 @@ services:
         condition: service_healthy
 
   # 콜백 문 — 담당 컨테이너가 «끝났다»고 알리는 자리
-  orchestrator-api:
-    <<: *orchestrator
+  handler-api:
+    <<: *handler
     entrypoint: ["/app/.venv/bin/python", "-m", "src"]
     command: ["serve"]
     ports:
-      - "${ARDP_ORCHESTRATOR_CALLBACK_PORT}:3071"
+      - "${ARDP_HANDLER_CALLBACK_PORT}:3071"
     restart: unless-stopped
     depends_on:
-      orchestrator-migrate:
+      handler-migrate:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:3071/health', timeout=3)"]
@@ -220,21 +220,21 @@ services:
       start_period: 15s
 
   # 워크플로우 엔진 (webserver + daemon + code server)
-  orchestrator-ui:
-    <<: *orchestrator
+  handler-ui:
+    <<: *handler
     entrypoint: ["/app/.venv/bin/dagster"]
     command: ["dev", "--host", "0.0.0.0", "--port", "3070", "--module-name", "src.definitions"]
     ports:
-      - "${ARDP_ORCHESTRATOR_PORT}:3070"
+      - "${ARDP_HANDLER_PORT}:3070"
     restart: unless-stopped
     volumes:
       - ./backend:/app/backend
       - ./deploy/dagster/dagster-local.yaml:/app/dagster/dagster.yaml:ro
       - dagster-home:/app/dagster/storage
     depends_on:
-      orchestrator-api:
+      handler-api:
         condition: service_started
-      orchestrator-migrate:
+      handler-migrate:
         condition: service_completed_successfully
 
   governance-migrate:
@@ -376,7 +376,7 @@ services:
       start_period: 10s
 
   # ═══ app-api (:8000) — 프론트가 아는 유일한 주소 ═══════════════════
-  # 컴포넌트 URL 은 전부 .env 에서 읽는다. compose 안의 것(connector · orchestrator-api ·
+  # 컴포넌트 URL 은 전부 .env 에서 읽는다. compose 안의 것(connector · handler-api ·
   # governance · packager · extractor · domain-context)은 서비스 이름으로, 호스트에서 도는 것은 IP 로.
   # depends_on 은 걸지 않는다 — 뒤가 하나도 없어도 뜬다. Swagger 취합은 타임아웃으로 건너뛴다.
   app-api:

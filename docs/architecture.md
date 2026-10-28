@@ -31,7 +31,7 @@ flowchart TB
 
     subgraph OURS["우리 컴포넌트"]
         CONN["ardp-connector :8110<br/>커넥션 · 스캔 · 수집(main)"]
-        ORCH["ardp-app-orchestrator<br/>:3071 콜백 + Job REST · :3070 Dagster<br/>순서 · 상태 기계"]
+        ORCH["ardp-handler<br/>:3071 콜백 + Job REST · :3070 Dagster<br/>순서 · 상태 기계"]
         GOV["ardp-governance :8103<br/>판정 + policy_version<br/>라이브러리 — 서비스 아직 없음"]
         PACK["ardp-packager :8104<br/>팩 봉인<br/>라이브러리 — 서비스 아직 없음"]
     end
@@ -83,7 +83,7 @@ flowchart TB
 | portal | 루트 `docker-compose.yml` · `node:22-slim` + 소스 bind | 없음 (`next dev`) | 떠 있음 |
 | ardp-app-api | 루트 compose | `build/Dockerfile.api` | 떠 있음 |
 | ardp-connector | 루트 compose | `backend/ardp-connector/Dockerfile` (자기 락) | 떠 있음 |
-| ardp-app-orchestrator | 루트 compose · `orchestrator-api` + `orchestrator-ui` | `build/Dockerfile.orchestrator` | 떠 있음 |
+| ardp-handler | 루트 compose · `handler-api` + `handler-ui` | `build/Dockerfile.handler` | 떠 있음 |
 | ardp-governance | 없음. `.env` 는 호스트 `:8103` 을 가리킨다 | 없음 | **안 떠 있음** |
 | ardp-packager | 없음. `.env` 는 호스트 `:8104` | 없음 | **안 떠 있음** |
 | ardp-extractor | 없음. `.env` 는 호스트 `:8101` | `backend/ardp-extractor/Dockerfile` | **안 떠 있음** |
@@ -109,7 +109,7 @@ flowchart TB
 |---|---|---|
 | `/api/v1/health` | app-api 자신 | 200 |
 | `/api/v1/data-connector/*` | `ARDP_CONNECTOR_URL` = `http://connector:8110` | 200 |
-| `/api/v1/jobs/definitions/*` | `ARDP_ORCHESTRATOR_CALLBACK_URL` = `http://orchestrator-api:3071` | 200 |
+| `/api/v1/jobs/definitions/*` | `ARDP_HANDLER_CALLBACK_URL` = `http://handler-api:3071` | 200 |
 | `/api/v1/governance/*` | `ARDP_GOVERNANCE_URL` = `http://10.240.1.10:8103` | **502** — 서비스 없음 |
 | `/api/v1/packager/*` | `ARDP_PACKAGER_URL` = `http://10.240.1.10:8104` | **502** — 서비스 없음 |
 | `/docs` · `/docs/specs/{component}` | Swagger UI 취합. 컴포넌트의 `/openapi.json` 을 1.5초 타임아웃으로 가져와 60초 캐시 | 떠 있는 것만 보인다 |
@@ -126,7 +126,7 @@ flowchart TB
 sequenceDiagram
     autonumber
     participant UI as portal → app-api
-    participant OA as orchestrator-api :3071
+    participant OA as handler-api :3071
     participant D as Dagster :3070<br/>(센서 · 잡)
     participant C as 컨테이너<br/>(connector 등)
 
@@ -213,7 +213,7 @@ stateDiagram-v2
 
 ### 3.3 ERD — 오케스트레이터가 소유하는 여섯 표
 
-DDL 정본은 [`schema/ddl/`](../backend/ardp-app-orchestrator/schema/ddl/) 의 `001`~`006` 이고
+DDL 정본은 [`schema/ddl/`](../backend/ardp-handler/schema/ddl/) 의 `001`~`006` 이고
 적용 기록은 `orc_migrations` 다. 이 그림은 요약이다. 어긋나면 `.sql` 이 옳다.
 
 ```mermaid
@@ -382,7 +382,7 @@ flowchart LR
 
 | 접두사 | 소유 | 표 |
 |---|---|---|
-| `orc_` | ardp-app-orchestrator | component · component_module · run_type · job · job_connection · run · migrations |
+| `orc_` | ardp-handler | component · component_module · run_type · job · job_connection · run · migrations |
 | `con_` | ardp-connector | connections · scans · scan_items · collect_runs · migrations |
 | `gov_` | ardp-governance | domain · term · term_expression · rule · rule_type · rule_policy · policy_version · policy_rule · policy_expression · expression_type · origin · ref_type · evidence · change_log |
 
@@ -412,8 +412,8 @@ s3://ardp/job/{job_id}/bundle.tar.gz               ← Job 단위 번들 (packag
 | 값 | 개발서버 | 뜻 |
 |---|---|---|
 | `ARDP_CONNECTOR_URL` | `http://connector:8110` | compose 안 이름 |
-| `ARDP_ORCHESTRATOR_CALLBACK_URL` | `http://orchestrator-api:3071` | 콜백 «과» Job REST 둘 다 이 문이다 |
-| `ARDP_ORCHESTRATOR_URL` | `http://orchestrator-ui:3070` | Dagster UI. 지금 아무도 안 읽는다 |
+| `ARDP_HANDLER_CALLBACK_URL` | `http://handler-api:3071` | 콜백 «과» Job REST 둘 다 이 문이다 |
+| `ARDP_HANDLER_URL` | `http://handler-ui:3070` | Dagster UI. 지금 아무도 안 읽는다 |
 | `ARDP_GOVERNANCE_URL` · `ARDP_PACKAGER_URL` · `ARDP_EXTRACTOR_URL` | `http://10.240.1.10:810x` | 호스트에서 뜬다는 전제. 지금 안 떠 있다 |
 | `ARDP_API_HOST` · `ARDP_API_PORT` | `10.240.1.10` · `8000` | **브라우저가** app-api 를 부를 주소. 포털이 빌드 시점에 굽는다 |
 
@@ -428,7 +428,7 @@ s3://ardp/job/{job_id}/bundle.tar.gz               ← Job 단위 번들 (packag
   `.venv` 로 «따로» 불린다 (`frontend/packages/api-client/scripts/generate-api-schema.mjs`).
 - **이미지 안에서 `uv run` 을 쓰면 안 된다.** 워크스페이스 루트에서 `uv run` 은 기동 때마다
   루트 프로젝트를 sync 해 형제를 끼워 넣는다. 그래서 `Dockerfile.api` 와 compose 는 venv 의
-  실행 파일을 직접 부른다. `Dockerfile.orchestrator` 의 ENTRYPOINT 를 어느 쪽으로 고정할지
+  실행 파일을 직접 부른다. `Dockerfile.handler` 의 ENTRYPOINT 를 어느 쪽으로 고정할지
   (`PATH` 직접 실행 vs `uv run --no-sync`) **미정.**
 - 모듈별 `.venv`(`make install-modules`)는 `--package` 로 하나만 깔아서 문제가 없다.
 
@@ -440,7 +440,7 @@ s3://ardp/job/{job_id}/bundle.tar.gz               ← Job 단위 번들 (packag
 | 이미지 | 파일 | 특징 |
 |---|---|---|
 | app-api | `build/Dockerfile.api` | 컨텍스트 루트. `uv sync --package ardp-app-api`. venv 를 PATH 에 |
-| orchestrator | `build/Dockerfile.orchestrator` | 〃 + `engine` extra (dagster-postgres · webserver). ENTRYPOINT 미정 |
+| orchestrator | `build/Dockerfile.handler` | 〃 + `engine` extra (dagster-postgres · webserver). ENTRYPOINT 미정 |
 | connector | `backend/ardp-connector/Dockerfile` | 자기 락. 멀티스테이지. `USER connector` |
 | portal (운영) | `build/Dockerfile.web` | `next build` standalone. 개발 compose 는 안 쓴다 |
 | engine | `build/Dockerfile.engine` | **죽은 것.** `ardp-engine` CLI 가 없다. `Makefile` 의 `images` 도 같이 낡았다 |
@@ -490,6 +490,6 @@ s3://ardp/job/{job_id}/bundle.tar.gz               ← Job 단위 번들 (packag
 | [`adr/0003-orchestrator.md`](adr/0003-orchestrator.md) | 지휘는 여기, 처리는 컴포넌트. 관리 ID 셋 |
 | [`design/0001-job-registration-and-collection.md`](design/0001-job-registration-and-collection.md) | Job 등록부터 수집까지 — 구현됨 |
 | [`../contracts/interface.md`](../contracts/interface.md) | 인터페이스 명세 — **정본.** 못 정한 절은 「미정」 |
-| [`../backend/ardp-app-orchestrator/docs/schema.md`](../backend/ardp-app-orchestrator/docs/schema.md) | `orc_` 표와 마이그레이션 규약 |
+| [`../backend/ardp-handler/docs/schema.md`](../backend/ardp-handler/docs/schema.md) | `orc_` 표와 마이그레이션 규약 |
 | [`../backend/ardp-connector/README.md`](../backend/ardp-connector/README.md) | 커넥터 사용법 · 로컬 DB · 도커 |
 | [`current-state-2026-09-07.md`](current-state-2026-09-07.md) | 오늘 떠 있는 것의 목록 (임시 스냅샷) |

@@ -1,6 +1,6 @@
 """규칙 7 — 오케스트레이터는 «얇다». 컴파일 경계가 여기서 무너진다.
 
-`ardp-app-orchestrator` 이미지는 **컴파일되지 않은 파이썬**으로 배포된다.
+`ardp-handler` 이미지는 **컴파일되지 않은 파이썬**으로 배포된다.
 배선이 파이프라인 로직이나 컴포넌트 구현을 import 하면 그 소스가 이 이미지로
 따라 들어온다.
 
@@ -41,11 +41,11 @@ import pytest
 from tests.architecture.test_01_boundary import load, package_dir, python_sources
 
 #: 내부를 볼 때의 지목 — `load()` 는 컴포넌트를 «배포 이름»으로 받는다.
-ORCHESTRATOR_PKG = "ardp-app-orchestrator"
+ORCHESTRATOR_PKG = "ardp-handler"
 
 REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "backend"
-ORCHESTRATOR = BACKEND / "ardp-app-orchestrator"
+ORCHESTRATOR = BACKEND / "ardp-handler"
 #: 자리를 «계산하지» 않고 그 컴포넌트의 선언을 읽는다.
 MODULE = package_dir(ORCHESTRATOR)
 
@@ -61,7 +61,7 @@ COMPONENT_PACKAGES = {
     f"ardp.{p.parent.name.removeprefix('ardp-').replace('-', '.')}"
     for p in BACKEND.glob("ardp-*/pyproject.toml")
     #: core 는 공용 뼈대이므로 누구나 의존한다. 오케스트레이터 자신도 뺀다.
-    if p.parent.name != "ardp-app-orchestrator"
+    if p.parent.name != "ardp-handler"
 }
 
 #: 자산 하나의 본문 상한. 넘으면 로직이 새고 있다는 신호다.
@@ -99,15 +99,27 @@ def wiring_sources() -> list[Path]:
 
 
 def decorated(kind: str) -> list[tuple[Path, ast.FunctionDef]]:
-    """배선 안의 `@dg.<kind>` 함수 전부. 파일이 늘어도 따라간다."""
+    """배선 안의 `@dg.<kind>` 함수 전부. 파일이 늘어도 따라간다.
+
+    데코레이터의 «이름»을 비교한다. 덤프 문자열에서 찾으면 인자의 이름에 걸린다 —
+    `job=dispatch_governance_proposal_import_job` 의 `proposal` 이 `op` 를 품는다.
+    """
     found: list[tuple[Path, ast.FunctionDef]] = []
     for path in wiring_sources():
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if not isinstance(node, ast.FunctionDef):
                 continue
-            if any(kind in ast.dump(d) for d in node.decorator_list):
+            if any(_decorator_name(d) == kind for d in node.decorator_list):
                 found.append((path, node))
     return found
+
+
+def _decorator_name(decorator: ast.expr) -> str | None:
+    """`@dg.op(...)` · `@dg.op` · `@op` → `op`."""
+    target = decorator.func if isinstance(decorator, ast.Call) else decorator
+    if isinstance(target, ast.Attribute):
+        return target.attr
+    return target.id if isinstance(target, ast.Name) else None
 
 
 def _require(items, what: str):

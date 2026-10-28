@@ -11,7 +11,7 @@ info:
 
     ### 부르는 쪽
 
-    - **오케스트레이터(`ardp-app-orchestrator`)** — `GET /health` 로 받을 수 있는지 보고 `POST /main/execute` 로 문서 1건씩 넘긴 뒤, 끝났다는 것을 `callback_url` 로 «받는다».
+    - **오케스트레이터(`ardp-handler`)** — `GET /health` 로 받을 수 있는지 보고 `POST /main/execute` 로 문서 1건씩 넘긴 뒤, 끝났다는 것을 `callback_url` 로 «받는다».
     - **app-api** — `GET /openapi.json` 을 읽어 Swagger(`/docs`)의 Extractor 탭에 싣는다. 화면이 추출기를 직접 부르는 API 는 없다.
 
     ### 알아 둘 것
@@ -46,7 +46,7 @@ externalDocs:
   description: extractor 인터페이스 명세 — 산출물 · LINEAGE_INFO · LLM 사용
   url: contracts/extractor-interface.md
 x-ardp-callers:
-  orchestrator: ardp-app-orchestrator 가 부른다 (backend/ardp-app-orchestrator/src/adapters/component.py)
+  orchestrator: ardp-handler 가 부른다 (backend/ardp-handler/src/adapters/component.py)
   gateway: ardp-app-api 가 Swagger 취합을 위해 부른다 (backend/ardp-app-api/src/swagger.py)
   ops: 운영 · 모니터링(헬스체크 · compose healthcheck)
 paths:
@@ -114,7 +114,7 @@ paths:
 
         산출물 이름은 **고정**이다. `output_uri` 프리픽스 밑에 6장을 쓰고, 콜백의 `output_uri` 는 `document.json` 의 전체 주소다. **같은 `output_uri` 로 다시 와도 안전하다** — 덮어쓴다.
 
-        **오케스트레이터가 부르는 방식** (`stages/external.py` `run_submit`): 1단계(connector) 콜백이 `COMPLETED` 로 들어오면 같은 트랜잭션에서 2단계 run 을 열고, `extractor_main` 센서가 `input_uri = 커넥터 콜백의 output_uri`, `output_uri = s3://ardp/job/{job_id}/{component_id}/{run_id}/`, `callback_url = {ARDP_ORCHESTRATOR_CALLBACK_URL}/callback/{run_id}?a={attempt_seq}&t={token}`, `parameters = job.parameters` 로 보낸다. 202 를 받으면 run 을 `RUNNING` 으로 옮기고 `ARDP_EXECUTE_TIMEOUT_MINUTES`(120) 안에 콜백이 없으면 스윕이 재제출한다.
+        **오케스트레이터가 부르는 방식** (`stages/external.py` `run_submit`): 1단계(connector) 콜백이 `COMPLETED` 로 들어오면 같은 트랜잭션에서 2단계 run 을 열고, `extractor_main` 센서가 `input_uri = 커넥터 콜백의 output_uri`, `output_uri = s3://ardp/job/{job_id}/{component_id}/{run_id}/`, `callback_url = {ARDP_HANDLER_CALLBACK_URL}/callback/{run_id}?a={attempt_seq}&t={token}`, `parameters = job.parameters` 로 보낸다. 202 를 받으면 run 을 `RUNNING` 으로 옮기고 `ARDP_EXECUTE_TIMEOUT_MINUTES`(120) 안에 콜백이 없으면 스윕이 재제출한다.
       operationId: executeModule
       x-ardp-id: EX-IF-002
       x-ardp-caller:
@@ -131,7 +131,7 @@ paths:
             example:
               input_uri: s3://ardp/job/88/3/442a48e0-74bf-5ad5-b94a-f4a9b65345c9/20260710_company_575054000.pdf
               output_uri: s3://ardp/job/88/4/a011b155-d51d-5610-a3cb-d5b13df68cb5/
-              callback_url: http://orchestrator-api:3071/callback/a011b155-d51d-5610-a3cb-d5b13df68cb5?a=1&t=9c1e4a7b2f
+              callback_url: http://handler-api:3071/callback/a011b155-d51d-5610-a3cb-d5b13df68cb5?a=1&t=9c1e4a7b2f
               parameters:
                 max_captions: 2
                 use_llm: true
@@ -384,7 +384,7 @@ components:
           type: string
           format: uri
           description: 끝났을 때 결과를 보낼 곳. **쿼리까지 그대로** 부른다. 경로의 마지막 세그먼트가 `run_id`
-          example: http://orchestrator-api:3071/callback/a011b155-d51d-5610-a3cb-d5b13df68cb5?a=1&t=9c1e4a7b2f
+          example: http://handler-api:3071/callback/a011b155-d51d-5610-a3cb-d5b13df68cb5?a=1&t=9c1e4a7b2f
         parameters:
           $ref: '#/components/schemas/MainParameters'
     MainParameters:

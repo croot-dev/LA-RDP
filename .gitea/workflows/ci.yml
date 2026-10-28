@@ -45,7 +45,7 @@ jobs:
           {
             echo "architecture=$(flag '^(backend|frontend)/')"
             echo "app-api=$(flag '^backend/ardp-app-api/')"
-            echo "orchestrator=$(flag '^backend/ardp-app-orchestrator/')"
+            echo "orchestrator=$(flag '^backend/ardp-handler/')"
             echo "packager=$(flag '^backend/ardp-packager/')"
             echo "governance=$(flag '^backend/ardp-governance/')"
             echo "connector=$(flag '^backend/ardp-connector/')"
@@ -95,11 +95,11 @@ jobs:
       - run: make env
       - run: uv sync --frozen --extra dev
       - run: |
-          uv run ruff check backend/ardp-app-orchestrator
-          uv run ruff format --check backend/ardp-app-orchestrator
-      - run: UV_PROJECT_ENVIRONMENT=backend/ardp-app-orchestrator/.venv uv sync --package ardp-app-orchestrator --frozen
-      - run: uv run pytest tests/contract/test_module_environments.py -k ardp-app-orchestrator -q -rs
-      - run: make test-orchestrator
+          uv run ruff check backend/ardp-handler
+          uv run ruff format --check backend/ardp-handler
+      - run: UV_PROJECT_ENVIRONMENT=backend/ardp-handler/.venv uv sync --package ardp-handler --frozen
+      - run: uv run pytest tests/contract/test_module_environments.py -k ardp-handler -q -rs
+      - run: make test-handler
 
   packager:
     runs-on: ubuntu-latest
