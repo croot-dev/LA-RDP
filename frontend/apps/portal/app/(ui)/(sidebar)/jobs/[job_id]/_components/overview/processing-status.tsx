@@ -7,12 +7,10 @@ import { ErrorRetry } from "@/components/ardp/error-retry";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { JobState, JobOverview } from "@/lib/api/jobs";
 import { isJobHeld, shouldPollJob } from "@/lib/job-policy";
-import { jobConnectionsQueryOptions, jobDetailsQueryOptions } from "@/lib/queries/jobs";
+import { jobDetailsQueryOptions } from "@/lib/queries/jobs";
 
 import { JobErrorsDialog } from "../../../_components/job-errors-dialog";
 import { STATE_VIEW } from "../../../_components/job-ui";
-import { ConnectionSummary } from "./connection-summary";
-import { GovernanceSummary } from "./governance-summary";
 import { JobSummary } from "./job-summary";
 import { OutputBrowser } from "./output-browser";
 import { StageProgress } from "./stage-progress";
@@ -22,26 +20,12 @@ export function JobProcessingStatus({ job }: { job: JobOverview }) {
   const live = shouldPollJob(job);
   const [errorStage, setErrorStage] = useState<string | null>(null);
   const details = useQuery(jobDetailsQueryOptions(jobId, { enabled: true, live }));
-  const connections = useQuery(jobConnectionsQueryOptions(jobId));
   const inactive = job.status === "FAILED" || job.status === "CANCELED";
   const stateLabel = (value: JobState) =>
     value === "DRAFT" && inactive ? "미수행" : (STATE_VIEW[value]?.label ?? value);
   return (
     <div className="space-y-3">
-      <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_300px]">
-        <JobSummary job={job} statusLabel={stateLabel(job.status)} />
-        <GovernanceSummary scenario={job.status} />
-      </div>
-      <ConnectionSummary
-        destination={job.destination}
-        sources={connections.data?.items ?? []}
-        pending={connections.isPending}
-        error={connections.isError ? connections.error.message : null}
-        onRetry={() => void connections.refetch()}
-        onExpand={() => {
-          if (connections.isStale && !connections.isFetching) void connections.refetch();
-        }}
-      />
+      <JobSummary key={jobId} job={job} statusLabel={stateLabel(job.status)} />
       {details.isError ? (
         <ErrorRetry message={details.error.message} onRetry={() => void details.refetch()} />
       ) : details.isPending ? (
@@ -49,7 +33,6 @@ export function JobProcessingStatus({ job }: { job: JobOverview }) {
       ) : (
         <StageProgress
           stages={details.data.stages}
-          scenario={job.status}
           held={isJobHeld(job)}
           stateLabel={stateLabel}
           onErrors={setErrorStage}
@@ -65,7 +48,7 @@ export function JobProcessingStatus({ job }: { job: JobOverview }) {
         initialStageId={errorStage ?? ""}
         live={live}
       />
-      <OutputBrowser key={jobId} jobId={jobId} scenario={job.status} held={isJobHeld(job)} />
+      <OutputBrowser jobId={jobId} scenario={job.status} held={isJobHeld(job)} />
     </div>
   );
 }

@@ -1,50 +1,48 @@
 export interface paths {
-    "/api/v1/governance/candidates/terms": {
+    "/api/v1/governance/candidates": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * 후보 검토 목록
+         * @description AGENT 제안을 통합 조회한다. 상태별 건수는 같은 유형·검색·도메인 조건으로 집계한다.
+         */
+        get: operations["list_candidates_candidates_get"];
         put?: never;
         /**
-         * 후보 표준용어 제안
-         * @description 발견한 표준용어를 후보로 등록합니다.
+         * 후보 제안 묶음 등록
+         * @description terms·expressions·rules를 포함한 제안 JSON 전체를 한 번에 처리합니다.
          *
-         *     등록된 용어는 `status=CANDIDATE` · `origin=AGENT` 이며 `source_ref` 에 `run_id`
-         *     가 들어갑니다. 세 값 모두 서버가 정하므로 요청으로 바꿀 수 없습니다.
-         *
-         *     근거(`evidence`)를 최소 한 건 받습니다. 근거가 없으면 왜 제안했는지 답할 수
-         *     없기 때문입니다. 후보와 근거는 같은 트랜잭션에 기록됩니다.
-         *
-         *     같은 도메인에 같은 용어명이 있으면 409, 모르는 도메인이나 근거 유형이면 400을
-         *     반환합니다.
+         *     - 모든 신규 항목은 CANDIDATE·AGENT이며 batch_id가 source_ref와 근거의 run_id입니다.
+         *     - 같은 묶음의 새 용어는 key로 참조합니다. 이미 있는 항목은 skipped로 처리합니다.
+         *     - 거부가 하나라도 있으면 전체 롤백하고 HTTP 400과 항목별 사유를 반환합니다.
+         *     - 성공과 dry_run은 HTTP 200입니다. applied=false이면 created 결과도 저장되지 않습니다.
+         *     - 요청 형식·근거·묶음 내부 참조 검증 실패는 HTTP 422입니다.
          */
-        post: operations["propose_term_candidates_terms_post"];
+        post: operations["propose_candidates_candidates_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/governance/candidates/terms/{term_id}/expressions": {
+    "/api/v1/governance/candidates/{candidate_type}/{subject_id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
         /**
-         * 후보 변형표현 제안
-         * @description 발견한 변형표현을 후보로 등록합니다.
-         *
-         *     고정되는 값과 근거 요구는 후보 용어와 같습니다. 모르는 `term_id` 면 404, 같은
-         *     용어에 같은 표현이 있으면 409를 반환합니다.
+         * 후보 상세와 발견 근거
+         * @description 발견 근거를 5건씩 반환한다. 승인·반려는 기존 유형별 상태 전환 API를 사용한다.
          */
-        post: operations["propose_expression_candidates_terms__term_id__expressions_post"];
+        get: operations["get_candidate_candidates__candidate_type___subject_id__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -551,46 +549,186 @@ export interface components {
             /** Component Version */
             component_version: string;
         };
-        /**
-         * CandidateExpressionCreate
-         * @description 후보 변형표현 등록 요청입니다. 고정되는 값은 후보 용어와 같습니다.
-         */
-        CandidateExpressionCreate: {
-            /** Evidence */
-            evidence: components["schemas"]["EvidenceIn"][];
-            /** Expression */
-            expression: string;
-            /** Expression Type */
-            expression_type: string;
+        /** CandidateDetail */
+        CandidateDetail: {
             /**
-             * Run Id
-             * Format: uuid
-             * @description 이 제안을 낸 추론 run
+             * Candidate Type
+             * @enum {string}
              */
-            run_id: string;
-        };
-        /**
-         * CandidateTermCreate
-         * @description 후보 용어 등록 요청입니다.
-         *
-         *     `status` 는 `CANDIDATE`, `origin` 은 `AGENT` 로 서버가 고정합니다. `source_ref`
-         *     에는 `run_id` 가 들어갑니다 — 어느 추론에서 나온 제안인지 답해야 하기 때문입니다.
-         */
-        CandidateTermCreate: {
+            candidate_type: "TERM" | "EXPRESSION" | "RULE";
+            /** Confidence */
+            confidence: number | null;
             /** Description */
-            description: string;
+            description: string | null;
+            /** Discovered Text */
+            discovered_text: string;
             /** Domain Cd */
             domain_cd: string;
-            /** Evidence */
-            evidence: components["schemas"]["EvidenceIn"][];
+            /** Evidence Count */
+            evidence_count: number;
+            /** Evidence Page */
+            evidence_page: number;
+            /** Evidences */
+            evidences: components["schemas"]["CandidateEvidence"][];
+            /** Expression Type */
+            expression_type: string | null;
+            /** Job Ids */
+            job_ids: string[];
+            /** Pattern */
+            pattern: string | null;
+            /** Proposal Detail */
+            proposal_detail: string | null;
             /**
-             * Run Id
-             * Format: uuid
-             * @description 이 제안을 낸 추론 run
+             * Proposed At
+             * @description 최초 INSERT 이력 시각. 이력이 없으면 null
              */
-            run_id: string;
-            /** Term Nm */
-            term_nm: string;
+            proposed_at: string | null;
+            /** Review Comment */
+            review_comment: string | null;
+            /** Reviewed At */
+            reviewed_at: string | null;
+            /** Reviewed By */
+            reviewed_by: string | null;
+            /** Rule Policy */
+            rule_policy: string | null;
+            /** Rule Type */
+            rule_type: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "CANDIDATE" | "ACTIVE" | "INACTIVE" | "REJECTED";
+            /** Subject Id */
+            subject_id: number;
+            /** Target Term Id */
+            target_term_id: number | null;
+            /** Target Term Nm */
+            target_term_nm: string | null;
+            /** Target Term Status */
+            target_term_status: ("CANDIDATE" | "ACTIVE" | "INACTIVE" | "REJECTED") | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** CandidateEvidence */
+        CandidateEvidence: {
+            /** Evidence Id */
+            evidence_id: number;
+            /** Job Id */
+            job_id: string | null;
+            /** Ref Confidence */
+            ref_confidence: number | null;
+            /** Ref Id */
+            ref_id: string;
+            /** Ref Reason */
+            ref_reason: string | null;
+            /** Ref Type */
+            ref_type: string;
+            /** Run Id */
+            run_id: string | null;
+        };
+        /**
+         * CandidateImportReport
+         * @description 전체 반영 여부와 항목별 결과. 거부·dry-run이면 created 항목도 저장되지 않는다.
+         */
+        CandidateImportReport: {
+            /** Applied */
+            applied: boolean;
+            /** Batch Id */
+            batch_id: string;
+            /** Counts */
+            counts: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /** Dry Run */
+            dry_run: boolean;
+            /** Outcomes */
+            outcomes: components["schemas"]["Outcome"][];
+            /** Warnings */
+            warnings: string[];
+        };
+        /**
+         * CandidateOut
+         * @description Domain Agent 제안과 검토 결과. 신원은 유형과 subject_id의 조합이다.
+         */
+        CandidateOut: {
+            /**
+             * Candidate Type
+             * @enum {string}
+             */
+            candidate_type: "TERM" | "EXPRESSION" | "RULE";
+            /** Confidence */
+            confidence: number | null;
+            /** Discovered Text */
+            discovered_text: string;
+            /** Domain Cd */
+            domain_cd: string;
+            /** Evidence Count */
+            evidence_count: number;
+            /** Job Ids */
+            job_ids: string[];
+            /** Proposal Detail */
+            proposal_detail: string | null;
+            /**
+             * Proposed At
+             * @description 최초 INSERT 이력 시각. 이력이 없으면 null
+             */
+            proposed_at: string | null;
+            /** Review Comment */
+            review_comment: string | null;
+            /** Reviewed At */
+            reviewed_at: string | null;
+            /** Reviewed By */
+            reviewed_by: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "CANDIDATE" | "ACTIVE" | "INACTIVE" | "REJECTED";
+            /** Subject Id */
+            subject_id: number;
+            /** Target Term Id */
+            target_term_id: number | null;
+            /** Target Term Nm */
+            target_term_nm: string | null;
+            /** Target Term Status */
+            target_term_status: ("CANDIDATE" | "ACTIVE" | "INACTIVE" | "REJECTED") | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** CandidatePage */
+        CandidatePage: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /**
+             * Domain Cds
+             * @description 모든 AGENT 후보의 도메인 선택지. 필터·페이지와 무관
+             */
+            domain_cds: string[];
+            /** Items */
+            items: components["schemas"]["CandidateOut"][];
+            /**
+             * Job Ids
+             * @description 모든 AGENT 후보의 Job 선택지. 필터·페이지와 무관한 내림차순
+             */
+            job_ids: string[];
+            /** Page */
+            page: number;
+            /** Size */
+            size: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
         };
         /**
          * CodeOut
@@ -711,6 +849,19 @@ export interface components {
             term_id: number;
         };
         /**
+         * ExpressionProposal
+         * @description 후보 변형표현 한 건.
+         */
+        ExpressionProposal: {
+            /** Evidence */
+            evidence: components["schemas"]["EvidenceIn"][];
+            /** Expression */
+            expression: string;
+            /** Expression Type */
+            expression_type: string;
+            term: components["schemas"]["TermRef"];
+        };
+        /**
          * ExpressionUpdate
          * @description 표현 수정 요청입니다. 전달된 필드만 반영됩니다.
          */
@@ -750,6 +901,48 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * Outcome
+         * @description 항목 하나의 처리 결과. `result` 는 `created` · `skipped` · `rejected` 중 하나.
+         */
+        Outcome: {
+            /** Id */
+            id?: number | null;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Reason */
+            reason?: string | null;
+            /** Result */
+            result: string;
+        };
+        /**
+         * ProposalBatch
+         * @description 제안 묶음 하나.
+         *
+         *     `batch_id` 는 근거의 `run_id` 와 후보의 `source_ref` 로 저장된다. 파이프라인 밖에서
+         *     만든 묶음에는 실행이 없으므로 묶음 번호가 그 자리를 대신함.
+         */
+        ProposalBatch: {
+            /** Base Policy Version */
+            base_policy_version?: string | null;
+            /**
+             * Batch Id
+             * Format: uuid
+             */
+            batch_id: string;
+            /** Expressions */
+            expressions?: components["schemas"]["ExpressionProposal"][];
+            /** Format */
+            format: string;
+            /** Proposed By */
+            proposed_by: string;
+            /** Rules */
+            rules?: components["schemas"]["RuleProposal"][];
+            /** Terms */
+            terms?: components["schemas"]["TermProposal"][];
         };
         /** RelationEdge */
         RelationEdge: {
@@ -1022,6 +1215,27 @@ export interface components {
             total_pages: number;
         };
         /**
+         * RuleProposal
+         * @description 후보 규칙 한 건. 대상 용어가 없는 규칙은 표가 받지 않음 (`term_id NOT NULL`).
+         */
+        RuleProposal: {
+            /** Description */
+            description: string;
+            /** Domain Cd */
+            domain_cd: string;
+            /** Evidence */
+            evidence: components["schemas"]["EvidenceIn"][];
+            /** Pattern */
+            pattern?: string | null;
+            /** Rule Nm */
+            rule_nm: string;
+            /** Rule Policy */
+            rule_policy: string;
+            /** Rule Type */
+            rule_type: string;
+            term: components["schemas"]["TermRef"];
+        };
+        /**
          * RuleStatusChange
          * @description 상태 전환 요청입니다.
          *
@@ -1208,6 +1422,36 @@ export interface components {
             total: number;
         };
         /**
+         * TermProposal
+         * @description 후보 표준용어 한 건.
+         */
+        TermProposal: {
+            /** Description */
+            description: string;
+            /** Domain Cd */
+            domain_cd: string;
+            /** Evidence */
+            evidence: components["schemas"]["EvidenceIn"][];
+            /**
+             * Key
+             * @description 이 파일 안에서 이 용어를 가리키는 이름
+             */
+            key: string;
+            parent?: components["schemas"]["TermRef"] | null;
+            /** Term Nm */
+            term_nm: string;
+        };
+        /**
+         * TermRef
+         * @description 용어를 가리키는 값. 이미 있는 용어는 `term_id`, 이 파일의 새 용어는 `key`.
+         */
+        TermRef: {
+            /** Key */
+            key?: string | null;
+            /** Term Id */
+            term_id?: number | null;
+        };
+        /**
          * TermUpdate
          * @description 용어 수정 요청입니다. 전달된 필드만 반영됩니다.
          *
@@ -1242,26 +1486,31 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    propose_term_candidates_terms_post: {
+    list_candidates_candidates_get: {
         parameters: {
-            query?: never;
+            query?: {
+                candidate_type?: ("TERM" | "EXPRESSION" | "RULE") | null;
+                domain_cd?: string;
+                /** @description 발견 근거의 S3 경로에 기록된 Job ID */
+                job_id?: number | null;
+                page?: number;
+                q?: string;
+                size?: number;
+                status?: "CANDIDATE" | "ACTIVE" | "INACTIVE" | "REJECTED";
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CandidateTermCreate"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TermDetail"];
+                    "application/json": components["schemas"]["CandidatePage"];
                 };
             };
             /** @description Validation Error */
@@ -1275,28 +1524,72 @@ export interface operations {
             };
         };
     };
-    propose_expression_candidates_terms__term_id__expressions_post: {
+    propose_candidates_candidates_post: {
         parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                term_id: number;
+            query?: {
+                /** @description 검증 후 롤백하고 결과만 반환 */
+                dry_run?: boolean;
             };
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CandidateExpressionCreate"];
+                "application/json": components["schemas"]["ProposalBatch"];
             };
         };
         responses: {
             /** @description Successful Response */
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ExpressionOut"];
+                    "application/json": components["schemas"]["CandidateImportReport"];
+                };
+            };
+            /** @description 항목 거부로 전체 롤백 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CandidateImportReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_candidate_candidates__candidate_type___subject_id__get: {
+        parameters: {
+            query?: {
+                evidence_page?: number;
+            };
+            header?: never;
+            path: {
+                candidate_type: "TERM" | "EXPRESSION" | "RULE";
+                subject_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CandidateDetail"];
                 };
             };
             /** @description Validation Error */

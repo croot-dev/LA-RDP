@@ -112,12 +112,12 @@ export async function getRunFileResponse(
 }
 
 /** 원본 스토리지 파일도 산출물과 동일하게 서명 만료·HTTP 오류를 처리한다. */
+export function getStorageFileResponse(uri: string, signal?: AbortSignal): Promise<Response> {
+  return getSignedFileResponse(() => getStorageDownloadUrl(uri, signal), "원본", signal);
+}
+
 export async function getStorageTextPreview(uri: string, signal?: AbortSignal) {
-  const response = await getSignedFileResponse(
-    () => getStorageDownloadUrl(uri, signal),
-    "원본",
-    signal,
-  );
+  const response = await getStorageFileResponse(uri, signal);
   return readTextPreview(response, signal);
 }
 

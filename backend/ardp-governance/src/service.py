@@ -165,85 +165,6 @@ class TermService:
             )
         return self.get_term(created["term_id"])
 
-    def propose_term(
-        self,
-        *,
-        domain_cd: str,
-        term_nm: str,
-        description: str,
-        run_id: str,
-        evidence: list[dict[str, Any]],
-    ) -> dict[str, Any]:
-        """Domain Agent 가 발견한 후보 용어를 근거와 함께 등록한다.
-
-        후보와 근거를 한 트랜잭션에서 쓴다. 근거 없이 남은 후보는 왜 제안됐는지
-        답할 수 없고, 그 답은 마스터가 아니라 `gov_evidence` 가 갖기 때문 (008).
-
-        `_check_assignable` 을 거치지 않는 유일한 생성 경로다. 화면 등록은 후보를
-        만들 수 없고(ASSIGNABLE), 후보는 이 경로로만 들어온다.
-
-        Raises:
-            UnknownCode: 코드표에 없는 도메인이거나 없는 `ref_type` 일 때.
-            DuplicateTerm: 같은 도메인에 같은 용어명이 있을 때.
-        """
-        with writing(self._pool) as conn:
-            if not repo.code_exists(conn, "gov_domain", "domain_cd", domain_cd):
-                raise UnknownCode(f"없는 도메인이다: {domain_cd}")
-            if repo.find_term_by_name(conn, domain_cd, term_nm) is not None:
-                raise DuplicateTerm(f"{domain_cd} 에 이미 있는 용어명이다: {term_nm}")
-            _check_ref_types(conn, evidence)
-
-            created = repo.insert_candidate_term(
-                conn,
-                domain_cd=domain_cd,
-                term_nm=term_nm,
-                description=description,
-                run_id=run_id,
-            )
-            for item in evidence:
-                repo.insert_evidence(conn, term_id=created["term_id"], run_id=run_id, **item)
-        return self.get_term(created["term_id"])
-
-    def propose_expression(
-        self,
-        term_id: int,
-        *,
-        expression: str,
-        expression_type: str,
-        run_id: str,
-        evidence: list[dict[str, Any]],
-    ) -> dict[str, Any]:
-        """Domain Agent 가 발견한 후보 표현을 근거와 함께 등록한다.
-
-        Raises:
-            NotFound: 용어가 없을 때.
-            UnknownCode: 없는 표현 유형이거나 없는 `ref_type` 일 때.
-            DuplicateExpression: 이 용어에 같은 표현이 있을 때.
-        """
-        with writing(self._pool) as conn:
-            if repo.get_term(conn, term_id) is None:
-                raise NotFound(f"용어 {term_id} 이 없다")
-            if not repo.code_exists(
-                conn, "gov_expression_type", "expression_type", expression_type
-            ):
-                raise UnknownCode(f"없는 표현 유형이다: {expression_type}")
-            if repo.find_expression(conn, term_id, expression) is not None:
-                raise DuplicateExpression(f"이 용어에 이미 있는 표현이다: {expression}")
-            _check_ref_types(conn, evidence)
-
-            created = repo.insert_candidate_expression(
-                conn,
-                term_id=term_id,
-                expression=expression,
-                expression_type=expression_type,
-                run_id=run_id,
-            )
-            for item in evidence:
-                repo.insert_evidence(
-                    conn, expression_id=created["expression_id"], run_id=run_id, **item
-                )
-            return repo.get_expression(conn, created["expression_id"])
-
     def update_term(self, term_id: int, changes: dict[str, Any]) -> dict[str, Any]:
         given = {k: v for k, v in changes.items() if v is not None}
         if not given:
@@ -337,17 +258,6 @@ class TermService:
                 raise NotFound(f"표현 {expression_id} 이 없다")
             repo.set_expression_status(conn, expression_id, status, comment)
             return repo.get_expression(conn, expression_id)
-
-
-def _check_ref_types(conn: Any, evidence: list[dict[str, Any]]) -> None:
-    """근거의 `ref_type` 이 코드표에 있는지 확인한다.
-
-    FK 가 최종 방어선이지만 위반 시 제약 이름만 올라와 어느 값이 틀렸는지 못
-    알리기 때문. 같은 값이 여럿이면 한 번만 확인한다.
-    """
-    for ref_type in {item["ref_type"] for item in evidence}:
-        if not repo.code_exists(conn, "gov_ref_type", "ref_type", ref_type):
-            raise UnknownCode(f"없는 근거 유형이다: {ref_type}")
 
 
 def _check_assignable(status: str) -> None:

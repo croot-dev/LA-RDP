@@ -53,10 +53,17 @@ export function parseJsonLines(text: string): JsonLines {
 }
 
 /** UTF-8 문자와 줄이 청크 경계에서 잘려도 완성된 줄만 전달한다. */
-async function* readLines(response: Response, signal?: AbortSignal) {
+async function* readLines(response: Response, signal: AbortSignal | undefined, maxBytes: number) {
   signal?.throwIfAborted();
+  const tooLarge = () => new Error("JSONL 파일이 미리보기 크기 제한을 초과했습니다.");
+  if (Number(response.headers.get("content-length")) > maxBytes) {
+    await response.body?.cancel();
+    throw tooLarge();
+  }
   if (!response.body) {
-    yield* (await response.text()).replace(/^\uFEFF/, "").split(/\r?\n/);
+    const text = await response.text();
+    if (new TextEncoder().encode(text).byteLength > maxBytes) throw tooLarge();
+    yield* text.replace(/^\uFEFF/, "").split(/\r?\n/);
     return;
   }
   const reader = response.body.getReader();
@@ -67,11 +74,14 @@ async function* readLines(response: Response, signal?: AbortSignal) {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let pending = "";
   let finished = false;
+  let size = 0;
   try {
     while (true) {
       signal?.throwIfAborted();
       const { value, done } = await reader.read();
       signal?.throwIfAborted();
+      size += value?.byteLength ?? 0;
+      if (size > maxBytes) throw tooLarge();
       pending += done ? decoder.decode() : decoder.decode(value, { stream: true });
       let start = 0;
       let newline = pending.indexOf("\n", start);
@@ -95,10 +105,14 @@ async function* readLines(response: Response, signal?: AbortSignal) {
 }
 
 /** 전체 텍스트와 split 배열을 만들지 않고 파싱하며 배치 사이 UI에 실행 시간을 준다. */
-export async function readJsonLines(response: Response, signal?: AbortSignal): Promise<JsonLines> {
+export async function readJsonLines(
+  response: Response,
+  signal?: AbortSignal,
+  maxBytes = Infinity,
+): Promise<JsonLines> {
   const result: JsonLines = { entries: [], errors: [], errorCount: 0 };
   let line = 0;
-  for await (const text of readLines(response, signal)) {
+  for await (const text of readLines(response, signal, maxBytes)) {
     signal?.throwIfAborted();
     appendLine(result, text, ++line);
     if (line % BATCH_SIZE === 0) await yieldToMainThread();

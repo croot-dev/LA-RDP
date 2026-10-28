@@ -1,46 +1,66 @@
 "use client";
 
-import { Badge } from "@/components/ui/badge";
-import type { JobState } from "@/lib/api/jobs";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowRight } from "lucide-react";
+import Link from "next/link";
+import { candidatesQueryOptions } from "@/lib/queries/candidates";
+import { JOB_DETAILS_POLL_MS } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
 
-import { panel } from "./panel";
-
-/** {@link GovernanceSummary} 의 props. */
-export interface GovernanceSummaryProps {
-  scenario: JobState;
-}
+import { textAction } from "./panel";
 
 /**
- * Job 전체의 표준용어 검사 집계.
+ * 이 Job에 연결된 검토 대기만 집계한다. 실패·미조회는 0건으로 대체하지 않는다.
  *
  * @remarks
- * 단계가 아니라 Job 범위의 수치다. 산출물 목록 옆에 두면 단계 필터를 따라 바뀌는
- * 값으로 읽혀 작업 개요 옆에 세운다.
+ * 건수와 후보 보기 링크를 Fragment로 반환. 부모 flex 열에서 링크가 `mt-auto`로 하단 정렬.
  */
-export function GovernanceSummary({ scenario }: GovernanceSummaryProps) {
-  const draft = scenario === "DRAFT";
-  const done = scenario === "DONE";
-
+export function GovernanceSummary({ jobId, live }: { jobId: number; live: boolean }) {
+  const query = useQuery({
+    ...candidatesQueryOptions({ job_id: jobId, status: "CANDIDATE", page: 1, size: 1 }),
+    staleTime: 30_000,
+    refetchInterval: live ? JOB_DETAILS_POLL_MS : false,
+    retry: false,
+  });
+  if (query.isPending)
+    return (
+      <span aria-label="검토 대기 조회 중" className="text-muted-foreground text-3xl">
+        —
+      </span>
+    );
+  if (query.isError)
+    return (
+      <button
+        type="button"
+        onClick={() => void query.refetch()}
+        className="text-destructive text-xs underline underline-offset-4"
+        title={query.error.message}
+      >
+        조회 실패 · 다시 조회
+      </button>
+    );
+  const count = query.data.counts.CANDIDATE;
   return (
-    <section className={cn(panel, "flex flex-col gap-3")} aria-label="Governance">
-      <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-sm font-semibold">Governance</h2>
-        <Badge variant="outline" className="shrink-0 font-normal">
-          {draft ? "검사 대기" : done ? "검사 종료" : "부분 집계"}
-        </Badge>
-      </div>
-      <dl className="flex flex-1 flex-col justify-center gap-2 text-xs">
-        {[
-          ["검출", draft ? "—" : done ? "48건" : "24건"],
-          ["자동 신규 등록", draft ? "—" : done ? "42건" : "18건"],
-        ].map(([label, value]) => (
-          <div key={label} className="flex justify-between gap-2">
-            <dt className="text-muted-foreground">{label}</dt>
-            <dd className="font-semibold tabular-nums">{value}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
+    <>
+      <span
+        className={cn(
+          "inline-flex items-baseline gap-1 font-semibold tabular-nums",
+          count > 0 ? "text-status-review" : "text-muted-foreground",
+        )}
+      >
+        <span className="text-4xl leading-none">{count.toLocaleString("ko-KR")}</span>
+        <span className="text-base">건</span>
+      </span>
+      {count > 0 && (
+        <Link
+          href={"/governance/candidates"}
+          aria-label={"작업 #" + jobId + " 검토 대기 후보 " + count + "건 보기"}
+          className={cn(textAction, "mt-auto")}
+        >
+          후보 보기
+          <ArrowRight aria-hidden="true" className="size-3.5" />
+        </Link>
+      )}
+    </>
   );
 }
