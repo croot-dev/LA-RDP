@@ -52,7 +52,7 @@ def test_route_passes_search_subtree_repeated_status_and_focus(client):
 
 
 @pytest.mark.parametrize(
-    "query", ["limit=201", "limit=0", "status=UNKNOWN", "focus=term:0", "focus=unknown:1"]
+    "query", ["limit=501", "limit=0", "status=UNKNOWN", "focus=term:0", "focus=unknown:1"]
 )
 def test_route_rejects_invalid_query(client, query):
     http, graph = client
@@ -93,15 +93,19 @@ def graph_db(domain_db, monkeypatch):
             ('TEC-1', 'Unrelated domain', '');
         INSERT INTO {namespace}.gov_term VALUES
             (1, 'Parent term', '', 'IND-01', 'ACTIVE', 'LEGACY', NULL),
-            (2, 'Child term', 'Search needle', 'IND-01', 'CANDIDATE', 'AGENT', 1),
+            (2, 'Child term', 'Search needle', 'IND-01', 'INACTIVE', 'AGENT', 1),
             (3, 'Unrelated term', '', 'TEC-1', 'ACTIVE', 'EXPERT', NULL),
-            (4, 'Literal % value', '', 'IND-02', 'ACTIVE', 'LEGACY', NULL);
+            (4, 'Literal % value', '', 'IND-02', 'ACTIVE', 'LEGACY', NULL),
+            (5, 'Candidate term', '', 'IND-01', 'CANDIDATE', 'AGENT', 1);
         INSERT INTO {namespace}.gov_term_expression VALUES
-            (11, 2, 'Child alias', 'SYNONYM', 'ACTIVE', 'AGENT');
+            (11, 2, 'Child alias', 'SYNONYM', 'ACTIVE', 'AGENT'),
+            (12, 5, 'Candidate alias', 'SYNONYM', 'ACTIVE', 'AGENT'),
+            (13, 1, 'Candidate synonym', 'SYNONYM', 'CANDIDATE', 'AGENT');
         INSERT INTO {namespace}.gov_rule VALUES
-            (21, 'Child rule', '', 'IND-01', 'CANDIDATE', 'AGENT', 2, 'QUALITY', 'KEYWORD'),
+            (21, 'Child rule', '', 'IND-01', 'INACTIVE', 'AGENT', 2, 'QUALITY', 'KEYWORD'),
             (22, 'Domain rule', '', 'IND-01', 'ACTIVE', 'EXPERT', NULL, 'QUALITY', 'KEYWORD'),
-            (23, 'Unrelated rule', '', 'TEC-1', 'ACTIVE', 'EXPERT', 3, 'QUALITY', 'KEYWORD');
+            (23, 'Unrelated rule', '', 'TEC-1', 'ACTIVE', 'EXPERT', 3, 'QUALITY', 'KEYWORD'),
+            (24, 'Candidate rule', '', 'IND-01', 'CANDIDATE', 'AGENT', 1, 'QUALITY', 'KEYWORD');
     """)
     monkeypatch.setattr(repo, "_NODES_SQL", repo._NODES_SQL.replace("ardp.", namespace + "."))
     monkeypatch.setattr(
@@ -161,7 +165,7 @@ def test_subtree_and_status_filter_with_explicit_focus_preserves_only_parent_con
     ids = {node["id"] for node in result["nodes"]}
     assert ids == {"term:2", "term:1", "expression:11", "domain:IND-01", "domain:IND-A"}
     assert result["focus_id"] == "term:2"
-    scoped = graph(domain_cd="IND-A", statuses=["CANDIDATE"])
+    scoped = graph(domain_cd="IND-A", statuses=["INACTIVE"])
     assert "rule:21" in {node["id"] for node in scoped["nodes"]}
     assert "term:3" not in {node["id"] for node in scoped["nodes"]}
 
@@ -210,7 +214,18 @@ def test_empty_registry_browses_domains_and_missing_parents_remain_reachable(gra
 def test_disabled_parent_does_not_cut_off_subtree_or_context(graph_db):
     conn, namespace, graph = graph_db
     conn.execute(f"UPDATE {namespace}.gov_domain SET is_enabled = false WHERE domain_cd = 'IND-A'")
-    result = graph(domain_cd="IND-A", statuses=["CANDIDATE"])
+    result = graph(domain_cd="IND-A", statuses=["INACTIVE"])
     ids = {node["id"] for node in result["nodes"]}
     assert {"domain:IND-A", "domain:IND-01", "term:2", "rule:21"} <= ids
     assert "term:3" not in ids
+
+
+def test_candidates_and_their_expressions_are_not_relation_targets(graph_db):
+    _, _, graph = graph_db
+    candidates = {"term:5", "expression:12", "expression:13", "rule:24"}
+    assert candidates.isdisjoint(node["id"] for node in graph()["nodes"])
+    assert candidates.isdisjoint(node["id"] for node in graph(focus_id="term:1")["nodes"])
+    assert graph(q="Candidate")["nodes"] == []
+    assert graph(statuses=["CANDIDATE"])["nodes"] == []
+    with pytest.raises(NotFound):
+        graph(focus_id="term:5")

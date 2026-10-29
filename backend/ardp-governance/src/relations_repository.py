@@ -11,6 +11,8 @@ from .errors import NotFound
 
 # refs는 이 객체가 참조하는 상위 객체다. 관계 유형은 _edges에서 구분한다.
 # NOT MATERIALIZED로 ID/검색 조건을 각 테이블까지 전달할 수 있게 한다.
+# 검토 대기(CANDIDATE)는 승인 전 제안이라 탐색 대상 제외. 기준 용어가 검토 대기인
+# 변형표현도 연결할 상위 객체가 없어 제외.
 _NODES_SQL = """
 WITH domain_parents AS (
     SELECT * FROM unnest(%(hierarchy_codes)s::text[], %(hierarchy_parents)s::text[])
@@ -31,12 +33,14 @@ WITH domain_parents AS (
            array_remove(ARRAY['domain:' || t.domain_cd, 'term:' || t.parent_term_id], NULL),
            t.term_id, t.domain_cd, t.parent_term_id
       FROM ardp.gov_term t
+     WHERE t.status <> 'CANDIDATE'
     UNION ALL
     SELECT 'expression:' || e.expression_id, 'expression', e.expression_id::text,
            e.expression, '', t.domain_cd, e.status, e.origin,
            jsonb_build_object('term_id', e.term_id::text, 'expression_type', e.expression_type),
            ARRAY['term:' || e.term_id], e.expression_id, NULL::text, e.term_id
       FROM ardp.gov_term_expression e JOIN ardp.gov_term t ON t.term_id = e.term_id
+     WHERE e.status <> 'CANDIDATE' AND t.status <> 'CANDIDATE'
     UNION ALL
     SELECT 'rule:' || r.rule_id, 'rule', r.rule_id::text, r.rule_nm, r.description,
            r.domain_cd, r.status, r.origin,
@@ -45,6 +49,7 @@ WITH domain_parents AS (
            array_remove(ARRAY['domain:' || r.domain_cd, 'term:' || r.term_id], NULL),
            r.rule_id, r.domain_cd, r.term_id
       FROM ardp.gov_rule r
+     WHERE r.status <> 'CANDIDATE'
 )
 """
 

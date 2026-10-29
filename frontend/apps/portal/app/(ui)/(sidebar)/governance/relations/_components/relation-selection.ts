@@ -25,7 +25,6 @@ export const KIND_LABELS: Record<RelationNode["kind"], string> = {
 
 export const STATUS_OPTIONS = [
   { code: "ACTIVE", name: "활성" },
-  { code: "CANDIDATE", name: "검토 대기" },
   { code: "INACTIVE", name: "비활성" },
   { code: "REJECTED", name: "반려" },
 ] as const;

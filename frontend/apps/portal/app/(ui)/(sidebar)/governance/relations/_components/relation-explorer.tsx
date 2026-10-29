@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Info, Loader2, Network, RotateCcw, Search } from "lucide-react";
+import { ArrowLeft, Loader2, Network, RotateCcw, Search } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
@@ -10,11 +10,18 @@ import { ErrorRetry } from "@/components/ardp/error-retry";
 import { MultiSelect } from "@/components/ardp/multi-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { RelationFilter, RelationNode, RelationResult } from "@/lib/api/governance-relations";
 import type { Domain } from "@/lib/api/terms";
+import { domainsQueryOptions } from "@/lib/queries/domains";
 import { relationsQueryOptions } from "@/lib/queries/governance-relations";
-import { domainsQueryOptions } from "@/lib/queries/terms";
 
 import { RuleDetail } from "../../rules/_components/rule-detail";
 import { TermDetailSheet } from "../../terms/_components/detail/term-detail-sheet";
@@ -79,6 +86,7 @@ function RelationResults({
     setDetail(null);
     onRefresh();
   };
+  const explore = (id: string) => (id === data.focus_id ? setSelection(id) : onExplore(id));
 
   return (
     <>
@@ -91,7 +99,7 @@ function RelationResults({
             onVisibleKindsChange={onVisibleKindsChange}
             selectedId={selected?.id ?? null}
             onSelect={setSelection}
-            onExplore={onExplore}
+            onExplore={explore}
           />
         </div>
         {selected ? (
@@ -100,10 +108,7 @@ function RelationResults({
             nodes={visible.nodes}
             edges={visible.edges}
             domains={domains}
-            focused={selected.id === data.focus_id}
-            truncated={data.truncated}
             onSelect={setSelection}
-            onExplore={onExplore}
             onDetail={setDetail}
           />
         ) : (
@@ -138,7 +143,7 @@ export function RelationExplorer() {
   const statuses = STATUS_OPTIONS.filter((option) =>
     searchParams.getAll("status").includes(option.code),
   ).map((option) => option.code);
-  const limit = searchParams.get("limit") === "200" ? 200 : 80;
+  const limit = searchParams.get("limit") === "500" ? 500 : 100;
   const filter: RelationFilter = {
     q: keyword || undefined,
     domain_cd: domainCd || undefined,
@@ -147,7 +152,7 @@ export function RelationExplorer() {
     limit,
   };
   const relations = useQuery(relationsQueryOptions(filter));
-  const domains = useQuery(domainsQueryOptions());
+  const domains = useQuery(domainsQueryOptions);
   const navigate = (updates: Record<string, string | string[] | null>) => {
     const params = new URLSearchParams(searchParams.toString());
     for (const [key, value] of Object.entries(updates)) {
@@ -161,16 +166,11 @@ export function RelationExplorer() {
   const explore = (id: string) =>
     navigate({ focus: id, q: null, domain_cd: null, status: null, limit: null });
   const focusNode = relations.data?.nodes.find((node) => node.id === focus);
-  const filtered = Boolean(keyword || domainCd || statuses.length || focus || limit !== 80);
+  const filtered = Boolean(keyword || domainCd || statuses.length || focus);
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <RelationSearch
-          key={keyword}
-          keyword={keyword}
-          onSearch={(q) => navigate({ q, focus: null, limit: null })}
-        />
         <DomainSelect
           domains={domains.data ?? []}
           value={domainCd}
@@ -189,6 +189,11 @@ export function RelationExplorer() {
           showSearch={false}
           applyOnConfirm
           className="w-full sm:w-auto sm:min-w-32"
+        />
+        <RelationSearch
+          key={keyword}
+          keyword={keyword}
+          onSearch={(q) => navigate({ q, focus: null, limit: null })}
         />
         {filtered && (
           <Button
@@ -238,29 +243,29 @@ export function RelationExplorer() {
             />
           )}
         </div>
-        {relations.data && !relations.isError && (
-          <span className="text-muted-foreground tabular-nums" aria-live="polite">
-            조회 결과: 항목 {relations.data.nodes.length}개 · 연결 {relations.data.edges.length}개
-          </span>
-        )}
-      </div>
-      {relations.data?.truncated && !relations.isError && (
-        <div
-          role="status"
-          className="bg-muted/30 flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm"
-        >
-          <Info className="text-muted-foreground size-4 shrink-0" />
-          <p className="min-w-0 flex-1">
-            관계가 많아 최대 {relations.data.limit}개 항목을 표시합니다. 검색·도메인으로 범위를
-            좁히거나 항목 중심으로 탐색하세요.
-          </p>
-          {limit < 200 && (
-            <Button size="sm" variant="outline" onClick={() => navigate({ limit: "200" })}>
-              200개까지 보기
-            </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          {relations.data && !relations.isError && (
+            <span className="text-muted-foreground tabular-nums" aria-live="polite">
+              조회 결과: 항목 {relations.data.nodes.length}개 · 연결 {relations.data.edges.length}개
+            </span>
           )}
+          <Select
+            value={String(limit)}
+            onValueChange={(value) => navigate({ limit: value === "100" ? null : value })}
+          >
+            <SelectTrigger size="sm" className="w-28" aria-label="표시할 최대 항목 수">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {[100, 500].map((size) => (
+                <SelectItem key={size} value={String(size)}>
+                  최대 {size}개
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
-      )}
+      </div>
       {relations.isError ? (
         <ErrorRetry message={relations.error.message} onRetry={() => void relations.refetch()} />
       ) : relations.isPending ? (
@@ -291,11 +296,6 @@ export function RelationExplorer() {
           onRefresh={() => void relations.refetch()}
         />
       )}
-      <p className="text-muted-foreground text-xs leading-relaxed">
-        등록된 소속·상하위·참조 관계를 표시합니다. 탐색 중심과 상위 참조 항목은 검색·도메인·상태
-        조건과 관계없이 함께 조회하며, 표시 유형을 끄면 해당 항목과 연결선은 숨겨집니다. ‘이 항목
-        중심으로’를 누르면 조회 조건을 해제하고 주변 관계를 탐색합니다.
-      </p>
     </div>
   );
 }
