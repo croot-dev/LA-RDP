@@ -72,6 +72,12 @@ s3://ardp/job/{job_id}/{component_id}/{run_id}/       ← bundling run 의 outpu
 
 - 폴더 이름은 그 단계의 run_id 다. 같은 문서의 raw, extract, semantic 폴더 이름은 서로 다르다.
   문서 하나의 폴더들은 `lineage.jsonl` 의 `depends_on_run_ids` 를 따라가면 이어진다.
+  > **2026-10-28 변경**: 폴더 이름은 `orc_run.doc_id`(수집 run_id)로 바뀌었고, 한 문서의 세 폴더가
+  > 같은 이름이다. `data/raw` 는 `parameters.include_raw` 가 `true` 일 때만 넣는다 (기본값 넣지 않음).
+  > 현재 구조는 `backend/ardp-packager/docs/architecture.md` §4 를 따른다.
+  >
+  > **2026-10-29 변경**: 팩 이름은 `{job_id}_{KST yyyymmddhhmmss}.tar.gz`, 압축 안 최상위 폴더는 팩 이름에서 확장자를 뺀 `{job_id}_{yyyymmddhhmmss}/` 다.
+  > 관계 분석 run 의 폴더를 `data/relation/` 에 통째로 넣는다 (§1.2 · §9 의 relation 항목은 이것으로 닫는다).
 - 각 run 폴더에는 그 run 의 S3 폴더(콜백 `output_uri` 가 가리키는 파일의 폴더)에 있는 파일을
   이름 그대로 모두 넣는다. `구성명세.json` 도 이름을 바꾸지 않는다.
 - tar 안의 순서는 `data/…` → `metadata/lineage.jsonl` → `manifest.json` → `checksums.txt` 다.
@@ -132,6 +138,7 @@ Job 의 모든 run 을 한 줄씩 기록한다. 팩에 포함되지 않은 run(�
 |---|---|
 | `run_id` | run_id |
 | `job_id` | job_id |
+| `doc_id` | `orc_run.doc_id`. 팩 안 문서 폴더 이름과 같다. n-file run(관계 분석·봉인·발행)은 `null` (2026-10-29 추가) |
 | `component` · `module` | `component_nm` · `module_nm` |
 | `status` | `orc_run.status` 그대로 (`COMPLETED`, `FAILED` 등) |
 | `attempt` | `attempt_seq` |

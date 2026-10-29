@@ -34,10 +34,11 @@ def test_relation_failure_does_not_drop_a_document() -> None:
     ]
 
 
-def test_runs_outside_the_three_folders_are_not_classified() -> None:
+def test_runs_outside_the_pack_folders_are_not_classified() -> None:
     assert index_entry(row("bnd", "ardp-packager", "bundling")).folder is None
     assert (
-        index_entry(row("rel", "ardp-domain-context-relation", "relation_analysis")).folder is None
+        index_entry(row("rel", "ardp-domain-context-relation", "relation_analysis")).folder
+        == "relation"
     )
 
 
@@ -83,11 +84,13 @@ def test_lineage_record_fields() -> None:
         parents=("raw-1",),
         status_msg=info,
         output_uri="s3://out/document.json",
+        doc_id="raw-1",
     )
 
     assert lineage_record(run, 81) == {
         "run_id": "ext-1",
         "job_id": 81,
+        "doc_id": "raw-1",
         "component": "ardp-extractor",
         "module": "main",
         "status": "COMPLETED",
@@ -120,3 +123,9 @@ def test_failed_run_keeps_its_error_and_falls_back_to_uris() -> None:
     assert record["input_refs"] == [{"uri": "/upload/b.pdf"}]
     assert record["output_refs"] == []
     assert record["stub"] is False
+
+
+def test_an_n_file_run_has_no_doc_id() -> None:
+    run = row("rel-1", "ardp-domain-context-relation", "relation_analysis")
+
+    assert lineage_record(run, 81)["doc_id"] is None

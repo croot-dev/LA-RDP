@@ -11,7 +11,7 @@ from ardp_packager.publish import PublishFailed, publish, publish_status
 from ardp_packager.storage import MemoryStorage
 from packager_rows import T0, FakeFtp, FakeSource
 
-NAME = "81_7c1e9a02-0000-4000-8000-000000000000.tar.gz"
+NAME = "81_20261013100000.tar.gz"
 PACK = f"s3://ardp/job/81/7/7c1e9a02-0000-4000-8000-000000000000/{NAME}"
 OUT = "s3://ardp/job/81/7/bbbbbbbb-0000-4000-8000-000000000000/"
 DATA = b"tar.gz bytes"

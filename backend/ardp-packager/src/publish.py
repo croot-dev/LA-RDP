@@ -18,7 +18,7 @@ from .destination import UnsupportedDestination, ftp_target
 from .ftp import DeliveryError, FtpUploader, SourceReadError
 from .storage import Storage
 
-_PACK = re.compile(r"^s3://.+/(?P<name>\d+_[0-9a-f-]{36}\.tar\.gz)$")
+_PACK = re.compile(r"^s3://.+/(?P<name>\d+_\d{14}\.tar\.gz)$")
 _RECORD = "published.json"
 
 

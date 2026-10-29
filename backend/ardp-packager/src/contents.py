@@ -13,13 +13,14 @@ from typing import Any
 
 COMPLETED = "COMPLETED"
 FAILED = "FAILED"
-RAW, EXTRACT, SEMANTIC = "raw", "extract", "semantic"
+RAW, EXTRACT, SEMANTIC, RELATION = "raw", "extract", "semantic", "relation"
 
 #: `(component_nm, module_nm)` → 팩 안 폴더. 여기 없는 run 은 lineage 에만 기록한다.
 FOLDERS: dict[tuple[str, str], str] = {
     ("ardp-connector", "main"): RAW,
     ("ardp-extractor", "main"): EXTRACT,
     ("ardp-domain-context-semantic", "semantic_analysis"): SEMANTIC,
+    ("ardp-domain-context-relation", "relation_analysis"): RELATION,
 }
 
 
@@ -39,6 +40,8 @@ class RunRow:
     requested_at: datetime | None
     completed_at: datetime | None
     parent_run_ids: tuple[str, ...]
+    #: 문서의 신원. 오케스트레이터 `orc_run.doc_id`(017)로 수집 run_id 다. n-file run 은 None.
+    doc_id: str | None = None
 
 
 def lineage_info(status_msg: str | None) -> dict[str, Any] | None:
@@ -65,6 +68,7 @@ class Indexed:
     status: str
     output_uri: str | None
     parents: tuple[str, ...]
+    doc_id: str | None = None
     roles: dict[str, str | None] = field(default_factory=dict)
 
 
@@ -83,6 +87,7 @@ def index_entry(run: RunRow) -> Indexed:
         status=run.status,
         output_uri=run.output_uri,
         parents=run.parent_run_ids,
+        doc_id=run.doc_id,
         roles=roles,
     )
 
@@ -143,6 +148,7 @@ def lineage_record(run: RunRow, job_id: int) -> dict[str, Any]:
     return {
         "run_id": run.run_id,
         "job_id": job_id,
+        "doc_id": run.doc_id,
         "component": run.component_nm,
         "module": run.module_nm,
         "status": run.status,
@@ -168,6 +174,7 @@ __all__ = [
     "EXTRACT",
     "FOLDERS",
     "RAW",
+    "RELATION",
     "SEMANTIC",
     "Document",
     "Indexed",

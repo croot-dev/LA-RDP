@@ -130,6 +130,12 @@ class TarWriter:
     def add_bytes(self, path: str, data: bytes) -> str:
         return self.add_stream(path, len(data), io.BytesIO(data))
 
+    def add_dir(self, path: str) -> None:
+        """빈 폴더. 파일이 있는 폴더는 풀 때 저절로 생기므로 빈 폴더에만 쓴다."""
+        info = tarfile.TarInfo(f"{self._root}/{path}")
+        info.type, info.mtime, info.mode = tarfile.DIRTYPE, self._mtime, 0o755
+        self._tar.addfile(info)
+
     def close(self) -> None:
         self._tar.close()
 

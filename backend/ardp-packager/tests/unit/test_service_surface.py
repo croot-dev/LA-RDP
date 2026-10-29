@@ -62,9 +62,24 @@ def test_bundling_seals_and_calls_back(monkeypatch) -> None:
     assert r.status_code == 202 and r.json() == {"accepted": True, "component_version": "0.2.0"}
     ((url, body),) = sent
     assert url == "http://cb" and body["status"] == "COMPLETED"
-    assert body["output_uri"] == OUTPUT + "81_7c1e9a02-0000-4000-8000-000000000000.tar.gz"
+    assert body["output_uri"] == OUTPUT + "81_20261013100000.tar.gz"
     assert body["component_version"] == "0.2.0"
     assert json.loads(body["status_msg"])["outputs"][0]["role"] == "primary"
+
+
+def test_bundling_includes_raw_only_when_the_job_asks(monkeypatch) -> None:
+    rows = chain(1)
+    sent = _capture(monkeypatch)
+
+    def raw_component(**extra):
+        store = store_for(rows)
+        _execute(_client(store, FakeSource(rows)), "/bundling/execute", **extra)
+        assert sent.pop()[1]["status"] == "COMPLETED"
+        return json.loads(store.objects[OUTPUT + "manifest.json"])["components"]["raw"]
+
+    assert raw_component() == "not_included"
+    assert raw_component(parameters={"include_raw": "true"}) == "not_included"  # 불리언만 켠다
+    assert raw_component(parameters={"include_raw": True}) == {"runs": 1, "files": 1}
 
 
 def test_bundling_failure_is_reported(monkeypatch) -> None:
@@ -184,7 +199,7 @@ def test_an_error_after_being_superseded_sends_no_callback(monkeypatch) -> None:
     assert sent == []
 
 
-PACK = OUTPUT + "81_7c1e9a02-0000-4000-8000-000000000000.tar.gz"
+PACK = OUTPUT + "81_20261028093000.tar.gz"
 PUBLISH_OUT = "s3://ardp/job/81/7/bbbbbbbb-0000-4000-8000-000000000000/"
 
 
@@ -216,8 +231,8 @@ def test_publishing_delivers_and_calls_back(monkeypatch) -> None:
     assert body["output_uri"] == PUBLISH_OUT + "published.json"
     assert json.loads(store.objects[body["output_uri"]])["destination"].startswith("ftp://h:21/in/")
     assert set(ftp.files) == {
-        "81_7c1e9a02-0000-4000-8000-000000000000.tar.gz",
-        "81_7c1e9a02-0000-4000-8000-000000000000.tar.gz.sha256",
+        "81_20261028093000.tar.gz",
+        "81_20261028093000.tar.gz.sha256",
     }
 
 

@@ -9,15 +9,18 @@ import tempfile
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from typing import IO, Any, Protocol
 
 from .archive import PART_SIZE, MultipartUpload, TarWriter, digest_of
 from .contents import (
+    COMPLETED,
     EXTRACT,
+    FAILED,
     RAW,
+    RELATION,
     SEMANTIC,
-    Document,
+    Indexed,
     RunRow,
     index_entry,
     lineage_record,
@@ -29,6 +32,8 @@ _RUN_PREFIX = re.compile(
     r"^s3://[^/]+/job/(?P<job>\d+)/(?P<component>\d+)/(?P<run>[0-9a-f-]{36})/$"
 )
 _PACKAGER = "ardp-packager"
+#: 팩 파일 이름의 시각대. 한국은 서머타임이 없어 고정 오프셋으로 충분하다.
+_KST = timezone(timedelta(hours=9), "KST")
 log = logging.getLogger(_PACKAGER)
 
 
@@ -37,6 +42,7 @@ class Source(Protocol):
 
     def job_title(self, job_id: int) -> str: ...
     def runs(self, job_id: int) -> Iterator[RunRow]: ...
+    def first_requested_at(self, run_id: str) -> datetime | None: ...
 
 
 @dataclass(frozen=True)
@@ -58,9 +64,13 @@ class Target:
             )
         return cls(int(m["job"]), int(m["component"]), m["run"], output_uri)
 
-    @property
-    def root(self) -> str:
-        return f"{self.job_id}_{self.run_id}"
+    def pack_name(self, requested_at: datetime) -> str:
+        """팩 파일 이름(확장자 제외)이자 tar 안 최상위 폴더 이름.
+
+        목적지 폴더에서 언제 만든 팩인지 보이게 시각을 붙인다. 같은 Job 의 팩을 한곳에 풀어도
+        폴더가 겹치지 않는다.
+        """
+        return f"{self.job_id}_{requested_at.astimezone(_KST):%Y%m%d%H%M%S}"
 
     @property
     def job_prefix(self) -> str:
@@ -79,11 +89,21 @@ class MissingOutput(RuntimeError):
     """성공한 run 인데 산출물 위치가 없거나 그 폴더가 비어 있다."""
 
 
+class UnknownRun(RuntimeError):
+    """봉인 run 의 요청 시각을 찾을 수 없다. 팩 이름을 정할 수 없다."""
+
+
+class MissingDocId(RuntimeError):
+    """팩에 넣을 run 에 `doc_id` 가 없다. 폴더 이름을 정할 수 없다."""
+
+
 @dataclass(frozen=True)
 class Sealed:
     """봉인 결과. 콜백 `status_msg` 의 재료다."""
 
     tar_uri: str
+    #: tar 안 최상위 폴더. 팩 파일 이름에서 확장자를 뺀 것과 같다.
+    root: str
     outputs: list[dict[str, Any]]
     documents: int
     runs: int
@@ -103,17 +123,29 @@ def seal(
     clock: Callable[[], datetime] = _now,
     part_size: int = PART_SIZE,
     cancelled: Callable[[], bool] = lambda: False,
+    include_raw: bool = False,
 ) -> Sealed:
     """대상 run 을 조회하고 선택한 문서의 파일을 tar.gz 로 봉인한다.
+
+    `include_raw` 가 거짓이면 수집 원본(`data/raw`)은 넣지 않는다. 문서 선택 규칙은 같다.
+    관계 분석은 Job 당 run 하나라 성공한 run 의 폴더를 `data/relation/` 에 통째로 넣는다.
+    성공한 run 이 없으면 빈 `data/relation/` 을 두고 manifest 에 상태를 적는다.
 
     Raises:
         NothingToPack: 포함할 문서가 0건이다.
         MissingOutput: 포함할 run 의 산출물이 없다. 업로드는 취소된다.
+        MissingDocId: 포함할 run 에 `doc_id` 가 없다. 업로드는 취소된다.
+        UnknownRun: 봉인 run 의 요청 시각이 없다. 업로드를 시작하지 않는다.
         SizeMismatch: S3 목록과 실제 읽은 크기가 다르다. 업로드는 취소된다.
         Superseded: `cancelled()` 가 참이 되었다. 업로드는 취소되고 메타 파일은 쓰지 않는다.
     """
     tool = f"{_PACKAGER}/{version}"
     query_started = clock()
+    # 재시도해도 이름이 같도록 첫 시도의 요청 시각을 쓴다
+    requested_at = source.first_requested_at(target.run_id)
+    if requested_at is None:
+        raise UnknownRun(f"{target.run_id}: 봉인 run 의 요청 시각이 없다")
+    name = target.pack_name(requested_at)
     title = source.job_title(target.job_id)
     entries = []
     with tempfile.TemporaryFile() as pending, tempfile.TemporaryFile() as lineage:
@@ -127,16 +159,22 @@ def seal(
         documents = select_documents(entries)
         if not documents:
             raise NothingToPack("봉인 대상 문서 없음")
-        packaged = {r.run_id for d in documents for r in d.runs}
+        packed = [r for d in documents for r in d.runs if include_raw or r.folder != RAW]
+        relation, relation_status = _relation(entries)
+        if relation is not None:
+            packed.append(relation)
+        packaged = {r.run_id for r in packed}
         lineage_size = _mark_packaged(pending, lineage, packaged)
 
         archive_started = clock()
-        tar_uri = f"{target.prefix}{target.root}.tar.gz"
+        tar_uri = f"{target.prefix}{name}.tar.gz"
         storage.abort_stale(tar_uri)
         upload = MultipartUpload(storage, tar_uri, part_size=part_size)
         try:
-            tar = TarWriter(upload, target.root, mtime=archive_started.timestamp())
-            files = _add_documents(tar, storage, documents, cancelled)
+            tar = TarWriter(upload, name, mtime=archive_started.timestamp())
+            files = _add_runs(tar, storage, packed, cancelled)
+            if relation is None:
+                tar.add_dir(f"data/{RELATION}")
             lineage_sha = tar.add_stream("metadata/lineage.jsonl", lineage_size, lineage)
             files.append(
                 _file(
@@ -144,11 +182,21 @@ def seal(
                     "lineage",
                     _PACKAGER,
                     target.run_id,
+                    None,
                     lineage_size,
                     lineage_sha,
                 )
             )
-            manifest = _json(build_manifest(target, title, archive_started, files))
+            manifest = _json(
+                build_manifest(
+                    target,
+                    title,
+                    archive_started,
+                    files,
+                    include_raw=include_raw,
+                    relation_status=relation_status,
+                )
+            )
             manifest_sha = tar.add_bytes("manifest.json", manifest)
             checksums = checksums_text(
                 [(f["sha256"], f["path"]) for f in files] + [(manifest_sha, "manifest.json")]
@@ -181,7 +229,7 @@ def seal(
         steps.append(_step("seal", tool, seal_started, clock()))
 
     outputs = [
-        _output(tar_uri, f"{target.root}.tar.gz", upload.bytes, tar_sha, "primary"),
+        _output(tar_uri, f"{name}.tar.gz", upload.bytes, tar_sha, "primary"),
         _output(
             target.prefix + "manifest.json",
             "manifest.json",
@@ -204,12 +252,20 @@ def seal(
             "artifact",
         ),
     ]
-    return Sealed(tar_uri, outputs, len(documents), len(entries), steps)
+    return Sealed(tar_uri, name, outputs, len(documents), len(entries), steps)
 
 
 def build_manifest(
-    target: Target, title: str, created_at: datetime, files: list[dict[str, Any]]
+    target: Target,
+    title: str,
+    created_at: datetime,
+    files: list[dict[str, Any]],
+    *,
+    include_raw: bool = False,
+    relation_status: str | None = "not_run",
 ) -> dict[str, Any]:
+    """`relation_status` 가 None 이면 관계 분석을 넣은 것이고, 아니면 그 값을 그대로 적는다."""
+
     def component(folder: str) -> dict[str, int]:
         mine = [f for f in files if f["path"].startswith(f"data/{folder}/")]
         return {"runs": len({f["run_id"] for f in mine}), "files": len(mine)}
@@ -221,10 +277,10 @@ def build_manifest(
         "job_id": target.job_id,
         "created_at": created_at.isoformat(timespec="seconds"),
         "components": {
-            RAW: component(RAW),
+            RAW: component(RAW) if include_raw else "not_included",
             EXTRACT: component(EXTRACT),
             SEMANTIC: component(SEMANTIC),
-            "relation": "not_included",
+            RELATION: component(RELATION) if relation_status is None else relation_status,
             "ground_truth": "not_run",
             "splits": "not_run",
         },
@@ -266,28 +322,46 @@ def _check(cancelled: Callable[[], bool]) -> None:
         raise Superseded("같은 run 의 새 시도가 들어와 봉인을 중단했다")
 
 
-def _add_documents(
+def _relation(entries: list[Indexed]) -> tuple[Indexed | None, str | None]:
+    """넣을 관계 분석 run 과 manifest 상태. 성공한 run 이 있으면 `(run, None)` 이다."""
+    runs = sorted((e for e in entries if e.folder == RELATION), key=lambda e: e.run_id)
+    completed = [e for e in runs if e.status == COMPLETED]
+    if completed:
+        return completed[0], None
+    return None, "failed" if any(e.status == FAILED for e in runs) else "not_run"
+
+
+def _add_runs(
     tar: TarWriter,
     storage: Storage,
-    documents: list[Document],
+    runs: list[Indexed],
     cancelled: Callable[[], bool],
 ) -> list[dict[str, Any]]:
+    """run 폴더의 파일을 `data/{단계}/{doc_id}/` 밑에 넣는다. 한 문서의 단계들은 같은 doc_id 다.
+
+    관계 분석은 문서 단위가 아니라서 `data/relation/` 바로 밑에 넣는다.
+    """
     files: list[dict[str, Any]] = []
-    for document in documents:
-        for run in document.runs:
-            prefix = prefix_of(run.output_uri)
-            if prefix is None:
-                raise MissingOutput(f"{run.run_id}: 성공한 run 에 output_uri 가 없다")
-            objects = sorted(storage.list(prefix), key=lambda o: o.name)
-            if not objects:
-                raise MissingOutput(f"{run.run_id}: {prefix} 에 파일이 없다")
-            for obj in objects:
-                _check(cancelled)
-                path = f"data/{run.folder}/{run.run_id}/{obj.name}"
-                with closing(storage.open(obj.uri)) as body:
-                    sha = tar.add_stream(path, obj.size, body)
-                role = "source" if run.folder == RAW else run.roles.get(obj.name)
-                files.append(_file(path, role, run.component, run.run_id, obj.size, sha))
+    for run in runs:
+        if run.folder == RELATION:
+            folder = f"data/{RELATION}"
+        elif run.doc_id is None:
+            raise MissingDocId(f"{run.run_id}: 팩에 넣을 run 에 doc_id 가 없다")
+        else:
+            folder = f"data/{run.folder}/{run.doc_id}"
+        prefix = prefix_of(run.output_uri)
+        if prefix is None:
+            raise MissingOutput(f"{run.run_id}: 성공한 run 에 output_uri 가 없다")
+        objects = sorted(storage.list(prefix), key=lambda o: o.name)
+        if not objects:
+            raise MissingOutput(f"{run.run_id}: {prefix} 에 파일이 없다")
+        for obj in objects:
+            _check(cancelled)
+            path = f"{folder}/{obj.name}"
+            with closing(storage.open(obj.uri)) as body:
+                sha = tar.add_stream(path, obj.size, body)
+            role = "source" if run.folder == RAW else run.roles.get(obj.name)
+            files.append(_file(path, role, run.component, run.run_id, run.doc_id, obj.size, sha))
     return files
 
 
@@ -304,13 +378,20 @@ def _mark_packaged(pending: IO[bytes], out: IO[bytes], packaged: set[str]) -> in
 
 
 def _file(
-    path: str, role: str | None, component: str, run_id: str, size: int, sha: str
+    path: str,
+    role: str | None,
+    component: str,
+    run_id: str,
+    doc_id: str | None,
+    size: int,
+    sha: str,
 ) -> dict[str, Any]:
     return {
         "path": path,
         "role": role,
         "component": component,
         "run_id": run_id,
+        "doc_id": doc_id,
         "bytes": size,
         "sha256": sha,
     }

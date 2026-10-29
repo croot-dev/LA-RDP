@@ -23,6 +23,7 @@ def row(
     attempt_seq: int = 1,
     input_uri: str | None = None,
     version: str | None = "0.1.0",
+    doc_id: str | None = None,
 ) -> RunRow:
     return RunRow(
         run_id=run_id,
@@ -37,15 +38,20 @@ def row(
         requested_at=T0,
         completed_at=T0,
         parent_run_ids=tuple(parents),
+        doc_id=doc_id,
     )
 
 
 def chain(
     n: int, *, extract_status: str = "COMPLETED", semantic_status: str = "COMPLETED", job: int = 81
 ) -> list[RunRow]:
-    """문서 하나의 run 3개. 커넥터 → extractor → semantic 순서로 엣지가 있다."""
+    """문서 하나의 run 3개. 커넥터 → extractor → semantic 순서로 엣지가 있다.
+
+    doc_id 는 오케스트레이터와 같이 커넥터 run_id 이고 세 run 이 같은 값을 갖는다.
+    """
     base = f"s3://ardp/job/{job}"
-    raw = row(f"raw-{n}", "ardp-connector", "main", output_uri=f"{base}/1/raw-{n}/doc{n}.pdf")
+    doc = f"raw-{n}"
+    raw = row(doc, "ardp-connector", "main", output_uri=f"{base}/1/raw-{n}/doc{n}.pdf", doc_id=doc)
     ext = row(
         f"ext-{n}",
         "ardp-extractor",
@@ -53,6 +59,7 @@ def chain(
         status=extract_status,
         parents=(raw.run_id,),
         output_uri=f"{base}/2/ext-{n}/document.json",
+        doc_id=doc,
     )
     sem = row(
         f"sem-{n}",
@@ -61,6 +68,7 @@ def chain(
         status=semantic_status,
         parents=(ext.run_id,),
         output_uri=f"{base}/3/sem-{n}/items.jsonl",
+        doc_id=doc,
     )
     return [raw, ext, sem]
 
@@ -71,16 +79,21 @@ class FakeSource:
         rows: list[RunRow],
         title: str = "2026 보고서",
         connections: dict[int, tuple[str, dict, str | None]] | None = None,
+        requested_at: datetime | None = T0,
     ) -> None:
         self.rows = rows
         self.title = title
         self.connections = connections or {}
+        self.requested_at = requested_at
 
     def job_title(self, job_id: int) -> str:
         return self.title
 
     def runs(self, job_id: int) -> Iterator[RunRow]:
         yield from self.rows
+
+    def first_requested_at(self, run_id: str) -> datetime | None:
+        return self.requested_at
 
     def job_connection(self, job_connection_id: int) -> tuple[str, dict, str | None]:
         from ardp_packager.db import ConnectionNotFound
