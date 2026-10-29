@@ -43,6 +43,7 @@ from .stages import external
 from .stages.table import (
     PIPELINE,
     SCREEN_STAGES,
+    SIDE_STAGES,
     first_stage,
     next_stage,
     stage_of,
@@ -3107,13 +3108,21 @@ def _descendants(root: str, children: dict[str, set[str]]) -> list[str]:
 def _document_lineage(
     root: Run, runs: list[Run], counts: dict[tuple[str, str], dict[str, int]]
 ) -> DocumentLineageOut:
-    """뿌리 하나의 흐름. `runs` 는 뿌리를 포함한 후손 전부 (순서 무관)."""
+    """뿌리 하나의 흐름. `runs` 는 뿌리를 포함한 후손 전부 (순서 무관).
+
+    사슬 밖 단계(판 스냅샷 · 제안 가져오기)는 뺀다. 의미 분석 → 제안 가져오기 간선이 있어
+    후손으로 잡히지만, 문서의 단계가 아니라 Job 의 조건이다. 남겨 두면 `sequence_no` 0 으로
+    수집보다 앞에 정렬되어 화면에 «수집 전 단계»처럼 그려진다. 그 run 의 앞뒤는
+    `/runs/{run_id}/lineage` 가 그대로 낸다.
+    """
+    side = {(s.component_nm, s.module_nm) for s in SIDE_STAGES}
 
     def order(r: Run) -> tuple[int, str]:
         st = stage_of(r.component_nm, r.module_nm)
         return (st.sequence_no if st else 99, r.run_id)
 
-    chain = sorted(runs, key=order) or [root]
+    staged = [r for r in runs if (r.component_nm, r.module_nm) not in side]
+    chain = sorted(staged, key=order) or [root]
     tail = chain[-1]
     tail_stage = stage_of(tail.component_nm, tail.module_nm)
     following = next_stage(tail.component_nm, tail.module_nm) if tail_stage else None

@@ -244,6 +244,38 @@ def test_documents_follow_edges_from_the_root() -> None:
     assert body["documents_truncated"] is False
 
 
+def test_side_stages_stay_out_of_the_document_chain(monkeypatch) -> None:
+    """의미 분석 → 제안 가져오기 간선이 있어도 문서 사슬에 넣지 않는다.
+
+    넣으면 `sequence_no` 0 으로 수집보다 앞에 정렬되어 화면에 «수집 전 단계»로 그려진다.
+    """
+    pro = "66666666-0000-5000-8000-000000000001"
+    monkeypatch.setitem(MODULES, ("ardp-governance", "proposal_import"), 17)
+    monkeypatch.setitem(
+        RUNS,
+        pro,
+        _run(
+            pro,
+            "ardp-governance",
+            "proposal_import",
+            RunStatus.COMPLETED,
+            "s3://ardp/job/7/5/",
+            "s3://ardp/job/7/7/g/proposal_report.json",
+        ),
+    )
+    monkeypatch.setitem(globals(), "EDGES", [*EDGES, _edge(SEM, pro)])
+
+    client = _client()
+    body = client.get(f"/jobs/{JOB}/lineage/documents").json()
+    a = next(d for d in body["documents"] if d["source_id"] == A_IN)
+    assert [r["run_id"] for r in a["chain"]] == [A_IN, A_EX, SEM]
+    assert a["last_stage_id"] == "semantic"
+
+    #: run 단위 계보는 그대로 — 의미 분석의 다음 run 으로 보인다.
+    run = client.get(f"/runs/{SEM}/lineage").json()
+    assert pro in {r["run_id"] for r in run["downstream_runs"]}
+
+
 def test_the_document_carries_the_display_name() -> None:
     """Jira 는 input_uri 가 이슈 키라 이름이 따로 없으면 화면에서 읽히지 않는다."""
     body = _client().get(f"/jobs/{JOB}/lineage/documents").json()
