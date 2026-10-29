@@ -78,6 +78,7 @@ def create_app(
     def bundling(request: ExecuteIn, tasks: BackgroundTasks) -> JSONResponse:
         """Job 의 산출물을 tar.gz 로 봉인합니다.
 
+        `parameters.include_raw` 가 `true` 일 때만 수집 원본을 `data/raw` 에 넣습니다.
         `output_uri` 가 run 프리픽스(`s3://…/job/{job}/{component}/{run}/`)가 아니면 422 를
         반환합니다. 결과는 `callback_url` 로 한 번 보냅니다.
         """
@@ -124,7 +125,14 @@ def _seal_and_call_back(
     store: Storage, source: Source, target: Target, request: ExecuteIn, token: threading.Event
 ) -> None:
     try:
-        sealed = seal(target, source, store, version=VERSION, cancelled=token.is_set)
+        sealed = seal(
+            target,
+            source,
+            store,
+            version=VERSION,
+            cancelled=token.is_set,
+            include_raw=request.parameters.get("include_raw") is True,
+        )
     except Superseded:
         log.info("봉인 중단 %s: 같은 run 의 새 시도가 들어왔다", target.prefix)
         return

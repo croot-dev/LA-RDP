@@ -43,7 +43,19 @@ def storage(test_settings) -> S3Storage:
 
 def _row(run_id: str, component: str, module: str, uri: str, parents: tuple[str, ...]) -> RunRow:
     return RunRow(
-        run_id, component, module, "COMPLETED", 1, "/upload/a.pdf", uri, "t", None, AT, AT, parents
+        run_id,
+        component,
+        module,
+        "COMPLETED",
+        1,
+        "/upload/a.pdf",
+        uri,
+        "t",
+        None,
+        AT,
+        AT,
+        parents,
+        doc_id="raw-1",
     )
 
 
@@ -56,6 +68,9 @@ class _Source:
 
     def runs(self, job_id: int) -> Iterator[RunRow]:
         yield from self.rows
+
+    def first_requested_at(self, run_id: str) -> datetime:
+        return AT
 
 
 def test_abort_leaves_no_object(storage: S3Storage) -> None:
@@ -85,12 +100,19 @@ def test_seal_uploads_a_multipart_tarball(storage: S3Storage) -> None:
     storage.put(sem.output_uri, b'{"item": 1}\n')
     target = Target.of(f"{job}/7/{uuid4()}/")
 
-    sealed = seal(target, _Source([raw, ext, sem]), storage, version="t", part_size=5 * 1024 * 1024)
+    sealed = seal(
+        target,
+        _Source([raw, ext, sem]),
+        storage,
+        version="t",
+        part_size=5 * 1024 * 1024,
+        include_raw=True,
+    )
 
     with closing(storage.open(sealed.tar_uri)) as body:
         blob = body.read()
     with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as tar:
-        pdf = tar.extractfile(f"{target.root}/data/raw/raw-1/원본 파일.pdf").read()
+        pdf = tar.extractfile(f"{sealed.root}/data/raw/raw-1/원본 파일.pdf").read()
     assert hashlib.sha256(pdf).hexdigest() == hashlib.sha256(big).hexdigest()
     assert "sha256:" + hashlib.sha256(blob).hexdigest() == sealed.outputs[0]["sha256"]
 

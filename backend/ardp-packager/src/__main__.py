@@ -86,6 +86,7 @@ def _demo_row(
         requested_at=_DEMO_AT,
         completed_at=_DEMO_AT,
         parent_run_ids=parents,
+        doc_id="raw-demo",
     )
 
 
@@ -104,6 +105,9 @@ class _DemoSource:
     def runs(self, job_id: int) -> Iterator[RunRow]:
         yield from self.rows
 
+    def first_requested_at(self, run_id: str) -> datetime | None:
+        return _DEMO_AT
+
 
 def demo() -> int:
     store = MemoryStorage()
@@ -114,12 +118,12 @@ def demo() -> int:
 
     with tarfile.open(fileobj=io.BytesIO(store.objects[sealed.tar_uri]), mode="r:gz") as tar:
         names = tar.getnames()
-        manifest = json.load(tar.extractfile(f"{target.root}/manifest.json"))
+        manifest = json.load(tar.extractfile(f"{sealed.root}/manifest.json"))
     print(f"  팩          {sealed.tar_uri}")
     print(f"  문서        {sealed.documents}건, run {sealed.runs}개")
     print("  tar 안 파일:")
     for name in names:
-        print(f"    {name[len(target.root) + 1 :]}")
+        print(f"    {name[len(sealed.root) + 1 :]}")
     print("  components:")
     for key, value in manifest["components"].items():
         print(f"    {key:12} {value}")

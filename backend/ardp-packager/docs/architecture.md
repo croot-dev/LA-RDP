@@ -100,10 +100,14 @@ flowchart TD
     B -- 아니오 --> X["팩 제외<br/>lineage.jsonl 에만 기록"]
     B -- 예 --> C{"하위 의미 분석 run<br/>COMPLETED?"}
     C -- 아니오 --> X
-    C -- 예 --> IN["팩 포함<br/>data/raw · extract · semantic"]
+    C -- 예 --> IN["팩 포함<br/>data/extract · semantic<br/>include_raw 이면 data/raw"]
 ```
 
-관계 분석, 봉인, 발행 run 은 `data/` 에 포함하지 않고 `lineage.jsonl` 에만 기록한다.
+수집 원본(`data/raw`)은 봉인 요청의 `parameters.include_raw` 가 `true`(불리언)일 때만 넣는다.
+기본값은 넣지 않는 것이다. 이 값은 Job 등록 때의 `parameters` 가 그대로 넘어온 것이다.
+넣지 않아도 문서 선택 규칙은 같고, 수집 run 은 `lineage.jsonl` 에 `packaged: false` 로 남는다.
+
+봉인, 발행 run 은 `data/` 에 포함하지 않고 `lineage.jsonl` 에만 기록한다. 관계 분석은 §4 를 따른다.
 포함 대상 문서가 0건이면 `봉인 실패: NothingToPack` 사유로 실패 콜백을 전송한다.
 
 ### 3.2 스트리밍 업로드 구조
@@ -206,31 +210,47 @@ sequenceDiagram
 ```mermaid
 flowchart LR
     subgraph RUN["bundling run 경로"]
-        T["{job}_{run}.tar.gz"]
+        T["{job_id}_{yyyymmddhhmmss}.tar.gz"]
         M1["manifest.json"]
         C1["checksums.txt"]
         L1["metadata/lineage.jsonl"]
     end
-    subgraph TAR["tar.gz 내부 · {job}_{run}/"]
-        D1["data/raw/{수집 run_id}/…"]
-        D2["data/extract/{추출 run_id}/…"]
-        D3["data/semantic/{의미 분석 run_id}/…"]
+    subgraph TAR["tar.gz 내부 · {job_id}_{yyyymmddhhmmss}/"]
+        D1["data/raw/{doc_id}/… · include_raw 일 때만"]
+        D2["data/extract/{doc_id}/…"]
+        D3["data/semantic/{doc_id}/…"]
+        D4["data/relation/… · Job 당 하나"]
         L2["metadata/lineage.jsonl"]
         M2["manifest.json"]
         C2["checksums.txt"]
-        D1 --> D2 --> D3 --> L2 --> M2 --> C2
+        D1 --> D2 --> D3 --> D4 --> L2 --> M2 --> C2
     end
     T -. 압축 해제 .-> TAR
 ```
 
+- 문서 폴더 이름은 오케스트레이터 `orc_run.doc_id`(DDL 017)다. 값은 수집 run_id 이고, 한 문서의 단계 폴더는 모두 같은 이름이다.
+  LA-RDP 규격 v0.96 은 doc_id 를 추출 run_id 로 정의하지만, 여기서는 오케스트레이터 값을 따른다.
+- 팩에 넣을 run 에 `doc_id` 가 없으면 `MissingDocId` 로 봉인이 실패한다.
+- 팩 파일 이름의 시각은 bundling run 첫 시도의 `requested_at`(KST)이다. 재시도해도 이름이 같다.
+  tar 안 최상위 폴더 이름은 팩 파일 이름에서 확장자를 뺀 것이다. 같은 Job 의 팩을 한곳에 풀어도 겹치지 않는다.
+- 관계 분석은 Job 당 run 하나다. `COMPLETED` 인 run 의 폴더를 하위 폴더 없이 `data/relation/` 에 통째로 넣는다.
+  그런 run 이 없으면 빈 `data/relation/` 을 두고 `components.relation` 에 `failed`(`FAILED` run 이 있음) 또는 `not_run` 을 적는다.
+  관계 결과가 팩 밖 문서를 가리켜도 고치지 않고, `coverage.jsonl` 유무도 검사하지 않는다.
+
+LA-RDP 규격 v0.96 §2 와 다른 점은 다음과 같다.
+
+| 항목 | 규격 v0.96 | 패키저 | 이유 |
+|---|---|---|---|
+| 최상위 폴더 | `{dataset_name}_v{version}/` | `{job_id}_{yyyymmddhhmmss}/` | `dataset_name`(Job 제목)은 한글·공백·`/` 가 들어갈 수 있고, `version` 은 사람이 읽는 판 번호가 아니라 bundling run_id 다. Job 과 봉인 시각으로 같은 구분을 한다 |
+| 실행 안 한 관계 분석 | 폴더 생략, `not_run` 기록 | 빈 `data/relation/` + `not_run`·`failed` 기록 | 팩 구조를 Job 마다 같게 둔다 (2026-10-29 결정) |
 - tar 내부 순서는 `data/…`, `lineage.jsonl`, `manifest.json`, `checksums.txt` 이며, `checksums.txt` 가 마지막에 위치한다.
 - tar.gz 와 같은 경로에 저장되는 메타 파일 3종은 tar 내부 파일과 내용이 동일하다. 압축 해제 없이 내용을 확인하기 위한 용도다.
 
 | 파일 | 내용 |
 |---|---|
-| `manifest.json` | `dataset_id`(job_id), `dataset_name`(Job 제목), `version`(bundling run_id), `components`, `dependencies`(빈 배열), `files[]`(path · role · component · run_id · bytes · sha256) |
+| `manifest.json` | `dataset_id`(job_id), `dataset_name`(Job 제목), `version`(bundling run_id), `components`(`raw` 는 `include_raw` 가 아니면 `not_included`, `relation` 은 넣었으면 run·파일 수이고 아니면 `failed`·`not_run`), `dependencies`(빈 배열), `files[]`(path · role · component · run_id · doc_id · bytes · sha256) |
 | `checksums.txt` | `sha256sum -c` 형식. 자기 자신을 제외한 tar 내부 파일 전체 |
-| `metadata/lineage.jsonl` | Job 의 run 별 레코드 1행. 필드 정의는 봉인 설계서 §2.6. `packaged` 는 팩 포함 여부, `stub` 은 테스트용 컴포넌트 처리 여부 |
+| `metadata/lineage.jsonl` | Job 의 run 별 레코드 1행. 필드 정의는 봉인 설계서 §2.6. `doc_id` 는 `orc_run.doc_id`(n-file run 은 `null`), `packaged` 는 팩 포함 여부, `stub` 은 테스트용 컴포넌트 처리 여부 |
 
 ## 5. 발행 처리 흐름
 

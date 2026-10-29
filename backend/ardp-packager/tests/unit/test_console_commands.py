@@ -36,7 +36,9 @@ def test_demo_builds_a_pack_without_db_or_s3(capsys) -> None:
     assert cli.demo() == 0
 
     out = capsys.readouterr().out
-    assert "data/raw/" in out and "manifest.json" in out and "checksums.txt" in out
+    assert "data/extract/raw-demo/" in out and "data/raw/" not in out
+    assert "81_20261013100000.tar.gz" in out
+    assert "manifest.json" in out and "checksums.txt" in out
 
 
 def test_doctor_passes_when_everything_answers(monkeypatch, capsys) -> None:

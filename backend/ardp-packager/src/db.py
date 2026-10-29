@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import datetime
 from typing import Any
 
 import psycopg
@@ -33,7 +34,7 @@ WITH latest AS (
 )
 SELECT l.run_id, c.component_nm, m.module_nm, l.status, l.attempt_seq,
        l.input_uri, l.output_uri, l.component_version, l.status_msg,
-       l.requested_at, l.completed_at,
+       l.requested_at, l.completed_at, l.doc_id,
        coalesce(array_agg(e.parent_run_id) FILTER (WHERE e.parent_run_id IS NOT NULL),
                 '{}') AS parent_run_ids
   FROM latest l
@@ -42,8 +43,12 @@ SELECT l.run_id, c.component_nm, m.module_nm, l.status, l.attempt_seq,
   LEFT JOIN ardp.orc_run_edge e    ON e.child_run_id = l.run_id
                                   AND e.child_attempt_seq = l.attempt_seq
  GROUP BY l.run_id, c.component_nm, m.module_nm, l.status, l.attempt_seq, l.input_uri,
-          l.output_uri, l.component_version, l.status_msg, l.requested_at, l.completed_at
+          l.output_uri, l.component_version, l.status_msg, l.requested_at, l.completed_at,
+          l.doc_id
 """
+
+#: 봉인 run 첫 시도의 요청 시각. 팩 파일 이름에 쓴다.
+FIRST_REQUESTED_SQL = "SELECT min(requested_at) FROM ardp.orc_run WHERE run_id = %(run_id)s"
 
 #: 패키저가 읽는 테이블과 컬럼. 오케스트레이터가 이름을 바꾸면 `doctor` 가 여기서 찾아낸다.
 REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
@@ -60,6 +65,7 @@ REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
         "status_msg",
         "requested_at",
         "completed_at",
+        "doc_id",
     ),
     "orc_component_module": ("module_id", "component_id", "module_nm"),
     "orc_component": ("component_id", "component_nm"),
@@ -109,6 +115,11 @@ class Database:
             raise ConnectionNotFound(f"모르는 job_connection_id: {job_connection_id}")
         return str(row["connection_type"]), dict(row["config"] or {}), row["secret"]
 
+    def first_requested_at(self, run_id: str) -> datetime | None:
+        with self._connect() as conn:
+            row = conn.execute(FIRST_REQUESTED_SQL, {"run_id": run_id}).fetchone()
+        return row["min"] if row else None
+
     def runs(self, job_id: int) -> Iterator[RunRow]:
         with self._connect() as conn, conn.cursor(name="bundling_runs") as cur:
             cur.itersize = FETCH_SIZE
@@ -127,6 +138,7 @@ class Database:
                     requested_at=r["requested_at"],
                     completed_at=r["completed_at"],
                     parent_run_ids=tuple(str(p) for p in r["parent_run_ids"]),
+                    doc_id=str(r["doc_id"]) if r["doc_id"] is not None else None,
                 )
 
     def missing_columns(self) -> list[str]:
