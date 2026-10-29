@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import type { RuleStatus } from "@/lib/api/rules";
 
 export const statusLabels: Record<RuleStatus, string> = {
-  CANDIDATE: "검토 대기",
+  CANDIDATE: "검토필요",
   ACTIVE: "활성",
   INACTIVE: "비활성",
   REJECTED: "반려",

@@ -17,7 +17,8 @@ import {
 import { useFieldErrors } from "@/hooks/use-field-errors";
 import { useFormSubmit } from "@/hooks/use-form-submit";
 import type { TermCreate } from "@/lib/api/terms";
-import { domainsQueryOptions, useCreateTerm } from "@/lib/queries/terms";
+import { domainsQueryOptions } from "@/lib/queries/domains";
+import { useCreateTerm } from "@/lib/queries/terms";
 
 import { TermDetailSheet } from "../detail/term-detail-sheet";
 import { TermNameField, TermDescriptionField } from "../term-fields";
@@ -54,7 +55,7 @@ function TermCreateSheet({
   onSaved: (id: number) => void;
 }) {
   const [draft, setDraft] = useState<TermCreate>({ domain_cd: "", term_nm: "", description: "" });
-  const domains = useQuery(domainsQueryOptions());
+  const domains = useQuery(domainsQueryOptions);
   const create = useCreateTerm();
   const { errors, validate, clearField } = useFieldErrors(validateTermDraft);
   const { submitting, error, handleSubmit, clearError } = useFormSubmit(async () => {

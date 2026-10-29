@@ -7,7 +7,7 @@ type Tone = NonNullable<StatusBadgeProps["tone"]>;
  * 상태별 뱃지 톤.
  *
  * @remarks
- * `CANDIDATE` 가 `review` 인 이유는 그 토큰이 검토 대기를 뜻하기 때문. 상태 어휘는
+ * `CANDIDATE` 가 `review` 인 이유는 그 토큰이 검토필요를 뜻하기 때문. 상태 어휘는
  * DB 의 CHECK 제약이 정하므로 화면에서 값을 늘리지 않는다.
  */
 export const STATUS_STYLE: Record<

@@ -25,7 +25,7 @@ const POLICIES = [
     classification: "confidential",
     scope: "발행",
     owner: "보안팀",
-    status: { label: "검토 필요", tone: "review" },
+    status: { label: "검토필요", tone: "review" },
   },
   {
     id: "PL-003",

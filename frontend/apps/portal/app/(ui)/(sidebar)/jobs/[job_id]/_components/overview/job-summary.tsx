@@ -209,7 +209,7 @@ export function JobSummary({ job, statusLabel }: JobSummaryProps) {
               </span>
             </SummaryGroup>
             <SummaryGroup {...sectionProps("result")} actions>
-              <span className="text-muted-foreground text-xs">검토 대기</span>
+              <span className="text-muted-foreground text-xs">검토필요</span>
               <div className="mt-2 flex min-w-0 flex-1 flex-col items-start gap-2">
                 <GovernanceSummary jobId={job.job_id} live={shouldPollJob(job)} />
               </div>

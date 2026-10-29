@@ -67,7 +67,7 @@ const statusTones = [
   },
   {
     tone: "review",
-    label: "검토 필요",
+    label: "검토필요",
     solid: "bg-status-review-solid",
     text: "text-status-review",
     subtle: "bg-status-review-subtle border-status-review-border text-status-review",

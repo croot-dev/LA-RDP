@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { textAction } from "./panel";
 
 /**
- * 이 Job에 연결된 검토 대기만 집계한다. 실패·미조회는 0건으로 대체하지 않는다.
+ * 이 Job에 연결된 검토필요 후보만 집계한다. 실패·미조회는 0건으로 대체하지 않는다.
  *
  * @remarks
  * 건수와 후보 보기 링크를 Fragment로 반환. 부모 flex 열에서 링크가 `mt-auto`로 하단 정렬.
@@ -24,7 +24,7 @@ export function GovernanceSummary({ jobId, live }: { jobId: number; live: boolea
   });
   if (query.isPending)
     return (
-      <span aria-label="검토 대기 조회 중" className="text-muted-foreground text-3xl">
+      <span aria-label="검토필요 조회 중" className="text-muted-foreground text-3xl">
         —
       </span>
     );
@@ -54,7 +54,7 @@ export function GovernanceSummary({ jobId, live }: { jobId: number; live: boolea
       {count > 0 && (
         <Link
           href={"/governance/candidates"}
-          aria-label={"작업 #" + jobId + " 검토 대기 후보 " + count + "건 보기"}
+          aria-label={"작업 #" + jobId + " 검토필요 후보 " + count + "건 보기"}
           className={cn(textAction, "mt-auto")}
         >
           후보 보기

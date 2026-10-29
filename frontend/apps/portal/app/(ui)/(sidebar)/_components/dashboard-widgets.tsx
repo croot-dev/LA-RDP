@@ -39,7 +39,7 @@ const ACTION_ITEMS = [
     type: "Governance",
     target: "customer-contact-policy",
     issue: "정책 예외 승인 필요",
-    status: "검토 대기",
+    status: "검토필요",
     time: "07:16",
   },
   {
@@ -166,7 +166,7 @@ export function DashboardWidgets() {
               <div className="flex items-center gap-3">
                 <Clock3 className="text-muted-foreground size-5" />
                 <div>
-                  <p className="text-sm font-medium">검토 대기</p>
+                  <p className="text-sm font-medium">검토필요</p>
                   <p className="text-muted-foreground text-xs">최장 2시간 14분</p>
                 </div>
               </div>

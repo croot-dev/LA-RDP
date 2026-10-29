@@ -13,10 +13,11 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { TableCell, TableHead } from "@/components/ui/table";
 import type { TermStatus } from "@/lib/api/terms";
+import { getDomainLabel } from "@/lib/domains";
+import { domainsQueryOptions } from "@/lib/queries/domains";
 import { termsQueryOptions } from "@/lib/queries/terms";
 import { typography } from "@/lib/ui-presets";
 
-import { domainsQueryOptions, getDomainLabel } from "../../../_lib/domains";
 import { TermDetailSheet } from "../detail/term-detail-sheet";
 import {
   STATUS_OPTIONS,
