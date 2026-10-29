@@ -11,12 +11,13 @@ import {
   listCandidates,
   reviewCandidate,
   reviewCandidates,
+  updateCandidate,
   type Candidate,
 } from "./candidates";
 
-const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+const { get, post, patch } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
 vi.mock("./client", () => ({
-  apiClient: { GET: get, POST: post },
+  apiClient: { GET: get, POST: post, PATCH: patch },
   detailOf: (error: { detail?: string }) => error?.detail ?? "요청 실패",
 }));
 vi.mock("./artifacts", () => ({ getStorageFileResponse: vi.fn() }));
@@ -69,6 +70,64 @@ it("retains failures for retry and continues processing the other selected candi
   expect(post.mock.calls[0][0]).toBe("/api/v1/governance/terms/{term_id}/status");
   expect(report.succeeded).toEqual([expression, rule]);
   expect(report.failed).toEqual([{ item: term, message: "근거 없음" }]);
+});
+
+it("updates only the trimmed term description without changing its name or review status", async () => {
+  patch.mockResolvedValue({ data: {} });
+
+  await updateCandidate(candidate("TERM", 7), "변경하면 안 되는 용어명", " \n고객 식별 번호\t ");
+
+  expect(patch).toHaveBeenCalledTimes(1);
+  expect(patch).toHaveBeenCalledWith("/api/v1/governance/terms/{term_id}", {
+    params: { path: { term_id: 7 } },
+    body: { description: "고객 식별 번호" },
+  });
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("updates the trimmed expression and selected type without submitting a review decision", async () => {
+  patch.mockResolvedValue({ data: {} });
+
+  await updateCandidate(candidate("EXPRESSION", 19), " \t고객  식별번호\n", "SYNONYM");
+
+  expect(patch).toHaveBeenCalledTimes(1);
+  expect(patch).toHaveBeenCalledWith("/api/v1/governance/expressions/{expression_id}", {
+    params: { path: { expression_id: 19 } },
+    body: { expression: "고객  식별번호", expression_type: "SYNONYM" },
+  });
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("rejects rule edits before calling any candidate endpoint", async () => {
+  await expect(updateCandidate(candidate("RULE", 7), "규칙명", "검사식")).rejects.toThrow(
+    "규칙 내용은 수정할 수 없습니다.",
+  );
+
+  expect(patch).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+  expect(get).not.toHaveBeenCalled();
+});
+
+it.each(["TERM", "EXPRESSION"] as const)(
+  "surfaces the server reason when updating a %s candidate fails",
+  async (kind) => {
+    patch.mockResolvedValue({ error: { detail: "이미 등록된 표현입니다." } });
+
+    await expect(updateCandidate(candidate(kind, 7), "고객번호", "SYNONYM")).rejects.toThrow(
+      "이미 등록된 표현입니다.",
+    );
+    expect(patch).toHaveBeenCalledTimes(1);
+    expect(post).not.toHaveBeenCalled();
+  },
+);
+
+it("propagates a transport failure without treating the edit as saved", async () => {
+  const failure = new Error("연결이 끊어졌습니다.");
+  patch.mockRejectedValue(failure);
+
+  await expect(updateCandidate(candidate("TERM", 7), "고객번호", "설명")).rejects.toBe(failure);
+  expect(patch).toHaveBeenCalledTimes(1);
+  expect(post).not.toHaveBeenCalled();
 });
 
 it("uses the exact file URI and decoded block fragment without guessing a run path", () => {
