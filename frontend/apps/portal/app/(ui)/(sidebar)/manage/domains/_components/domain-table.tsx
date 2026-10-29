@@ -15,10 +15,10 @@ import { Collapsible, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { TableCell, TableHead } from "@/components/ui/table";
 import { domainPrefix, domainPrefixLabel } from "@/lib/domain-code";
+import { domainsQueryOptions } from "@/lib/queries/domains";
 import { typography } from "@/lib/ui-presets";
 import { cn } from "@/lib/utils";
 
-import { domainsQueryOptions } from "../../_lib/domains";
 import { filterDomains } from "./domain-filter";
 
 /** 이 길이 이하의 한 줄 설명은 줄이지 않음. 대략 설명 칸 한 줄 분량. */

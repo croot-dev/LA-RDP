@@ -18,9 +18,10 @@ import {
 import { useFieldErrors } from "@/hooks/use-field-errors";
 import { useFormSubmit } from "@/hooks/use-form-submit";
 import type { TermDetail, TermUpdate } from "@/lib/api/terms";
+import { getDomainLabel } from "@/lib/domains";
+import { domainsQueryOptions } from "@/lib/queries/domains";
 import { typography } from "@/lib/ui-presets";
 
-import { domainsQueryOptions, getDomainLabel } from "../../../_lib/domains";
 import { TermNameField, TermDescriptionField } from "../term-fields";
 import { validateTermUpdate, updateFromTermDraft } from "../term-form";
 import {
@@ -127,7 +128,7 @@ function TermBasicInfoForm({
     term_nm: term.term_nm,
     description: term.description,
   });
-  //: 검토대기는 사람이 고르는 값이 아니라 선택지에 없다. 그대로 두면 빈 칸이 되므로
+  //: 검토필요는 사람이 고르는 값이 아니라 선택지에 없다. 그대로 두면 빈 칸이 되므로
   //: 활성을 첫 제안으로 삼는다 — 검토를 통과시키는 것이 이 화면의 흔한 동작이다.
   const [status, setStatus] = useState<EditableTermStatus>(
     term.status === "CANDIDATE" ? "ACTIVE" : term.status,

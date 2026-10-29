@@ -13,10 +13,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useConfirm } from "@/hooks/use-confirm";
 import type { RuleStatus } from "@/lib/api/rules";
+import { getDomainLabel } from "@/lib/domains";
 import { formatWhen } from "@/lib/format";
+import { domainsQueryOptions } from "@/lib/queries/domains";
 import { ruleQueryOptions, useRuleActions } from "@/lib/queries/rules";
 import { typography } from "@/lib/ui-presets";
-import { domainsQueryOptions, getDomainLabel } from "../../_lib/domains";
 import { RuleEvidence, RuleHistory } from "./rule-records";
 import { Retry, RuleBadge } from "./rule-ui";
 
@@ -109,7 +110,7 @@ export function RuleDetail({ id, onClose }: { id: number; onClose: () => void })
       }
       footer={
         <>
-          {data && !query.isError && (
+          {data && !query.isError && data.status !== "CANDIDATE" && (
             <Button
               type="button"
               variant="outline"

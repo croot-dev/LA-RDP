@@ -7,6 +7,7 @@ import { DataTable } from "@/components/ardp/data-table";
 import { DomainSelect } from "@/components/ardp/domain-select";
 import { Pagination } from "@/components/ardp/pagination";
 import { useToast } from "@/components/ardp/toast-provider";
+import { KIND_LABEL, STATUS_LABEL } from "@/components/governance/candidates/candidate-labels";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -37,11 +38,12 @@ import {
   type CandidateRef,
   type ReviewDecision,
 } from "@/lib/api/candidates";
+import { getDomainLabel } from "@/lib/domains";
 import { formatWhen } from "@/lib/format";
 import { candidatesQueryOptions, useRefreshCandidates } from "@/lib/queries/candidates";
+import { domainsQueryOptions } from "@/lib/queries/domains";
 import { cn } from "@/lib/utils";
-import { domainsQueryOptions, getDomainLabel } from "../../_lib/domains";
-import { CandidateDetailDialog, KIND_LABEL, STATUS_LABEL } from "./candidate-detail";
+import { CandidateDetailDialog } from "./candidate-detail";
 
 export function CandidateWorkspace() {
   const [status, setStatus] = useState<Candidate["status"]>("CANDIDATE");
@@ -454,7 +456,7 @@ export function CandidateWorkspace() {
               선택 후보 {batch?.items.length}건 {batch?.decision === "ACTIVE" ? "승인" : "반려"}
             </DialogTitle>
             <DialogDescription>
-              선택한 검토 대기 후보에 같은 의견을 남깁니다. 항목별로 처리하며, 실패한 항목만 다시
+              선택한 검토필요 후보에 같은 의견을 남깁니다. 항목별로 처리하며, 실패한 항목만 다시
               시도할 수 있습니다.
             </DialogDescription>
           </DialogHeader>

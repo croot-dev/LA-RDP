@@ -1,4 +1,4 @@
-import { ArrowRight, ExternalLink, Focus, Network } from "lucide-react";
+import { ArrowRight, ExternalLink, Network } from "lucide-react";
 
 import { StatusBadge } from "@/components/ardp/status-badge";
 import { Badge } from "@/components/ui/badge";
@@ -14,20 +14,14 @@ export function RelationDetails({
   nodes,
   edges,
   domains,
-  focused,
-  truncated,
   onSelect,
-  onExplore,
   onDetail,
 }: {
   node: RelationNode;
   nodes: readonly RelationNode[];
   edges: readonly RelationEdge[];
   domains: readonly Domain[];
-  focused: boolean;
-  truncated: boolean;
   onSelect: (id: string) => void;
-  onExplore: (id: string) => void;
   onDetail: (target: { kind: "term" | "rule"; id: number }) => void;
 }) {
   const neighbors = connectedItems(node.id, nodes, edges);
@@ -48,11 +42,9 @@ export function RelationDetails({
               tone={
                 status.code === "ACTIVE"
                   ? "success"
-                  : status.code === "CANDIDATE"
-                    ? "review"
-                    : status.code === "REJECTED"
-                      ? "error"
-                      : "waiting"
+                  : status.code === "REJECTED"
+                    ? "error"
+                    : "waiting"
               }
             >
               {status.name}
@@ -61,7 +53,7 @@ export function RelationDetails({
         </div>
         <div className="space-y-2">
           <h2 className="break-words text-base font-semibold">{node.label}</h2>
-          <p className="text-muted-foreground break-all font-mono text-xs">{node.entity_id}</p>
+          <p className="text-muted-foreground break-all font-mono text-xs">ID: {node.entity_id}</p>
           <RelationDescription key={node.id} description={node.description} />
         </div>
         {node.domain_cd && node.kind !== "domain" && (
@@ -79,18 +71,14 @@ export function RelationDetails({
             {node.metadata.rule_type && <span>유형: {node.metadata.rule_type}</span>}
           </div>
         )}
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" onClick={() => onExplore(node.id)} disabled={focused}>
-            <Focus className="size-4" />
-            {focused ? "현재 탐색 중심" : "이 항목 중심으로"}
-          </Button>
-          {target && (
+        {target && (
+          <div>
             <Button size="sm" variant="outline" onClick={() => onDetail(target)}>
               <ExternalLink className="size-4" />
               {node.kind === "expression" ? "표준용어 상세" : "상세 보기"}
             </Button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
       <div className="border-t p-5">
         <h3 className="flex items-center gap-2 text-sm font-medium">
@@ -99,9 +87,7 @@ export function RelationDetails({
           <span className="text-muted-foreground tabular-nums">{neighbors.length}</span>
         </h3>
         <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
-          {truncated
-            ? "일부 관계가 생략되었습니다. 검색 범위를 좁혀 확인하세요."
-            : "항목을 선택하면 연결된 내용을 확인할 수 있습니다."}
+          항목을 선택하면 연결된 내용을 확인할 수 있습니다.
         </p>
         {neighbors.length ? (
           <ul className="mt-3 max-h-80 space-y-1 overflow-y-auto">

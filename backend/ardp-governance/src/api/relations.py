@@ -26,12 +26,14 @@ def get_relations(
         max_length=250,
         pattern=r"^(domain:.+|(?:term|expression|rule):[1-9][0-9]*)$",
     ),
-    limit: int = Query(default=80, ge=1, le=200),
+    limit: int = Query(default=100, ge=1, le=500),
     pool: ConnectionPool = Depends(get_pool),  # noqa: B008
 ) -> RelationGraph:
     """실제 저장된 참조 관계만 반환합니다. 전체 관계망이나 정책 스냅샷은 아닙니다.
 
     - 기본 조회는 등록된 용어·표현·규칙에서 시작합니다.
+    - 검토 대기(`CANDIDATE`) 객체는 승인 전 제안이므로 포함하지 않습니다.
+      `focus`로 지정하면 404, `status=CANDIDATE`는 빈 결과입니다.
     - `q`는 이름·설명·식별자를 검색하고, `focus`는 해당 객체의 이웃을 탐색합니다.
       둘 다 전달하면 `focus`가 우선합니다. 없는 객체는 404입니다.
     - `domain_cd`는 하위 도메인까지, `status`는 반복해서 지정할 수 있습니다.

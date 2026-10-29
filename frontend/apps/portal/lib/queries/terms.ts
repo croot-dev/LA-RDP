@@ -12,7 +12,6 @@ import {
   deleteExpression,
   getTerm,
   getTermHistory,
-  listDomains,
   listExpressionTypes,
   listTerms,
   type TermListParams,
@@ -106,15 +105,6 @@ export function termHistoryQueryOptions(termId: number, page: number, expression
   return queryOptions({
     queryKey: [TERMS, "history", termId, { page, expressionId }],
     queryFn: () => getTermHistory(termId, page, expressionId),
-  });
-}
-
-export function domainsQueryOptions() {
-  return queryOptions({
-    queryKey: [CODES, "domains"],
-    queryFn: listDomains,
-    // 코드표는 운영 중 거의 바뀌지 않는다. 화면 전환마다 다시 부르지 않는다.
-    staleTime: 5 * 60_000,
   });
 }
 

@@ -93,7 +93,7 @@ export type JobTone = "running" | "error" | "success" | "waiting" | "review";
 export const STATE_VIEW: Record<JobState, { label: string; tone: JobTone }> = {
   DRAFT: { label: "대기", tone: "waiting" },
   RUNNING: { label: "실행 중", tone: "running" },
-  STANDBY: { label: "검수 대기", tone: "review" },
+  STANDBY: { label: "검토필요", tone: "review" },
   DONE: { label: "완료", tone: "success" },
   FAILED: { label: "실패", tone: "error" },
   CANCELED: { label: "취소", tone: "waiting" },
@@ -135,7 +135,7 @@ export function idleLabel(stage: JobStageSummary, state: JobState): string | nul
 const STAGE_STATUS_VIEW: Record<StageStatus, StageBadgeView> = {
   DRAFT: { label: "대기", tone: "waiting" },
   RUNNING: { label: "진행 중", tone: "running" },
-  STANDBY: { label: "검수 대기", tone: "review" },
+  STANDBY: { label: "검토필요", tone: "review" },
   DONE: { label: "완료", tone: "success" },
   FAILED: { label: "실패", tone: "error" },
   CANCELED: { label: "취소", tone: "waiting" },

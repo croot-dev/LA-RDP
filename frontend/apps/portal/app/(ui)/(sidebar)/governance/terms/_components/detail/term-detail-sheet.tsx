@@ -190,20 +190,22 @@ function TermDetailContent({ termId, onClose }: TermDetailSheetProps) {
       footer={
         data ? (
           <>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={dirty || busy}
-              onClick={() => {
-                router.push(
-                  `/governance/relations?focus=${encodeURIComponent(`term:${data.term_id}`)}`,
-                );
-                onClose();
-              }}
-            >
-              <NetworkIcon className="size-4" />
-              관계 보기
-            </Button>
+            {data.status !== "CANDIDATE" && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={dirty || busy}
+                onClick={() => {
+                  router.push(
+                    `/governance/relations?focus=${encodeURIComponent(`term:${data.term_id}`)}`,
+                  );
+                  onClose();
+                }}
+              >
+                <NetworkIcon className="size-4" />
+                관계 보기
+              </Button>
+            )}
             <Button type="button" variant="outline" onClick={() => void closeWithGuard()}>
               닫기
             </Button>

@@ -5,7 +5,6 @@ import { GraphChart } from "echarts/charts";
 import {
   Check,
   EyeOff,
-  Focus,
   LocateFixed,
   Maximize,
   Minus,
@@ -248,11 +247,7 @@ function GraphViewport({
         if (!id || dragged.current) return;
         handledSelection.current = id;
         if (chart.current) syncSelection(chart.current, nodes, edges, id);
-        callbacks.current.onSelect(id);
-      },
-      dblclick: (params: Record<string, unknown>) => {
-        const id = resolveNode(params);
-        if (id && !dragged.current) callbacks.current.onExplore(id);
+        callbacks.current.onExplore(id);
       },
       mouseover: (params: Record<string, unknown>) => setHoveredId(resolveNode(params)),
       mouseout: () => setHoveredId(null),
@@ -359,7 +354,7 @@ function GraphViewport({
         ref={viewport}
         role="region"
         tabIndex={visible.nodes.length ? 0 : undefined}
-        aria-label="거버넌스 관계도. 노드를 끌어 배치하고 마우스를 올려 연결을 확인합니다. 방향키로 선택, Enter로 중심 탐색."
+        aria-label="거버넌스 관계도. 노드를 끌어 배치하고 눌러서 중심으로 탐색합니다. 방향키로 선택, Enter로 중심 탐색."
         onKeyDown={handleKeyDown}
         onPointerDown={(event) => {
           userInteracted.current = true;
@@ -515,12 +510,6 @@ function GraphViewport({
               onClick={() => onVisibleKindsChange(RELATION_KINDS)}
             >
               전체 유형 표시
-            </Button>
-          )}
-          {selectedId && (
-            <Button size="xs" variant="ghost" onClick={() => onExplore(selectedId)}>
-              <Focus className="size-3.5" />
-              선택 항목 중심으로 탐색
             </Button>
           )}
         </div>

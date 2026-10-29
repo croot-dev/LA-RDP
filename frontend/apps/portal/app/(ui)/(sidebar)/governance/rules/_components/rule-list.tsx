@@ -19,8 +19,9 @@ import {
 import { TableCell, TableHead } from "@/components/ui/table";
 import type { RuleStatus } from "@/lib/api/rules";
 import day from "@/lib/dayjs";
+import { getDomainLabel } from "@/lib/domains";
+import { domainsQueryOptions } from "@/lib/queries/domains";
 import { ruleCodeOptions, rulesQueryOptions } from "@/lib/queries/rules";
-import { domainsQueryOptions, getDomainLabel } from "../../_lib/domains";
 import { RuleDetail } from "./rule-detail";
 import { Retry, RuleBadge, STATUS_OPTIONS } from "./rule-ui";
 

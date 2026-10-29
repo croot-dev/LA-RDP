@@ -12,7 +12,7 @@ export const MAX_RELATION_ZOOM = 4;
 export const RELATION_NODE_STYLE = {
   domain: { label: "도메인", color: "#F59E0B", border: "#FCD34D" },
   term: { label: "표준용어", color: "#6366F1", border: "#A5B4FC" },
-  expression: { label: "변형표현", color: "#06B6D4", border: "#67E8F9" },
+  expression: { label: "표현", color: "#06B6D4", border: "#67E8F9" },
   rule: { label: "규칙", color: "#EC4899", border: "#F9A8D4" },
 } satisfies Record<RelationNode["kind"], Record<string, string>>;
 
@@ -85,7 +85,6 @@ export function createRelationGraphOption(
         color: palette.color,
         borderColor: surface,
         borderWidth: 2,
-        borderType: node.status === "CANDIDATE" ? "dashed" : "solid",
         shadowBlur: 9,
         shadowColor: `${palette.color}30`,
       },
@@ -105,7 +104,7 @@ export function createRelationGraphOption(
         overflow: "truncate",
         ellipsis: "…",
         textBorderColor: surface,
-        textBorderWidth: 3,
+        textBorderWidth: 2,
       },
       tooltip: {
         formatter: () =>
@@ -214,7 +213,7 @@ export function createRelationGraphOption(
           color: textColor,
           fontSize: 11,
           backgroundColor: surface,
-          borderRadius: 5,
+          borderRadius: 2,
           padding: [3, 6],
         },
         emphasis: { focus: "adjacency", scale: 1.22 },
