@@ -1,18 +1,23 @@
 import { queryOptions, useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
+  continueJob,
   createJob,
   deleteJob,
   getJobConnections,
   getJobDetails,
   getJobErrors,
   getJobOutputs,
+  getJobOverview,
+  getStageOutputs,
   holdJob,
   type JobOutputsQuery,
   type JobErrorsQuery,
   listJobs,
   releaseJob,
   rerunJob,
+  rerunJobStage,
+  retryJobStage,
   startJob,
   toJobErrorsQuery,
   type JobFilter,
@@ -77,70 +82,49 @@ export function useCreateJob() {
   });
 }
 
-/** 시작 요청 완료 후 Job 목록과 상세 캐시 갱신. */
-export function useStartJob() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: startJob,
-    retry: false,
-    onSettled: () => client.invalidateQueries({ queryKey: [JOBS] }),
-  });
+export type JobExecutionAction =
+  | { action: "start" | "rerun" | "delete" }
+  | { action: "hold"; stageId?: string }
+  | { action: "release"; stageId: string }
+  | { action: "continue"; stageId?: string }
+  | { action: "retry-stage" | "rerun-stage"; stageId: string };
+
+async function executeJobAction(jobId: number, request: JobExecutionAction) {
+  switch (request.action) {
+    case "start":
+      return startJob(jobId);
+    case "hold":
+      return holdJob(jobId, request.stageId);
+    case "release":
+      return releaseJob(jobId, request.stageId);
+    case "continue":
+      return continueJob(jobId, request.stageId);
+    case "rerun":
+      return rerunJob(jobId);
+    case "retry-stage": {
+      const result = await retryJobStage(jobId, request.stageId);
+      return result.opened + result.reopened;
+    }
+    case "rerun-stage":
+      return (await rerunJobStage(jobId, request.stageId)).reopened;
+    case "delete":
+      return deleteJob(jobId);
+  }
 }
 
-/** 삭제 완료 후 Job 목록과 상세 캐시 갱신. */
-export function useDeleteJob(jobId: number) {
-  const client = useQueryClient();
-  const mutationKey = [JOBS, "execution", jobId];
-  const mutation = useMutation({
-    mutationKey,
-    mutationFn: deleteJob,
-    retry: false,
-    onSettled: () => client.invalidateQueries({ queryKey: [JOBS] }),
-  });
-  return {
-    ...mutation,
-    mutateAsync: (...args: Parameters<typeof mutation.mutateAsync>) => {
-      if (client.isMutating({ mutationKey })) {
-        return Promise.reject(new Error("작업 처리 중입니다. 완료 후 다시 시도해 주세요."));
-      }
-      return mutation.mutateAsync(...args);
-    },
-  };
-}
-
-/** 실행·중지·재실행 후 목록과 상세의 상태 및 보류 표시를 다시 읽는다. */
+/** 실행·보류·계속 진행 후 목록과 상세의 상태를 다시 읽는다. */
 export function useJobExecutionAction(jobId: number) {
   const client = useQueryClient();
   const mutationKey = [JOBS, "execution", jobId];
   const pending = useIsMutating({ mutationKey }) > 0;
   const mutation = useMutation({
     mutationKey,
-    mutationFn: async ({
-      jobId,
-      action,
-    }: {
-      jobId: number;
-      action: "start" | "hold" | "release" | "rerun";
-    }) => {
-      if (action === "start") {
-        await startJob(jobId);
-        return undefined;
-      }
-      if (action === "hold") {
-        await holdJob(jobId);
-        return undefined;
-      }
-      if (action === "release") {
-        await releaseJob(jobId);
-        return undefined;
-      }
-      return rerunJob(jobId);
-    },
+    mutationFn: (request: JobExecutionAction) => executeJobAction(jobId, request),
     retry: false,
     onSettled: () =>
       Promise.all([
         client.invalidateQueries({ queryKey: [JOBS] }),
-        client.invalidateQueries({ queryKey: ["job-overview"] }),
+        client.invalidateQueries({ queryKey: ["job-overview", String(jobId)] }),
       ]),
   });
   return {
@@ -156,6 +140,15 @@ export function useJobExecutionAction(jobId: number) {
   };
 }
 
+export function jobOverviewQueryOptions(jobId: number, enabled = true) {
+  return queryOptions({
+    queryKey: ["job-overview", String(jobId)],
+    queryFn: () => getJobOverview(String(jobId)),
+    enabled,
+    retry: false,
+  });
+}
+
 export function jobsQueryOptions(filter: JobFilter) {
   return queryOptions({
     queryKey: [JOBS, filter],
@@ -163,7 +156,7 @@ export function jobsQueryOptions(filter: JobFilter) {
     // 쪽을 넘기는 동안 옛 목록을 그대로 둔다. 매번 비우면 표가 깜빡이고,
     // 그 사이 높이가 무너져 스크롤 위치가 튄다.
     placeholderData: (previous) => previous,
-    // 보이는 Job 중 보류되지 않은 실행 중 Job 이 없으면 폴링을 멈춘다.
+    // 보류 여부와 관계없이 실행 중인 run의 완료 상태를 반영한다.
     refetchInterval: (query) =>
       query.state.data?.items.some(shouldPollJob) ? JOBS_POLL_MS : false,
   });

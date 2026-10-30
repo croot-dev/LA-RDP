@@ -1,11 +1,11 @@
 "use client";
 
-import { StatusBadge } from "@/components/ardp/status-badge";
 import { Card, CardContent } from "@/components/ui/card";
 import type { JobRow } from "@/lib/api/jobs";
 import { formatWhen } from "@/lib/format";
 
-import { JobProgress, useJobPresenter } from "./job-presenter";
+import { useJobPresenter } from "./job-presenter";
+import { JobProgress } from "./job-progress";
 import { focusLabel, type JobAction, type JobPresentation } from "./job-ui";
 
 /** {@link JobCard} 의 props. */
@@ -25,14 +25,13 @@ export interface JobCardProps {
  */
 export function JobCard({ job, presentation, onAction }: JobCardProps) {
   const {
-    view,
+    statusTag,
     focus,
     progress,
     title,
     identity,
     updated,
-    runButton,
-    menu,
+    execution,
     actions,
     hasActions,
     pipeline,
@@ -47,11 +46,7 @@ export function JobCard({ job, presentation, onAction }: JobCardProps) {
             <div className="flex flex-wrap items-center gap-2 text-base">
               {title}
 
-              {job.held ? (
-                <StatusBadge tone="waiting">중지</StatusBadge>
-              ) : (
-                <StatusBadge tone={view.tone}>{view.label}</StatusBadge>
-              )}
+              {statusTag}
             </div>
             <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
               <span>{formatWhen(job.created_at, { fallback: "생성 시각 미기록" })}</span>
@@ -61,10 +56,7 @@ export function JobCard({ job, presentation, onAction }: JobCardProps) {
           </div>
           <div className="flex shrink-0 items-center gap-3">
             <span className="hidden sm:block">{updated}</span>
-            <div className="flex items-center gap-1">
-              {runButton}
-              {menu}
-            </div>
+            <div className="flex items-center gap-1">{execution}</div>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-1">

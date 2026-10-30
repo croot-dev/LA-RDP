@@ -100,12 +100,19 @@ function renderCard(
 }
 
 describe("JobCard views", () => {
+  it.each([true, false])("uses the review tag instead of an icon button in expanded=%s", (open) => {
+    const html = renderCard({ ...runningJob, status: "STANDBY" }, { open });
+    expect(html).toContain(`aria-label="${runningJob.title} 검토필요 항목 보기"`);
+    expect(html).toContain(">검토필요</span></button>");
+    expect(html).not.toContain(`aria-label="${runningJob.title} 검토하기"`);
+  });
+
   it.each([true, false])("stops progress motion when the Job is held in expanded=%s", (open) => {
     const active = renderCard(runningJob, { open, seeded: pipelineDetails });
     const held = renderCard({ ...runningJob, held: true }, { open, seeded: pipelineDetails });
 
     expect(active).toContain("ardp-scan-sweep");
-    expect(held).toContain("중지");
+    expect(held).toContain("보류");
     expect(held).toContain('aria-valuenow="42"');
     expect(held).not.toContain("ardp-scan-sweep");
     expect(held).not.toContain("animate-spin");

@@ -1,10 +1,10 @@
 "use client";
 
-import { StatusBadge } from "@/components/ardp/status-badge";
 import { TableCell, TableRow } from "@/components/ui/table";
 import type { JobRow } from "@/lib/api/jobs";
 
-import { JobProgress, useJobPresenter } from "./job-presenter";
+import { useJobPresenter } from "./job-presenter";
+import { JobProgress } from "./job-progress";
 import type { JobAction, JobPresentation } from "./job-ui";
 
 /** {@link JobListRow} 의 props. */
@@ -26,13 +26,12 @@ export interface JobListRowProps {
  */
 export function JobListRow({ job, presentation, onAction }: JobListRowProps) {
   const {
-    view,
+    statusTag,
     progress,
     title,
     identity,
     updated,
-    runButton,
-    menu,
+    execution,
     actions,
     hasActions,
     pipeline,
@@ -51,13 +50,7 @@ export function JobListRow({ job, presentation, onAction }: JobListRowProps) {
         </div>
       </TableCell>
       <TableCell>
-        <div className="flex flex-wrap gap-1">
-          {job.held ? (
-            <StatusBadge tone="waiting">중지</StatusBadge>
-          ) : (
-            <StatusBadge tone={view.tone}>{view.label}</StatusBadge>
-          )}
-        </div>
+        <div className="flex flex-wrap gap-1">{statusTag}</div>
       </TableCell>
       <TableCell className="min-w-40">
         <JobProgress percent={progress} status={job.status} held={job.held} compact />
@@ -68,10 +61,7 @@ export function JobListRow({ job, presentation, onAction }: JobListRowProps) {
       </TableCell>
       <TableCell>{updated}</TableCell>
       <TableCell className="text-right">
-        <div className="flex items-center justify-end gap-1">
-          {runButton}
-          {menu}
-        </div>
+        <div className="flex items-center justify-end gap-1">{execution}</div>
       </TableCell>
     </TableRow>
   );

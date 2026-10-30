@@ -1,6 +1,6 @@
 import type { components, paths } from "@ardp/api-client";
 
-import { apiClient, detailOf, requestPendingContract } from "@/lib/api/client";
+import { apiClient, detailOf } from "@/lib/api/client";
 
 /**
  * `ardp-app-orchestrator` 의 Job API. 게이트웨이가 `/api/v1/jobs/definitions/*` 로 중계.
@@ -11,6 +11,10 @@ import { apiClient, detailOf, requestPendingContract } from "@/lib/api/client";
 /** 유효한 Job 번호인지 확인. 아니면 요청 전에 예외. */
 function assertJobId(jobId: number) {
   if (!Number.isSafeInteger(jobId) || jobId <= 0) throw new Error("올바르지 않은 Job 번호입니다.");
+}
+
+function assertStageId(stageId: string) {
+  if (!stageId.trim() || stageId === "all") throw new Error("실행할 단계를 선택해 주세요.");
 }
 
 /**
@@ -28,6 +32,8 @@ export type JobCreate = components["schemas"]["Orchestrator_JobIn"];
 export type JobPage = components["schemas"]["Orchestrator_JobPageOut"];
 export type JobRow = JobPage["items"][number];
 export type JobOverview = components["schemas"]["Orchestrator_JobOut"];
+export type JobHold = components["schemas"]["Orchestrator_HoldOut"];
+export type JobReview = components["schemas"]["Orchestrator_ReviewOut"];
 export type JobCounts = JobPage["counts"];
 export type JobStageSummary = JobRow["stages"][number];
 export type JobPipelineDetails = components["schemas"]["Orchestrator_JobDetailsOut"];
@@ -171,26 +177,99 @@ export async function startJob(jobId: JobRow["job_id"]): Promise<void> {
   if (error || !response.ok) throw new Error(`Job 시작 실패: ${detailOf(error)}`);
 }
 
-/** Job 전체의 새 작업 전송을 중지한다. 실행 중인 run 은 완료될 수 있다. */
-export async function holdJob(jobId: number): Promise<void> {
+/** 지정한 단계 또는 Job 전체의 새 작업 전송을 중지한다. 실행 중인 run 은 완료될 수 있다. */
+export async function holdJob(jobId: number, stageId: string | null = null): Promise<void> {
   assertJobId(jobId);
+  if (stageId !== null) assertStageId(stageId);
   const { error, response } = await apiClient.POST("/api/v1/jobs/definitions/jobs/{job_id}/holds", {
     params: { path: { job_id: jobId } },
     body: {
-      stage_id: null,
+      stage_id: stageId,
     },
   });
-  if (error || !response.ok) throw new Error(`작업 중지 실패: ${detailOf(error)}`);
+  if (error || !response.ok) throw new Error(`작업 보류 실패: ${detailOf(error)}`);
 }
 
-/** 예정된 Job 단위 보류 해제 계약. */
-export async function releaseJob(jobId: number): Promise<void> {
+/** 지정한 범위만 재개한다. all은 Job 전체 보류이며 단계별 보류는 별도로 남는다. */
+export async function releaseJob(jobId: number, stageId: string): Promise<void> {
   assertJobId(jobId);
-  const response = await requestPendingContract(
-    `/api/v1/jobs/definitions/jobs/${jobId}/holds/all`,
-    "DELETE",
+  if (!stageId.trim()) throw new Error("재개할 보류 범위를 선택해 주세요.");
+  const { error, response } = await apiClient.DELETE(
+    "/api/v1/jobs/definitions/jobs/{job_id}/holds/{stage_id}",
+    { params: { path: { job_id: jobId, stage_id: stageId } } },
   );
-  if (!response.ok) throw new Error(`작업 재개 실패: ${await responseDetail(response)}`);
+  if (error || !response.ok) throw new Error(`작업 재개 실패: ${detailOf(error)}`);
+}
+
+/** 기존 approve API로 단계의 STANDBY run을 실행 대기열로 옮긴다. 후보 검토 상태는 변경하지 않는다. */
+export async function approveJobStage(jobId: number, stageId: string): Promise<JobReview> {
+  assertJobId(jobId);
+  assertStageId(stageId);
+  const { data, error } = await apiClient.POST(
+    "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/approve",
+    { params: { path: { job_id: jobId, stage_id: stageId } } },
+  );
+  if (error || !data) throw new Error(`단계 계속 진행 실패: ${detailOf(error)}`);
+  if (data.job_id !== jobId || data.stage_id !== stageId)
+    throw new Error("요청한 작업·단계와 승인 응답이 다릅니다.");
+  return data;
+}
+
+/** 지정한 단계 또는 현재 대기 항목이 있는 단계만 계속 진행한다. 이후 생기는 대기는 건너뛰지 않는다. */
+export async function continueJob(jobId: number, stageId?: string): Promise<number> {
+  if (stageId !== undefined) return (await approveJobStage(jobId, stageId)).moved;
+  const details = await getJobDetails(jobId);
+  const stages = details.stages.filter((stage) => stage.counts.standby > 0);
+  if (stages.length === 0) throw new Error("계속 진행할 대기 항목이 없습니다.");
+  let moved = 0;
+  for (const stage of stages) {
+    try {
+      moved += (await approveJobStage(jobId, stage.id)).moved;
+    } catch (cause) {
+      if (moved === 0) throw cause;
+      const reason = cause instanceof Error ? cause.message : "요청 실패";
+      throw new Error(`${moved}건은 진행되었으나 나머지 요청에 실패했습니다. ${reason}`);
+    }
+  }
+  return moved;
+}
+
+export type JobStageRetry =
+  paths["/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/retry"]["post"]["responses"][200]["content"]["application/json"];
+export type JobStageRerun =
+  paths["/api/v1/jobs/definitions/jobs/{job_id}/steps/rerun-range"]["post"]["responses"][202]["content"]["application/json"];
+
+/** 실패한 항목을 재시도하고 선행 결과가 있으나 생성되지 않은 항목을 연다. 성공 결과는 유지한다. */
+export async function retryJobStage(jobId: number, stageId: string): Promise<JobStageRetry> {
+  assertJobId(jobId);
+  assertStageId(stageId);
+  const { data, error } = await apiClient.POST(
+    "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/retry",
+    {
+      params: { path: { job_id: jobId, stage_id: stageId } },
+    },
+  );
+  if (error || !data) throw new Error(`단계 실행 실패: ${detailOf(error)}`);
+  if (data.job_id !== jobId || data.stage_id !== stageId)
+    throw new Error("요청한 작업·단계와 실행 응답이 다릅니다.");
+  return data;
+}
+
+/** 완료된 단계 하나만 다시 계산한다. 새 Job을 만들거나 이후 단계까지 범위를 넓히지 않는다. */
+export async function rerunJobStage(jobId: number, stageId: string): Promise<JobStageRerun> {
+  assertJobId(jobId);
+  assertStageId(stageId);
+  const { data, error } = await apiClient.POST(
+    "/api/v1/jobs/definitions/jobs/{job_id}/steps/rerun-range",
+    {
+      params: { path: { job_id: jobId } },
+      body: { from: stageId, to: stageId },
+    },
+  );
+  if (error || !data) throw new Error(`단계 재시작 실패: ${detailOf(error)}`);
+  if (data.job_id !== jobId || data.from !== stageId || data.to !== stageId)
+    throw new Error("요청한 작업·범위와 재시작 응답이 다릅니다.");
+  return data;
 }
 
 /** 완료된 Job을 새 버전으로 만들어 바로 시작한다. */
@@ -207,20 +286,12 @@ export async function rerunJob(jobId: number): Promise<number> {
   return data.job_id;
 }
 
-async function responseDetail(response: Response): Promise<string> {
-  try {
-    return detailOf(await response.json());
-  } catch {
-    return `HTTP ${response.status}`;
-  }
-}
-
 /**
  * Job 한 건 삭제.
  *
  * @remarks
  * 딸린 run 과 실행 계보가 함께 삭제되며 복구 불가. 호출 전 사용자 확인 필요.
- * 실행 중인 Job 은 서버가 409 로 거절.
+ * 실행 중에는 Job 전체가 보류된 경우에만 삭제할 수 있다.
  */
 export async function deleteJob(jobId: JobRow["job_id"]): Promise<void> {
   assertJobId(jobId);

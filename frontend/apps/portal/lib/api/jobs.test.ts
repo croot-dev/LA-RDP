@@ -4,6 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ApiClientModule from "@/lib/api/client";
 
 import {
+  approveJobStage,
+  continueJob,
+  holdJob,
+  releaseJob,
   createJob,
   getJobConnections,
   getJobDetails,
@@ -13,20 +17,201 @@ import {
   getStageOutputs,
   listJobs,
   rerunJob,
+  rerunJobStage,
+  retryJobStage,
   startJob,
   toJobListQuery,
   toJobErrorsQuery,
 } from "./jobs";
 
-const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+const { get, post, remove } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), remove: vi.fn() }));
 // `detailOf` 는 실제 구현을 쓴다. 오류 문구를 검증하는 테스트가 그 결과를 본다.
 vi.mock("@/lib/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof ApiClientModule>()),
-  apiClient: { GET: get, POST: post },
+  apiClient: { GET: get, POST: post, DELETE: remove },
 }));
 beforeEach(() => {
   get.mockReset();
   post.mockReset();
+  remove.mockReset();
+});
+
+describe("Job holds and stage approval", () => {
+  it("holds only the requested stage", async () => {
+    post.mockResolvedValue({ response: { ok: true } });
+    await holdJob(42, "extract");
+    expect(post).toHaveBeenCalledWith("/api/v1/jobs/definitions/jobs/{job_id}/holds", {
+      params: { path: { job_id: 42 } },
+      body: { stage_id: "extract" },
+    });
+  });
+  it("holds the entire Job explicitly", async () => {
+    post.mockResolvedValue({ response: { ok: true } });
+    await holdJob(42);
+    expect(post).toHaveBeenCalledWith("/api/v1/jobs/definitions/jobs/{job_id}/holds", {
+      params: { path: { job_id: 42 } },
+      body: { stage_id: null },
+    });
+  });
+
+  it.each(["all", "extract", "package"])(
+    "releases only the requested %s scope",
+    async (stageId) => {
+      remove.mockResolvedValue({ response: { ok: true } });
+      await releaseJob(42, stageId);
+      expect(remove).toHaveBeenCalledOnce();
+      expect(remove).toHaveBeenCalledWith(
+        "/api/v1/jobs/definitions/jobs/{job_id}/holds/{stage_id}",
+        {
+          params: { path: { job_id: 42, stage_id: stageId } },
+        },
+      );
+      expect(post).not.toHaveBeenCalled();
+    },
+  );
+
+  it("approves the selected stage without starting or releasing the Job", async () => {
+    const result = { job_id: 42, stage_id: "relation", job_status: "RUNNING", moved: 12 };
+    post.mockResolvedValue({ data: result });
+    await expect(approveJobStage(42, "relation")).resolves.toEqual(result);
+    expect(post).toHaveBeenCalledOnce();
+    expect(post).toHaveBeenCalledWith(
+      "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/approve",
+      {
+        params: { path: { job_id: 42, stage_id: "relation" } },
+      },
+    );
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("refuses an approval response for a different stage", async () => {
+    post.mockResolvedValue({ data: { job_id: 42, stage_id: "package", moved: 1 } });
+    await expect(approveJobStage(42, "relation")).rejects.toThrow("승인 응답이 다릅니다");
+  });
+
+  it("does not send requests without an explicit target", async () => {
+    await expect(releaseJob(42, "")).rejects.toThrow("범위");
+    await expect(approveJobStage(42, "all")).rejects.toThrow("단계");
+    expect(remove).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+  });
+});
+
+describe("stage execution APIs", () => {
+  it("retries failed or missing items in exactly one stage", async () => {
+    const result = {
+      job_id: 42,
+      stage_id: "extract",
+      reopened: 2,
+      opened: 1,
+      skipped: 3,
+      held: false,
+    };
+    post.mockResolvedValue({ data: result });
+    await expect(retryJobStage(42, "extract")).resolves.toEqual(result);
+    expect(post).toHaveBeenCalledOnce();
+    expect(post).toHaveBeenCalledWith(
+      "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/retry",
+      {
+        params: { path: { job_id: 42, stage_id: "extract" } },
+      },
+    );
+  });
+
+  it("recomputes only the selected completed stage in the same Job", async () => {
+    const result = { job_id: 42, from: "extract", to: "extract", reopened: 3 };
+    post.mockResolvedValue({ data: result });
+    await expect(rerunJobStage(42, "extract")).resolves.toEqual(result);
+    expect(post).toHaveBeenCalledOnce();
+    expect(post).toHaveBeenCalledWith("/api/v1/jobs/definitions/jobs/{job_id}/steps/rerun-range", {
+      params: { path: { job_id: 42 } },
+      body: { from: "extract", to: "extract" },
+    });
+  });
+
+  it.each([retryJobStage, rerunJobStage, holdJob])(
+    "rejects invalid stage targets before requesting",
+    async (execute) => {
+      for (const stageId of ["", " ", "all"])
+        await expect(execute(42, stageId)).rejects.toThrow("단계");
+      expect(post).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects responses for a different stage or wider execution range", async () => {
+    post.mockResolvedValue({ data: { job_id: 42, stage_id: "package", reopened: 1 } });
+    await expect(retryJobStage(42, "extract")).rejects.toThrow("실행 응답이 다릅니다");
+    post.mockResolvedValue({ data: { job_id: 42, from: "extract", to: "package", reopened: 1 } });
+    await expect(rerunJobStage(42, "extract")).rejects.toThrow("재시작 응답이 다릅니다");
+  });
+
+  it.each([retryJobStage, rerunJobStage])("surfaces server execution failures", async (execute) => {
+    post.mockResolvedValue({ error: { detail: "unavailable" } });
+    await expect(execute(42, "extract")).rejects.toThrow("unavailable");
+  });
+});
+
+describe("continueJob", () => {
+  it("continues only the requested stage without looking up review targets", async () => {
+    post.mockResolvedValue({ data: { job_id: 42, stage_id: "extract", moved: 3 } });
+    await expect(continueJob(42, "extract")).resolves.toBe(3);
+    expect(get).not.toHaveBeenCalled();
+    expect(post).toHaveBeenCalledOnce();
+    expect(post).toHaveBeenCalledWith(
+      "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/approve",
+      { params: { path: { job_id: 42, stage_id: "extract" } } },
+    );
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("continues current waiting stages and ignores standby configuration alone", async () => {
+    get.mockResolvedValue({
+      data: {
+        job_id: 42,
+        stages: [
+          { id: "extract", standby: false, counts: { standby: 2 } },
+          { id: "relation", standby: false, counts: { standby: 1 } },
+          { id: "package", standby: true, counts: { standby: 0 } },
+        ],
+      },
+    });
+    post
+      .mockResolvedValueOnce({ data: { job_id: 42, stage_id: "extract", moved: 2 } })
+      .mockResolvedValueOnce({ data: { job_id: 42, stage_id: "relation", moved: 1 } });
+    await expect(continueJob(42)).resolves.toBe(3);
+    expect(get).toHaveBeenCalledOnce();
+    expect(post.mock.calls.map((call) => call[1].params.path.stage_id)).toEqual([
+      "extract",
+      "relation",
+    ]);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("does not execute anything when there are no waiting runs", async () => {
+    get.mockResolvedValue({ data: { job_id: 42, stages: [] } });
+    await expect(continueJob(42)).rejects.toThrow("계속 진행할 대기 항목이 없습니다");
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("does not execute anything if the current stages cannot be read", async () => {
+    get.mockResolvedValue({ error: { detail: "unavailable" } });
+    await expect(continueJob(42)).rejects.toThrow("unavailable");
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("reports partial progress and stops after a failed stage", async () => {
+    get.mockResolvedValue({
+      data: {
+        job_id: 42,
+        stages: ["extract", "relation", "package"].map((id) => ({ id, counts: { standby: 1 } })),
+      },
+    });
+    post
+      .mockResolvedValueOnce({ data: { job_id: 42, stage_id: "extract", moved: 1 } })
+      .mockResolvedValueOnce({ error: { detail: "unavailable" } });
+    await expect(continueJob(42)).rejects.toThrow("1건은 진행되었으나 나머지 요청에 실패했습니다");
+    expect(post).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("createJob", () => {

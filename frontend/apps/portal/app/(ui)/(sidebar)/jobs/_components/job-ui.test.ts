@@ -3,6 +3,7 @@ import type { JobPipelineStage, JobStageSummary } from "@/lib/api/jobs";
 import {
   connectorKind,
   idleLabel,
+  jobBadge,
   stageBadge,
   stageFill,
   STATE_VIEW,
@@ -28,6 +29,22 @@ const detail: JobPipelineStage = {
     aborted: 1,
   },
 };
+
+describe("Job status badges", () => {
+  it("shows a hold only on running Jobs and preserves review status", () => {
+    expect(jobBadge({ status: "RUNNING", holds: [{ stage_id: "extract" }] })).toEqual({
+      label: "보류",
+      tone: "waiting",
+    });
+    expect(jobBadge({ status: "STANDBY", held: true })).toEqual(STATE_VIEW.STANDBY);
+    expect(jobBadge({ status: "RUNNING", held: true, holds: [] })).toEqual(STATE_VIEW.RUNNING);
+  });
+
+  it("preserves contextual labels without overriding an active hold", () => {
+    expect(jobBadge({ status: "DRAFT" }, "미수행").label).toBe("미수행");
+    expect(jobBadge({ status: "RUNNING", held: true }, "진행 중").label).toBe("보류");
+  });
+});
 
 describe("stage failure guidance", () => {
   it("shows per-stage failure counts from list data even while the stage is running", () => {
@@ -80,7 +97,14 @@ describe("Job display from API fields", () => {
     ).toEqual({ label: "진행 중", tone: "running" });
   });
   it("shows a held running stage as stopped", () => {
-    expect(stageBadge(stage, "RUNNING", detail, true)).toEqual({ label: "중지", tone: "waiting" });
+    expect(stageBadge(stage, "RUNNING", { ...detail, held: true })).toEqual({
+      label: "보류",
+      tone: "waiting",
+    });
+    expect(stageBadge(stage, "RUNNING", detail, true)).toEqual({
+      label: "처리 3",
+      tone: "running",
+    });
   });
   it("counts failures once the stage itself has failed", () => {
     const failed = { ...stage, status: "FAILED" as const, failed: 4 };

@@ -15,11 +15,11 @@ import type { JobOverview } from "@/lib/api/jobs";
 import dayjs from "@/lib/dayjs";
 import { downloadStorageFile } from "@/lib/download";
 import { formatDuration, formatWhen } from "@/lib/format";
-import { isJobHeld, shouldPollJob } from "@/lib/job-policy";
+import { shouldPollJob } from "@/lib/job-policy";
 import { jobConnectionsQueryOptions } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
 
-import { STATE_VIEW } from "../../../_components/job-ui";
+import { jobBadge } from "../../../_components/job-ui";
 import { DestinationDetails, SourceDetails } from "./connection-summary";
 import { GovernanceSummary } from "./governance-summary";
 import { format, panel, textAction } from "./panel";
@@ -76,7 +76,7 @@ export function JobSummary({ job, statusLabel }: JobSummaryProps) {
   const id = useId();
   const detailId = id + "-detail";
   const connections = useQuery(jobConnectionsQueryOptions(job.job_id));
-  const held = isJobHeld(job);
+  const badge = jobBadge(job, statusLabel);
   const parameters = job.parameters ?? {};
   const elapsed = jobElapsed(job, now);
   const packageName = job.package_artifact_uri
@@ -145,12 +145,8 @@ export function JobSummary({ job, statusLabel }: JobSummaryProps) {
           </div>
           <div className="grid min-w-0 grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.5fr_1fr]">
             <SummaryGroup {...sectionProps("time")}>
-              <StatusBadge
-                tone={held ? "waiting" : STATE_VIEW[job.status].tone}
-                className="h-6 w-fit px-2"
-                dot={false}
-              >
-                {held ? "중지" : statusLabel}
+              <StatusBadge tone={badge.tone} className="h-6 w-fit px-2" dot={false}>
+                {badge.label}
               </StatusBadge>
               <span className="text-muted-foreground mt-3 text-xs">경과</span>
               <span

@@ -13,6 +13,7 @@ import type {
   JobState,
   StageStatus,
 } from "@/lib/api/jobs";
+import { isJobHeld, type JobSnapshot } from "@/lib/job-policy";
 
 /**
  * 카드의 보조 영역 표시 데이터.
@@ -146,6 +147,17 @@ export interface StageBadgeView {
   tone: JobTone;
 }
 
+/** 보류는 실행 중 상태의 표시만 바꾸며, 검토필요 상태는 유지한다. */
+export function jobBadge(job: JobSnapshot, label?: string): StageBadgeView {
+  if (job.status === "RUNNING" && isJobHeld(job)) return { label: "보류", tone: "waiting" };
+  const view = STATE_VIEW[job.status];
+  return label === undefined ? view : { ...view, label };
+}
+
+export function holdScopeLabel(stageId: string | null): string {
+  return stageId === null || stageId === "all" ? "Job 전체" : (STAGE_LABEL[stageId] ?? stageId);
+}
+
 /**
  * 단계 배지의 문구와 색.
  *
@@ -166,7 +178,7 @@ export function stageBadge(
   const status = details?.status ?? stage.status;
 
   if (status === "RUNNING") {
-    if (held) return { label: "중지", tone: "waiting" };
+    if (details?.held ?? held) return { label: "보류", tone: "waiting" };
     const running = details?.counts.running ?? 0;
     return { label: running > 0 ? `처리 ${running}` : "진행 중", tone: "running" };
   }
