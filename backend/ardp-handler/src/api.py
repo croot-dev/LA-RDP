@@ -1400,6 +1400,8 @@ def create_app(
 
     # 돌고 있는 Job 은 지우지 않는다 — 지우는 «동안»에도 센서가 그 run 을 집어
     # 컴포넌트로 보내고 있고, 콜백은 사라진 run_id 로 돌아온다.
+    # 전체 보류가 걸린 Job 은 예외다 — 센서가 더 집지 않으므로 «보내는 중»이 없다.
+    # 단계 보류는 다른 단계가 계속 돌므로 예외가 아니다.
     @app.delete(
         "/jobs/{job_id}",
         status_code=204,
@@ -1410,9 +1412,12 @@ def create_app(
     def delete_job(job_id: int = Path(description="Job 번호")):
         """Job 한 건을 삭제합니다.
 
-        - `DRAFT` · `DONE` · `FAILED` · `CANCELED` 만 지울 수 있습니다. `RUNNING` 이면
-          409 를 반환합니다.
-        - 딸린 run · 커넥션 · 실행 계보가 함께 사라집니다. **되돌릴 수 없습니다.**
+        - `DRAFT` · `DONE` · `FAILED` · `CANCELED` 를 지울 수 있습니다.
+        - `RUNNING` 은 **Job 전체 보류**(`POST /jobs/{job_id}/holds`, `stage_id` 없음)가
+          걸려 있을 때만 지웁니다. 단계 보류만 있거나 보류가 없으면 409 입니다.
+          이미 컴포넌트에 보낸 run 은 끝까지 처리되고, 그 콜백은 404 로 받습니다.
+        - `STANDBY` 는 409 입니다.
+        - 딸린 run · 커넥션 · 보류 · 실행 계보가 함께 사라집니다. **되돌릴 수 없습니다.**
         - 이 Job 을 잇던 다음 판(`supersedes_job_id`)은 남고 버전 사슬만 끊깁니다.
         - 모르는 `job_id` 면 404 를 반환합니다.
         """
@@ -1420,7 +1425,10 @@ def create_app(
             job = repo.job(job_id)
             if job is None:
                 return _refuse(404, "모르는 job")
-            if job.status in (JobStatus.RUNNING, JobStatus.STANDBY):
+            held_whole = any(h.module_id is None for h in repo.holds(job_id))
+            if job.status is JobStatus.STANDBY or (
+                job.status is JobStatus.RUNNING and not held_whole
+            ):
                 return _refuse(409, f"지울 수 없다 — 지금 상태: {job.status.value}")
             if not repo.delete_job(job_id):
                 return _refuse(404, "모르는 job")
