@@ -1,11 +1,22 @@
-import { createElement } from "react";
+import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { JobPipelineStage } from "@/lib/api/jobs";
 
 import { STATE_VIEW } from "../../../_components/job-ui";
 import { StageProgress } from "./stage-progress";
+
+const { buttons } = vi.hoisted(() => ({ buttons: [] as ComponentProps<"button">[] }));
+vi.mock("@/components/ui/button", () => ({
+  Button: (props: ComponentProps<"button">) => {
+    buttons.push(props);
+    return createElement("button", props);
+  },
+}));
+beforeEach(() => {
+  buttons.length = 0;
+});
 
 const stage: JobPipelineStage = {
   id: "extract",
@@ -33,8 +44,10 @@ function render(stages: JobPipelineStage[]) {
   return renderToStaticMarkup(
     createElement(StageProgress, {
       stages,
+      job: { status: "RUNNING" },
       stateLabel: (status) => STATE_VIEW[status].label,
       onErrors: () => undefined,
+      onExecute: () => undefined,
     }),
   );
 }
@@ -98,3 +111,33 @@ describe("단계별 시간 표시", () => {
     expect(html.match(/>-</g)).toHaveLength(3);
   });
 });
+
+it.each(["STANDBY", "RUNNING"] as const)(
+  "continues the exact stage with waiting runs in %s",
+  (status) => {
+    const onExecute = vi.fn();
+    const html = renderToStaticMarkup(
+      createElement(StageProgress, {
+        job: { status },
+        stages: [
+          {
+            ...stage,
+            id: "relation",
+            status,
+            counts: { ...stage.counts, completed: 0, standby: 3 },
+          },
+        ],
+        stateLabel: (state) => STATE_VIEW[state].label,
+        onErrors: vi.fn(),
+        onExecute,
+      }),
+    );
+    const button = buttons.find((item) => item["aria-label"] === "관계분석 계속 진행");
+    expect(button?.onClick).toBeTypeOf("function");
+    button!.onClick!({} as Parameters<NonNullable<ComponentProps<"button">["onClick"]>>[0]);
+    expect(onExecute).toHaveBeenCalledWith("relation", "continue");
+    expect(html).not.toContain("검토하기");
+    expect(html).toContain("검토필요");
+    expect(html).not.toContain("2026-10-28 09:53:50");
+  },
+);

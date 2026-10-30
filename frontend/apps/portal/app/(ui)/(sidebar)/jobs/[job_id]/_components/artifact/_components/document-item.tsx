@@ -3,8 +3,13 @@
 import type { HTMLAttributes, ReactNode } from "react";
 import { statusBadgeVariants, type StatusBadgeProps } from "@/components/ardp/status-badge";
 import { cn } from "@/lib/utils";
+import styles from "./document.module.css";
 
-export const documentListClassName = "space-y-0.5 p-3";
+export const documentListClassName = styles.list;
+
+/** 원본과 결과의 본문 크기·줄 간격·표/코드 표시를 동일하게 유지한다. */
+export const documentTextClassName = styles.text;
+export const documentMarkdownClassName = styles.markdown;
 
 /** 추출 블록과 의미분석 섹션의 공통 문서 행. */
 export function DocumentItem({
@@ -26,6 +31,8 @@ export function DocumentItem({
       {...props}
       role={onSelectItem ? "group" : props.role}
       tabIndex={onSelectItem ? 0 : props.tabIndex}
+      data-selected={selected}
+      data-selectable={Boolean(onSelectItem)}
       onClick={(event) => {
         props.onClick?.(event);
         if (!onSelectItem || event.defaultPrevented) return;
@@ -46,16 +53,11 @@ export function DocumentItem({
           onSelectItem();
         }
       }}
-      className={cn(
-        "hover:bg-muted/80 mb-2 grid grid-cols-[minmax(0,1fr)_auto] items-start rounded-md border border-transparent px-1 py-1 text-sm leading-6",
-        selected && "bg-primary/7",
-        onSelectItem && "focus-visible:ring-ring cursor-pointer outline-none focus-visible:ring-2",
-        className,
-      )}
+      className={cn(styles.item, className)}
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-2">{header}</div>
-      {actions && <div className="flex items-center gap-0.5">{actions}</div>}
-      <div className="col-span-2 min-w-0 space-y-2">{children}</div>
+      <div className={styles.identifier}>{header}</div>
+      <div className={styles.body}>{children}</div>
+      {actions && <div className={styles.actions}>{actions}</div>}
     </div>
   );
 }
@@ -85,14 +87,16 @@ export function DocumentLabel({
       onClick={onSelect}
       className={cn(
         statusBadgeVariants({ tone, emphasis: "subtle" }),
-        "focus-visible:ring-ring h-auto min-h-5 min-w-0 max-w-full shrink cursor-pointer rounded-md px-2 py-1 text-left font-mono outline-none hover:brightness-95 focus-visible:ring-2",
+        "h-auto min-h-3 min-w-0 max-w-full shrink rounded px-1.5 py-1",
+        "text-left font-mono text-[11px]",
+        "focus-visible:ring-ring cursor-pointer outline-none hover:brightness-95 focus-visible:ring-2",
       )}
     >
-      <span className="whitespace-normal break-all">{label}</span>
+      <span className="whitespace-normal break-all leading-none">{label}</span>
     </button>
   );
 }
 
 export function DocumentText({ children }: { children: ReactNode }) {
-  return <span className="block whitespace-pre-wrap break-words leading-6">{children}</span>;
+  return <span className={cn("block", documentTextClassName)}>{children}</span>;
 }

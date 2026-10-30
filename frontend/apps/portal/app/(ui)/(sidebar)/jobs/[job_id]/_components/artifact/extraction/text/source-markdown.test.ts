@@ -44,13 +44,14 @@ function render(text: string, blockTexts: string[] = [], selectedBlockId: string
 }
 
 describe("rendered Markdown original", () => {
-  it("maps individual text ranges without labels or block containers", () => {
+  it("keeps continuous Markdown with inline selection and no visible block labels", () => {
     const { html } = render("# Title\n\nalpha beta", ["Title", "alpha", "beta"], "block-3");
     expect(html).toContain('<h1><span data-source-block="block-1"');
     expect(html).toContain('data-source-block="block-2"');
     expect(html).toContain('data-source-block="block-3" data-source-selected="true"');
     expect(html).toContain('aria-description="추출 결과의 해당 블록으로 이동" aria-pressed="true"');
     expect(html).not.toContain('aria-label="block-');
+    expect(html).not.toContain("data-source-row");
     expect(html).not.toContain("data-source-section");
     expect(html).not.toContain("<button");
     expect(html).not.toContain('role="status"');
@@ -85,6 +86,11 @@ describe("rendered Markdown original", () => {
     expect(html).not.toContain('role="button"');
     expect(html).toContain('<button type="button"');
     expect(html).not.toContain('aria-label="block-1 추출 블록으로 이동"');
+    const fileButton = html.match(
+      /<button type="button"[^>]*class="text-primary[\s\S]*?<\/button>/,
+    )?.[0];
+    expect(fileButton).toContain('data-source-block="block-1"');
+    expect(fileButton).not.toContain('aria-label="block-1 추출 블록으로 이동"');
   });
 
   it("keeps raw-text mapping when block details are hidden", () => {
@@ -118,6 +124,26 @@ describe("rendered Markdown original", () => {
     expect(html).not.toContain("<button");
     expect(html).toContain("<p>alpha beta</p>");
     expect(html).not.toContain('role="status"');
+  });
+
+  it("preserves unmapped text, nested lists, tables, code and footnotes without row containers", () => {
+    const { html } = render(
+      "unmapped introduction\n\n- alpha\n  - nested\n- beta\n\n| key | value |\n|---|---|\n| cell | 1 |\n\n```txt\nuntouched code\n```\n\n[reference][file] and note[^one]\n\n[file]: files/readme.pdf\n[^one]: original footnote\n\nunmapped ending",
+      ["alpha", "nested", "cell", "original footnote"],
+    );
+    expect(html).toContain("<p>unmapped introduction</p>");
+    expect(html).toContain("<p>unmapped ending</p>");
+    expect(html).toMatch(/<ul>\n<li>[\s\S]*?<ul>\n<li>[\s\S]*?nested/);
+    expect(html).toContain("<table>");
+    expect(html).toContain("<thead>");
+    expect(html).toContain("<tbody>");
+    expect(html).toContain('<pre><code class="language-txt">untouched code\n</code></pre>');
+    expect(html).toContain('href="#user-content-fn-one"');
+    expect(html).toContain("original footnote");
+    expect(html).not.toContain("[reference][file]");
+    expect(html).not.toContain('href="files/readme.pdf"');
+    expect(html).not.toContain("data-source-row");
+    expect(html).not.toContain('aria-label="block-');
   });
 
   it("keeps document-wide reference links, footnotes and code fences intact", () => {

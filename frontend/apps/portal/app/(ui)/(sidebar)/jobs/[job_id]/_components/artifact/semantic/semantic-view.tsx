@@ -56,7 +56,7 @@ export function SemanticView({ model }: { model: SemanticModel }) {
       <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
         <ResizablePanel
           id="semantic-text"
-          defaultSize="45%"
+          defaultSize="50%"
           minSize="25%"
           className="flex min-h-0 min-w-0 flex-col"
         >
@@ -65,29 +65,30 @@ export function SemanticView({ model }: { model: SemanticModel }) {
               섹션 {model.sections.length}개
             </span>
           </PanelHeader>
-          <div ref={sourceRef} className={`min-h-0 flex-1 overflow-auto ${documentListClassName}`}>
+          <div ref={sourceRef} className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
             {model.sections.length === 0 ? (
               <p className="text-muted-foreground p-1 text-sm">표시할 섹션이 없습니다.</p>
             ) : (
               model.sections.map((section) => (
-                <DocumentItem
+                <div
                   key={section.line}
                   data-semantic-section={section.line}
-                  selected={section === selected}
-                  onSelectItem={() => selectSection(section.line, "enrichment")}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={section.line === line}
                   aria-label={`${section.secId ?? `#${section.line}`} 원문`}
-                  header={
-                    <DocumentLabel
-                      label={section.secId ?? `#${section.line}`}
-                      tone={section.success ? "success" : "error"}
-                      selected={section === selected}
-                      onSelect={() => selectSection(section.line, "enrichment")}
-                      ariaLabel={`${section.secId ?? `#${section.line}`} 의미 보강으로 이동`}
-                    />
-                  }
+                  onClick={() => selectSection(section.line, "enrichment")}
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) return;
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      selectSection(section.line, "enrichment");
+                    }
+                  }}
+                  className="focus-visible:outline-ring outline-none focus-visible:outline-2"
                 >
                   <DocumentText>{section.text}</DocumentText>
-                </DocumentItem>
+                </div>
               ))
             )}
           </div>
@@ -95,7 +96,7 @@ export function SemanticView({ model }: { model: SemanticModel }) {
         <ResizableHandle withHandle aria-label="원문과 의미 보강 영역 너비 조절" />
         <ResizablePanel
           id="semantic-enrichment"
-          defaultSize="55%"
+          defaultSize="50%"
           minSize="30%"
           className="flex min-h-0 min-w-0 flex-col"
         >
@@ -118,7 +119,6 @@ export function SemanticView({ model }: { model: SemanticModel }) {
                   selected={section === selected}
                   aria-label={`${section.secId ?? `#${section.line}`} 의미 보강`}
                   onSelectItem={() => selectSection(section.line, "source")}
-                  className="group/section"
                   header={
                     <>
                       <DocumentLabel
@@ -127,12 +127,12 @@ export function SemanticView({ model }: { model: SemanticModel }) {
                         selected={section === selected}
                         onSelect={() => selectSection(section.line, "source")}
                         ariaLabel={`${section.secId ?? `#${section.line}`} 원문으로 이동`}
+                        title={
+                          section.expansionRatio !== null
+                            ? `원문 대비 ${section.expansionRatio.toFixed(1)}배`
+                            : undefined
+                        }
                       />
-                      {section.expansionRatio !== null && (
-                        <span className="text-muted-foreground text-xs opacity-0 transition-opacity duration-200 group-focus-within/section:opacity-100 group-hover/section:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100">
-                          원문 대비 {section.expansionRatio.toFixed(1)}배
-                        </span>
-                      )}
                     </>
                   }
                   actions={
@@ -144,7 +144,7 @@ export function SemanticView({ model }: { model: SemanticModel }) {
                           size="icon-xs"
                           aria-label={`${section.secId ?? `#${section.line}`} 도메인 · 근거 상세`}
                           title="도메인 · 근거 상세"
-                          className="text-muted-foreground opacity-0 transition-opacity duration-200 group-focus-within/section:opacity-100 group-hover/section:opacity-100 data-[state=open]:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100"
+                          className="text-muted-foreground"
                         >
                           <Info aria-hidden="true" />
                         </Button>

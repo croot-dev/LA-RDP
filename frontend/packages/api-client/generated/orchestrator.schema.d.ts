@@ -120,9 +120,12 @@ export interface paths {
          * Job 삭제
          * @description Job 한 건을 삭제합니다.
          *
-         *     - `DRAFT` · `DONE` · `FAILED` · `CANCELED` 만 지울 수 있습니다. `RUNNING` 이면
-         *       409 를 반환합니다.
-         *     - 딸린 run · 커넥션 · 실행 계보가 함께 사라집니다. **되돌릴 수 없습니다.**
+         *     - `DRAFT` · `DONE` · `FAILED` · `CANCELED` 를 지울 수 있습니다.
+         *     - `RUNNING` 은 **Job 전체 보류**(`POST /jobs/{job_id}/holds`, `stage_id` 없음)가
+         *       걸려 있을 때만 지웁니다. 단계 보류만 있거나 보류가 없으면 409 입니다.
+         *       이미 컴포넌트에 보낸 run 은 끝까지 처리되고, 그 콜백은 404 로 받습니다.
+         *     - `STANDBY` 는 409 입니다.
+         *     - 딸린 run · 커넥션 · 보류 · 실행 계보가 함께 사라집니다. **되돌릴 수 없습니다.**
          *     - 이 Job 을 잇던 다음 판(`supersedes_job_id`)은 남고 버전 사슬만 끊깁니다.
          *     - 모르는 `job_id` 면 404 를 반환합니다.
          */

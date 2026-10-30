@@ -11,12 +11,11 @@ import { StatusBadge } from "@/components/ardp/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useConfirm } from "@/hooks/use-confirm";
-import { getJobOverview } from "@/lib/api/jobs";
 import { isJobHeld, shouldPollJob } from "@/lib/job-policy";
-import { JOB_DETAILS_POLL_MS } from "@/lib/queries/jobs";
+import { jobOverviewQueryOptions, JOB_DETAILS_POLL_MS } from "@/lib/queries/jobs";
 
 import { JobExecutionMenu } from "../../_components/job-execution-actions";
-import { STATE_VIEW } from "../../_components/job-ui";
+import { jobBadge } from "../../_components/job-ui";
 import { AnalyzeView } from "./analyze/analyze-view";
 import { JobProcessingStatus } from "./overview/processing-status";
 import { CandidateReviewView } from "./review/candidate-review-view";
@@ -59,8 +58,7 @@ export function JobDetailView({ jobId }: { jobId: string }) {
   };
 
   const query = useQuery({
-    queryKey: ["job-overview", jobId],
-    queryFn: () => getJobOverview(jobId),
+    ...jobOverviewQueryOptions(Number(jobId)),
     refetchInterval: (query) =>
       query.state.data && shouldPollJob(query.state.data) ? JOB_DETAILS_POLL_MS : false,
   });
@@ -83,7 +81,8 @@ export function JobDetailView({ jobId }: { jobId: string }) {
   const job = query.data;
   // 개요 조회에서 검증한 URL의 Job 번호를 하위 컴포넌트에는 숫자로 전달한다.
   const numericJobId = Number(jobId);
-  const jobState = STATE_VIEW[job.status as keyof typeof STATE_VIEW];
+  const held = isJobHeld(job);
+  const badge = jobBadge(job);
   return (
     <div className="space-y-5">
       <PageHeader
@@ -92,18 +91,19 @@ export function JobDetailView({ jobId }: { jobId: string }) {
         path={[{ label: "Project" }, { label: "작업 목록", href: "/jobs" }, { label: "작업 상세" }]}
         actions={
           <>
-            {isJobHeld(job) ? (
-              <StatusBadge tone="waiting">중지</StatusBadge>
-            ) : (
-              <StatusBadge tone={jobState?.tone ?? "waiting"} className="h-7 px-3 text-[13px]">
-                {jobState?.label ?? job.status}
-              </StatusBadge>
-            )}
+            <StatusBadge
+              tone={badge.tone}
+              className={held && job.status === "RUNNING" ? undefined : "h-7 px-3 text-[13px]"}
+            >
+              {badge.label}
+            </StatusBadge>
+            {held && job.status === "STANDBY" && <StatusBadge tone="waiting">보류</StatusBadge>}
             <JobExecutionMenu
               jobId={numericJobId}
               title={job.title}
               status={job.status}
-              held={isJobHeld(job)}
+              held={held}
+              holds={job.holds}
             />
           </>
         }

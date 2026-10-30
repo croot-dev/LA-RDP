@@ -29,11 +29,17 @@ describe("jobsQueryOptions", () => {
     expect(interval({ state: { data: undefined } } as never)).toBe(false);
   });
 
-  it("does not poll when every running Job is held", () => {
-    expect(interval(withItems([{ status: "RUNNING", held: true }]))).toBe(false);
+  it("keeps polling held Jobs until in-flight runs settle", () => {
+    expect(interval(withItems([{ status: "RUNNING", held: true }]))).toBe(JOBS_POLL_MS);
     expect(
-      interval(withItems([{ status: "RUNNING", held: true }, { status: "RUNNING", held: false }])),
+      interval(
+        withItems([
+          { status: "RUNNING", held: true },
+          { status: "RUNNING", held: false },
+        ]),
+      ),
     ).toBe(JOBS_POLL_MS);
+    expect(interval(withItems([{ status: "DONE", held: true }]))).toBe(false);
   });
 });
 

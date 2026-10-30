@@ -1,156 +1,118 @@
 "use client";
 
-import { MoreVertical } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { LoaderCircle, MoreVertical, Play } from "lucide-react";
+import { useState } from "react";
 
-import { useToast } from "@/components/ardp/toast-provider";
+import { ErrorRetry } from "@/components/ardp/error-retry";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useConfirm } from "@/hooks/use-confirm";
-import { messageOf } from "@/hooks/use-form-submit";
-import type { JobState } from "@/lib/api/jobs";
-import { canDeleteJob, canHoldJob, canReleaseJob, canRerunJob } from "@/lib/job-policy";
-import { useDeleteJob, useJobExecutionAction } from "@/lib/queries/jobs";
+import { cn } from "@/lib/utils";
 
-type Props = {
-  jobId: number;
-  title: string;
-  status: JobState;
-  held: boolean;
-};
+import { holdScopeLabel } from "./job-ui";
+import {
+  useJobExecutionControls,
+  type JobExecutionTarget,
+  type JobMenuRequest,
+} from "./use-job-execution-controls";
 
-/** 목록·상세가 공유하는 Job 작업 메뉴와 확인 절차. */
-export function JobExecutionMenu({ jobId, title, status, held }: Props) {
-  const mutation = useJobExecutionAction();
-  const remove = useDeleteJob();
-  const router = useRouter();
-  const confirm = useConfirm();
-  const { toast } = useToast();
-  const busy = mutation.isPending || remove.isPending;
-  const job = { status, held };
-  const canHold = canHoldJob(job);
-  const canRelease = canReleaseJob(job);
-  const canRerun = canRerunJob(job);
-  const canDelete = canDeleteJob(job);
+const MENU_ACTIONS = [
+  ["start", "실행"],
+  ["release", "재개"],
+  ["continue", "계속 진행"],
+  ["hold", "중지"],
+  ["rerun", "재실행"],
+  ["delete", "삭제"],
+] as const;
 
-  async function runDelete() {
-    if (busy || !canDelete) return;
-    // 딸린 run 과 계보가 함께 사라진다. 되돌릴 수 없으므로 먼저 되묻는다.
-    const approved = await confirm({
-      title: "Job 삭제",
-      description: `“${title}” 을 삭제하시겠습니까? 실행 이력이 함께 사라지며 복구할 수 없습니다.`,
-      confirmLabel: "삭제",
-      tone: "destructive",
-    });
-    if (!approved) return;
-    try {
-      await remove.mutateAsync(jobId);
-      toast({ type: "success", title: "Job을 삭제했습니다.", description: title });
-      router.push("/jobs");
-    } catch (cause) {
-      toast({ type: "error", title: "Job 삭제에 실패했습니다.", description: messageOf(cause) });
-    }
-  }
+/** 목록은 빠른 실행을 함께 표시한다. 보류 범위별 재개는 같은 팝오버에서 처리한다. */
+export function JobExecutionMenu({
+  showPrimaryAction = false,
+  ...target
+}: JobExecutionTarget & { showPrimaryAction?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const controls = useJobExecutionControls(target, open);
+  const primaryLabel = controls.primaryAction === "release" ? "재개" : "실행";
 
-  async function execute(action: "hold" | "release" | "rerun") {
-    if (busy) return;
-    if (action === "hold" && !canHold) return;
-    if (action === "release" && !canRelease) return;
-    if (action === "rerun" && !canRerun) return;
-
-    const approved = await confirm(
-      action === "hold"
-        ? {
-            title: "작업 중지",
-            description: `“${title}”의 작업을 중지하시겠습니까?`,
-            confirmLabel: "중지",
-          }
-        : action === "release"
-          ? {
-              title: "작업 재개",
-              description: `“${title}”의 작업을 재개하시겠습니까?`,
-              confirmLabel: "재개",
-            }
-          : {
-              title: "작업 재시작",
-              description: `“${title}”을 새 Job으로 재시작하시겠습니까?`,
-              confirmLabel: "새 작업 생성",
-            },
-    );
-    if (!approved) return;
-
-    try {
-      const newJobId = await mutation.mutateAsync({ jobId, action });
-      toast({
-        type: "success",
-        title:
-          action === "hold"
-            ? "작업 중지를 요청했습니다."
-            : action === "release"
-              ? "작업 재개를 요청했습니다."
-              : "새 작업을 생성하고 시작했습니다.",
-        description: action === "rerun" ? `${title} · 새 작업 #${newJobId}` : title,
-      });
-      if (action === "rerun") router.push("/jobs");
-    } catch (cause) {
-      toast({ type: "error", title: "작업에 실패했습니다.", description: messageOf(cause) });
-    }
-  }
-
-  if (!canHold && !canRelease && !canRerun && !canDelete) return null;
+  const menuItems = MENU_ACTIONS.flatMap<{ label: string; request: JobMenuRequest }>(
+    ([action, label]) => {
+      if (!controls.available[action]) return [];
+      if (action === "release")
+        return controls.resumeScopes.map((stageId) => ({
+          label: stageId === "all" ? "작업 재개" : `${holdScopeLabel(stageId)} 재개`,
+          request: { action, stageId },
+        }));
+      return [{ label, request: { action } }];
+    },
+  );
 
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button type="button" variant="ghost" size="icon-sm" aria-label={`${title} 작업 메뉴`}>
-          <MoreVertical />
+    <>
+      {showPrimaryAction && controls.primaryAction && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="text-primary"
+          aria-label={`${target.title} ${primaryLabel}`}
+          title={controls.busy ? "처리 중…" : primaryLabel}
+          disabled={controls.busy || controls.scopePending}
+          aria-busy={controls.busy}
+          onClick={() => {
+            if (controls.busy) return;
+            if (controls.primaryAction === "release") {
+              if (controls.canResumeDirectly)
+                void controls.execute({ action: "release", stageId: controls.resumeScopes[0]! });
+              else setOpen(true);
+            } else void controls.execute({ action: "start" }, false);
+          }}
+        >
+          {controls.busy ? <LoaderCircle className="animate-spin" /> : <Play />}
         </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-44 p-1">
-        {canRelease ? (
+      )}
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
           <Button
             type="button"
             variant="ghost"
-            className="w-full justify-start font-normal"
-            disabled={busy}
-            onClick={() => void execute("release")}
+            size="icon-sm"
+            aria-label={`${target.title} 작업 메뉴`}
           >
-            작업 재개
+            <MoreVertical />
           </Button>
-        ) : canHold ? (
-          <Button
-            type="button"
-            variant="ghost"
-            className="w-full justify-start font-normal"
-            disabled={busy}
-            onClick={() => void execute("hold")}
-          >
-            작업 중지
-          </Button>
-        ) : null}
-        {canRerun ? (
-          <Button
-            type="button"
-            variant="ghost"
-            className="w-full justify-start font-normal"
-            disabled={busy}
-            onClick={() => void execute("rerun")}
-          >
-            작업 재시작
-          </Button>
-        ) : null}
-        {canDelete ? (
-          <Button
-            type="button"
-            variant="ghost"
-            className="text-status-error w-full justify-start font-normal"
-            disabled={busy}
-            onClick={() => void runDelete()}
-          >
-            {remove.isPending ? "삭제 중…" : "Delete"}
-          </Button>
-        ) : null}
-      </PopoverContent>
-    </Popover>
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-44 p-1">
+          {controls.scopeError && (
+            <ErrorRetry
+              variant="inline"
+              message="보류 범위 조회 실패"
+              onRetry={controls.retryScope}
+            />
+          )}
+          {controls.scopePending && !controls.scopeError && (
+            <p className="text-muted-foreground px-3 py-2 text-xs">보류 범위 확인 중…</p>
+          )}
+          {menuItems.map(({ request, label }) => (
+            <Button
+              key={request.action === "release" ? `release:${request.stageId}` : request.action}
+              type="button"
+              variant="ghost"
+              className={cn(
+                "w-full justify-start font-normal",
+                request.action === "delete" && "text-status-error",
+              )}
+              disabled={controls.busy || (controls.scopePending && request.action !== "continue")}
+              onClick={() => {
+                void controls.execute(request).then((succeeded) => {
+                  if (succeeded && (request.action === "continue" || request.action === "release"))
+                    setOpen(false);
+                });
+              }}
+            >
+              {request.action === "delete" && controls.deleting ? "삭제 중…" : label}
+            </Button>
+          ))}
+        </PopoverContent>
+      </Popover>
+    </>
   );
 }

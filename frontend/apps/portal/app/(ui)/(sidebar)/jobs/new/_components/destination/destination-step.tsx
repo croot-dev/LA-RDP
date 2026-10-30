@@ -79,7 +79,7 @@ export function DestinationStep({
               </div>
               <dl className="flex items-center gap-3 text-sm">
                 <dt className="text-muted-foreground">압축 형식</dt>
-                <dd className="font-mono text-xs">tar</dd>
+                <dd className="font-mono text-xs">tar.gz</dd>
               </dl>
             </div>
           </WizardSection>

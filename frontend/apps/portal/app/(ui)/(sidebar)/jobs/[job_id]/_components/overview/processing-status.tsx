@@ -14,12 +14,14 @@ import { STATE_VIEW } from "../../../_components/job-ui";
 import { JobSummary } from "./job-summary";
 import { OutputBrowser } from "./output-browser";
 import { StageProgress } from "./stage-progress";
+import { useStageExecution } from "./use-stage-execution";
 
 export function JobProcessingStatus({ job }: { job: JobOverview }) {
   const jobId = job.job_id;
   const live = shouldPollJob(job);
   const [errorStage, setErrorStage] = useState<string | null>(null);
   const details = useQuery(jobDetailsQueryOptions(jobId, { enabled: true, live }));
+  const execution = useStageExecution(job, details.data?.stages ?? []);
   const inactive = job.status === "FAILED" || job.status === "CANCELED";
   const stateLabel = (value: JobState) =>
     value === "DRAFT" && inactive ? "미수행" : (STATE_VIEW[value]?.label ?? value);
@@ -33,9 +35,11 @@ export function JobProcessingStatus({ job }: { job: JobOverview }) {
       ) : (
         <StageProgress
           stages={details.data.stages}
-          held={isJobHeld(job)}
+          job={job}
           stateLabel={stateLabel}
           onErrors={setErrorStage}
+          onExecute={(stageId, action) => void execution.execute(stageId, action)}
+          busy={execution.busy}
         />
       )}
       <JobErrorsDialog
