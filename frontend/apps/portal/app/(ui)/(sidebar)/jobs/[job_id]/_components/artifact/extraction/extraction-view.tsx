@@ -188,7 +188,7 @@ export function ExtractionView({
           <>
             <ResizablePanel
               id="extraction-source"
-              defaultSize="50%"
+              defaultSize="45%"
               minSize="20%"
               className="flex min-h-0 min-w-0 flex-col"
             >
@@ -220,7 +220,7 @@ export function ExtractionView({
         )}
         <ResizablePanel
           id="extraction-document"
-          defaultSize={showSource ? "50%" : "100%"}
+          defaultSize={showSource ? "55%" : "100%"}
           minSize="30%"
           className="flex min-h-0 min-w-0 flex-col"
         >

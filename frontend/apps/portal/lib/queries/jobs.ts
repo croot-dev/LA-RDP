@@ -1,4 +1,4 @@
-import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 
 import {
   createJob,
@@ -88,26 +88,44 @@ export function useStartJob() {
 }
 
 /** 삭제 완료 후 Job 목록과 상세 캐시 갱신. */
-export function useDeleteJob() {
+export function useDeleteJob(jobId: number) {
   const client = useQueryClient();
-  return useMutation({
+  const mutationKey = [JOBS, "execution", jobId];
+  const mutation = useMutation({
+    mutationKey,
     mutationFn: deleteJob,
     retry: false,
     onSettled: () => client.invalidateQueries({ queryKey: [JOBS] }),
   });
+  return {
+    ...mutation,
+    mutateAsync: (...args: Parameters<typeof mutation.mutateAsync>) => {
+      if (client.isMutating({ mutationKey })) {
+        return Promise.reject(new Error("작업 처리 중입니다. 완료 후 다시 시도해 주세요."));
+      }
+      return mutation.mutateAsync(...args);
+    },
+  };
 }
 
-/** 보류·해제·재시작 후 목록과 상세의 상태 및 보류 표시를 다시 읽는다. */
-export function useJobExecutionAction() {
+/** 실행·중지·재실행 후 목록과 상세의 상태 및 보류 표시를 다시 읽는다. */
+export function useJobExecutionAction(jobId: number) {
   const client = useQueryClient();
-  return useMutation({
+  const mutationKey = [JOBS, "execution", jobId];
+  const pending = useIsMutating({ mutationKey }) > 0;
+  const mutation = useMutation({
+    mutationKey,
     mutationFn: async ({
       jobId,
       action,
     }: {
       jobId: number;
-      action: "hold" | "release" | "rerun";
+      action: "start" | "hold" | "release" | "rerun";
     }) => {
+      if (action === "start") {
+        await startJob(jobId);
+        return undefined;
+      }
       if (action === "hold") {
         await holdJob(jobId);
         return undefined;
@@ -119,11 +137,23 @@ export function useJobExecutionAction() {
       return rerunJob(jobId);
     },
     retry: false,
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: [JOBS] });
-      void client.invalidateQueries({ queryKey: ["job-overview"] });
-    },
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: [JOBS] }),
+        client.invalidateQueries({ queryKey: ["job-overview"] }),
+      ]),
   });
+  return {
+    ...mutation,
+    isPending: pending,
+    // 같은 Job의 목록 실행 버튼과 팝오버가 렌더 갱신 전에도 중복 요청하지 않게 한다.
+    mutateAsync: (...args: Parameters<typeof mutation.mutateAsync>) => {
+      if (client.isMutating({ mutationKey })) {
+        return Promise.reject(new Error("작업 처리 중입니다. 완료 후 다시 시도해 주세요."));
+      }
+      return mutation.mutateAsync(...args);
+    },
+  };
 }
 
 export function jobsQueryOptions(filter: JobFilter) {

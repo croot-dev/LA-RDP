@@ -5,6 +5,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { PluggableList } from "unified";
 import { cn } from "@/lib/utils";
+import { documentMarkdownClassName } from "../../_components/document-item";
 import {
   MarkdownImage,
   MarkdownLink,
@@ -144,7 +145,7 @@ export function SourceMarkdown({
           aria-label="Markdown 원본 문서"
           className="min-h-0 flex-1 overflow-auto p-3"
         >
-          <div className="[&_a]:text-primary [&_pre]:bg-muted space-y-2 break-words text-sm leading-6 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_code]:font-mono [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:text-base [&_h3]:font-semibold [&_h4]:font-semibold [&_h5]:font-medium [&_h6]:text-xs [&_img]:max-w-full [&_ol]:list-decimal [&_ol]:pl-5 [&_pre]:overflow-x-auto [&_pre]:rounded [&_pre]:p-3 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:p-2 [&_th]:border [&_th]:p-2 [&_ul]:list-disc [&_ul]:pl-5">
+          <div className={documentMarkdownClassName}>
             <MarkdownContent text={text} ranges={ranges} />
           </div>
         </div>

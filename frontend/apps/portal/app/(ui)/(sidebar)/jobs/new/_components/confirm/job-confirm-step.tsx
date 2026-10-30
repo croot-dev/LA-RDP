@@ -132,7 +132,7 @@ export function JobConfirmStep({
             </div>
             <div className="flex gap-2">
               <dt className="text-muted-foreground">압축 형식</dt>
-              <dd>tar</dd>
+              <dd>tar.gz</dd>
             </div>
           </dl>
         </WizardSection>

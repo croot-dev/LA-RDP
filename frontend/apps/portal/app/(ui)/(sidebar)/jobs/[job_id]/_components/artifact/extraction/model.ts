@@ -196,6 +196,11 @@ function tableOf(raw: Json): BlockTable | null {
   return { header, rows: raw.table.rows.map(toRow) };
 }
 
+function fileExtension(path: string | undefined): string | null {
+  const filename = path?.split(/[\\/]/).at(-1);
+  return filename?.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase() ?? null;
+}
+
 /** 산출물 원문으로 화면 모델 생성. */
 export function buildExtractionModel(files: ExtractionFiles): ExtractionModel {
   const dataWarnings: DataWarning[] = [];
@@ -333,7 +338,7 @@ export function buildExtractionModel(files: ExtractionFiles): ExtractionModel {
     markdownLoaded: files.markdown !== undefined,
     markdown: files.markdown ?? "",
     documentName: files.input_name ?? "이름 없는 문서",
-    fileType: files.input_name?.match(/\.([^.]+)$/)?.[1] ?? null,
+    fileType: fileExtension(files.input_uri) ?? fileExtension(files.input_name),
     renderIsOriginal: false,
     segments,
     blocks,

@@ -131,6 +131,56 @@ describe("block document source", () => {
   });
 });
 
+describe("extraction source file type", () => {
+  it("recognizes an extensionless display title from the actual Markdown input URI", () => {
+    const title = "XCAL Mobile Lite - Wifi information does not include 5GHz range";
+    const model = buildExtractionModel({
+      run_id: "8af994a5-ebe5-5033-a613-60f40676d472",
+      input_name: title,
+      input_uri: "s3://ardp/job/252/3/00ab95d6-8049-57de-bf7a-c34286ed26a9/issue.md",
+    });
+
+    expect(model.fileType).toBe("md");
+    expect(model.documentName).toBe(title);
+  });
+
+  it.each([
+    ["display.pdf", "s3://ardp/input/issue.md", "md"],
+    ["display.md", "s3://ardp/input/source.pdf", "pdf"],
+  ])("prefers the actual input URI over %s", (inputName, inputUri, fileType) => {
+    const model = buildExtractionModel({
+      run_id: "run-source",
+      input_name: inputName,
+      input_uri: inputUri,
+    });
+
+    expect(model.fileType).toBe(fileType);
+    expect(model.documentName).toBe(inputName);
+  });
+
+  it.each([
+    ["source.pdf", "pdf"],
+    ["readme.md", "md"],
+  ])("keeps the %s fallback when the input URI is unavailable", (inputName, fileType) => {
+    expect(buildExtractionModel({ run_id: "run-source", input_name: inputName }).fileType).toBe(
+      fileType,
+    );
+  });
+
+  it.each(["s3://ardp/archive.md/source", "s3://ardp/archive.pdf/"])(
+    "does not infer a file extension from a directory in %s",
+    (inputUri) => {
+      const model = buildExtractionModel({
+        run_id: "run-source",
+        input_name: "extensionless document",
+        input_uri: inputUri,
+      });
+
+      expect(model.fileType).toBeNull();
+    },
+  );
+});
+
 describe("markdown block links", () => {
   it("keeps source text and extracts block markers from the library syntax tree", () => {
     const [segment] = parseMarkdown(

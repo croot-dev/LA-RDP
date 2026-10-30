@@ -12,6 +12,7 @@ import {
   DocumentItem,
   DocumentLabel,
   documentListClassName,
+  documentMarkdownClassName,
 } from "../../_components/document-item";
 import { MarkdownImage, markdownAssetUrlTransform } from "../markdown/markdown-assets";
 import type { BlockView } from "../model";
@@ -99,53 +100,43 @@ export function BlockDocument({
           <DocumentItem
             key={block.id}
             data-document-block={block.id}
-            className="group/block"
             selected={selected}
             onSelectItem={() => onSelectBlock(block.id)}
             aria-label={`${block.id} 블록`}
             header={
               <>
-                <div className="flex min-w-0 flex-col items-start gap-1 font-mono text-[11px]">
-                  <div className="flex w-full min-w-0 items-center gap-2">
-                    <DocumentLabel
-                      label={block.id}
-                      selected={selected}
-                      tone={block.auto.status ? STATUS_TONE[block.auto.status] : "waiting"}
-                      onSelect={() => onSelectBlock(block.id)}
-                      ariaLabel={`${block.id} 블록 선택`}
-                      title={`${block.id} · ${block.auto.status ? STATUS_LABEL[block.auto.status] : "판정 없음"}`}
-                    />
-                    {block.generated && (
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <span
-                            role="img"
-                            tabIndex={0}
-                            aria-label="AI가 생성한 설명문(수정 불가)"
-                            className="bg-card text-primary flex size-6 shrink-0 items-center justify-center rounded-full border"
-                          >
-                            <Sparkles aria-hidden="true" className="size-3.5" />
-                          </span>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          <p>AI가 생성한 설명문</p>
-                          {block.source.model && <p>{block.source.model}</p>}
-                        </TooltipContent>
-                      </Tooltip>
-                    )}
-                    <div className="flex items-center gap-2 opacity-0 transition-opacity duration-200 group-focus-within/block:opacity-100 group-hover/block:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100">
-                      <span className="text-muted-foreground font-sans text-xs">
-                        신뢰도 {formatConfidence(block.confidence)}
+                <DocumentLabel
+                  label={block.id}
+                  selected={selected}
+                  tone={block.auto.status ? STATUS_TONE[block.auto.status] : "waiting"}
+                  onSelect={() => onSelectBlock(block.id)}
+                  ariaLabel={`${block.id} 블록 선택`}
+                  title={`${block.id} · ${block.auto.status ? STATUS_LABEL[block.auto.status] : "판정 없음"} · 신뢰도 ${formatConfidence(block.confidence)}`}
+                />
+                {block.generated && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span
+                        role="img"
+                        tabIndex={0}
+                        aria-label="AI가 생성한 설명문(수정 불가)"
+                        className="text-primary mt-1 flex h-4 shrink-0 items-center px-1.5"
+                      >
+                        <Sparkles aria-hidden="true" className="size-4" />
                       </span>
-                    </div>
-                  </div>
-                </div>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <p>AI가 생성한 설명문</p>
+                      {block.source.model && <p>{block.source.model}</p>}
+                    </TooltipContent>
+                  </Tooltip>
+                )}
               </>
             }
             actions={
               <>
                 <div
-                  className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-200 group-focus-within/block:opacity-100 group-hover/block:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100"
+                  className="flex min-w-0 flex-wrap items-center justify-end gap-0.5"
                   role="group"
                   aria-label={`${block.id} 작업`}
                 >
@@ -200,14 +191,13 @@ export function BlockDocument({
               ) : (
                 <div className="min-w-0 flex-1">
                   {mode === "text" ? (
-                    <pre className="whitespace-pre-wrap break-words font-mono text-xs">
+                    <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-6 [overflow-wrap:anywhere]">
                       {block.text}
                     </pre>
                   ) : (
                     <div
                       className={cn(
-                        "space-y-2 [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:text-base [&_h3]:font-semibold [&_h4]:text-sm [&_h4]:font-semibold [&_h5]:text-sm [&_h5]:font-medium [&_h6]:text-xs [&_h6]:font-medium [&_ol]:list-decimal [&_ol]:pl-5 [&_table]:w-full [&_td]:border [&_td]:p-2 [&_th]:border [&_th]:p-2 [&_ul]:list-disc [&_ul]:pl-5",
-                        block.type === "heading" && "py-1",
+                        documentMarkdownClassName,
                         ["caption", "footnote", "header", "footer", "page_number"].includes(
                           block.type ?? "",
                         ) && "text-muted-foreground text-xs",
@@ -217,6 +207,8 @@ export function BlockDocument({
                         remarkPlugins={[remarkGfm]}
                         components={components}
                         urlTransform={markdownAssetUrlTransform}
+                        disallowedElements={["a"]}
+                        unwrapDisallowed
                       >
                         {blockMarkdown(block)}
                       </ReactMarkdown>

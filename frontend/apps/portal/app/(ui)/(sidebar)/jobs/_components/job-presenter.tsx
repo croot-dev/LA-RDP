@@ -10,8 +10,8 @@ import { Button } from "@/components/ui/button";
 import { messageOf } from "@/hooks/use-form-submit";
 import { useSince } from "@/hooks/use-since";
 import type { JobRow } from "@/lib/api/jobs";
-import { canStartJob, shouldPollJob } from "@/lib/job-policy";
-import { jobDetailsQueryOptions, useStartJob, JOBS_POLL_MS } from "@/lib/queries/jobs";
+import { canStartJob, getJobStartAction, shouldPollJob } from "@/lib/job-policy";
+import { jobDetailsQueryOptions, useJobExecutionAction, JOBS_POLL_MS } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
 
 import { JobCardActions } from "./job-card-actions";
@@ -64,15 +64,16 @@ export interface JobPresenterOptions {
  */
 export function useJobPresenter({ job, presentation, compact, onAction }: JobPresenterOptions) {
   const view: StageBadgeView = STATE_VIEW[job.status];
-  const start = useStartJob();
+  const start = useJobExecutionAction(job.job_id);
   const starting = useRef(false);
   const { toast } = useToast();
 
   async function runStart() {
-    if (!canStartJob(job) || starting.current) return;
+    const action = getJobStartAction(job);
+    if (!action || starting.current) return;
     starting.current = true;
     try {
-      await start.mutateAsync(job.job_id);
+      await start.mutateAsync({ jobId: job.job_id, action });
       toast({ type: "success", title: "Job을 시작했습니다.", description: job.title });
     } catch (cause) {
       toast({ type: "error", title: "Job 시작에 실패했습니다.", description: messageOf(cause) });

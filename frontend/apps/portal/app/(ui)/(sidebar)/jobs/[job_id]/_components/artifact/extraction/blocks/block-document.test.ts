@@ -1,11 +1,39 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createElement } from "react";
+import { createElement, type ComponentProps, type ComponentType, type MouseEvent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import type { BlockView } from "../model";
 import { BlockDocument } from "./block-document";
 
-function render(text: string, client = new QueryClient(), overrides: Partial<BlockView> = {}) {
+const { buttons } = vi.hoisted(() => ({ buttons: [] as ComponentProps<"button">[] }));
+
+vi.mock("@/components/ui/button", async (importOriginal) => {
+  const actual = await importOriginal<{ Button: ComponentType<ComponentProps<"button">> }>();
+  return {
+    ...actual,
+    Button: (props: ComponentProps<"button">) => {
+      buttons.push(props);
+      return createElement(actual.Button, props);
+    },
+  };
+});
+
+beforeEach(() => {
+  buttons.length = 0;
+});
+
+function render(
+  text: string,
+  client = new QueryClient(),
+  overrides: Partial<BlockView> = {},
+  actions: Partial<
+    Pick<
+      ComponentProps<typeof BlockDocument>,
+      "onSelectBlock" | "onOpenDetail" | "onStartEdit" | "selectedBlockId"
+    >
+  > = {},
+) {
   const block: BlockView = {
     id: "block-0001",
     order: 0,
@@ -27,18 +55,23 @@ function render(text: string, client = new QueryClient(), overrides: Partial<Blo
     createElement(
       QueryClientProvider,
       { client },
-      createElement(BlockDocument, {
-        jobId: 178,
-        runId: "extraction-run",
-        blocks: [block],
-        mode: "rendered",
-        selectedBlockId: null,
-        detailBlockId: null,
-        onSelectBlock: () => {},
-        onOpenDetail: () => {},
-        onStartEdit: () => {},
-        onApplyText: () => {},
-      }),
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(BlockDocument, {
+          jobId: 178,
+          runId: "extraction-run",
+          blocks: [block],
+          mode: "rendered",
+          selectedBlockId: null,
+          detailBlockId: null,
+          onSelectBlock: () => {},
+          onOpenDetail: () => {},
+          onStartEdit: () => {},
+          onApplyText: () => {},
+          ...actions,
+        }),
+      ),
     ),
   );
 }
@@ -108,13 +141,59 @@ describe("block markdown images", () => {
 });
 
 describe("block actions", () => {
-  it("groups information and edit controls above the block content", () => {
-    const html = render("Block content");
-    const actions = html.slice(html.indexOf('aria-label="block-0001 작업"'));
-    expect(html.indexOf('aria-label="block-0001 작업"')).toBeLessThan(
-      html.indexOf("Block content"),
+  it("keeps the selected identifier and grouped detail/edit controls accessible", () => {
+    const html = render("Block content", undefined, {}, { selectedBlockId: "block-0001" });
+    const controls = html.slice(html.indexOf('aria-label="block-0001 작업"')).split("</div>")[0];
+
+    expect(html).toContain('aria-pressed="true" aria-label="block-0001 블록 선택"');
+    expect(controls).toContain("상세 정보");
+    expect(controls).toContain('aria-haspopup="dialog"');
+    expect(controls).toContain('aria-label="block-0001 내용 수정"');
+    expect(html).toContain("<p>Block content</p>");
+  });
+
+  it("keeps detail and edit actions bound to their block without selecting the row", () => {
+    const onSelectBlock = vi.fn();
+    const onOpenDetail = vi.fn();
+    const onStartEdit = vi.fn();
+    render(
+      "Block content",
+      undefined,
+      { id: "block-0042" },
+      {
+        onSelectBlock,
+        onOpenDetail,
+        onStartEdit,
+      },
     );
-    expect(actions).toContain("상세 정보");
-    expect(actions).toContain('aria-label="block-0001 내용 수정"');
+    const details = buttons.find((button) => button["aria-label"]?.includes("상세 정보"));
+    const edit = buttons.find((button) => button["aria-label"] === "block-0042 내용 수정");
+
+    expect(details?.onClick).toBeTypeOf("function");
+    expect(edit?.disabled).toBe(false);
+    details!.onClick!({} as MouseEvent<HTMLButtonElement>);
+    edit!.onClick!({ currentTarget: {} } as MouseEvent<HTMLButtonElement>);
+
+    expect(onOpenDetail).toHaveBeenCalledOnce();
+    expect(onOpenDetail).toHaveBeenCalledWith("block-0042");
+    expect(onStartEdit).toHaveBeenCalledOnce();
+    expect(onStartEdit).toHaveBeenCalledWith("block-0042");
+    expect(onSelectBlock).not.toHaveBeenCalled();
+  });
+
+  it("leaves generated content inspectable while preventing edit callbacks", () => {
+    const onOpenDetail = vi.fn();
+    const onStartEdit = vi.fn();
+    render("Generated content", undefined, { generated: true }, { onOpenDetail, onStartEdit });
+    const details = buttons.find((button) => button["aria-label"]?.includes("상세 정보"));
+    const edit = buttons.find((button) => button["aria-label"] === "block-0001 내용 수정");
+
+    expect(edit?.disabled).toBe(true);
+    details!.onClick!({} as MouseEvent<HTMLButtonElement>);
+    edit!.onClick!({ currentTarget: {} } as MouseEvent<HTMLButtonElement>);
+
+    expect(onOpenDetail).toHaveBeenCalledOnce();
+    expect(onOpenDetail).toHaveBeenCalledWith("block-0001");
+    expect(onStartEdit).not.toHaveBeenCalled();
   });
 });
