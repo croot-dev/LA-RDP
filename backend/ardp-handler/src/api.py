@@ -356,11 +356,13 @@ class JobStageDetailOut(BaseModel):
     )
     started_at: datetime | None = Field(
         default=None,
-        description="이 칸의 run 을 처음 보낸 시각입니다. 보낸 run 이 없으면 `null` 입니다",
+        description="이 칸의 run 이 처음 생성된 시각입니다. 1단계는 첫 run 을 요청한 시각입니다. "
+        "해당 run 이 없으면 `null` 입니다",
     )
     finished_at: datetime | None = Field(
         default=None,
-        description="열린 run 이 있으면 조회 시각, 없으면 마지막 run 이 끝난 시각입니다. "
+        description="처리 중이거나 요청 대기 중인 run 이 있으면 조회 시각입니다. "
+        "보류로 요청이 멈췄으면 보류 시각, 그 외에는 마지막 run 이 끝난 시각입니다. "
         "`started_at` 이 `null` 이면 `null` 입니다",
     )
     elapsed_seconds: int | None = Field(
