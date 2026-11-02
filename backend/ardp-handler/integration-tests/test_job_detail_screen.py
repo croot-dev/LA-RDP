@@ -188,14 +188,15 @@ def test_a_stage_without_runs_has_no_times(db, client, make_job, make_runs) -> N
 
 
 def test_the_package_cell_spans_bundling_and_publishing(db, client, make_job, make_runs) -> None:
-    """패키징 칸은 봉인 시작부터 발행 종료까지다."""
+    """패키징 칸은 봉인 run 생성부터 발행 종료까지다."""
     job_id = make_job("고객 지원 지식베이스 동기화")
     make_runs(
         job_id,
         *BUNDLING,
         status="COMPLETED",
         run_type="n-file",
-        requested_at="2026-09-17T10:00:00+00:00",
+        created_at="2026-09-17T10:00:00+00:00",
+        requested_at="2026-09-17T10:00:05+00:00",
         completed_at="2026-09-17T10:00:20+00:00",
     )
     make_runs(
@@ -203,6 +204,7 @@ def test_the_package_cell_spans_bundling_and_publishing(db, client, make_job, ma
         *PUBLISHING,
         status="COMPLETED",
         run_type="n-file",
+        created_at="2026-09-17T10:00:20+00:00",
         requested_at="2026-09-17T10:00:30+00:00",
         completed_at="2026-09-17T10:01:00+00:00",
     )
@@ -213,6 +215,101 @@ def test_the_package_cell_spans_bundling_and_publishing(db, client, make_job, ma
     assert _at(package["started_at"]) == _at("2026-09-17T10:00:00+00:00")
     assert _at(package["finished_at"]) == _at("2026-09-17T10:01:00+00:00")
     assert package["elapsed_seconds"] == 60
+
+
+def _hold(db, job_id: int, held_at: str, module: tuple[str, str] | None = None) -> None:
+    db.execute(
+        "INSERT INTO ardp.orc_job_hold (job_id, module_id, held_at)"
+        " SELECT %s, (SELECT m.module_id FROM ardp.orc_component_module m"
+        "               JOIN ardp.orc_component c ON c.component_id = m.component_id"
+        "              WHERE c.component_nm = %s AND m.module_nm = %s), %s",
+        (job_id, *(module or (None, None)), held_at),
+    )
+
+
+def test_a_later_stage_starts_when_its_run_is_created(db, client, make_job, make_runs) -> None:
+    """2단계부터는 run 생성 시각이 시작이다. 요청 대기 시간도 단계 시간에 들어간다."""
+    job_id = make_job("고객 지원 지식베이스 동기화")
+    make_runs(
+        job_id,
+        *EXTRACTOR,
+        status="COMPLETED",
+        created_at="2026-09-17T09:00:00+00:00",
+        requested_at="2026-09-17T09:05:00+00:00",
+        completed_at="2026-09-17T09:06:00+00:00",
+    )
+    db.commit()
+
+    extract = _cells(client, job_id)["extract"]
+
+    assert _at(extract["started_at"]) == _at("2026-09-17T09:00:00+00:00")
+    assert extract["elapsed_seconds"] == 360
+
+
+def test_a_held_stage_stops_at_the_hold(db, client, make_job, make_runs) -> None:
+    """보류로 요청이 멈춘 단계는 보류 시각에서 멈춘다."""
+    job_id = make_job("고객 지원 지식베이스 동기화")
+    make_runs(
+        job_id,
+        *EXTRACTOR,
+        status="COMPLETED",
+        created_at="2026-09-17T09:00:00+00:00",
+        completed_at="2026-09-17T09:10:00+00:00",
+    )
+    make_runs(job_id, *EXTRACTOR, status="REQUESTED", created_at="2026-09-17T09:00:05+00:00")
+    _hold(db, job_id, "2026-09-17T09:30:00+00:00", EXTRACTOR)
+    db.commit()
+
+    extract = _cells(client, job_id)["extract"]
+
+    assert _at(extract["finished_at"]) == _at("2026-09-17T09:30:00+00:00")
+    assert extract["elapsed_seconds"] == 1800
+
+
+def test_a_job_hold_stops_every_waiting_stage(db, client, make_job, make_runs) -> None:
+    job_id = make_job("고객 지원 지식베이스 동기화")
+    make_runs(job_id, *SEMANTIC, status="REQUESTED", created_at="2026-09-17T09:00:00+00:00")
+    _hold(db, job_id, "2026-09-17T09:20:00+00:00")
+    db.commit()
+
+    assert _cells(client, job_id)["semantic"]["elapsed_seconds"] == 1200
+
+
+def test_a_held_stage_with_a_running_run_keeps_going(db, client, make_job, make_runs) -> None:
+    """보류는 이미 보낸 run 을 세우지 않는다. 처리 중인 run 이 있으면 조회 시각까지다."""
+    job_id = make_job("고객 지원 지식베이스 동기화")
+    make_runs(
+        job_id,
+        *EXTRACTOR,
+        status="RUNNING",
+        created_at="2026-09-17T09:00:00+00:00",
+        requested_at="2026-09-17T09:00:10+00:00",
+    )
+    make_runs(job_id, *EXTRACTOR, status="REQUESTED", created_at="2026-09-17T09:00:05+00:00")
+    _hold(db, job_id, "2026-09-17T09:30:00+00:00", EXTRACTOR)
+    db.commit()
+
+    extract = _cells(client, job_id)["extract"]
+
+    assert _at(extract["finished_at"]) > _at("2026-09-17T09:30:00+00:00"), "보류 시각에서 멈췄다"
+
+
+def test_a_standby_stage_stops_at_its_last_completion(db, client, make_job, make_runs) -> None:
+    """검수 대기만 남은 단계는 사람의 승인을 기다리는 중이라 시간이 늘지 않는다."""
+    job_id = make_job("고객 지원 지식베이스 동기화")
+    make_runs(
+        job_id,
+        *RELATION,
+        status="STANDBY",
+        run_type="n-file",
+        created_at="2026-09-17T09:00:00+00:00",
+    )
+    db.commit()
+
+    relation = _cells(client, job_id)["relation"]
+
+    assert _at(relation["finished_at"]) == _at("2026-09-17T09:00:00+00:00")
+    assert relation["elapsed_seconds"] == 0
 
 
 # ── GET /jobs/{job_id}/outputs ───────────────────────────────────────

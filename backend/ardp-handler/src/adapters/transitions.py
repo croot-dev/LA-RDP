@@ -1097,8 +1097,16 @@ class Transitions:
                            WHERE l.status IN ('COMPLETED', 'FAILED', 'ABORTED')
                        ) AS settled,
                        count(*) FILTER (WHERE l.status IN ('FAILED', 'ABORTED')) AS dead,
-                       min(l.requested_at) AS started_at,
-                       max(l.completed_at) AS last_completed_at
+                       --  1단계 run 은 Job 등록 때 미리 생성되므로 첫 요청 시각을 쓴다.
+                       --  2단계부터는 run 생성 시각이다. `requested_at` 은 선점·202 때 덮어쓴다.
+                       CASE WHEN s.seq = (SELECT min(seq) FROM stage_table)
+                            THEN min(l.requested_at)
+                            ELSE min(l.created_at) END AS started_at,
+                       max(l.completed_at) AS last_completed_at,
+                       (SELECT min(h.held_at) FROM ardp.orc_job_hold h
+                         WHERE h.job_id = j.job_id
+                           AND (h.module_id IS NULL OR h.module_id = max(l.module_id))
+                       ) AS held_at
                   FROM unnest(%(job_ids)s::bigint[]) AS j(job_id)
                  CROSS JOIN stage_table s
                   LEFT JOIN latest l ON l.job_id = j.job_id
@@ -1143,7 +1151,8 @@ class Transitions:
                        --  `counts.failed` 의 합과 맞아야 두 수를 대조할 수 있다.
                        sum(failed)      AS failed_here,
                        min(started_at)        AS started_at,
-                       max(last_completed_at) AS last_completed_at
+                       max(last_completed_at) AS last_completed_at,
+                       min(held_at)           AS held_at
                   FROM sized
                  GROUP BY job_id, stage_id
             ),
@@ -1223,10 +1232,15 @@ class Transitions:
                        AS failed_files,
                    cur.stage_id AS current_stage,
                    s.started_at,
-                   --  열린 run 이 있으면 조회 시각까지를 경과 시간으로 본다.
+                   --  처리 중이거나 요청 대기 중이면 조회 시각까지 계산한다.
+                   --  보류로 요청이 멈췄으면 보류 시각에서 멈춘다.
+                   --  검수 대기만 남았으면 마지막 완료 시각에서 멈춘다.
                    CASE WHEN s.started_at IS NULL THEN NULL
-                        WHEN s.registered + s.requested + s.standby + s.running > 0 THEN now()
-                        ELSE s.last_completed_at END AS finished_at
+                        WHEN s.running > 0 THEN now()
+                        WHEN s.requested > 0 AND s.held_at IS NULL THEN now()
+                        WHEN s.requested > 0
+                          THEN greatest(s.held_at, s.last_completed_at, s.started_at)
+                        ELSE coalesce(s.last_completed_at, s.started_at) END AS finished_at
               FROM staged s
               LEFT JOIN current cur ON cur.job_id = s.job_id
              ORDER BY s.job_id, s.seq
