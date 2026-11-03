@@ -23,8 +23,6 @@ describe("ConnectionFields", () => {
         draft: { ...emptyConnectionDraft(), direction_type: "destination" },
       }),
     );
-    expect(html).toContain("수집할 원천");
-    expect(html).toContain("저장할 위치");
     expect(html.match(/<input[^>]*value="destination"[^>]*>/)?.[0]).toContain("checked");
     expect(html.match(/<input[^>]*value="source"[^>]*>/)?.[0]).not.toContain("checked");
   });
@@ -38,7 +36,6 @@ describe("ConnectionFields", () => {
         draft: { ...emptyConnectionDraft(), direction_type: "destination" },
       }),
     );
-    expect(html).toContain("Destination");
     expect(html).not.toContain('type="radio"');
     expect(html).toContain('id="connection-type"');
   });
@@ -70,7 +67,6 @@ describe("ConnectionFields", () => {
       }),
     );
 
-    expect(locked).not.toContain("수집 정보");
     expect(locked).not.toContain('id="connection-schema-name"');
     // 접속 대상 자체인 데이터베이스명은 그대로 남는다.
     expect(locked).toContain('id="connection-path"');

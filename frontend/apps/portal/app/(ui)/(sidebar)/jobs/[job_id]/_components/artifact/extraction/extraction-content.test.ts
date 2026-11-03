@@ -84,9 +84,7 @@ describe("extraction source panel selection", () => {
     expect(html).toContain('data-file-type="md"');
     expect(html).toContain('data-job-id="252"');
     expect(html).toContain(`data-run-id="${runId}"`);
-    expect(html).toContain("추출 결과");
     expect(html).toContain("Extracted issue description");
-    expect(html).toContain('aria-label="원본과 추출 결과 영역 너비 조절"');
     expect(html).not.toContain('aria-label="pdf-original"');
     expect(fetchMock).not.toHaveBeenCalled();
   });

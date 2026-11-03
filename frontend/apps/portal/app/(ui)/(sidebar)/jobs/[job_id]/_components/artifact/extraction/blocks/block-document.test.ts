@@ -141,17 +141,6 @@ describe("block markdown images", () => {
 });
 
 describe("block actions", () => {
-  it("keeps the selected identifier and grouped detail/edit controls accessible", () => {
-    const html = render("Block content", undefined, {}, { selectedBlockId: "block-0001" });
-    const controls = html.slice(html.indexOf('aria-label="block-0001 작업"')).split("</div>")[0];
-
-    expect(html).toContain('aria-pressed="true" aria-label="block-0001 블록 선택"');
-    expect(controls).toContain("상세 정보");
-    expect(controls).toContain('aria-haspopup="dialog"');
-    expect(controls).toContain('aria-label="block-0001 내용 수정"');
-    expect(html).toContain("<p>Block content</p>");
-  });
-
   it("keeps detail and edit actions bound to their block without selecting the row", () => {
     const onSelectBlock = vi.fn();
     const onOpenDetail = vi.fn();

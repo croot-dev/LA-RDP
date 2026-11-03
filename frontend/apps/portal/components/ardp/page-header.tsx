@@ -25,15 +25,17 @@ export function PageHeader({
   path,
   actions,
   className,
+  compact = false,
 }: {
   title: string;
   description?: ReactNode;
   path?: PageCrumb[];
   actions?: ReactNode;
   className?: string;
+  compact?: boolean;
 }) {
   return (
-    <header className={cn("space-y-2", className)}>
+    <header className={cn(compact ? "space-y-1" : "space-y-2", className)}>
       {path && path.length > 0 ? (
         <Breadcrumb>
           <BreadcrumbList>
@@ -61,9 +63,14 @@ export function PageHeader({
         </Breadcrumb>
       ) : null}
 
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className={typography.pageTitle}>{title}</h1>
+      <div
+        className={cn(
+          "flex flex-wrap justify-between gap-3",
+          compact ? "items-center" : "items-start",
+        )}
+      >
+        <div className={compact ? "flex flex-wrap items-baseline gap-x-2 gap-y-1" : "space-y-1"}>
+          <h1 className={cn(typography.pageTitle, compact && "text-xl leading-7")}>{title}</h1>
           {description ? (
             <p className={cn(typography.body, "text-muted-foreground")}>{description}</p>
           ) : null}

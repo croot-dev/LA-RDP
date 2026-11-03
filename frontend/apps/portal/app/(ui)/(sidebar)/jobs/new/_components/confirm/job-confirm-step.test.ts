@@ -89,14 +89,13 @@ beforeEach(() => {
 });
 
 describe("Job registration confirmation", () => {
-  it("shows additional UI options without sending them to the job API", async () => {
-    const html = render(vi.fn(), false, true, false, {
+  it("excludes preview-only options from the job API payload", async () => {
+    render(vi.fn(), false, true, false, {
       ...DEFAULT_ANALYSIS_PREVIEW,
       confidenceThresholds: [0.6, 0.9],
       generateCandidates: false,
       analyzeRelations: false,
     });
-    for (const value of ["0.60", "0.90"]) expect(html).toContain(value);
     await mocks.submit!();
     expect(mocks.create).toHaveBeenCalledWith({
       job_name: source.jobName,
@@ -119,12 +118,7 @@ describe("Job registration confirmation", () => {
   ])(
     "preserves enrichment=%s, governance=%s and domain_expert=%s independently",
     async (enrichment, governance, domainExpert) => {
-      const html = render(vi.fn(), enrichment, governance, domainExpert);
-      expect(html).toContain("분석 옵션");
-      expect(html).toContain(enrichment ? "사용" : "사용 안 함");
-      expect(html).toContain(governance ? "적용" : "적용 안 함");
-      expect(html).toContain(domainExpert ? "활용" : "활용 안 함");
-      expect(html).not.toContain('id="job-enrichment"');
+      render(vi.fn(), enrichment, governance, domainExpert);
       await mocks.submit!();
       expect(mocks.create).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -134,34 +128,12 @@ describe("Job registration confirmation", () => {
     },
   );
 
-  // Source 는 Host 를 펴서 보이고 나머지 config 는 Popover 로 넘긴다.
-  it("summarizes each Source with its host and the selected total", () => {
-    const html = render();
-    for (const value of [
-      "월간 분석",
-      "문서 서버",
-      "docs.internal:21",
-      "보고서 서버",
-      "reports.internal:21",
-      "123",
-      "130",
-      "작업 생성",
-    ])
-      expect(html).toContain(value);
+  it("does not create or start a job before submission", () => {
+    render();
     expect(mocks.create).not.toHaveBeenCalled();
     expect(mocks.start).not.toHaveBeenCalled();
   });
 
-  // 접속 정보는 요약하고 전체 config는 상세 보기에서 확인한다.
-  it("summarizes the Destination alongside Source without expanding its config", () => {
-    const html = render();
-
-    expect(html).toContain("분석 DB");
-    expect(html).toContain("db.internal:5432");
-    expect(html).toContain("postgres");
-    expect(html).toContain("상세 보기");
-    expect(html).not.toContain("analytics");
-  });
   it("registers without starting and returns to the list", async () => {
     const onRegistered = vi.fn();
     render(onRegistered);

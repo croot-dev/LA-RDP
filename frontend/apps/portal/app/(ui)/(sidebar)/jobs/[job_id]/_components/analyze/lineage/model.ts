@@ -11,7 +11,7 @@
 
 import type { LineageDocument, LineageRun } from "@/lib/api/lineage";
 
-import { STAGE_LABEL } from "../../../_components/job-ui";
+import { STAGE_LABEL } from "../../../../_components/job-ui";
 
 /** 내부 작업 하나. `children` 은 `parent_sequence` 가 유효할 때만 채움 */
 export interface StepView {

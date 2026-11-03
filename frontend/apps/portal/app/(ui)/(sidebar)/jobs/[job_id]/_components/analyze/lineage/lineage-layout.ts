@@ -1,7 +1,7 @@
 import { type Edge, MarkerType } from "@xyflow/react";
 
-import type { RunView, StepView } from "../model";
 import { type LineageNode, RUN_WIDTH, STEP_WIDTH } from "./lineage-nodes";
+import type { RunView, StepView } from "./model";
 
 /** {@link runGraph} · {@link stepGraph} 의 결과. */
 export interface Graph {

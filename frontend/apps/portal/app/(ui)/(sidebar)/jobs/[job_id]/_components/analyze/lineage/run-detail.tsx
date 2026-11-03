@@ -3,7 +3,7 @@
 import { DetailRow, JsonBlock } from "@/components/ardp/connection-detail";
 import { formatWhen } from "@/lib/format";
 
-import { statusLabel } from "../overview/pipeline-data";
+import { statusLabel } from "../../overview/pipeline-data";
 import type { RunView } from "./model";
 
 /** {@link RunDetail} 의 props. */

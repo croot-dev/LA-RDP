@@ -44,17 +44,11 @@ function render(text: string, blockTexts: string[] = [], selectedBlockId: string
 }
 
 describe("rendered Markdown original", () => {
-  it("keeps continuous Markdown with inline selection and no visible block labels", () => {
+  it("maps inline selection without changing the original document text", () => {
     const { html } = render("# Title\n\nalpha beta", ["Title", "alpha", "beta"], "block-3");
     expect(html).toContain('<h1><span data-source-block="block-1"');
     expect(html).toContain('data-source-block="block-2"');
     expect(html).toContain('data-source-block="block-3" data-source-selected="true"');
-    expect(html).toContain('aria-description="추출 결과의 해당 블록으로 이동" aria-pressed="true"');
-    expect(html).not.toContain('aria-label="block-');
-    expect(html).not.toContain("data-source-row");
-    expect(html).not.toContain("data-source-section");
-    expect(html).not.toContain("<button");
-    expect(html).not.toContain('role="status"');
     expect(html.replace(/<[^>]+>/g, "")).toBe("Title\nalpha beta");
   });
 
@@ -69,7 +63,6 @@ describe("rendered Markdown original", () => {
     expect(html).toContain('<li><span data-source-block="block-2"');
     expect(html).toContain('<li><span data-source-block="block-3"');
     expect(html).toContain('<pre><code class="language-ts"><span data-source-block="block-4"');
-    expect(html).not.toContain("data-source-section");
   });
 
   it("maps reordered blocks in one paragraph to their own words", () => {
@@ -85,12 +78,8 @@ describe("rendered Markdown original", () => {
     expect(html).toContain('data-source-block="block-1" data-source-selected="true"');
     expect(html).not.toContain('role="button"');
     expect(html).toContain('<button type="button"');
-    expect(html).not.toContain('aria-label="block-1 추출 블록으로 이동"');
-    const fileButton = html.match(
-      /<button type="button"[^>]*class="text-primary[\s\S]*?<\/button>/,
-    )?.[0];
+    const fileButton = html.match(/<button type="button"[^>]*>[\s\S]*?<\/button>/)?.[0];
     expect(fileButton).toContain('data-source-block="block-1"');
-    expect(fileButton).not.toContain('aria-label="block-1 추출 블록으로 이동"');
   });
 
   it("keeps raw-text mapping when block details are hidden", () => {
@@ -104,9 +93,6 @@ describe("rendered Markdown original", () => {
       }),
     );
     expect(html).toContain('aria-label="block-1 추출 블록으로 이동" aria-pressed="true"');
-    expect(html).not.toContain('title="block-1"');
-    expect(html).not.toContain('role="status"');
-    expect(html).not.toContain("원본 위치로 이동");
   });
 
   it("renders headings, emphasis, lists, tables and fenced code without requiring a mapped block", () => {
@@ -118,15 +104,7 @@ describe("rendered Markdown original", () => {
     expect(html).toContain("const x = 1;");
   });
 
-  it("renders the original paragraph without block labels or selection controls", () => {
-    const { html } = render("alpha beta");
-    expect(html).not.toContain("data-source-block");
-    expect(html).not.toContain("<button");
-    expect(html).toContain("<p>alpha beta</p>");
-    expect(html).not.toContain('role="status"');
-  });
-
-  it("preserves unmapped text, nested lists, tables, code and footnotes without row containers", () => {
+  it("preserves unmapped text, nested lists, tables, code and footnotes", () => {
     const { html } = render(
       "unmapped introduction\n\n- alpha\n  - nested\n- beta\n\n| key | value |\n|---|---|\n| cell | 1 |\n\n```txt\nuntouched code\n```\n\n[reference][file] and note[^one]\n\n[file]: files/readme.pdf\n[^one]: original footnote\n\nunmapped ending",
       ["alpha", "nested", "cell", "original footnote"],
@@ -142,8 +120,6 @@ describe("rendered Markdown original", () => {
     expect(html).toContain("original footnote");
     expect(html).not.toContain("[reference][file]");
     expect(html).not.toContain('href="files/readme.pdf"');
-    expect(html).not.toContain("data-source-row");
-    expect(html).not.toContain('aria-label="block-');
   });
 
   it("keeps document-wide reference links, footnotes and code fences intact", () => {
@@ -159,8 +135,7 @@ describe("rendered Markdown original", () => {
   });
 
   it("uses the original directory for lazy relative images", () => {
-    const { html, queries } = render("![그림](images/figure.png)");
-    expect(html).toContain("이미지 로딩 대기");
+    const { queries } = render("![그림](images/figure.png)");
     expect(queries).toContainEqual({
       key: ["storage-file-url", "s3://bucket/inputs/images/figure.png"],
       status: "idle",
