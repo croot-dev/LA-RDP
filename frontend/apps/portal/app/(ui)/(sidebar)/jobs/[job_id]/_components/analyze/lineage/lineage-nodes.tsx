@@ -11,7 +11,8 @@ import dayjs from "@/lib/dayjs";
 import { formatDuration } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-import type { RunView, StepView } from "../model";
+import { fullscreenContainer } from "../use-workspace";
+import type { RunView, StepView } from "./model";
 
 export type RunNode = Node<{ run: RunView; selected: boolean }, "run">;
 export type StepNode = Node<
@@ -57,12 +58,6 @@ function DurationPill({
       {text}
     </span>
   );
-}
-
-/** 전체 화면 중 Popover 를 띄울 컨테이너. body 에 띄우면 전체 화면 요소 밖이라 미표시. */
-function fullscreenContainer(): HTMLElement | undefined {
-  if (typeof document === "undefined") return undefined;
-  return document.fullscreenElement instanceof HTMLElement ? document.fullscreenElement : undefined;
 }
 
 function RunNodeCard({ data }: NodeProps<RunNode>) {

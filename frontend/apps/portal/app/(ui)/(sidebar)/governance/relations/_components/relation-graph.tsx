@@ -2,41 +2,37 @@
 
 import type { ECharts } from "echarts";
 import { GraphChart } from "echarts/charts";
-import {
-  Check,
-  EyeOff,
-  LocateFixed,
-  Maximize,
-  Minus,
-  MousePointer2,
-  Plus,
-  RotateCcw,
-} from "lucide-react";
+import { Check, EyeOff, LocateFixed, MousePointer2, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { EChart } from "@/components/ardp/echarts";
+import {
+  GRAPH_SURFACE_CLASS,
+  GraphBackdrop,
+  GraphControl,
+  GraphZoomControls,
+} from "@/components/ardp/graph-controls";
 import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useGraphPreferences } from "@/hooks/use-graph-preferences";
 import type { RelationEdge, RelationNode } from "@/lib/api/governance-relations";
 import { echarts } from "@/lib/charts/echarts";
+import {
+  fitGraphViewport,
+  focusGraphNode,
+  getGraphViewport,
+  GRAPH_ZOOM_STEP,
+  SERIES_ID,
+  setGraphVisibleKinds,
+  zoomGraphViewport,
+} from "@/lib/charts/graph-runtime";
 import { cn } from "@/lib/utils";
 
 import { createRelationGraphLayout } from "./relation-graph-layout";
 import {
   createRelationGraphOption,
-  MAX_RELATION_ZOOM,
-  MIN_RELATION_ZOOM,
   RELATION_GRAPH_HEIGHT,
   RELATION_NODE_STYLE,
 } from "./relation-graph-options";
-import {
-  fitGraphViewport,
-  focusGraphNode,
-  getGraphViewport,
-  SERIES_ID,
-  setGraphVisibleKinds,
-  zoomGraphViewport,
-} from "./relation-graph-runtime";
 import { RELATION_KINDS, visibleRelations } from "./relation-selection";
 
 echarts.use([GraphChart]);
@@ -49,23 +45,6 @@ interface RelationGraphProps {
   selectedId: string | null;
   onSelect: (id: string) => void;
   onExplore: (id: string) => void;
-}
-
-function GraphControl({
-  label,
-  children,
-  ...props
-}: React.ComponentProps<typeof Button> & { label: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button type="button" variant="ghost" size="icon-sm" aria-label={label} {...props}>
-          {children}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent side="top">{label}</TooltipContent>
-    </Tooltip>
-  );
 }
 
 /** 선택은 가벼운 state action만 사용해 force 배치와 사용자의 드래그 위치를 보존한다. */
@@ -133,8 +112,7 @@ function GraphViewport({
   const userInteracted = useRef(false);
   const initialFit = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [width, setWidth] = useState(0);
-  const [dark, setDark] = useState(false);
-  const [reducedMotion, setReducedMotion] = useState(false);
+  const { dark, reducedMotion } = useGraphPreferences();
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [layoutVersion, setLayoutVersion] = useState(0);
@@ -158,21 +136,6 @@ function GraphViewport({
     const observer = new ResizeObserver(update);
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const updateMotion = () => setReducedMotion(media.matches);
-    const updateTheme = () => setDark(document.documentElement.classList.contains("dark"));
-    updateMotion();
-    updateTheme();
-    media.addEventListener("change", updateMotion);
-    const observer = new MutationObserver(updateTheme);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-    return () => {
-      media.removeEventListener("change", updateMotion);
-      observer.disconnect();
-    };
   }, []);
 
   // Hover/선택은 옵션의 의존성이 아니다. 사용자가 움직인 노드와 뷰포트를 보존한다.
@@ -284,10 +247,10 @@ function GraphViewport({
       callbacks.current.onExplore(selectedId);
     } else if (event.key === "+" || event.key === "=") {
       event.preventDefault();
-      runChartAction((instance) => zoomGraphViewport(instance, 1.25));
+      runChartAction((instance) => zoomGraphViewport(instance, GRAPH_ZOOM_STEP));
     } else if (event.key === "-") {
       event.preventDefault();
-      runChartAction((instance) => zoomGraphViewport(instance, 0.8));
+      runChartAction((instance) => zoomGraphViewport(instance, 1 / GRAPH_ZOOM_STEP));
     }
   };
   const active = visible.nodes.find((node) => node.id === (hoveredId ?? selectedId));
@@ -381,16 +344,9 @@ function GraphViewport({
         onWheel={() => {
           userInteracted.current = true;
         }}
-        className="focus-visible:ring-ring relative min-w-0 overflow-hidden bg-[#fafcff] outline-none focus-visible:ring-2 focus-visible:ring-inset dark:bg-[#0c192c]"
+        className={GRAPH_SURFACE_CLASS}
       >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-40 dark:opacity-15"
-          style={{
-            backgroundImage: "radial-gradient(#a5b4cc 0.8px, transparent 0.8px)",
-            backgroundSize: "24px 24px",
-          }}
-        />
+        <GraphBackdrop />
         {width > 0 ? (
           <EChart
             key={layoutVersion}
@@ -413,35 +369,14 @@ function GraphViewport({
             {visible.nodes.length} / {nodes.length}개 항목 · {visible.edges.length}개 연결
           </span>
         </div>
-        <div
-          className="absolute bottom-5 left-5 flex items-center gap-1 rounded-full border bg-white/95 p-1.5 shadow-sm backdrop-blur dark:bg-slate-900/95"
-          aria-label="관계도 화면 조작"
+        <GraphZoomControls
+          subject="관계도"
+          fitLabel="전체 관계 화면에 맞추기"
+          zoom={zoom}
+          disabled={!visible.nodes.length}
+          onZoom={(factor) => runChartAction((instance) => zoomGraphViewport(instance, factor))}
+          onFit={() => runChartAction(fitGraphViewport)}
         >
-          <GraphControl
-            label="관계도 확대"
-            disabled={!visible.nodes.length || zoom >= MAX_RELATION_ZOOM}
-            onClick={() => runChartAction((instance) => zoomGraphViewport(instance, 1.25))}
-          >
-            <Plus className="size-4" />
-          </GraphControl>
-          <span className="text-muted-foreground w-10 text-center text-[11px] tabular-nums">
-            {Math.round(zoom * 100)}%
-          </span>
-          <GraphControl
-            label="관계도 축소"
-            disabled={!visible.nodes.length || zoom <= MIN_RELATION_ZOOM}
-            onClick={() => runChartAction((instance) => zoomGraphViewport(instance, 0.8))}
-          >
-            <Minus className="size-4" />
-          </GraphControl>
-          <span className="bg-border mx-1 h-4 w-px" />
-          <GraphControl
-            label="전체 관계 화면에 맞추기"
-            disabled={!visible.nodes.length}
-            onClick={() => runChartAction(fitGraphViewport)}
-          >
-            <Maximize className="size-4" />
-          </GraphControl>
           <GraphControl
             label="선택 항목으로 이동"
             disabled={!selectedId}
@@ -462,7 +397,7 @@ function GraphViewport({
           >
             <RotateCcw className="size-4" />
           </GraphControl>
-        </div>
+        </GraphZoomControls>
         {!visible.nodes.length && (
           <div
             className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#fafcff]/90 px-6 text-center dark:bg-[#0c192c]/90"

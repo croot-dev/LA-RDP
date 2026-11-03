@@ -1,11 +1,12 @@
 import type { ECharts } from "echarts";
 
-import type { RelationNode } from "@/lib/api/governance-relations";
+export const SERIES_ID = "relations";
 
-export const SERIES_ID = "governance-relations";
-
-const MIN_ZOOM = 0.35;
-const MAX_ZOOM = 4;
+/** 그래프 확대 배율 범위. 옵션의 `scaleLimit`과 확대 버튼 비활성 기준이 같은 값 사용. */
+export const MIN_GRAPH_ZOOM = 0.35;
+export const MAX_GRAPH_ZOOM = 4;
+/** 확대 버튼·키 한 번의 배율. 축소는 역수. */
+export const GRAPH_ZOOM_STEP = 1.25;
 type Point = [number, number];
 type Viewport = { zoom: number; center: Point };
 
@@ -24,6 +25,7 @@ interface RuntimeElement {
 
 interface RuntimeModel {
   getData: () => RuntimeData;
+  forceLayout?: { setFixed: (index: number) => void };
   getGraph: () => {
     eachEdge: (
       callback: (edge: {
@@ -73,7 +75,7 @@ function graphSeries(chart: ECharts) {
 }
 
 function clampZoom(zoom: number) {
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+  return Math.min(MAX_GRAPH_ZOOM, Math.max(MIN_GRAPH_ZOOM, zoom));
 }
 
 function runtimeModel(chart: ECharts) {
@@ -104,7 +106,7 @@ function applyVisibility(chart: ECharts) {
 }
 
 /** 노출만 바꾼다. legend 필터는 force를 다시 만들므로 렌더 요소를 숨겨 배치를 유지한다. */
-export function setGraphVisibleKinds(chart: ECharts, kinds: readonly RelationNode["kind"][]): void {
+export function setGraphVisibleKinds(chart: ECharts, kinds: readonly string[]): void {
   if (chart.isDisposed()) return;
   if (!visibility.has(chart)) {
     // 테마/크기 변경으로 그래픽 요소가 갱신되어도 표시 상태를 복원한다.
@@ -136,7 +138,10 @@ export function getGraphViewport(chart: ECharts): Viewport | null {
 }
 
 /** force가 계산하거나 사용자가 끌어 놓은 좌표를 읽는다. 초기 option의 x/y는 사용하지 않는다. */
-export function getRuntimeNodePositions(chart: ECharts): { id: string; position: Point }[] {
+export function getRuntimeNodePositions(
+  chart: ECharts,
+  includeHidden = false,
+): { id: string; position: Point }[] {
   const series = graphSeries(chart);
   if (!series) return [];
   // ECharts 5.6은 실행 중 getModel/getItemLayout을 제공하지만 getModel의 공개 타입은
@@ -146,11 +151,25 @@ export function getRuntimeNodePositions(chart: ECharts): { id: string; position:
   const data = model.getData();
   const positions: { id: string; position: Point }[] = [];
   for (let index = 0; index < data.count(); index += 1) {
-    if (data.getItemGraphicEl(index)?.ignore) continue;
+    if (!includeHidden && data.getItemGraphicEl(index)?.ignore) continue;
     const position = point(data.getItemLayout(index));
     if (position) positions.push({ id: data.getId(index), position });
   }
   return positions;
+}
+
+/** 드래그가 끝난 노드만 고정한다. 나머지 노드는 기존 force 배치를 계속 사용한다. */
+export function pinGraphNode(chart: ECharts, id: string): void {
+  const model = runtimeModel(chart);
+  if (!model?.forceLayout) return;
+  const data = model.getData();
+  for (let index = 0; index < data.count(); index++) {
+    if (data.getId(index) !== id) continue;
+    const raw = data.getRawDataItem(index);
+    if (record(raw)) raw.fixed = true;
+    model.forceLayout.setFixed(index);
+    return;
+  }
 }
 
 function updateViewport(chart: ECharts, viewport: Viewport) {
@@ -206,7 +225,7 @@ function nodeMargins(option: Record<string, unknown>) {
   return { x: 32 + Math.max(radius, labelWidth / 2), y: 70 + radius + labelHeight };
 }
 
-export function fitGraphViewport(chart: ECharts): boolean {
+export function fitGraphViewport(chart: ECharts, focusedNodeId?: string): boolean {
   const series = graphSeries(chart);
   const viewport = getGraphViewport(chart);
   const positions = getRuntimeNodePositions(chart);
@@ -218,14 +237,22 @@ export function fitGraphViewport(chart: ECharts): boolean {
 
   const xs = positions.map(({ position }) => position[0]);
   const ys = positions.map(({ position }) => position[1]);
-  const center: Point = [
+  const focused = positions.find((node) => node.id === focusedNodeId);
+  const center: Point = focused?.position ?? [
     (Math.min(...xs) + Math.max(...xs)) / 2,
     (Math.min(...ys) + Math.max(...ys)) / 2,
   ];
   const screenXs = projected.map(([x]) => x);
   const screenYs = projected.map(([, y]) => y);
-  const width = Math.max(...screenXs) - Math.min(...screenXs);
-  const height = Math.max(...screenYs) - Math.min(...screenYs);
+  const focusPixel = focused
+    ? point(chart.convertToPixel({ seriesId: SERIES_ID }, focused.position))
+    : null;
+  const width = focusPixel
+    ? Math.max(...screenXs.map((x) => Math.abs(x - focusPixel[0]))) * 2
+    : Math.max(...screenXs) - Math.min(...screenXs);
+  const height = focusPixel
+    ? Math.max(...screenYs.map((y) => Math.abs(y - focusPixel[1]))) * 2
+    : Math.max(...screenYs) - Math.min(...screenYs);
   const margin = nodeMargins(series.option);
   const fit = Math.min(
     Math.max(1, chart.getWidth() - margin.x * 2) / Math.max(1, width),
@@ -239,4 +266,9 @@ export function zoomGraphViewport(chart: ECharts, factor: number): void {
   if (!Number.isFinite(factor) || factor <= 0) return;
   const viewport = getGraphViewport(chart);
   if (viewport) updateViewport(chart, { ...viewport, zoom: viewport.zoom * factor });
+}
+
+export function restoreGraphViewport(chart: ECharts, viewport: Viewport): void {
+  if (!point(viewport.center) || !Number.isFinite(viewport.zoom) || viewport.zoom <= 0) return;
+  updateViewport(chart, viewport);
 }

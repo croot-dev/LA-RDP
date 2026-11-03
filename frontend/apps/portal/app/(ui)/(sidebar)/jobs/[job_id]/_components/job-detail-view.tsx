@@ -12,11 +12,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useConfirm } from "@/hooks/use-confirm";
 import { isJobHeld, shouldPollJob } from "@/lib/job-policy";
-import { jobOverviewQueryOptions, JOB_DETAILS_POLL_MS } from "@/lib/queries/jobs";
+import {
+  jobOverviewQueryOptions,
+  jobDetailsQueryOptions,
+  JOB_DETAILS_POLL_MS,
+} from "@/lib/queries/jobs";
 
 import { JobExecutionMenu } from "../../_components/job-execution-actions";
 import { jobBadge } from "../../_components/job-ui";
 import { AnalyzeView } from "./analyze/analyze-view";
+import { hasSemanticResults, analysisRevision } from "./analyze/data/job-availability";
 import { JobProcessingStatus } from "./overview/processing-status";
 import { CandidateReviewView } from "./review/candidate-review-view";
 import type { CandidateReviewState } from "./review/review-model";
@@ -29,7 +34,22 @@ export function JobDetailView({ jobId }: { jobId: string }) {
   const pathname = usePathname();
   const params = useSearchParams();
   const requested = params.get("tab");
-  const activeTab = TABS.find((tab) => tab === requested) ?? "status";
+  const query = useQuery({
+    ...jobOverviewQueryOptions(Number(jobId)),
+    refetchInterval: (query) =>
+      query.state.data && shouldPollJob(query.state.data) ? JOB_DETAILS_POLL_MS : false,
+  });
+  const details = useQuery(
+    jobDetailsQueryOptions(Number(jobId), {
+      enabled: Boolean(query.data),
+      live: Boolean(query.data && shouldPollJob(query.data)),
+    }),
+  );
+  const analysisAvailable = hasSemanticResults(details.data);
+  const activeTab =
+    (requested === "analyze" && !analysisAvailable
+      ? "status"
+      : TABS.find((tab) => tab === requested)) ?? "status";
   const confirm = useConfirm();
   const [reviewState, setReviewState] = useState<CandidateReviewState>({
     busy: false,
@@ -57,12 +77,6 @@ export function JobDetailView({ jobId }: { jobId: string }) {
     router.replace(search ? `${pathname}?${search}` : pathname, { scroll: false });
   };
 
-  const query = useQuery({
-    ...jobOverviewQueryOptions(Number(jobId)),
-    refetchInterval: (query) =>
-      query.state.data && shouldPollJob(query.state.data) ? JOB_DETAILS_POLL_MS : false,
-  });
-
   if (query.isPending)
     return (
       <div className="space-y-5">
@@ -83,11 +97,13 @@ export function JobDetailView({ jobId }: { jobId: string }) {
   const numericJobId = Number(jobId);
   const held = isJobHeld(job);
   const badge = jobBadge(job);
+  const analysisActive = activeTab === "analyze";
   return (
-    <div className="space-y-5">
+    <div className={analysisActive ? "space-y-3" : "space-y-5"}>
       <PageHeader
         title="작업 상세"
         description={`#${jobId}`}
+        compact={analysisActive}
         path={[{ label: "Project" }, { label: "작업 목록", href: "/jobs" }, { label: "작업 상세" }]}
         actions={
           <>
@@ -118,7 +134,7 @@ export function JobDetailView({ jobId }: { jobId: string }) {
       <Tabs
         value={activeTab}
         onValueChange={(tab) => void changeTab(tab)}
-        className="min-w-0 gap-5"
+        className={analysisActive ? "min-w-0 gap-3" : "min-w-0 gap-5"}
       >
         <div className="overflow-x-auto border-b">
           <TabsList
@@ -134,28 +150,36 @@ export function JobDetailView({ jobId }: { jobId: string }) {
               <Activity className="size-4" />
               작업 현황
             </TabsTrigger>
-            <TabsTrigger
-              value="analyze"
-              disabled={reviewState.busy}
-              className="text-muted-foreground after:bg-primary data-[state=active]:text-primary dark:data-[state=active]:text-primary h-12 flex-none gap-2 rounded-none border-0 px-4 group-data-[orientation=horizontal]/tabs:after:bottom-0"
-            >
-              <ChartNoAxesCombined className="size-4" />
-              작업 분석
-            </TabsTrigger>
-            <TabsTrigger
-              value="review"
-              className="text-muted-foreground after:bg-primary data-[state=active]:text-primary dark:data-[state=active]:text-primary h-12 flex-none gap-2 rounded-none border-0 px-4 group-data-[orientation=horizontal]/tabs:after:bottom-0"
-            >
-              <ClipboardCheck className="size-4" />
-              후보 검토
-            </TabsTrigger>
+            {analysisAvailable && (
+              <>
+                <TabsTrigger
+                  value="analyze"
+                  disabled={reviewState.busy}
+                  className="text-muted-foreground after:bg-primary data-[state=active]:text-primary dark:data-[state=active]:text-primary h-12 flex-none gap-2 rounded-none border-0 px-4 group-data-[orientation=horizontal]/tabs:after:bottom-0"
+                >
+                  <ChartNoAxesCombined className="size-4" />
+                  작업 분석
+                </TabsTrigger>
+                <TabsTrigger
+                  value="review"
+                  className="text-muted-foreground after:bg-primary data-[state=active]:text-primary dark:data-[state=active]:text-primary h-12 flex-none gap-2 rounded-none border-0 px-4 group-data-[orientation=horizontal]/tabs:after:bottom-0"
+                >
+                  <ClipboardCheck className="size-4" />
+                  후보 검토
+                </TabsTrigger>
+              </>
+            )}
           </TabsList>
         </div>
         <TabsContent value={activeTab} className="min-w-0 space-y-5">
           {activeTab === "status" ? (
             <JobProcessingStatus job={job} />
           ) : activeTab === "analyze" ? (
-            <AnalyzeView jobId={numericJobId} />
+            <AnalyzeView
+              key={numericJobId}
+              jobId={numericJobId}
+              revision={analysisRevision(details.data)}
+            />
           ) : activeTab === "review" ? (
             <CandidateReviewView
               key={numericJobId}

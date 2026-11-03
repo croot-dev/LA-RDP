@@ -8,9 +8,9 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
-import type { RunView } from "../model";
 import { runGraph, runX, stepGraph } from "./lineage-layout";
 import { NODE_TYPES } from "./lineage-nodes";
+import type { RunView } from "./model";
 
 function ZoomControls({ fitOptions }: { fitOptions: FitViewOptions }) {
   const flow = useReactFlow();

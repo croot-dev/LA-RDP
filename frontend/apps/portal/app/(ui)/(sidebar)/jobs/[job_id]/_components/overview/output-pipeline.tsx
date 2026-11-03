@@ -61,7 +61,11 @@ export function OutputPipeline({
                       />
                     </button>
                   </TooltipTrigger>
-                  <TooltipContent side="top">{description}</TooltipContent>
+                  <TooltipContent side="top" className="max-w-none">
+                    {`${label} ${suspended ? "중지" : status ? statusLabel(status) : "처리 전"}`}
+                    <br />
+                    {stage?.run_id}
+                  </TooltipContent>
                 </Tooltip>
               </li>
             </Fragment>

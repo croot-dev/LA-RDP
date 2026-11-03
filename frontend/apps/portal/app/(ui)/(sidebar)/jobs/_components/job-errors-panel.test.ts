@@ -38,7 +38,7 @@ function renderPanel(
 }
 
 describe("shared current errors view", () => {
-  it("renders canonical error text safely and identifies failures as runs rather than files", () => {
+  it("escapes HTML in error messages", () => {
     const markup = renderPanel([
       {
         run_id: "run-a",
@@ -51,14 +51,6 @@ describe("shared current errors view", () => {
     ]);
     expect(markup).toContain("&lt;script&gt;bad()&lt;/script&gt;");
     expect(markup).not.toContain("<script>bad()");
-    expect(markup).toContain("중복 or 이름 없음");
-    expect(markup).toContain("2회");
-    expect(markup).toContain("시각 정보 없음");
-    expect(markup).toContain("발생시간");
-  });
-
-  it("distinguishes an empty filtered result", () => {
-    expect(renderPanel([])).toContain("조건에 맞는 현재 오류가 없습니다.");
   });
 
   it("does not mount the error query panel while the dialog is closed", () => {

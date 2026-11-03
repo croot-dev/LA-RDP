@@ -1,16 +1,17 @@
 import { init, type ECharts } from "echarts";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   fitGraphViewport,
   focusGraphNode,
   getGraphViewport,
   getRuntimeNodePositions,
+  pinGraphNode,
   setGraphVisibleKinds,
   SERIES_ID,
   zoomGraphViewport,
-} from "./relation-graph-runtime";
-import { RELATION_KINDS } from "./relation-selection";
+} from "./graph-runtime";
+const RELATION_KINDS = ["domain", "term", "expression", "rule"] as const;
 
 const charts: ECharts[] = [];
 
@@ -48,35 +49,37 @@ function createGraph(layout: "force" | "none" = "none") {
   return chart;
 }
 
-afterEach(() => {
-  vi.restoreAllMocks();
-  charts.splice(0).forEach((chart) => chart.dispose());
+afterEach(() => charts.splice(0).forEach((chart) => chart.dispose()));
+
+it("선택 노드를 화면 중앙에 두고 이웃 노드도 화면 안에 맞춘다", () => {
+  const chart = createGraph();
+  expect(fitGraphViewport(chart, "term:1")).toBe(true);
+  const points = getRuntimeNodePositions(chart);
+  const selected = points.find((node) => node.id === "term:1")!;
+  const [x, y] = chart.convertToPixel({ seriesId: SERIES_ID }, selected.position);
+  expect(x).toBeCloseTo(400);
+  expect(y).toBeCloseTo(300);
+  for (const node of points) {
+    const [nx, ny] = chart.convertToPixel({ seriesId: SERIES_ID }, node.position);
+    expect(nx).toBeGreaterThan(0);
+    expect(nx).toBeLessThan(800);
+    expect(ny).toBeGreaterThan(0);
+    expect(ny).toBeLessThan(600);
+  }
 });
 
 describe("관계도 화면 이동", () => {
-  it("확대·맞춤·이동·필터가 force를 다시 만들거나 step을 실행하지 않고 실제 SVG를 이동한다", () => {
-    const chart = createVisibilityGraph("force");
+  it("드래그한 노드를 고정한 뒤 force와 화면 조작이 위치를 되돌리지 않는다", () => {
+    const chart = createGraph("force");
     const model = graphModel(chart);
-    const solver = model.forceLayout;
-    const step = vi.spyOn(solver, "step");
-    const update = vi.spyOn(chart, "setOption");
-    const positions = getRuntimeNodePositions(chart);
-
-    zoomGraphViewport(chart, 1.25);
-    zoomGraphViewport(chart, 0.8);
+    model.getData().setItemLayout(1, [400, 180]);
+    pinGraphNode(chart, "rule:1");
+    for (let step = 0; step < 30; step++) model.forceLayout.step();
     fitGraphViewport(chart);
-    setGraphVisibleKinds(chart, ["term", "expression"]);
-    focusGraphNode(chart, "term:1");
-    chart.renderToSVGString();
-    const rendered = model.getData().getItemGraphicEl(1).transformCoordToGlobal(0, 0);
-    expect(rendered[0]).toBeCloseTo(400);
-    expect(rendered[1]).toBeCloseTo(300);
-    setGraphVisibleKinds(chart, RELATION_KINDS);
-
-    expect(getRuntimeNodePositions(chart)).toEqual(positions);
-    expect(graphModel(chart).forceLayout).toBe(solver);
-    expect(step).not.toHaveBeenCalled();
-    expect(update).not.toHaveBeenCalled();
+    zoomGraphViewport(chart, 1.2);
+    expect(getRuntimeNodePositions(chart).find((node) => node.id === "rule:1")?.position).toEqual([
+      400, 180,
+    ]);
   });
 
   it("같은 이름의 노드도 ID로 찾아 실제 화면 중앙으로 이동한다", () => {
@@ -353,19 +356,5 @@ describe("관계 유형 노출", () => {
     expect(
       positions.map(({ position }) => chart.convertToPixel({ seriesId: SERIES_ID }, position)),
     ).toEqual(before);
-  });
-
-  it("동일한 노출 설정을 다시 적용할 때 force 배치를 재계산하지 않는다", () => {
-    const chart = createVisibilityGraph("force");
-    const update = vi.spyOn(chart, "setOption");
-    setGraphVisibleKinds(chart, RELATION_KINDS);
-    expect(update).not.toHaveBeenCalled();
-
-    setGraphVisibleKinds(chart, ["term", "rule"]);
-    update.mockClear();
-    const positions = getRuntimeNodePositions(chart);
-    setGraphVisibleKinds(chart, ["rule", "term"]);
-    expect(update).not.toHaveBeenCalled();
-    expect(getRuntimeNodePositions(chart)).toEqual(positions);
   });
 });

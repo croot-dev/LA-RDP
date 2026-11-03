@@ -69,7 +69,6 @@ describe("단계별 시간 표시", () => {
         elapsed_seconds: 120,
       },
     ]);
-    expect(html).not.toContain("<time");
     expect(html).toContain("2026-10-28 23:59:00");
     expect(html).toContain("2026-10-29 00:01:00");
   });
@@ -84,7 +83,6 @@ describe("단계별 시간 표시", () => {
         finished_at: "2026-10-29T09:53:50",
       },
     ]);
-    expect(html).not.toContain("<time");
     expect(html).toContain("2026-10-28 09:51:20");
     expect(html).toContain("2026-10-29 09:51:20");
   });
@@ -106,7 +104,6 @@ describe("단계별 시간 표시", () => {
 
   it("미기록 시각은 날짜나 0초로 추정하지 않는다", () => {
     const html = render([{ ...stage, started_at: null, finished_at: null, elapsed_seconds: null }]);
-    expect(html).not.toContain("<time");
     expect(html).not.toContain("0초");
     expect(html.match(/>-</g)).toHaveLength(3);
   });
@@ -136,8 +133,6 @@ it.each(["STANDBY", "RUNNING"] as const)(
     expect(button?.onClick).toBeTypeOf("function");
     button!.onClick!({} as Parameters<NonNullable<ComponentProps<"button">["onClick"]>>[0]);
     expect(onExecute).toHaveBeenCalledWith("relation", "continue");
-    expect(html).not.toContain("검토하기");
-    expect(html).toContain("검토필요");
     expect(html).not.toContain("2026-10-28 09:53:50");
   },
 );

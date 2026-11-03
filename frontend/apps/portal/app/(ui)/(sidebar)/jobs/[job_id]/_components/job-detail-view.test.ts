@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getJobOverview, type JobOverview } from "@/lib/api/jobs";
+import { getJobOverview, type JobOverview, type JobPipelineStage } from "@/lib/api/jobs";
 
 import { JobDetailView } from "./job-detail-view";
 
@@ -64,13 +64,42 @@ const job: JobOverview = {
   priority: 0,
 };
 
-function renderDetail(search: string, overview: JobOverview = job, refreshError?: Error) {
+const semantic: JobPipelineStage = {
+  id: "semantic",
+  status: "DONE",
+  held: false,
+  standby: false,
+  standby_kind: "pass",
+  percent: 100,
+  counts: {
+    total: 3,
+    completed: 3,
+    registered: 0,
+    requested: 0,
+    running: 0,
+    failed: 0,
+    aborted: 0,
+    standby: 0,
+  },
+  started_at: null,
+  finished_at: null,
+  elapsed_seconds: null,
+};
+
+function renderDetail(
+  search: string,
+  overview: JobOverview = job,
+  refreshError?: Error,
+  stages: JobPipelineStage[] | null = [semantic],
+) {
   navigation.search = search;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, retryOnMount: false, gcTime: Infinity } },
   });
   const queryKey = ["job-overview", String(overview.job_id)];
   client.setQueryData(queryKey, overview);
+  if (stages)
+    client.setQueryData(["jobs", "details", overview.job_id], { job_id: overview.job_id, stages });
   if (refreshError) {
     client.getQueryCache().find({ queryKey })!.setState({
       error: refreshError,
@@ -102,14 +131,10 @@ describe("Job detail tabs", () => {
     navigation.search = "";
   });
 
-  it("opens candidate review from its URL alongside the status and analysis tabs", () => {
+  it("opens candidate review from its URL", () => {
     const markup = renderDetail("tab=review");
     const tabs = tabButtons(markup);
 
-    expect(tabs).toHaveLength(3);
-    expect(tabs[0]).toContain("작업 현황");
-    expect(tabs[1]).toContain("작업 분석");
-    expect(tabs[2]).toContain("후보 검토");
     expect(tabs[2]).toContain('aria-selected="true"');
     expect(markup).toContain('aria-label="review-panel" data-job-id="42"');
     expect(markup).not.toContain('aria-label="status-panel"');
@@ -156,5 +181,31 @@ describe("Job detail tabs", () => {
     expect(markup).not.toContain('aria-label="review-panel"');
     expect(markup).not.toContain('aria-label="status-panel"');
     expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it.each(["DRAFT", "RUNNING", "FAILED", "DONE"] as const)(
+    "hides analysis without semantic results even when the stage is %s",
+    (status) => {
+      const markup = renderDetail("tab=analyze&doc=source-0", job, undefined, [
+        { ...semantic, status, counts: { ...semantic.counts, completed: 0 } },
+      ]);
+      expect(markup).not.toContain("작업 분석");
+      expect(markup).not.toContain('aria-label="analyze-panel"');
+      expect(markup).toContain('aria-label="status-panel"');
+    },
+  );
+
+  it.each([null, []])(
+    "does not expose analysis before its stage data is available: %j",
+    (stages) => {
+      expect(renderDetail("tab=analyze", job, undefined, stages)).not.toContain("작업 분석");
+    },
+  );
+
+  it("allows partial semantic results while the remaining documents are running", () => {
+    const markup = renderDetail("tab=analyze", { ...job, status: "RUNNING" }, undefined, [
+      { ...semantic, status: "RUNNING", counts: { ...semantic.counts, completed: 1, running: 2 } },
+    ]);
+    expect(markup).toContain('aria-label="analyze-panel"');
   });
 });

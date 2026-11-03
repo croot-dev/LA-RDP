@@ -1,19 +1,18 @@
 import type { EChartsOption, GraphSeriesOption, TooltipComponentOption } from "echarts";
 
 import type { RelationEdge, RelationNode } from "@/lib/api/governance-relations";
-import { escapeHtml } from "@/lib/utils";
+import { MAX_GRAPH_ZOOM, MIN_GRAPH_ZOOM, SERIES_ID } from "@/lib/charts/graph-runtime";
+import { GRAPH_PALETTE, graphNodeTheme, graphTheme, graphTooltip } from "@/lib/charts/graph-theme";
 
 import { createRelationGraphLayout } from "./relation-graph-layout";
 
 export const RELATION_GRAPH_HEIGHT = 640;
-export const MIN_RELATION_ZOOM = 0.35;
-export const MAX_RELATION_ZOOM = 4;
 
 export const RELATION_NODE_STYLE = {
-  domain: { label: "도메인", color: "#F59E0B", border: "#FCD34D" },
-  term: { label: "표준용어", color: "#6366F1", border: "#A5B4FC" },
-  expression: { label: "표현", color: "#06B6D4", border: "#67E8F9" },
-  rule: { label: "규칙", color: "#EC4899", border: "#F9A8D4" },
+  domain: { label: "도메인", ...GRAPH_PALETTE.amber },
+  term: { label: "표준용어", ...GRAPH_PALETTE.indigo },
+  expression: { label: "표현", ...GRAPH_PALETTE.cyan },
+  rule: { label: "규칙", ...GRAPH_PALETTE.pink },
 } satisfies Record<RelationNode["kind"], Record<string, string>>;
 
 type GraphNode = Extract<NonNullable<GraphSeriesOption["data"]>[number], { id?: string }> & {
@@ -25,24 +24,6 @@ interface GraphView {
   height?: number;
   reducedMotion?: boolean;
   dark?: boolean;
-}
-
-function tooltip(title: string, rows: [string, string | null][], hint?: string) {
-  return (
-    '<div style="max-width:280px;white-space:normal;overflow-wrap:anywhere;line-height:1.5">' +
-    `<strong style="display:block;margin-bottom:6px;white-space:pre-wrap">${escapeHtml(title)}</strong>` +
-    rows
-      .filter(([, value]) => value)
-      .map(
-        ([label, value]) =>
-          '<div style="display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;margin-top:4px">' +
-          `<span style="opacity:0.7">${escapeHtml(label)}</span>` +
-          `<span style="white-space:pre-wrap">${escapeHtml(value!)}</span></div>`,
-      )
-      .join("") +
-    (hint ? `<p style="margin:8px 0 0;opacity:0.7;font-size:11px">${escapeHtml(hint)}</p>` : "") +
-    "</div>"
-  );
 }
 
 /** 선택·hover는 ECharts 상태로 처리하여 노드 데이터와 force 배치를 다시 만들지 않는다. */
@@ -62,11 +43,10 @@ export function createRelationGraphOption(
   const rangeY = points.length > 1 ? Math.max(...ys) - Math.min(...ys) || 2 : 2;
   const fit = Math.min(Math.max(1, view.width - 112) / rangeX, Math.max(1, height - 112) / rangeY);
   const dark = view.dark ?? false;
-  const textColor = dark ? "#E2E8F0" : "#475569";
-  const mutedLine = dark ? "#64748B" : "#CBD5E1";
-  const surface = dark ? "#0F172A" : "#FFFFFF";
+  const theme = graphTheme(dark);
   const data: GraphNode[] = nodes.map((node) => {
     const palette = RELATION_NODE_STYLE[node.kind];
+    const appearance = graphNodeTheme(palette, theme);
     const degree = adjacent.get(node.id)!.size;
     const description = Array.from((node.description ?? "").replace(/\s+/g, " ").trim());
     const descriptionTruncated = description.length > 140;
@@ -81,34 +61,18 @@ export function createRelationGraphOption(
       symbol: "circle",
       symbolSize: Math.min(55, (degree ? 23 : 20) + Math.log2(degree + 1) * 7),
       cursor: "pointer",
-      itemStyle: {
-        color: palette.color,
-        borderColor: surface,
-        borderWidth: 2,
-        shadowBlur: 9,
-        shadowColor: `${palette.color}30`,
-      },
+      ...appearance,
       label: {
+        ...appearance.label,
         show:
           nodes.length <= 60 ||
           degree >= 3 ||
           (degree > 0 && (node.kind === "domain" || node.kind === "term")),
-        position: "bottom",
-        distance: 8,
         formatter: () => node.label.replace(/[\r\n]+/g, " "),
-        color: textColor,
-        fontSize: 11,
-        lineHeight: 17,
-        fontWeight: 500,
-        width: 132,
-        overflow: "truncate",
-        ellipsis: "…",
-        textBorderColor: surface,
-        textBorderWidth: 2,
       },
       tooltip: {
         formatter: () =>
-          tooltip(
+          graphTooltip(
             node.label,
             [
               ["구분", palette.label],
@@ -119,25 +83,6 @@ export function createRelationGraphOption(
             descriptionTruncated ? "선택하면 전체 설명을 볼 수 있습니다." : undefined,
           ),
       },
-      emphasis: {
-        scale: 1.22,
-        itemStyle: {
-          shadowBlur: 26,
-          shadowColor: `${palette.color}99`,
-          borderColor: palette.border,
-          borderWidth: 3,
-        },
-        label: { show: true, fontSize: 12, fontWeight: 600, color: dark ? "#FFFFFF" : "#0F172A" },
-      },
-      select: {
-        itemStyle: {
-          borderColor: palette.border,
-          borderWidth: 4,
-          shadowBlur: 22,
-          shadowColor: `${palette.color}80`,
-        },
-        label: { show: true, fontSize: 12, fontWeight: 700, color: dark ? "#FFFFFF" : "#0F172A" },
-      },
     };
   });
 
@@ -147,21 +92,14 @@ export function createRelationGraphOption(
     animationDuration: 480,
     animationDurationUpdate: 240,
     animationEasingUpdate: "cubicOut",
-    tooltip: {
-      trigger: "item",
-      confine: true,
-      backgroundColor: surface,
-      borderColor: dark ? "#334155" : "#E2E8F0",
-      textStyle: { color: textColor, fontSize: 12 },
-      extraCssText: "border-radius:12px;box-shadow:0 8px 30px #0f172a12;",
-    },
+    tooltip: theme.tooltip,
     aria: {
       enabled: true,
       description: `${nodes.length}개 항목과 ${visibleEdges.length}개 연결로 이루어진 거버넌스 관계도`,
     },
     series: [
       {
-        id: "governance-relations",
+        id: SERIES_ID,
         type: "graph",
         categories: Object.keys(RELATION_NODE_STYLE).map((kind) => ({ name: kind })),
         layout: view.reducedMotion || nodes.length < 3 ? "none" : "force",
@@ -173,7 +111,7 @@ export function createRelationGraphOption(
         roam: true,
         draggable: true,
         selectedMode: "single",
-        scaleLimit: { min: MIN_RELATION_ZOOM, max: MAX_RELATION_ZOOM },
+        scaleLimit: { min: MIN_GRAPH_ZOOM, max: MAX_GRAPH_ZOOM },
         force: {
           initLayout: "none",
           repulsion: [160, Math.min(900, 280 + nodes.length * 3)],
@@ -188,7 +126,7 @@ export function createRelationGraphOption(
           id: edge.id,
           source: edge.source,
           target: edge.target,
-          lineStyle: { color: mutedLine, width: 1.1, opacity: dark ? 0.65 : 0.85, curveness: 0.1 },
+          lineStyle: theme.line,
           label: { show: false, formatter: () => edge.label },
           emphasis: {
             lineStyle: {
@@ -201,7 +139,7 @@ export function createRelationGraphOption(
           select: { lineStyle: { width: 2, opacity: 1 }, label: { show: false } },
           tooltip: {
             formatter: () =>
-              tooltip(edge.label, [
+              graphTooltip(edge.label, [
                 ["시작", nodesById.get(edge.source)!.label],
                 ["대상", nodesById.get(edge.target)!.label],
               ]),
@@ -210,18 +148,14 @@ export function createRelationGraphOption(
         edgeSymbol: ["none", "arrow"],
         edgeSymbolSize: [0, 4],
         edgeLabel: {
-          color: textColor,
+          color: theme.text,
           fontSize: 11,
-          backgroundColor: surface,
+          backgroundColor: theme.surface,
           borderRadius: 2,
           padding: [3, 6],
         },
         emphasis: { focus: "adjacency", scale: 1.22 },
-        blur: {
-          itemStyle: { opacity: 0.16 },
-          label: { opacity: 0.18 },
-          lineStyle: { opacity: 0.08 },
-        },
+        blur: theme.blur,
       },
     ],
   };

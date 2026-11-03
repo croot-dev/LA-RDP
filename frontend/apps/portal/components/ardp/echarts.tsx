@@ -13,6 +13,7 @@ export function EChart({
   notMerge = true,
   onChartReady,
   lazyUpdate = true,
+  renderer = "svg",
 }: {
   option: EChartsOption;
   height?: number;
@@ -30,6 +31,7 @@ export function EChart({
   onChartReady?: (chart: ECharts) => void;
   /** 준비 직후 선택 액션을 실행하는 차트는 초기 렌더를 동기적으로 완료한다. */
   lazyUpdate?: boolean;
+  renderer?: "canvas" | "svg";
 }) {
   return (
     <ReactEChartsCore
@@ -38,7 +40,7 @@ export function EChart({
       option={option}
       notMerge={notMerge}
       lazyUpdate={lazyUpdate}
-      opts={{ renderer: "svg" }}
+      opts={{ renderer }}
       style={{ height }}
       onEvents={onEvents}
       onChartReady={onChartReady}
