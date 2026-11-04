@@ -3,18 +3,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, CircleCheck, CircleHelp, CircleMinus, Download, Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { detailGrid, DetailRow, JsonBlock } from "@/components/ardp/connection-detail";
-import { StatusBadge } from "@/components/ardp/status-badge";
 import { TruncatedFilename } from "@/components/ardp/truncated-filename";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { detailOf } from "@/lib/api/client";
-import type { JobOverview } from "@/lib/api/jobs";
-import dayjs from "@/lib/dayjs";
+import type { JobOverview, JobPipelineStage } from "@/lib/api/jobs";
 import { downloadStorageFile } from "@/lib/download";
-import { formatDuration, formatWhen } from "@/lib/format";
+import { formatWhen } from "@/lib/format";
 import { shouldPollJob } from "@/lib/job-policy";
 import { jobConnectionsQueryOptions } from "@/lib/queries/jobs";
 import { cn } from "@/lib/utils";
@@ -22,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { jobBadge } from "../../../_components/job-ui";
 import { DestinationDetails, SourceDetails } from "./connection-summary";
 import { GovernanceSummary } from "./governance-summary";
+import { jobStatusDetail } from "./job-status-detail";
 import { format, panel, textAction } from "./panel";
 
 const ANALYSIS_OPTIONS = [
@@ -49,36 +48,22 @@ function optionState(value: unknown) {
   return value === false ? "미적용" : "적용";
 }
 
-/** 대기/보류를 포함한 벽시계 경과. 단계별 실행시간의 합과 다르다. */
-export function jobElapsed(job: JobOverview, now: number | null): string {
-  if (!job.started_at) return job.status === "DRAFT" ? "미시작" : "미기록";
-  const start = dayjs(job.started_at);
-  const end = job.finished_at
-    ? dayjs(job.finished_at).valueOf()
-    : job.status === "RUNNING"
-      ? now
-      : null;
-  if (!start.isValid() || end === null || !Number.isFinite(end) || end < start.valueOf())
-    return "미기록";
-  return formatDuration((end - start.valueOf()) / 1000);
-}
-
 export interface JobSummaryProps {
   job: JobOverview;
   statusLabel: string;
+  stages?: readonly JobPipelineStage[];
 }
 
-export function JobSummary({ job, statusLabel }: JobSummaryProps) {
+export function JobSummary({ job, statusLabel, stages }: JobSummaryProps) {
   const [active, setActive] = useState<Section | null>(null);
-  const [now, setNow] = useState<number | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const id = useId();
   const detailId = id + "-detail";
   const connections = useQuery(jobConnectionsQueryOptions(job.job_id));
   const badge = jobBadge(job, statusLabel);
+  const statusDetail = jobStatusDetail(job, stages);
   const parameters = job.parameters ?? {};
-  const elapsed = jobElapsed(job, now);
   const packageName = job.package_artifact_uri
     ? job.package_artifact_uri.split("/").pop() || job.package_artifact_uri
     : null;
@@ -87,14 +72,6 @@ export function JobSummary({ job, statusLabel }: JobSummaryProps) {
       ([key]) => !ANALYSIS_OPTIONS.some((item) => item.key === key),
     ),
   );
-
-  useEffect(() => {
-    // 서버 렌더와 첫 클라이언트 렌더의 시각을 맞춘 뒤 브라우저에서만 갱신한다.
-    if (job.status !== "RUNNING" || !job.started_at) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, [job.status, job.started_at]);
 
   function toggle(section: Section) {
     const next = active === section ? null : section;
@@ -145,15 +122,23 @@ export function JobSummary({ job, statusLabel }: JobSummaryProps) {
           </div>
           <div className="grid min-w-0 grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.5fr_1fr]">
             <SummaryGroup {...sectionProps("time")}>
-              <StatusBadge tone={badge.tone} className="h-6 w-fit px-2" dot={false}>
-                {badge.label}
-              </StatusBadge>
-              <span className="text-muted-foreground mt-3 text-xs">경과</span>
-              <span
-                className="mt-1 break-words text-xl font-semibold tabular-nums"
-                title="최초 시작부터 현재·종료 시간을 까지의 경과시간을 나타냅니다.."
-              >
-                {elapsed}
+              <span className="text-muted-foreground text-xs">상태</span>
+              <span className="mt-2 flex w-full min-w-0 flex-col gap-2">
+                <span className="flex h-9 min-w-0 items-center gap-2.5">
+                  <span className="truncate text-2xl font-semibold leading-tight tracking-tight">
+                    {badge.label}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="size-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: `var(--status-${badge.tone})` }}
+                  />
+                </span>
+                {statusDetail && (
+                  <span className="text-muted-foreground truncate text-xs" title={statusDetail}>
+                    {statusDetail}
+                  </span>
+                )}
               </span>
             </SummaryGroup>
             <SummaryGroup {...sectionProps("sources")}>
@@ -171,7 +156,7 @@ export function JobSummary({ job, statusLabel }: JobSummaryProps) {
               </span>
             </SummaryGroup>
             <SummaryGroup {...sectionProps("options")}>
-              <span className="grid w-full grid-cols-3 gap-2 pt-1">
+              <span className="grid w-full grid-cols-3 gap-2 pt-2">
                 {ANALYSIS_OPTIONS.map(({ key, label }) => {
                   const value = parameters[key];
                   const state = optionState(value);
@@ -183,6 +168,7 @@ export function JobSummary({ job, statusLabel }: JobSummaryProps) {
                           className="flex min-w-0 flex-col items-center gap-2"
                           aria-label={label + " " + state}
                         >
+                          <span className="whitespace-nowrap text-xs font-medium">{label}</span>
                           <Icon
                             aria-hidden="true"
                             className={cn(
@@ -190,7 +176,6 @@ export function JobSummary({ job, statusLabel }: JobSummaryProps) {
                               value === true ? "text-primary" : "text-muted-foreground",
                             )}
                           />
-                          <span className="whitespace-nowrap text-xs font-medium">{label}</span>
                         </span>
                       </TooltipTrigger>
                       <TooltipContent>

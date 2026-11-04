@@ -27,7 +27,12 @@ export function JobProcessingStatus({ job }: { job: JobOverview }) {
     value === "DRAFT" && inactive ? "미수행" : (STATE_VIEW[value]?.label ?? value);
   return (
     <div className="space-y-3">
-      <JobSummary key={jobId} job={job} statusLabel={stateLabel(job.status)} />
+      <JobSummary
+        key={jobId}
+        job={job}
+        statusLabel={stateLabel(job.status)}
+        stages={details.isError ? undefined : details.data?.stages}
+      />
       {details.isError ? (
         <ErrorRetry message={details.error.message} onRetry={() => void details.refetch()} />
       ) : details.isPending ? (
