@@ -1,7 +1,9 @@
+import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
 import { getRunFileResponse } from "@/lib/api/artifacts";
 import { getJobLineageDocuments, type LineageDocument, type LineageRun } from "@/lib/api/lineage";
-import { loadAnalysis } from "./queries";
+import { buildAnalysisGraph } from "./graph";
+import { itemsQueryOptions, loadAnalysis, relationsQueryOptions } from "./queries";
 
 vi.mock("@/lib/api/lineage", () => ({ getJobLineageDocuments: vi.fn() }));
 vi.mock("@/lib/api/artifacts", () => ({ getRunFileResponse: vi.fn() }));
@@ -36,7 +38,7 @@ const documents: LineageDocument[] = Array.from({ length: 3 }, (_, i) => ({
 }));
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   vi.mocked(getJobLineageDocuments).mockImplementation(async (_id, query) => ({
     job_id: 251,
     page: query.page ?? 1,
@@ -47,38 +49,90 @@ beforeEach(() => {
     edges_truncated: false,
     documents: query.page === 1 ? documents.slice(0, 2) : documents.slice(2),
   }));
-  vi.mocked(getRunFileResponse).mockImplementation(
-    async (_id, runId) =>
-      new Response(
-        JSON.stringify({
-          doc_id: `semantic-${runId.split("-").at(-1)}`,
-          status: "COMPLETED",
-          chunks: [],
-        }),
-      ),
-  );
 });
 
-it("loads every lineage page without fetching relation artifacts", async () => {
+it("loads every lineage page without fetching artifacts even for a small job", async () => {
   const result = await loadAnalysis(251);
   expect(result.documents).toHaveLength(3);
   expect(result.warnings).toEqual([]);
   expect(getJobLineageDocuments).toHaveBeenCalledTimes(2);
-  expect(
-    vi.mocked(getRunFileResponse).mock.calls.filter((call) => call[2] === "relations.jsonl"),
-  ).toHaveLength(0);
-  expect(result.documents[0].manifest?.docId).toBe("semantic-0");
-  expect(result.documents[0].id).toBe("root-0");
+  expect(getRunFileResponse).not.toHaveBeenCalled();
+  expect(result.documents[0]).toMatchObject({
+    id: "root-0",
+    semanticRun: { run_id: "semantic-run-0", status: "COMPLETED" },
+  });
 });
 
-it("records missing document mappings instead of replacing IDs with root run IDs", async () => {
-  const read = vi.mocked(getRunFileResponse).getMockImplementation()!;
-  vi.mocked(getRunFileResponse).mockImplementation((...args) =>
-    args[1] === "semantic-run-0" ? Promise.reject(new Error("manifest 없음")) : read(...args),
+it("fetches the shared relation result once and refreshes it for a new attempt without manifests", async () => {
+  vi.mocked(getRunFileResponse).mockImplementation(
+    async () =>
+      new Response(
+        JSON.stringify({
+          relation_id: "r",
+          source_id: "root-0",
+          target_id: "root-1",
+          source_type: "document",
+          target_type: "document",
+          predicate: "supports",
+          success: true,
+        }),
+      ),
   );
-  const result = await loadAnalysis(251);
-  expect(result.documents[0]).toMatchObject({ manifest: null, error: "manifest 없음" });
-  expect(result.warnings).toHaveLength(1);
+  const client = new QueryClient();
+  const options = relationsQueryOptions(251, "shared-relation", 1);
+  const first = await client.fetchQuery(options);
+  expect(first.relations).toHaveLength(1);
+  expect(await client.fetchQuery(options)).toEqual(first);
+  expect(getRunFileResponse).toHaveBeenCalledTimes(1);
+  await client.fetchQuery(relationsQueryOptions(251, "shared-relation", 2));
+  expect(getRunFileResponse).toHaveBeenCalledTimes(2);
+  for (const call of vi.mocked(getRunFileResponse).mock.calls)
+    expect(call[2]).toBe("relations.jsonl");
+  expect(relationsQueryOptions(251, "", 0).enabled).toBe(false);
+});
+
+it("loads and caches items per run without a document ID lookup", async () => {
+  vi.mocked(getRunFileResponse).mockImplementation(
+    async (_jobId, runId) =>
+      new Response(
+        JSON.stringify({
+          item_id: "item-0",
+          doc_id: `doc-${runId}`,
+          text: `Item from ${runId}`,
+          type: "claim",
+          success: true,
+        }),
+      ),
+  );
+  const client = new QueryClient();
+  const data = await loadAnalysis(251);
+  const [first, second] = data.documents;
+  const firstOptions = itemsQueryOptions(251, first.semanticRun!.run_id);
+  const firstResult = await client.fetchQuery(firstOptions);
+  const secondResult = await client.fetchQuery(itemsQueryOptions(251, second.semanticRun!.run_id));
+  expect(firstResult.items[0]).toMatchObject({
+    docId: "doc-semantic-run-0",
+    text: "Item from semantic-run-0",
+  });
+  expect(secondResult.items[0]).toMatchObject({
+    docId: "doc-semantic-run-1",
+    text: "Item from semantic-run-1",
+  });
+  expect(await client.fetchQuery(firstOptions)).toEqual(firstResult);
+  expect(getRunFileResponse).toHaveBeenCalledTimes(2);
+  for (const document of [first, second])
+    expect(getRunFileResponse).toHaveBeenCalledWith(
+      251,
+      document.semanticRun!.run_id,
+      "items.jsonl",
+      expect.any(AbortSignal),
+    );
+  const graph = buildAnalysisGraph(data, {
+    selectedId: first.id,
+    items: firstResult.items,
+    query: "Item",
+  });
+  expect(graph.nodes.map((node) => node.id)).toEqual([first.id, "item:item-0"]);
 });
 
 it("does not conceal a failed page as a complete job graph", async () => {
@@ -87,15 +141,12 @@ it("does not conceal a failed page as a complete job graph", async () => {
   expect(getRunFileResponse).not.toHaveBeenCalled();
 });
 
-it("returns 1,500 documents without eagerly requesting 1,500 manifests", async () => {
+it("returns 1,500 documents without requesting artifacts", async () => {
   const data = Array.from({ length: 1500 }, (_, i): LineageDocument => ({
     ...documents[0],
     source_id: `source-${i}`,
     source_path: `/${i}.md`,
-    chain: [
-      { ...run(`run-${i}`, "semantic"), lineage_info: { doc_id: `semantic-${i}` } },
-      run("shared-relation", "relation"),
-    ],
+    chain: [run(`run-${i}`, "semantic"), run("shared-relation", "relation")],
   }));
   vi.mocked(getJobLineageDocuments).mockImplementation(async (_id, query) => ({
     job_id: 251,
@@ -107,10 +158,9 @@ it("returns 1,500 documents without eagerly requesting 1,500 manifests", async (
     edges_truncated: false,
     documents: data.slice(((query.page ?? 1) - 1) * 200, (query.page ?? 1) * 200),
   }));
-  vi.mocked(getRunFileResponse).mockResolvedValue(new Response(""));
   const result = await loadAnalysis(251);
   expect(result.documents).toHaveLength(1500);
-  expect(result.documents[0]).toMatchObject({ manifest: null, docId: "semantic-0" });
+  expect(result.documents[0].semanticRun?.run_id).toBe("run-0");
   expect(getJobLineageDocuments).toHaveBeenCalledTimes(8);
   expect(getRunFileResponse).not.toHaveBeenCalled();
 });

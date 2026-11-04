@@ -3,27 +3,25 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { cn } from "@/lib/utils";
 import { CollapsedPanel } from "../panel-toggle";
 import styles from "./analysis.module.css";
-import type { AnalysisMode } from "./use-analysis-controller";
 
 interface LayoutState {
-  mode: AnalysisMode;
   narrow: boolean;
   stacked: boolean;
   listOpen: boolean;
   inspectorOpen: boolean;
+  inspectorAvailable: boolean;
 }
 interface Props extends LayoutState {
   overlayListOpen: boolean;
   onOpenList: () => void;
   onOpenInspector: () => void;
   documents: ReactNode;
-  semantic: ReactNode;
-  lineage: ReactNode;
+  canvas: ReactNode;
   inspector: ReactNode;
 }
 
 function canvasSize(state: LayoutState) {
-  if (state.mode === "lineage" || !state.inspectorOpen) return "79%";
+  if (!state.inspectorOpen) return "79%";
   if (state.stacked) return "55%";
   if (state.narrow) return "50%";
   return state.listOpen ? "46%" : "64%";
@@ -31,7 +29,7 @@ function canvasSize(state: LayoutState) {
 
 /** 조회·선택 상태와 별개로 패널 크기, 접힘, 좁은 화면의 목록 오버레이를 배치한다. */
 export function AnalysisLayout(props: Props) {
-  const vertical = props.mode === "semantic" && props.stacked;
+  const vertical = props.stacked;
   return (
     <div className={styles.layout}>
       {(props.narrow || !props.listOpen) && (
@@ -57,14 +55,9 @@ export function AnalysisLayout(props: Props) {
             defaultSize={canvasSize(props)}
             minSize={vertical ? "30%" : "300px"}
           >
-            <div className={cn(styles.canvasSlot, props.mode !== "semantic" && "hidden")}>
-              {props.semantic}
-            </div>
-            <div className={cn(styles.canvasSlot, props.mode !== "lineage" && "hidden")}>
-              {props.lineage}
-            </div>
+            <div className={styles.canvasSlot}>{props.canvas}</div>
           </ResizablePanel>
-          {props.mode === "semantic" && props.inspectorOpen && (
+          {props.inspectorOpen && (
             <>
               <ResizableHandle
                 withHandle
@@ -81,7 +74,7 @@ export function AnalysisLayout(props: Props) {
           )}
         </ResizablePanelGroup>
       </div>
-      {props.mode === "semantic" && !props.inspectorOpen && (
+      {props.inspectorAvailable && !props.inspectorOpen && (
         <CollapsedPanel side="right" onOpen={props.onOpenInspector} />
       )}
       {props.narrow && props.overlayListOpen && (

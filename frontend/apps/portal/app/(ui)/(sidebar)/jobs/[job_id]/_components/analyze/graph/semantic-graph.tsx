@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { useGraphPreferences } from "@/hooks/use-graph-preferences";
 import { echarts } from "@/lib/charts/echarts";
 import {
+  enableGraphCanvasWheelZoom,
   getGraphViewport,
   GRAPH_ZOOM_STEP,
   pinGraphNode,
@@ -107,6 +108,7 @@ function GraphViewport(
     [groups, expanded, openedGroups],
   );
   const topology = [
+    renderedGraph.scope ?? "semantic",
     focusedId,
     ...renderedGraph.nodes.map((node) => node.id),
     ...groups.map((group) => [relationGroupNodeId(group.id), ...group.nodeIds].join(",")),
@@ -114,6 +116,7 @@ function GraphViewport(
     ...hiddenTypes,
   ].join("|");
   const scopeKey = [
+    graph.scope ?? "semantic",
     focusedId,
     graph.exploration?.mode,
     graph.exploration?.type,
@@ -208,6 +211,7 @@ function GraphViewport(
   );
   const ready = useCallback((instance: ECharts) => {
     chart.current = instance;
+    enableGraphCanvasWheelZoom(instance);
     baseZoom.current = null;
     expandedRef.current = false;
     setExpanded(false);
@@ -289,6 +293,7 @@ function GraphViewport(
         if (drag.current?.moved) return;
         const data = params.data as { id?: unknown } | undefined;
         if (typeof data?.id !== "string") return;
+        remember();
         const group = latest.current.graph.relationGroups?.find(
           (group) =>
             relationGroupNodeId(group.id) === data.id || `aggregate:${group.id}` === data.id,
@@ -318,7 +323,7 @@ function GraphViewport(
       ref={host}
       className={`${GRAPH_SURFACE_CLASS} h-full min-h-0`}
       role="region"
-      aria-label="의미 분석 그래프"
+      aria-label={graph.scope === "documents" ? "문서 관계 그래프" : "의미 분석 그래프"}
       tabIndex={0}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;
@@ -375,7 +380,9 @@ function GraphViewport(
           <div className="bg-background/90 space-y-2 rounded-lg p-4">
             <p className="text-muted-foreground">
               {!hasNodes
-                ? "대상 문서를 선택해 주세요."
+                ? graph.scope === "documents"
+                  ? "표시할 문서가 없습니다."
+                  : "대상 문서를 선택해 주세요."
                 : graph.exploration?.query
                   ? "검색 결과가 없습니다."
                   : graph.exploration?.documentTotal

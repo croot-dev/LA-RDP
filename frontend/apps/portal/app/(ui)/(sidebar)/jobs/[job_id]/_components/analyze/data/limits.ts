@@ -1,6 +1,5 @@
 /** 화면별 상한. 문서 수뿐 아니라 노드·연결선 수를 함께 제한한다. */
 export const DEFAULT_NODE_LIMIT = 50;
-export const MANIFEST_EAGER_LIMIT = 100;
 export const MAX_GRAPH_NODES = 150;
 export const MAX_GRAPH_EDGES = 300;
 /** 모든 노드에 라벨을 표시하는 노드 수 상한. 넘으면 일부 노드만 라벨 표시. */

@@ -1,4 +1,3 @@
-import { semanticId } from "./documents";
 import type { AnalysisDocument } from "./types";
 
 const STATES = {
@@ -32,16 +31,6 @@ const STATES = {
     tone: "waiting",
     available: false,
   },
-  empty: {
-    label: "항목 없음",
-    tone: "waiting",
-    available: false,
-  },
-  error: {
-    label: "조회 오류",
-    tone: "error",
-    available: null,
-  },
   unknown: {
     label: "확인 필요",
     tone: "review",
@@ -57,7 +46,6 @@ export function documentAnalysisAvailability(document: AnalysisDocument) {
       ? STATES.notAnalyzed
       : { ...STATES.unknown };
 
-  // 이전 manifest가 남아 있더라도 최신 실행 상태를 우선한다.
   switch (run.status) {
     case "REGISTERED":
     case "REQUESTED":
@@ -70,10 +58,6 @@ export function documentAnalysisAvailability(document: AnalysisDocument) {
     case "ABORTED":
       return STATES.aborted;
     case "COMPLETED":
-      if (document.error) return STATES.error;
-      if (document.manifest && document.manifest.status !== "COMPLETED") return STATES.unknown;
-      if (!semanticId(document)) return STATES.unknown;
-      if (document.manifest?.itemCount === 0) return STATES.empty;
       return STATES.ready;
     default:
       return STATES.unknown;

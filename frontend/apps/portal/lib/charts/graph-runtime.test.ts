@@ -1,7 +1,8 @@
 import { init, type ECharts } from "echarts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  enableGraphCanvasWheelZoom,
   fitGraphViewport,
   focusGraphNode,
   getGraphViewport,
@@ -50,6 +51,45 @@ function createGraph(layout: "force" | "none" = "none") {
 }
 
 afterEach(() => charts.splice(0).forEach((chart) => chart.dispose()));
+
+it.each(["none", "force"] as const)(
+  "%s 그래프의 빈 여백에서 휠 줌을 처리하고 페이지 스크롤을 막는다",
+  (layout) => {
+    const chart = createGraph(layout);
+    fitGraphViewport(chart);
+    zoomGraphViewport(chart, 0.5);
+    chart.renderToSVGString();
+    const wheel = (delta: number, x = 5, y = 5) => {
+      const event = { preventDefault: vi.fn(), stopPropagation: vi.fn() };
+      chart.getZr().trigger("mousewheel", {
+        type: "mousewheel",
+        offsetX: x,
+        offsetY: y,
+        wheelDelta: delta,
+        event,
+      });
+      return event;
+    };
+    const before = getGraphViewport(chart)!.zoom;
+    expect(wheel(1).preventDefault).not.toHaveBeenCalled();
+    expect(getGraphViewport(chart)!.zoom).toBe(before);
+    enableGraphCanvasWheelZoom(chart);
+    enableGraphCanvasWheelZoom(chart);
+    const positions = getRuntimeNodePositions(chart);
+    expect(wheel(1).preventDefault).toHaveBeenCalledTimes(1);
+    expect(getGraphViewport(chart)!.zoom).toBeCloseTo(before * 1.1);
+    expect(wheel(-1).preventDefault).toHaveBeenCalledTimes(1);
+    expect(getGraphViewport(chart)!.zoom).toBeCloseTo(before);
+    expect(getRuntimeNodePositions(chart)).toEqual(positions);
+    expect(wheel(1, -5).preventDefault).not.toHaveBeenCalled();
+    expect(getGraphViewport(chart)!.zoom).toBeCloseTo(before);
+    chart.setOption({ series: [{ id: SERIES_ID, label: { color: "red" } }] });
+    chart.resize({ width: 900, height: 500 });
+    const resized = getGraphViewport(chart)!.zoom;
+    expect(wheel(1, 895).preventDefault).toHaveBeenCalledTimes(1);
+    expect(getGraphViewport(chart)!.zoom).toBeCloseTo(resized * 1.1);
+  },
+);
 
 it("선택 노드를 화면 중앙에 두고 이웃 노드도 화면 안에 맞춘다", () => {
   const chart = createGraph();

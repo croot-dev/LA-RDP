@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { documentIndex, semanticId } from "../data/documents";
+import { documentIndex } from "../data/documents";
 import { buildAnalysisScope } from "../data/graph";
 import { meaningList } from "../data/meaning-list";
 import type { MeaningScopeRequest } from "../data/meaning-scope";
@@ -22,10 +22,10 @@ const EMPTY_ITEMS: MeaningItem[] = [];
 export function useAnalysisGraph({ jobId, data, selectedId, enabled, request, listPage }: Options) {
   const index = documentIndex(data.documents);
   const selected = selectedId ? (index.get(selectedId) ?? null) : null;
-  const docId = selected ? semanticId(selected) : null;
-  const ready = selected?.semanticRun?.status === "COMPLETED" && Boolean(docId);
+  const run = selected?.semanticRun;
+  const ready = run?.status === "COMPLETED" && Boolean(run.run_id);
   const items = useQuery({
-    ...itemsQueryOptions(jobId, selected?.semanticRun?.run_id ?? "", docId ?? ""),
+    ...itemsQueryOptions(jobId, run?.run_id ?? ""),
     enabled: enabled && ready,
   });
   const visibleItems = ready ? (items.data?.items ?? EMPTY_ITEMS) : EMPTY_ITEMS;

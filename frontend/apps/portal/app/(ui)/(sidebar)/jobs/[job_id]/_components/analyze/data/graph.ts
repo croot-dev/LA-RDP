@@ -1,4 +1,4 @@
-import { documentIndex, semanticId } from "./documents";
+import { documentIndex } from "./documents";
 import { MAX_GRAPH_EDGES, MAX_GRAPH_NODES } from "./limits";
 import { meaningScope, type MeaningScopeRequest } from "./meaning-scope";
 import { relationGroups } from "./relation-groups";
@@ -38,7 +38,7 @@ export function buildAnalysisScope(
     ? documentIndex(data.documents).get(request.selectedId)
     : null;
   if (!document) return { graph: { nodes: [], edges: [] }, eligible: [] };
-  const items = (request.items ?? []).filter((item) => item.docId === semanticId(document));
+  const items = request.items ?? [];
   const { info, groups, shown, eligible, graphEligible, parents, roots, neighborhood } =
     meaningScope(items, request);
   const shownIds = new Set(shown.map((item) => item.id));
@@ -46,14 +46,14 @@ export function buildAnalysisScope(
     ...graphEligible.map((item) => item.id),
     ...(info.itemId ? [info.itemId] : []),
   ]);
-  const allIds = new Set(items.filter(isMeaning).map((item) => item.id));
+  const allItems = new Map(items.filter(isMeaning).map((item) => [item.id, item]));
   const allLinks = new Map<string, GraphEdge>();
-  for (const item of items.filter((item) => allIds.has(item.id)))
+  for (const item of allItems.values())
     for (const relation of item.relations)
       if (
         relation.targetType === "item" &&
         relation.targetId !== item.id &&
-        allIds.has(relation.targetId)
+        allItems.get(relation.targetId)?.docId === item.docId
       ) {
         const id = `meaning:${item.id}:${relation.predicate}:${relation.targetId}`;
         allLinks.set(id, {

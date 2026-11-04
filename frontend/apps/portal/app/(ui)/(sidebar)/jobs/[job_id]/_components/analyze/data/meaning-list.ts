@@ -1,7 +1,7 @@
 import { MEANING_LIST_PAGE_SIZE } from "./limits";
 import type { MeaningItem } from "./types";
 
-const PREVIEW_SIZE = 5;
+const PREVIEW_SIZE = 3;
 
 /** 목록 이동은 그래프의 표시 범위를 바꾸지 않는다. */
 export function meaningList(items: MeaningItem[], requestedPage = 1) {

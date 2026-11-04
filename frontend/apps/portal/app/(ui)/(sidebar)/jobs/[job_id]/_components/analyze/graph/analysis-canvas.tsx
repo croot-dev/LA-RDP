@@ -34,12 +34,15 @@ interface Props {
   onRetryItems: () => void;
   onNode: (id: string) => void;
   onEdge: (id: string) => void;
+  warnings: string[];
 }
 export function AnalysisCanvas(props: Props) {
   const captureView = useRef<(() => void) | null>(null);
   const { exploration } = props.graph;
-  const title =
-    exploration?.mode === "item"
+  const overview = props.graph.scope === "documents";
+  const title = overview
+    ? "문서 간 관계"
+    : exploration?.mode === "item"
       ? `중심 · ${props.graph.nodes.find((node) => node.id === props.focusedId)?.label ?? "의미 항목"}`
       : exploration?.mode === "search"
         ? "검색 결과"
@@ -101,9 +104,14 @@ export function AnalysisCanvas(props: Props) {
       )}
       {props.itemPending && (
         <p role="status" className="text-muted-foreground border-b px-3 py-2 text-xs">
-          의미 항목 불러오는 중…
+          {overview ? "문서 관계 불러오는 중…" : "의미 항목 불러오는 중…"}
         </p>
       )}
+      {props.warnings.map((warning) => (
+        <p key={warning} role="note" className="text-muted-foreground px-3 py-1 text-xs">
+          {warning}
+        </p>
+      ))}
       <div className={styles.panelBody}>
         <SemanticGraph
           graph={props.graph}
@@ -130,7 +138,19 @@ export function AnalysisCanvas(props: Props) {
       )}
       {Boolean(props.graph.omittedEdges) && (
         <p className="text-muted-foreground px-3 pb-2 text-[11px]">
-          연결선 {props.graph.omittedEdges}개 생략 · 항목 상세에서 확인
+          연결선 {props.graph.omittedEdges}개 생략{!overview && " · 항목 상세에서 확인"}
+        </p>
+      )}
+      {overview && (
+        <p className="text-muted-foreground border-t px-3 py-2 text-xs">
+          문서 {props.graph.nodes.length}개 · 관계 {props.graph.edges.length}개
+          {props.graph.omittedNodes
+            ? ` · 문서 ${props.graph.omittedNodes}개 생략 · 문서 목록에서 선택`
+            : " · 문서·연결선을 선택해 관계 확인"}
+          {!props.itemPending &&
+            !props.itemError &&
+            !props.graph.edges.length &&
+            " · 표시할 문서 간 관계가 없습니다."}
         </p>
       )}
     </div>

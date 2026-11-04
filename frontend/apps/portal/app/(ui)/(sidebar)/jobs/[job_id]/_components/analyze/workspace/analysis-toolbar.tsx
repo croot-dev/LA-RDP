@@ -1,17 +1,15 @@
-import { Maximize2, Minimize2, RefreshCw } from "lucide-react";
+import { ArrowLeft, Maximize2, Minimize2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ButtonGroup } from "@/components/ui/button-group";
 import { cn } from "@/lib/utils";
 import type { AnalysisDocument } from "../data/types";
 import styles from "./analysis.module.css";
-import type { AnalysisMode } from "./use-analysis-controller";
 
 interface Props {
-  mode: AnalysisMode;
+  hasRelations: boolean;
   document: AnalysisDocument | null;
   refreshing: boolean;
   fullscreen: boolean;
-  onMode: (mode: AnalysisMode) => void;
+  onOverview: () => void;
   onRefresh: () => void;
   onFullscreen: () => void;
 }
@@ -21,24 +19,15 @@ export function AnalysisToolbar(props: Props) {
 
   return (
     <header className={styles.toolbar}>
+      {props.hasRelations && document && (
+        <Button size="sm" variant="ghost" onClick={props.onOverview}>
+          <ArrowLeft /> 전체 문서
+        </Button>
+      )}
       <div className={styles.documentTitle} title={document?.lineage.source_path}>
-        {document?.name ?? "문서 분석"}
+        {document?.name ?? (props.hasRelations ? "문서 관계" : "문서 분석")}
       </div>
       <div className={styles.toolbarActions}>
-        <ButtonGroup aria-label="캔버스 보기 방식">
-          {(["semantic", "lineage"] as const).map((value) => (
-            <Button
-              key={value}
-              size="sm"
-              variant={props.mode === value ? "default" : "outline"}
-              aria-pressed={props.mode === value}
-              onClick={() => props.onMode(value)}
-            >
-              {value === "lineage" ? "Lineage" : "의미 분석"}
-            </Button>
-          ))}
-        </ButtonGroup>
-        <span className="bg-border mx-1 h-4 w-px" />
         <Button
           variant="ghost"
           size="icon-sm"

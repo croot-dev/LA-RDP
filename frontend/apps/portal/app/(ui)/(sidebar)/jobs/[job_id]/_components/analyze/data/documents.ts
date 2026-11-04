@@ -1,8 +1,5 @@
 import type { AnalysisDocument } from "./types";
 
-export const semanticId = (document: AnalysisDocument) =>
-  document.manifest?.docId ?? document.docId ?? null;
-
 const indexes = new WeakMap<AnalysisDocument[], Map<string, AnalysisDocument>>();
 export function documentIndex(documents: AnalysisDocument[]) {
   let index = indexes.get(documents);
