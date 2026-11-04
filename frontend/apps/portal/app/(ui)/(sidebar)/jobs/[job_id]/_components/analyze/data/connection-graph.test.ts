@@ -18,7 +18,7 @@ function item(id: string, targets: string[] = [], type = "field"): MeaningItem {
   };
 }
 const data: AnalysisData = {
-  documents: [{ id: "source", name: "문서", docId: "doc" } as AnalysisDocument],
+  documents: [{ id: "source", name: "문서" } as AnalysisDocument],
   total: 1,
   warnings: [],
 };
@@ -72,15 +72,22 @@ it("keeps isolated and invalid-reference items in the full list and search witho
       relations: [{ targetId: "alone", targetType: "gm_term", predicate: "about" }],
     },
   ];
-  const local = items.filter((value) => value.docId === "doc");
   const graph = build(items);
   expect(graph.nodes.map((node) => node.id)).toEqual(["source"]);
   expect(graph.edges).toEqual([]);
-  expect(graph.exploration).toMatchObject({ total: 0, unconnected: 2, documentTotal: 2 });
-  expect(meaningScope(local).eligible).toHaveLength(2);
+  expect(graph.exploration).toMatchObject({ total: 0, unconnected: 3, documentTotal: 3 });
+  expect(meaningScope(items).eligible).toHaveLength(3);
   const search = buildAnalysisGraph(data, { selectedId: "source", items, query: "alone" });
   expect(search.nodes.map((node) => node.id)).toEqual(["source", "item:alone"]);
   expect(search.edges).toEqual([]);
+  const all = buildAnalysisGraph(data, { selectedId: "source", items, type: "field" });
+  expect(all.nodes.map((node) => node.id)).toEqual([
+    "source",
+    "item:alone",
+    "item:foreign",
+    "item:external",
+  ]);
+  expect(all.edges).toEqual([]);
 });
 
 function denseDocument() {

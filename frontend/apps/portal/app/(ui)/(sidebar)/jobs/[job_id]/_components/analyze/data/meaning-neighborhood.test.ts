@@ -25,7 +25,7 @@ function item(id: string, targets: string[] = [], type = "claim"): MeaningItem {
   };
 }
 const data: AnalysisData = {
-  documents: [{ id: "source", name: "문서", docId: "doc" } as AnalysisDocument],
+  documents: [{ id: "source", name: "문서" } as AnalysisDocument],
   total: 1,
   warnings: [],
 };

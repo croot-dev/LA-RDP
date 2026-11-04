@@ -4,26 +4,26 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ErrorRetry } from "@/components/ardp/error-retry";
 import { Button } from "@/components/ui/button";
-import { formatWhen } from "@/lib/format";
 import { itemDomains } from "../data/domains";
 import { validationQueryOptions } from "../data/queries";
 import { DOMAIN_LABELS, isMeaning, type AnalysisDocument, type MeaningItem } from "../data/types";
+import { AnalysisInfo } from "./analysis-info";
 import { Disclosure } from "./disclosure";
-import { Empty, Field, InspectorSection } from "./shared";
+import { Empty, InspectorSection } from "./shared";
 import { ValidationIssues } from "./validation-issues";
 
 interface Props {
   jobId: number;
   document: AnalysisDocument;
   items: MeaningItem[];
-  children: ReactNode;
+  children?: ReactNode;
   onSelectItem: (id: string) => void;
 }
 export function DocumentSummary({ jobId, document, items, children, onSelectItem }: Props) {
   const [summaryOpen, setSummaryOpen] = useState(false);
-  const manifest = document.manifest;
+  const run = document.semanticRun;
   const validation = useQuery(
-    validationQueryOptions(jobId, manifest ? (document.semanticRun?.run_id ?? "") : ""),
+    validationQueryOptions(jobId, run?.status === "COMPLETED" ? run.run_id : ""),
   );
   const briefs = items.filter((item) => item.type === "brief");
   const domains = itemDomains(items);
@@ -100,15 +100,7 @@ export function DocumentSummary({ jobId, document, items, children, onSelectItem
         </Disclosure>
       )}
       <Disclosure title="분석 정보">
-        <dl className="divide-y">
-          <Field label="분석 모델">{manifest?.model ?? "-"}</Field>
-          <Field label="요청">{formatWhen(document.semanticRun?.requested_at)}</Field>
-          <Field label="시작">{formatWhen(manifest?.startedAt)}</Field>
-          <Field label="종료">
-            {formatWhen(manifest?.endedAt ?? document.semanticRun?.completed_at)}
-          </Field>
-          {manifest && <Field label="구간">{manifest.sectionIds.length.toLocaleString()}개</Field>}
-        </dl>
+        <AnalysisInfo jobId={jobId} run={run} />
       </Disclosure>
     </div>
   );

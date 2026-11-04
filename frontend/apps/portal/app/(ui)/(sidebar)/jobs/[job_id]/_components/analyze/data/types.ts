@@ -53,24 +53,11 @@ export interface MeaningItem {
   relations: { predicate: string; targetType: string; targetId: string }[];
   sources: { id: string; type: string; page: number | null }[];
 }
-export interface Manifest {
-  docId: string;
-  status: string;
-  sectionIds: string[];
-  itemCount: number;
-  startedAt: string | null;
-  endedAt: string | null;
-  model: string | null;
-}
 export interface AnalysisDocument {
   id: string;
   name: string;
   lineage: LineageDocument;
   semanticRun: LineageRun | null;
-  manifest: Manifest | null;
-  /** 실행 계보가 제공하는 의미 문서 ID. 상세 manifest는 선택 시 조회할 수 있다. */
-  docId?: string | null;
-  error: string | null;
 }
 export interface AnalysisData {
   documents: AnalysisDocument[];
@@ -101,7 +88,7 @@ export interface GraphEdge {
   source: string;
   target: string;
   label: string;
-  kind: "contains" | "meaning";
+  kind: "contains" | "meaning" | "document-relation";
   directed: boolean;
   predicate?: string;
 }
@@ -115,6 +102,7 @@ export interface RelationGroup {
   edgeIds: string[];
 }
 export interface AnalysisGraph {
+  scope?: "documents";
   nodes: GraphNode[];
   edges: GraphEdge[];
   itemGroups?: MeaningGroup[];
@@ -122,6 +110,15 @@ export interface AnalysisGraph {
   omittedNodes?: number;
   omittedEdges?: number;
   exploration?: MeaningExploration;
+}
+
+export interface DocumentRelation {
+  id: string;
+  source: string;
+  target: string;
+  predicate: string;
+  reason: string | null;
+  evidence: { docId: string; itemId: string }[];
 }
 
 export interface MeaningExploration {

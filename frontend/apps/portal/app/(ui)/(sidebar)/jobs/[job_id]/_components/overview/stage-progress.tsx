@@ -26,6 +26,44 @@ const STAGE_ICONS: Record<JobStageAction, typeof Play> = {
   rerun: RotateCw,
 };
 
+/**
+ * Job 당 run 하나가 앞 단계의 문서 전부를 받는 단계.
+ *
+ * @remarks
+ * 서버 `counts` 는 run 수라 앞 단계의 파일 수와 단위가 상이. 표시만 파일 수로 환산.
+ * 묶음 run 생성 후 앞 단계 실패 건을 재시도해 성공하면 실제로 묶인 수보다 크게 표시.
+ */
+const BUNDLE_STAGES = new Set(["relation", "package"]);
+
+/**
+ * 묶음 단계 run 의 상태를 앞 단계 완료 건수에 옮긴 표시용 `counts`.
+ *
+ * @param counts - 서버가 준 run 수. `package` 는 봉인·발행 두 run 의 합
+ * @param files - 앞 단계의 완료 건수
+ * @returns 끝나지 않은 run 의 상태 하나에 `files` 를 모은 값. 전부 완료일 때만 완료
+ */
+function toFileCounts(
+  counts: JobPipelineStage["counts"],
+  files: number,
+): JobPipelineStage["counts"] {
+  if (counts.total === null) return counts;
+  const state =
+    (["failed", "aborted", "running", "standby", "requested", "registered"] as const).find(
+      (key) => counts[key] > 0,
+    ) ?? (counts.completed >= counts.total ? "completed" : "registered");
+  return {
+    total: files,
+    registered: 0,
+    requested: 0,
+    standby: 0,
+    running: 0,
+    completed: 0,
+    failed: 0,
+    aborted: 0,
+    [state]: files,
+  };
+}
+
 /** {@link StageProgress} 의 props. */
 export interface StageProgressProps {
   stages: JobPipelineStage[];
@@ -46,11 +84,17 @@ export function StageProgress({
   onExecute,
   busy = false,
 }: StageProgressProps) {
+  let files = 0;
   const rows = stages.map((stage, index) => {
     const held = isWholeJobHeld(job) || stage.held;
     const execution = getJobStageExecution(job, stage, stages[index - 1]);
+    // 시간 셀과 실행 판단은 서버 `counts` 기준이라 처리 내역 셀에만 전달
+    const counts =
+      index > 0 && BUNDLE_STAGES.has(stage.id) ? toFileCounts(stage.counts, files) : stage.counts;
+    files = counts.completed;
     return {
       ...stage,
+      fileCounts: counts,
       held,
       badge: jobBadge({ status: stage.status, held }, stateLabel(stage.status)),
       order: String(index + 1).padStart(2, "0"),
@@ -104,7 +148,10 @@ export function StageProgress({
               <StatusBadge tone={stage.badge.tone}>{stage.badge.label}</StatusBadge>
             </TableCell>
             <TableCell className="whitespace-normal">
-              <StageProgressCounts stage={stage} onErrors={onErrors} />
+              <StageProgressCounts
+                stage={{ ...stage, counts: stage.fileCounts }}
+                onErrors={onErrors}
+              />
             </TableCell>
             <TableCell className="whitespace-normal">
               <StageProgressTime stage={stage} />

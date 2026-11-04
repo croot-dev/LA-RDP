@@ -9,6 +9,7 @@ export const MAX_GRAPH_ZOOM = 4;
 export const GRAPH_ZOOM_STEP = 1.25;
 type Point = [number, number];
 type Viewport = { zoom: number; center: Point };
+type PointerChecker = (event: { type?: string }, x: number, y: number) => boolean;
 
 interface RuntimeData {
   count: () => number;
@@ -44,11 +45,14 @@ interface RuntimeChart {
   getViewOfSeriesModel: (model: RuntimeModel) => {
     _controller: {
       trigger: (event: "pan" | "zoom", payload: Record<string, number>) => void;
+      pointerChecker?: PointerChecker;
+      setPointerChecker: (checker: PointerChecker) => void;
     };
   };
 }
 
 const visibility = new WeakMap<ECharts, Set<string>>();
+const canvasWheelZoom = new WeakSet<ECharts>();
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -83,6 +87,32 @@ function runtimeModel(chart: ECharts) {
   return series
     ? (chart as unknown as RuntimeChart).getModel().getSeriesByIndex(series.index)
     : undefined;
+}
+
+/** 노드 바깥 여백에서도 네이티브 휠 줌을 허용한다. 드래그의 대상 판정은 유지한다. */
+export function enableGraphCanvasWheelZoom(chart: ECharts): void {
+  if (chart.isDisposed() || canvasWheelZoom.has(chart)) return;
+  canvasWheelZoom.add(chart);
+  let applied: PointerChecker | undefined;
+  const update = () => {
+    const model = runtimeModel(chart);
+    if (!model) return;
+    const controller = (chart as unknown as RuntimeChart).getViewOfSeriesModel(model)._controller;
+    if (applied && controller.pointerChecker === applied) return;
+    const original = controller.pointerChecker;
+    applied = (event, x, y) =>
+      event.type === "mousewheel"
+        ? model.getData().count() > 0 &&
+          x >= 0 &&
+          y >= 0 &&
+          x <= chart.getWidth() &&
+          y <= chart.getHeight()
+        : (original?.(event, x, y) ?? false);
+    controller.setPointerChecker(applied);
+  };
+  update();
+  // setOption·resize는 ECharts의 포인터 판정을 다시 만들므로 캔버스 범위를 복원한다.
+  chart.on("updated", update);
 }
 
 function applyVisibility(chart: ECharts) {

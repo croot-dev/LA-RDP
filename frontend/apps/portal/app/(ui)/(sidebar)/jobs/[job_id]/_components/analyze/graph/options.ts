@@ -20,7 +20,7 @@ import { clusterCategory, meaningNodeCategory } from "./semantic-visibility";
  */
 const AMBIENT_PREDICATES = new Set(["about"]);
 const labeledEdge = (edge: GraphEdge) =>
-  edge.kind === "meaning" && Boolean(edge.label) && !AMBIENT_PREDICATES.has(edge.predicate ?? "");
+  edge.kind !== "contains" && Boolean(edge.label) && !AMBIENT_PREDICATES.has(edge.predicate ?? "");
 
 export function graphOption(
   graph: AnalysisGraph,
@@ -207,7 +207,7 @@ export function graphOption(
         symbolSize: 5,
         lineStyle: {
           ...theme.line,
-          type: edge.kind === "meaning" ? ("solid" as const) : ("dashed" as const),
+          type: edge.kind === "contains" ? ("dashed" as const) : ("solid" as const),
           ...(labeledEdge(edge) ? { color: theme.text, opacity: 0.5 } : { width: 1, opacity: 0.5 }),
         },
         label: { show: showIndividualLabels && labeledEdge(edge) },

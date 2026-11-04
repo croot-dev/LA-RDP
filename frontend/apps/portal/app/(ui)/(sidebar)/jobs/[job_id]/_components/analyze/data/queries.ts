@@ -5,8 +5,8 @@ import { getJobLineageDocuments, type LineageDocument } from "@/lib/api/lineage"
 import { readJsonLines } from "@/lib/jsonl";
 import { readTextPreview } from "@/lib/text-preview";
 import { documentName } from "../lineage/model";
-import { MANIFEST_EAGER_LIMIT } from "./limits";
-import { parseItems, parseManifest, parseValidation, record, text } from "./parse";
+import { parseDocumentRelations } from "./document-relations";
+import { parseAnalysisInfo, parseItems, parseValidation } from "./parse";
 import type { AnalysisData, AnalysisDocument } from "./types";
 
 export function latestRun(document: LineageDocument, stage: string) {
@@ -21,7 +21,7 @@ export function latestRun(document: LineageDocument, stage: string) {
   );
 }
 
-/** 산출물 조회를 제한된 동시성으로 실행해 큰 Job에서도 요청이 한꺼번에 몰리지 않게 한다. */
+/** 문서 목록 페이지 조회의 동시성을 제한해 요청이 한꺼번에 몰리지 않게 한다. */
 async function mapLimited<T, R>(values: T[], fn: (value: T) => Promise<R>): Promise<R[]> {
   const result: R[] = new Array(values.length);
   let cursor = 0;
@@ -72,34 +72,12 @@ export async function loadAnalysis(jobId: number, signal?: AbortSignal): Promise
     warnings.push(`문서 ${sources.length.toLocaleString()}개 표시 · 조회 범위 제한`);
   if (pages.some((p) => p.edges_truncated))
     warnings.push("일부 실행 계보가 생략되어 산출물 연결이 제한될 수 있습니다.");
-  const documents = await mapLimited(sources, async (lineage): Promise<AnalysisDocument> => {
-    const semanticRun = latestRun(lineage, "semantic");
-    const base = {
-      id: lineage.source_id,
-      name: documentName(lineage),
-      lineage,
-      semanticRun,
-      manifest: null,
-      docId: text(record(semanticRun?.lineage_info).doc_id),
-      error: null,
-    };
-    if (!semanticRun || semanticRun.status !== "COMPLETED" || sources.length > MANIFEST_EAGER_LIMIT)
-      return base;
-    try {
-      const manifest = parseManifest(
-        await artifactJson(jobId, semanticRun.run_id, "semantic_manifest.json", signal),
-      );
-      return { ...base, manifest };
-    } catch (error) {
-      signal?.throwIfAborted();
-      return {
-        ...base,
-        error: error instanceof Error ? error.message : "의미 분석 정보 조회 실패",
-      };
-    }
-  });
-  const failed = documents.filter((doc) => doc.error).length;
-  if (failed) warnings.push(`문서 ${failed}개의 의미 분석 정보를 불러오지 못했습니다.`);
+  const documents = sources.map((lineage): AnalysisDocument => ({
+    id: lineage.source_id,
+    name: documentName(lineage),
+    lineage,
+    semanticRun: latestRun(lineage, "semantic"),
+  }));
   return {
     documents,
     warnings,
@@ -125,20 +103,28 @@ export const analysisQueryOptions = (jobId: number) =>
     queryFn: ({ signal }) => loadAnalysis(jobId, signal),
     ...policy,
   });
-export const manifestQueryOptions = (jobId: number, runId: string, attempt: number) =>
+export const itemsQueryOptions = (jobId: number, runId: string) =>
   queryOptions({
-    queryKey: [ARTIFACT, jobId, runId, "manifest", attempt],
+    queryKey: [ARTIFACT, jobId, runId, "items"],
     queryFn: async ({ signal }) =>
-      parseManifest(await artifactJson(jobId, runId, "semantic_manifest.json", signal)),
+      parseItems(await artifactLines(jobId, runId, "items.jsonl", signal)),
     enabled: Boolean(runId),
     ...policy,
   });
-export const itemsQueryOptions = (jobId: number, runId: string, docId: string) =>
+export const relationsQueryOptions = (jobId: number, runId: string, attempt: number) =>
   queryOptions({
-    queryKey: [ARTIFACT, jobId, runId, "items", docId],
+    queryKey: [ARTIFACT, jobId, runId, "relations", attempt],
     queryFn: async ({ signal }) =>
-      parseItems(await artifactLines(jobId, runId, "items.jsonl", signal), docId),
-    enabled: Boolean(runId && docId),
+      parseDocumentRelations(await artifactLines(jobId, runId, "relations.jsonl", signal)),
+    enabled: Boolean(runId),
+    ...policy,
+  });
+export const analysisInfoQueryOptions = (jobId: number, runId: string, attempt: number) =>
+  queryOptions({
+    queryKey: [ARTIFACT, jobId, runId, "analysis-info", attempt],
+    queryFn: async ({ signal }) =>
+      parseAnalysisInfo(await artifactJson(jobId, runId, "semantic_manifest.json", signal)),
+    enabled: Boolean(runId),
     ...policy,
   });
 export const validationQueryOptions = (jobId: number, runId: string) =>

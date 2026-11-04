@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { LineageRun } from "@/lib/api/lineage";
-import { semanticId } from "./documents";
 import { buildAnalysisGraph } from "./graph";
 import type { AnalysisData, AnalysisDocument } from "./types";
 
@@ -25,10 +24,7 @@ function makeGraph(count = 1500): AnalysisData {
   const documents = Array.from({ length: count }, (_, i): AnalysisDocument => ({
     id: `source-${i}`,
     name: `Document ${String(i).padStart(4, "0")}`,
-    docId: `semantic-${i}`,
     semanticRun: { ...completedRun, run_id: `run-${i}`, stage_id: "semantic" },
-    manifest: null,
-    error: null,
     lineage: {
       source_id: `source-${i}`,
       source_path: `/${i}.md`,
@@ -57,8 +53,5 @@ describe("single document semantic analysis", () => {
     expect(
       buildAnalysisGraph(data, { selectedId: "source-1499" }).nodes.map((node) => node.id),
     ).toEqual(["source-1499"]);
-  });
-  it("uses the lineage semantic ID before the selected manifest arrives", () => {
-    expect(semanticId(makeGraph(1).documents[0])).toBe("semantic-0");
   });
 });

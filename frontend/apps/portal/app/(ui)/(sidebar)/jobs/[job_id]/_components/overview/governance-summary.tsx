@@ -53,7 +53,7 @@ export function GovernanceSummary({ jobId, live }: { jobId: number; live: boolea
       </span>
       {count > 0 && (
         <Link
-          href={"/governance/candidates"}
+          href={`/jobs/${jobId}?tab=review`}
           aria-label={"작업 #" + jobId + " 검토필요 후보 " + count + "건 보기"}
           className={cn(textAction, "mt-auto")}
         >

@@ -18,7 +18,7 @@ function item(id: string, type = "claim", targets: string[] = []): MeaningItem {
   };
 }
 const data: AnalysisData = {
-  documents: [{ id: "source", name: "문서", docId: "document" } as AnalysisDocument],
+  documents: [{ id: "source", name: "문서" } as AnalysisDocument],
   total: 1,
   warnings: [],
 };
@@ -47,8 +47,8 @@ it("makes every one of 1,000 items accessible through the independent list witho
   const ids: string[] = [];
   for (let page = 1; page <= 40; page++) {
     const listing = meaningList(scope.eligible, page);
-    // 뒤쪽 페이지에서도 접힌 미리보기는 주요 5개와 전체 개수를 유지한다.
-    expect(listing.preview.map((value) => value.id)).toEqual(["0", "1", "2", "3", "4"]);
+    // 뒤쪽 페이지에서도 접힌 미리보기는 주요 3개와 전체 개수를 유지한다.
+    expect(listing.preview.map((value) => value.id)).toEqual(["0", "1", "2"]);
     expect(listing.total).toBe(1000);
     ids.push(...listing.items.map((value) => value.id));
   }

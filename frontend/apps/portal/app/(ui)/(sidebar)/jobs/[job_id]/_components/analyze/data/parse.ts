@@ -1,5 +1,5 @@
 import type { JsonLines } from "@/lib/jsonl";
-import type { Manifest, MeaningItem, Validation } from "./types";
+import type { MeaningItem, Validation } from "./types";
 
 export const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value)
@@ -10,38 +10,50 @@ export const array = (value: unknown): unknown[] => (Array.isArray(value) ? valu
 const number = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
 
-export function parseManifest(value: unknown): Manifest {
+/** 펼친 분석 정보에 필요한 메타데이터만 읽는다. 문서·항목 조회에는 사용하지 않는다. */
+export function parseAnalysisInfo(value: unknown) {
   const v = record(value),
-    docId = text(v.doc_id);
-  if (!docId) throw new Error("의미 분석 문서 ID가 없습니다.");
-  if (
-    !Array.isArray(v.chunks) ||
-    v.chunks.some((chunk) => !text(record(chunk).id) || !Array.isArray(record(chunk).items))
-  )
-    throw new Error("의미 분석 구간 정보 형식이 올바르지 않습니다.");
-  const chunks = array(v.chunks).map(record),
-    processing = record(v.processing);
+    processing = record(v.processing),
+    parameters = record(v.parameters),
+    analysisType = text(v.analysis_type);
+  if (!analysisType) throw new Error("분석 정보 형식을 확인할 수 없습니다.");
   return {
-    docId,
-    status: text(v.status) ?? "UNKNOWN",
-    sectionIds: chunks.flatMap((c) => (text(c.id) ? [c.id as string] : [])),
-    itemCount: chunks.reduce((n, c) => n + array(c.items).length, 0),
+    status: text(v.status),
+    analysisType,
+    models: [
+      { label: "분석 모델", value: text(v.analysis_model) },
+      { label: "라우팅 모델", value: text(v.router_model) },
+      { label: "임베딩 모델", value: text(v.embedding_model) },
+    ].filter((field) => field.value),
+    options: [
+      { label: "의미 보강", value: parameters.enrichment },
+      { label: "도메인 지식", value: parameters.domain_expert },
+      { label: "거버넌스", value: parameters.governance },
+    ].flatMap(({ label, value }) =>
+      typeof value === "boolean" ? [{ label, enabled: value }] : [],
+    ),
     startedAt: text(processing.started_at),
     endedAt: text(processing.ended_at),
-    model: text(v.analysis_model),
+    warnings: array(processing.warnings).flatMap((value) => {
+      const warning = record(value),
+        message = text(warning.message);
+      return message ? [message] : [];
+    }),
+    error: text(v.error) ?? text(record(v.error).message),
   };
 }
 
-export function parseItems(lines: JsonLines, docId: string) {
+export function parseItems(lines: JsonLines) {
   let rejected = lines.errorCount;
   const items: MeaningItem[] = [];
   const ids = new Set<string>();
   for (const { value } of lines.entries) {
     const v = record(value),
       id = text(v.item_id),
+      docId = text(v.doc_id),
       body = text(v.text),
       type = text(v.type);
-    if (!id || !body || !type || v.doc_id !== docId || v.success !== true || ids.has(id)) {
+    if (!id || !docId || !body || !type || v.success !== true || ids.has(id)) {
       rejected++;
       continue;
     }

@@ -32,7 +32,7 @@ export function RunDetail({ run }: RunDetailProps) {
       </div>
 
       <div className="space-y-2">
-        <dl className="grid grid-cols-[100px_minmax(0,1fr)] items-start gap-x-2 gap-y-2 text-xs leading-5 lg:grid-cols-[100px_minmax(0,1fr)_100px_minmax(0,1fr)] lg:gap-x-6">
+        <dl className="@2xl/inspector:grid-cols-[100px_minmax(0,1fr)_100px_minmax(0,1fr)] @2xl/inspector:gap-x-6 grid grid-cols-[100px_minmax(0,1fr)] items-start gap-x-2 gap-y-2 text-xs leading-5">
           <DetailRow label="컴포넌트명" value={run.componentNm} />
           <DetailRow label="컴포넌트 버전" value={run.componentVersion ?? "—"} />
           <DetailRow label="모듈명" value={run.moduleNm} />

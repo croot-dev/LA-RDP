@@ -4,7 +4,7 @@ import { parseJsonLines } from "@/lib/jsonl";
 import { itemDomains } from "./domains";
 import { buildAnalysisGraph } from "./graph";
 import { selectMeaningItems } from "./meaning-groups";
-import { parseItems, parseManifest, parseValidation } from "./parse";
+import { parseItems, parseValidation } from "./parse";
 import { latestRun } from "./queries";
 import type { AnalysisData, AnalysisDocument, MeaningItem } from "./types";
 
@@ -20,16 +20,9 @@ const outputs = Array.from({ length: 3 }, (_, index) => {
     domain_cds: [{ domain_axis: "technology", domain_cd: "1", domain_nm: "기술" }],
     sources: [{ source_id: `block-${item}`, source_type: "block", location: { page: 1 } }],
   }));
-  return {
-    manifest: {
-      doc_id: docId,
-      status: "COMPLETED",
-      chunks: [{ id: "sec-0001", items: items.map((item) => item.item_id) }],
-    },
-    items,
-  };
+  return { items };
 });
-const documents: AnalysisDocument[] = outputs.map((doc, index) => ({
+const documents: AnalysisDocument[] = outputs.map((_, index) => ({
   id: `source-${index}`,
   name: `Document ${index}`,
   lineage: {
@@ -44,8 +37,6 @@ const documents: AnalysisDocument[] = outputs.map((doc, index) => ({
     job_connection_id: null,
   },
   semanticRun: null,
-  manifest: parseManifest(doc.manifest),
-  error: null,
 }));
 const lines = (values: unknown[]) =>
   parseJsonLines(values.map((v) => JSON.stringify(v)).join("\n"));
@@ -107,7 +98,7 @@ describe("Job analysis artifact model", () => {
     },
   );
   it("ranks connected items within each type, excluding duplicate IDs and summaries", () => {
-    const base = parseItems(lines(outputs[0].items), "semantic-0").items;
+    const base = parseItems(lines(outputs[0].items)).items;
     const items = [
       ...base,
       { ...base[0], id: "evidence", type: "evidence" },
@@ -123,7 +114,7 @@ describe("Job analysis artifact model", () => {
     expect(selectMeaningItems(items, 0).shown).toEqual([]);
   });
   it("shows all semantic types and only explicit item relationships", () => {
-    const items = parseItems(lines(outputs[0].items), outputs[0].manifest.doc_id).items;
+    const items = parseItems(lines(outputs[0].items)).items;
     items[0].type = "entity";
     items[1].type = "term";
     items[0].relations = [
@@ -155,7 +146,7 @@ describe("Job analysis artifact model", () => {
     expect(graph.edges.filter((edge) => edge.kind === "contains")).toHaveLength(1);
   });
   it("keeps semantic items visible even when no summary is available", () => {
-    const items = parseItems(lines(outputs[0].items), "semantic-0").items;
+    const items = parseItems(lines(outputs[0].items)).items;
     items[0].relations = items
       .slice(1)
       .map((item) => ({ predicate: "about", targetType: "item", targetId: item.id }));
@@ -175,12 +166,11 @@ describe("Job analysis artifact model", () => {
           ],
         },
       ]),
-      outputs[0].manifest.doc_id,
     ).items;
     expect(itemDomains(items)).toHaveLength(2);
   });
   it("opens an omitted Inspector selection without inventing neighbors for an isolated item", () => {
-    const items = parseItems(lines(outputs[0].items), "semantic-0").items;
+    const items = parseItems(lines(outputs[0].items)).items;
     const graph = buildAnalysisGraph(data, {
       selectedId: "source-0",
       items,
@@ -192,16 +182,30 @@ describe("Job analysis artifact model", () => {
     expect(graph.exploration).toMatchObject({ mode: "item", total: 0, documentTotal: 3 });
     expect(graph.omittedNodes).toBeUndefined();
   });
-  it("never includes semantic content from another document", () => {
-    const items = outputs.flatMap(
-      (output) => parseItems(lines(output.items), output.manifest.doc_id).items,
-    );
-    const graph = buildAnalysisGraph(data, { selectedId: "source-0", items });
-    expect(graph.itemGroups).toMatchObject([{ type: "claim", total: 3 }]);
+  it("does not render run items without a selected document", () => {
+    const items = parseItems(lines(outputs[0].items)).items;
     expect(buildAnalysisGraph(data, { selectedId: "missing", items })).toEqual({
       nodes: [],
       edges: [],
     });
+  });
+  it("reads document IDs from item rows while rejecting malformed, failed, and duplicate rows", () => {
+    const [item] = outputs[0].items;
+    const result = parseItems(
+      lines([
+        item,
+        { ...item, item_id: "other", doc_id: "semantic-other" },
+        item,
+        { ...item, item_id: "failed", success: false },
+        { ...item, item_id: "missing-doc", doc_id: null },
+        { ...item, item_id: "empty-text", text: "" },
+      ]),
+    );
+    expect(result.items.map(({ id, docId }) => ({ id, docId }))).toEqual([
+      { id: "item-0", docId: "semantic-0" },
+      { id: "other", docId: "semantic-other" },
+    ]);
+    expect(result.rejected).toBe(4);
   });
   it("preserves invalid validation status even when processing completed", () => {
     expect(
