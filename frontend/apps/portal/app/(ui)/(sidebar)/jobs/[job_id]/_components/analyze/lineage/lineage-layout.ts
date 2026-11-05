@@ -1,7 +1,7 @@
 import { type Edge, MarkerType } from "@xyflow/react";
 
 import { type LineageNode, RUN_WIDTH, STEP_WIDTH } from "./lineage-nodes";
-import type { RunView, StepView } from "./model";
+import type { RunView } from "./model";
 
 /** {@link runGraph} · {@link stepGraph} 의 결과. */
 export interface Graph {
@@ -18,13 +18,6 @@ const STEP_GAP = 28;
 
 function stepId(runId: string, key: string): string {
   return `${runId}:step:${key}`;
-}
-
-function orderedSteps(steps: StepView[], nested: boolean): StepView[] {
-  if (!nested) return steps;
-  return steps
-    .flatMap((step) => [step, ...orderedSteps(step.children, true)])
-    .sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
 }
 
 /**
@@ -72,8 +65,7 @@ export function stepGraph(
   selectedKey: string | null,
   onOpenChange: (key: string, open: boolean) => void,
 ): Graph {
-  const steps = orderedSteps(run.steps, run.nested);
-  // const selectedIndex = steps.findIndex((step) => step.key === selectedKey);
+  const steps = run.steps;
   const stepX = x + RUN_WIDTH / 2 - STEP_WIDTH / 2;
   const nodes: LineageNode[] = [];
   const edges: Edge[] = [];
