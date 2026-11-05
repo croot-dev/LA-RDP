@@ -23,7 +23,7 @@ export const navigation: readonly NavItem[] = [
     ],
   },
   {
-    label: "Manage",
+    label: "Management",
     href: "/manage/domains",
     icon: Settings,
     items: [

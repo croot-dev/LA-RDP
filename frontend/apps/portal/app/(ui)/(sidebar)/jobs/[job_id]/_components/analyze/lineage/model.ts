@@ -2,9 +2,8 @@
  * 계보 응답을 Analyze 화면 모델로 변환.
  *
  * @remarks
- * `lineage_info` 는 컴포넌트마다 모양이 다른 임의 JSON. 한 단계의 사례를 모든 단계의 필수
- * 필드로 강제하지 않고, 값마다 형태를 확인해 있는 것만 꺼냄. 없는 값을 성공이나 0 으로
- * 채우지 않음. 설계는 `docs/design/0007-job-analyze.md`.
+ * 작업은 `chain[].lineage_info.steps` 배열 순서를 유지한다. 컴포넌트마다 다른 필드는
+ * 형태를 확인해 있는 것만 꺼내고, 없는 값을 성공이나 0 으로 채우지 않는다.
  *
  * @packageDocumentation
  */
@@ -13,7 +12,7 @@ import type { LineageDocument, LineageRun } from "@/lib/api/lineage";
 
 import { STAGE_LABEL } from "../../../../_components/job-ui";
 
-/** 내부 작업 하나. `children` 은 `parent_sequence` 가 유효할 때만 채움 */
+/** 내부 작업 하나. API에서 받은 배열 순서대로 표시한다. */
 export interface StepView {
   key: string;
   /** API에서 받은 step 원문. 상세 JSON 표시에 사용 */
@@ -27,7 +26,6 @@ export interface StepView {
   /** `success` · `fallback` 등 기록 원문. 기록이 없으면 `null` */
   outcome: string | null;
   fallbackReason: string | null;
-  children: StepView[];
 }
 
 /** 처리 방식 한 항목. 어느 내부 작업의 설정인지 함께 보관 */
@@ -61,10 +59,6 @@ export interface RunView {
   methods: MethodView[];
   fallbacks: { task: string; reason: string | null }[];
   steps: StepView[];
-  /** `steps` 가 `parent_sequence` 로 중첩된 구조인지. 아니면 제공 순서의 평면 목록 */
-  nested: boolean;
-  /** 순서 기록(`sequence`·`parent_sequence`)은 있으나 어긋나 중첩하지 못한 경우 */
-  orderBroken: boolean;
   /** `lineage_info.steps` 기록 존재 여부 */
   recorded: boolean;
 }
@@ -124,8 +118,6 @@ export function documentName(
 
 interface RawStep {
   view: StepView;
-  sequence: number | null;
-  parent: number | null;
   methods: MethodView[];
 }
 
@@ -145,7 +137,7 @@ function readStep(raw: Record<string, unknown>, index: number): RawStep {
   });
   return {
     view: {
-      key: sequence === null ? `index-${index}` : `sequence-${sequence}`,
+      key: `index-${index}`,
       raw,
       sequence,
       name,
@@ -155,32 +147,9 @@ function readStep(raw: Record<string, unknown>, index: number): RawStep {
       endedAt: text(raw.ended_at),
       outcome: text(parameters.outcome) ?? text(raw.outcome),
       fallbackReason: text(details.fallback_reason) ?? text(parameters.fallback_reason),
-      children: [],
     },
-    sequence,
-    parent: parameters.parent_sequence === null ? null : integer(parameters.parent_sequence),
     methods,
   };
-}
-
-/**
- * 중첩 구조로 만들 수 있는지.
- *
- * @remarks
- * 모든 작업에 고유한 `sequence` 가 있고, 부모가 자신보다 앞선 작업을 가리킬 때만 중첩.
- * 앞선 작업만 허용해 순환을 막음. 하나라도 어긋나면 제공 순서의 평면 목록으로 표시.
- */
-function canNest(steps: RawStep[]): boolean {
-  const sequences = new Set<number>();
-  for (const step of steps) {
-    if (step.sequence === null || sequences.has(step.sequence)) return false;
-    sequences.add(step.sequence);
-  }
-  return steps.every(
-    (step) =>
-      step.parent === null ||
-      (step.sequence !== null && sequences.has(step.parent) && step.parent < step.sequence),
-  );
 }
 
 function readSteps(info: unknown): { steps: RawStep[]; recorded: boolean } {
@@ -188,19 +157,8 @@ function readSteps(info: unknown): { steps: RawStep[]; recorded: boolean } {
   return { steps: info.steps.filter(isRecord).map(readStep), recorded: true };
 }
 
-function nestSteps(steps: RawStep[]): StepView[] {
-  const bySequence = new Map(steps.map((step) => [step.sequence, step.view]));
-  const roots: StepView[] = [];
-  for (const step of steps) {
-    const parent = step.parent === null ? undefined : bySequence.get(step.parent);
-    (parent ? parent.children : roots).push(step.view);
-  }
-  return roots;
-}
-
 function toRunView(run: LineageRun, repeated: boolean): RunView {
   const { steps, recorded } = readSteps(run.lineage_info);
-  const nested = steps.length > 0 && canNest(steps);
   const views = steps.map((step) => step.view);
   const known = STAGE_LABEL[run.stage_id];
   return {
@@ -226,9 +184,7 @@ function toRunView(run: LineageRun, repeated: boolean): RunView {
     fallbacks: views
       .filter((step) => step.outcome === "fallback")
       .map((step) => ({ task: step.name, reason: step.fallbackReason })),
-    steps: nested ? nestSteps(steps) : views,
-    nested,
-    orderBroken: !nested && steps.some((step) => step.sequence !== null || step.parent !== null),
+    steps: views,
     recorded,
   };
 }

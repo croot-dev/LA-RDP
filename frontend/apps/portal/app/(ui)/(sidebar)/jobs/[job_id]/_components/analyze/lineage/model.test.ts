@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { LineageDocument, LineageRun } from "@/lib/api/lineage";
 
+import { stepGraph } from "./lineage-layout";
 import { documentName, toDocumentView } from "./model";
 
 function run(overrides: Partial<LineageRun>): LineageRun {
@@ -137,25 +138,25 @@ describe("toDocumentView", () => {
     expect(view.runs[0].lineageInfo).toEqual(lineageInfo);
   });
 
-  it("nests steps by parent sequence and collects models, methods and fallbacks", () => {
+  it("keeps API step array order despite sequence and parents, preserving details", () => {
     const view = toDocumentView(
       doc([
         run({
           lineage_info: {
             steps: [
               step("block_extraction", {
-                sequence: 1,
-                parent_sequence: null,
+                sequence: 3,
+                parent_sequence: 1,
                 details: { parser: "pdfplumber" },
               }),
               step(
                 "pdf_layout_detection",
-                { sequence: 2, parent_sequence: 1 },
+                { sequence: 1, parent_sequence: null },
                 { models: ["PP-DocLayout-L"] },
               ),
               step("section_structure", {
-                sequence: 3,
-                parent_sequence: null,
+                sequence: 2,
+                parent_sequence: 1,
                 details: { strategy: "heading_page" },
               }),
               step(
@@ -174,18 +175,16 @@ describe("toDocumentView", () => {
       ]),
     );
     const [extract] = view.runs;
-    expect(extract.nested).toBe(true);
-    expect(extract.steps[0].sequence).toBe(1);
+    expect(extract.steps[0].sequence).toBe(3);
     expect(extract.steps[0].raw).toMatchObject({
       name: "block_extraction",
       tool: "extractor/0.1.0",
     });
-    expect(
-      extract.steps.map((item) => [item.name, item.children.map((child) => child.name)]),
-    ).toEqual([
-      ["block_extraction", ["pdf_layout_detection"]],
-      ["section_structure", []],
-      ["section_summarization", []],
+    expect(extract.steps.map((item) => item.name)).toEqual([
+      "block_extraction",
+      "pdf_layout_detection",
+      "section_structure",
+      "section_summarization",
     ]);
     expect(extract.models).toEqual([
       { task: "pdf_layout_detection", models: ["PP-DocLayout-L"] },
@@ -198,36 +197,43 @@ describe("toDocumentView", () => {
     expect(extract.fallbacks).toEqual([
       { task: "section_summarization", reason: "summary_generation_cut" },
     ]);
+    const graph = stepGraph(extract, 0, null, () => undefined);
+    expect(graph.nodes.map((node) => (node.type === "step" ? node.data.step.name : null))).toEqual(
+      extract.steps.map((item) => item.name),
+    );
+    expect(graph.edges.map((edge) => [edge.source, edge.target])).toEqual([
+      ["run-1", "run-1:step:index-0"],
+      ["run-1:step:index-0", "run-1:step:index-1"],
+      ["run-1:step:index-1", "run-1:step:index-2"],
+      ["run-1:step:index-2", "run-1:step:index-3"],
+    ]);
   });
 
-  it("keeps the provided order when parent sequences are incomplete", () => {
+  it("keeps every node when sequences are duplicated or absent and parents are invalid", () => {
     const view = toDocumentView(
       doc([
         run({
           lineage_info: {
             steps: [
               step("a", { sequence: 1 }),
-              step("b", { sequence: 2, parent_sequence: 9 }),
+              step("b", { sequence: 1, parent_sequence: 9 }),
               { name: "c", tool: "ardp-domain-agent/0.1.0" },
             ],
           },
         }),
       ]),
     );
-    expect(view.runs[0]).toMatchObject({ nested: false, orderBroken: true });
-    expect(view.runs[0].steps.map((item) => [item.name, item.children.length])).toEqual([
-      ["a", 0],
-      ["b", 0],
-      ["c", 0],
-    ]);
+    expect(view.runs[0].steps.map((item) => item.name)).toEqual(["a", "b", "c"]);
+    const graph = stepGraph(view.runs[0], 0, null, () => undefined);
+    expect(graph.nodes).toHaveLength(3);
+    expect(new Set(graph.nodes.map((node) => node.id)).size).toBe(3);
     expect(view.runs[0].steps[2]).toMatchObject({ outcome: null, startedAt: null });
   });
 
-  it("does not call steps without any order records broken", () => {
+  it("keeps the provided order without any sequence records", () => {
     const view = toDocumentView(
       doc([run({ lineage_info: { steps: [{ name: "fetch" }, { name: "parse" }] } })]),
     );
-    expect(view.runs[0]).toMatchObject({ nested: false, orderBroken: false });
     expect(view.runs[0].steps.map((step) => step.name)).toEqual(["fetch", "parse"]);
   });
 

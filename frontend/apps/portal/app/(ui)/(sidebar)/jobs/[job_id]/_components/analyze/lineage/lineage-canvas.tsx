@@ -59,7 +59,7 @@ export interface LineageCanvasProps {
  * @remarks
  * run은 `sequence_no` 순서로 가로 배치하고 선택한 run의 step을 세로로 연결한다.
  * run 사이의 선은 처리 순서 안내이며 실제 부모·자식 간선을 뜻하지 않는다.
- * step 사이의 선은 기록된 `sequence` 순서를 표시한다.
+ * step 사이의 선은 `lineage_info.steps` 배열 순서를 표시한다.
  * 휠과 버튼으로 확대·축소한다. 그래프 위에서는 페이지가 함께 스크롤되지 않게 한다.
  */
 export function LineageCanvas({ runs, selectedRunId, onSelect }: LineageCanvasProps) {

@@ -93,14 +93,6 @@ export function PipelineOverview({ pipeline, className }: PipelineOverviewProps)
                 />
               ))}
             </ol>
-
-            <Link
-              href={`/jobs/${pipeline.job.id}`}
-              className="text-primary inline-flex items-center gap-1 text-xs hover:underline"
-            >
-              #{pipeline.job.id} {pipeline.job.title} 상세
-              <ArrowRight className="size-3.5" aria-hidden="true" />
-            </Link>
           </>
         ) : (
           <p className="text-muted-foreground py-10 text-center text-sm">Job 이 없습니다.</p>
