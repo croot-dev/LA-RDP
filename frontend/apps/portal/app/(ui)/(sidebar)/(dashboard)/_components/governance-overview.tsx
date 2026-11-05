@@ -35,8 +35,6 @@ export function GovernanceOverview({ governance, className }: GovernanceOverview
           count={governance.candidatesPending}
           href="/governance/candidates"
         />
-        {/* 충돌 검토 화면 미구현. 이동 경로가 생기면 href 지정. */}
-        <ReviewBox label="열린 충돌 (사람 판단 필요)" count={governance.openConflicts} />
         <div className="flex items-center justify-between gap-3 pt-1">
           <span className="text-muted-foreground text-xs">
             정책 최신성 · 미처리 변경 {formatCount(governance.pendingChanges)}건
