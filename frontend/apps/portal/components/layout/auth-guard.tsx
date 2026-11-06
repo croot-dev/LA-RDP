@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { BrandLoading } from "@/components/ardp/brand-loading";
 import { readSession } from "@/lib/auth";
 
 export function AuthGuard({ children }: { children: ReactNode }) {
@@ -18,7 +19,8 @@ export function AuthGuard({ children }: { children: ReactNode }) {
     router.replace("/auth/signin");
   }, [router]);
 
-  if (!allowed) return null;
+  if (!allowed)
+    return <BrandLoading variant="screen" delayed description="LA-RDP를 준비하고 있습니다." />;
 
   return <>{children}</>;
 }

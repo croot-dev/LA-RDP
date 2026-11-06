@@ -131,6 +131,39 @@ describe("Job detail tabs", () => {
     navigation.search = "";
   });
 
+  it("shows the shared brand loader until the initial Job information arrives", () => {
+    const client = new QueryClient();
+    try {
+      const markup = renderToStaticMarkup(
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(JobDetailView, { jobId: "42" }),
+        ),
+      );
+      expect(markup).toContain("AI READY DATA PLATFORM");
+      expect(markup).toContain("작업 정보를 불러오고 있습니다.");
+      expect(markup).not.toContain('aria-label="status-panel"');
+    } finally {
+      client.clear();
+    }
+  });
+
+  it.each(["analyze", "review"])(
+    "keeps the brand loader while resolving the %s deep link instead of flashing another tab",
+    (tab) => {
+      const markup = renderDetail(`tab=${tab}`, job, undefined, null);
+      expect(markup).toContain("작업 정보를 불러오고 있습니다.");
+      expect(markup).not.toContain('aria-label="status-panel"');
+      expect(markup).not.toContain('aria-label="analyze-panel"');
+      expect(markup).not.toContain('aria-label="review-panel"');
+
+      const ready = renderDetail(`tab=${tab}`);
+      expect(ready).not.toContain("작업 정보를 불러오고 있습니다.");
+      expect(ready).toContain(`aria-label="${tab}-panel"`);
+    },
+  );
+
   it("opens candidate review from its URL", () => {
     const markup = renderDetail("tab=review");
     const tabs = tabButtons(markup);

@@ -1,6 +1,7 @@
 "use client";
 
-import { Skeleton } from "@/components/ui/skeleton";
+import { useEffect, useState } from "react";
+import { BrandLoading } from "@/components/ardp/brand-loading";
 import { cn } from "@/lib/utils";
 import { itemNodeId } from "./data/types";
 import { DocumentList } from "./explorer/document-list";
@@ -30,6 +31,37 @@ export function AnalyzeView({ jobId, revision = "" }: AnalyzeViewProps) {
     narrow,
   );
   const { query, data, selected } = analysis;
+  const pending =
+    query.isPending ||
+    (analysis.hasRelations && analysis.relations.isPending) ||
+    (route.mode === "semantic" && analysis.items.isLoading);
+  const [initialized, setInitialized] = useState(false);
+  const initializing = !initialized && pending;
+  useEffect(() => {
+    if (!pending) setInitialized(true);
+  }, [pending]);
+
+  if (initializing)
+    return (
+      <section
+        ref={workspace.ref}
+        data-job-analysis
+        className={styles.workspace}
+        style={{ height: workspace.height }}
+        aria-label="작업 분석"
+        aria-busy="true"
+      >
+        <BrandLoading
+          description={
+            query.isPending
+              ? "문서 목록을 불러오고 있습니다."
+              : analysis.hasRelations && analysis.relations.isPending
+                ? "문서 간 관계를 확인하고 있습니다."
+                : "문서의 의미 분석을 준비하고 있습니다."
+          }
+        />
+      </section>
+    );
 
   const documents = (
     <DocumentList
@@ -50,7 +82,7 @@ export function AnalyzeView({ jobId, revision = "" }: AnalyzeViewProps) {
       data={data}
       document={selected}
       relation={analysis.selectedRelation}
-      hasRelations={Boolean(analysis.relationRun)}
+      hasRelations={analysis.hasRelations}
       relationContent={
         selected && (
           <DocumentRelations
@@ -99,7 +131,7 @@ export function AnalyzeView({ jobId, revision = "" }: AnalyzeViewProps) {
       aria-label="작업 분석"
     >
       <AnalysisToolbar
-        hasRelations={Boolean(analysis.relationRun)}
+        hasRelations={analysis.hasRelations}
         document={selected}
         refreshing={query.isFetching || analysis.relations.isFetching}
         fullscreen={workspace.fullscreen}
@@ -115,74 +147,60 @@ export function AnalyzeView({ jobId, revision = "" }: AnalyzeViewProps) {
         onRetry={actions.retry}
         onClearDocument={() => actions.selectDocument(null)}
       />
-      {query.isPending ? (
-        <div className="grid min-h-0 flex-1 grid-cols-[1fr_2fr_1fr] gap-px">
-          <Skeleton className="rounded-none" />
-          <Skeleton className="rounded-none" />
-          <Skeleton className="rounded-none" />
-        </div>
-      ) : (
-        <AnalysisLayout
-          narrow={narrow}
-          stacked={workspace.width < 700}
-          listOpen={panels.listOpen}
-          inspectorOpen={panels.inspectorOpen}
-          inspectorAvailable={panels.inspectorAvailable}
-          overlayListOpen={panels.overlayListOpen}
-          onOpenList={panels.openList}
-          onOpenInspector={panels.openInspector}
-          documents={documents}
-          inspector={inspector}
-          canvas={
-            <>
-              <div
-                className={cn("h-full", route.mode === "lineage" && "hidden")}
-                aria-hidden={route.mode === "lineage"}
-              >
-                <AnalysisCanvas
-                  graph={analysis.graph}
-                  focusedId={
-                    analysis.graph.exploration?.itemId
-                      ? itemNodeId(analysis.graph.exploration.itemId)
-                      : (selected?.id ?? null)
-                  }
-                  selectedItem={selection.selectedItem}
-                  selectedEdge={selection.selectedEdge}
-                  onShowAll={actions.showAllItems}
-                  search={analysis.graph.exploration?.itemId ? "" : selection.meaningSearch}
-                  onSearch={actions.changeMeaningSearch}
-                  onExpand={actions.expandMeanings}
-                  onDepth={actions.changeRelationDepth}
-                  onBack={actions.backToMeanings}
-                  hiddenTypes={selection.hiddenTypes}
-                  onToggleType={actions.toggleType}
-                  itemPending={
-                    analysis.showRelations
-                      ? analysis.relations.isFetching
-                      : analysis.items.isFetching
-                  }
-                  itemError={
-                    analysis.showRelations ? analysis.relations.error : analysis.items.error
-                  }
-                  onRetryItems={
-                    analysis.showRelations ? actions.retryRelations : actions.retryItems
-                  }
-                  warnings={analysis.showRelations ? analysis.relationWarnings : []}
-                  onNode={actions.selectNode}
-                  onEdge={actions.selectEdge}
-                />
-              </div>
-              {route.mode === "lineage" && (
-                <LineageView
-                  view={analysis.lineage}
-                  selectedRun={analysis.selectedRun}
-                  onRun={actions.selectRun}
-                />
-              )}
-            </>
-          }
-        />
-      )}
+      <AnalysisLayout
+        narrow={narrow}
+        stacked={workspace.width < 700}
+        listOpen={panels.listOpen}
+        inspectorOpen={panels.inspectorOpen}
+        inspectorAvailable={panels.inspectorAvailable}
+        overlayListOpen={panels.overlayListOpen}
+        onOpenList={panels.openList}
+        onOpenInspector={panels.openInspector}
+        documents={documents}
+        inspector={inspector}
+        canvas={
+          <>
+            <div
+              className={cn("h-full", route.mode === "lineage" && "hidden")}
+              aria-hidden={route.mode === "lineage"}
+            >
+              <AnalysisCanvas
+                graph={analysis.graph}
+                focusedId={
+                  analysis.graph.exploration?.itemId
+                    ? itemNodeId(analysis.graph.exploration.itemId)
+                    : (selected?.id ?? null)
+                }
+                selectedItem={selection.selectedItem}
+                selectedEdge={selection.selectedEdge}
+                onShowAll={actions.showAllItems}
+                search={analysis.graph.exploration?.itemId ? "" : selection.meaningSearch}
+                onSearch={actions.changeMeaningSearch}
+                onExpand={actions.expandMeanings}
+                onDepth={actions.changeRelationDepth}
+                onBack={actions.backToMeanings}
+                hiddenTypes={selection.hiddenTypes}
+                onToggleType={actions.toggleType}
+                itemPending={
+                  analysis.showRelations ? analysis.relations.isFetching : analysis.items.isFetching
+                }
+                itemError={analysis.showRelations ? analysis.relations.error : analysis.items.error}
+                onRetryItems={analysis.showRelations ? actions.retryRelations : actions.retryItems}
+                warnings={analysis.showRelations ? analysis.relationWarnings : []}
+                onNode={actions.selectNode}
+                onEdge={actions.selectEdge}
+              />
+            </div>
+            {route.mode === "lineage" && (
+              <LineageView
+                view={analysis.lineage}
+                selectedRun={analysis.selectedRun}
+                onRun={actions.selectRun}
+              />
+            )}
+          </>
+        }
+      />
     </section>
   );
 }

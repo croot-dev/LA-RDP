@@ -298,10 +298,6 @@
     animation: ardp-pipe-flow 0.9s linear infinite;
   }
 
-  .ardp-route-progress {
-    animation: ardp-route-progress 2s cubic-bezier(0.1, 0.6, 0.3, 1) forwards;
-  }
-
   .ardp-stage-running {
     --ardp-stripe-duration: 2.4s;
     --ardp-wave-duration: 5.6s;
@@ -421,16 +417,6 @@
   }
   100% {
     transform: translateX(300%);
-  }
-}
-
-/* 끝을 모르는 대기라 90%에서 멈춘다. 100%는 전환이 끝날 때 채운다. */
-@keyframes ardp-route-progress {
-  0% {
-    width: 0;
-  }
-  100% {
-    width: 90%;
   }
 }
 
