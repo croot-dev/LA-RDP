@@ -5,10 +5,10 @@ import { Activity, ChartNoAxesCombined, ClipboardCheck } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
+import { BrandLoading } from "@/components/ardp/brand-loading";
 import { ErrorRetry } from "@/components/ardp/error-retry";
 import { PageHeader } from "@/components/ardp/page-header";
 import { StatusBadge } from "@/components/ardp/status-badge";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useConfirm } from "@/hooks/use-confirm";
 import { isJobHeld, shouldPollJob } from "@/lib/job-policy";
@@ -77,13 +77,11 @@ export function JobDetailView({ jobId }: { jobId: string }) {
     router.replace(search ? `${pathname}?${search}` : pathname, { scroll: false });
   };
 
-  if (query.isPending)
-    return (
-      <div className="space-y-5">
-        <Skeleton className="h-24 w-full" />
-        <Skeleton className="h-[520px] w-full" />
-      </div>
-    );
+  if (
+    query.isPending ||
+    (query.data && (requested === "analyze" || requested === "review") && details.isPending)
+  )
+    return <BrandLoading variant="page" delayed description="작업 정보를 불러오고 있습니다." />;
   if (!query.data)
     return (
       <ErrorRetry

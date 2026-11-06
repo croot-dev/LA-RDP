@@ -22,6 +22,8 @@ export function useAnalysisData(jobId: number, revision: string) {
     () => documentRelationGraph(data.documents, relations.data?.relations ?? []),
     [data.documents, relations.data],
   );
+  const hasRelations =
+    Boolean(relationRun) && (!relations.isSuccess || overview.relations.length > 0);
   const relationWarnings = [
     ...(relations.data?.rejected
       ? [`관계 ${relations.data.rejected}건을 표시하지 못했습니다.`]
@@ -42,7 +44,7 @@ export function useAnalysisData(jobId: number, revision: string) {
   return {
     query,
     data,
-    relationRun,
+    hasRelations,
     relations,
     overview,
     relationWarnings,

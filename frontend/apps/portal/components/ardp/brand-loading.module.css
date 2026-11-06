@@ -1,0 +1,198 @@
+.loading {
+  display: flex;
+  min-height: 24rem;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem 1.5rem;
+  text-align: center;
+  background: radial-gradient(
+    ellipse at 50% 44%,
+    color-mix(in oklab, var(--brand) 5%, transparent),
+    transparent 55%
+  );
+}
+
+.page {
+  min-height: max(24rem, calc(100svh - var(--app-header-height) - 4rem));
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 4px);
+  background-color: var(--card);
+}
+
+.screen {
+  min-height: 100svh;
+  background-color: var(--background);
+}
+
+/* 실제 조회는 지연하지 않고, 150ms 안에 끝나는 전환의 로딩 모션만 생략한다. */
+.delayed > * {
+  animation: reveal 180ms ease-out 150ms both;
+}
+
+.network {
+  position: relative;
+  width: min(20rem, 100%);
+  aspect-ratio: 20 / 9;
+  margin-bottom: 1.25rem;
+}
+
+.connections {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.paths {
+  stroke: color-mix(in oklab, var(--brand) 16%, transparent);
+  stroke-width: 1.5;
+}
+
+.signals {
+  stroke: var(--chart-3);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 12 150;
+  animation: flow 3s linear infinite;
+}
+
+.nodes {
+  fill: var(--card);
+  stroke: var(--chart-3);
+  stroke-width: 2;
+}
+
+.document {
+  position: absolute;
+  top: 27.78%;
+  left: 12.5%;
+  display: grid;
+  width: 2.125rem;
+  height: 2.125rem;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  background: var(--card);
+  color: var(--primary);
+}
+
+.document[data-secondary] {
+  top: 72.22%;
+}
+
+.emblem {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 5rem;
+  height: 5rem;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  border: 1px solid color-mix(in oklab, var(--ring) 35%, transparent);
+  border-radius: 1.375rem;
+  background: var(--sidebar);
+  box-shadow: 0 8px 24px color-mix(in oklab, var(--brand) 14%, transparent);
+}
+
+.emblem::before {
+  position: absolute;
+  inset: -9px;
+  border: 1px solid color-mix(in oklab, var(--brand) 12%, transparent);
+  border-radius: 1.875rem;
+  content: "";
+  animation: breathe 3s ease-in-out infinite;
+}
+
+.wordmark {
+  color: var(--foreground);
+  font-size: 1.875rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+}
+
+.wordmark span {
+  color: var(--chart-3);
+}
+
+.tagline {
+  margin-top: 0.5rem;
+  color: var(--muted-foreground);
+  font-size: 0.5625rem;
+  font-weight: 500;
+  letter-spacing: 0.22em;
+}
+
+.message {
+  margin-top: 1.75rem;
+  color: var(--foreground);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.description {
+  margin-top: 0.5rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.progress {
+  width: 10rem;
+  height: 3px;
+  margin-top: 1.25rem;
+  background: color-mix(in oklab, var(--brand) 10%, transparent);
+}
+
+.progress [data-slot="progress-indicator"] {
+  width: 40%;
+  background: var(--chart-3);
+  animation: progress 1.8s ease-in-out infinite;
+}
+
+@keyframes flow {
+  to {
+    stroke-dashoffset: -162;
+  }
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.4;
+    transform: scale(1.05);
+  }
+}
+
+@keyframes progress {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(350%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .signals,
+  .emblem::before,
+  .progress [data-slot="progress-indicator"] {
+    animation: none;
+  }
+
+  .progress [data-slot="progress-indicator"] {
+    width: 100%;
+    opacity: 0.45;
+    transform: none !important;
+  }
+}

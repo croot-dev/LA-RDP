@@ -3,6 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo, useReducer, useState } from "react";
+import { documentAnalysisAvailability } from "../data/document-availability";
 import { documentRelationGraph } from "../data/document-relations";
 import { invalidateAnalysis } from "../data/queries";
 import { isMeaning, itemIdOf, itemNodeId } from "../data/types";
@@ -33,16 +34,20 @@ export function useAnalysisController(jobId: number, revision: string, narrow: b
     },
     [params, pathname, router],
   );
-  const docId = params.get("doc"),
-    runId = params.get("run");
   const analysis = useAnalysisData(jobId, revision);
+  // 대상 문서 목록과 동일하게 조회 가능한 문서를 먼저 선택한다.
+  const firstDocument =
+    analysis.data.documents.find((document) => documentAnalysisAvailability(document).available) ??
+    analysis.data.documents[0];
+  const docId = params.get("doc") || (!analysis.hasRelations ? (firstDocument?.id ?? null) : null),
+    runId = params.get("run");
   const view = params.get("view");
   const mode: AnalysisMode =
     docId && (view === "lineage" || (!view && runId))
       ? "lineage"
       : view === "semantic"
         ? "semantic"
-        : analysis.relationRun
+        : analysis.hasRelations
           ? "relation"
           : "semantic";
   const [state, dispatch] = useReducer(explorationReducer, docId, initialExploration);
@@ -75,7 +80,7 @@ export function useAnalysisController(jobId: number, revision: string, narrow: b
     },
   });
   const { index, selected } = model;
-  const overview = !selected && Boolean(analysis.relationRun);
+  const overview = !selected && analysis.hasRelations;
   const showRelations = overview || mode === "relation";
   const relationScope = useMemo(
     () =>
@@ -104,7 +109,7 @@ export function useAnalysisController(jobId: number, revision: string, narrow: b
   };
   const selectDocument = (id: string | null) => {
     update({
-      view: analysis.relationRun ? "relation" : "semantic",
+      view: analysis.hasRelations ? "relation" : "semantic",
       doc: id,
       domain: null,
       run: null,
@@ -148,7 +153,7 @@ export function useAnalysisController(jobId: number, revision: string, narrow: b
   };
   const changeMode = (value: AnalysisMode) => {
     setOverlayListOpen(false);
-    update({ view: value });
+    update({ view: value, doc: docId });
   };
   const refresh = () => void invalidateAnalysis(client, jobId);
   return {
