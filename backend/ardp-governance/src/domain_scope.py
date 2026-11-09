@@ -41,6 +41,16 @@ class DomainHierarchy:
     parents: dict[str, str | None]
     children: dict[str, list[str]]
 
+    def with_ancestors(self, codes: Iterable[str]) -> list[str]:
+        """주어진 코드와 등록된 모든 조상. 다른 가지와 미등록 부모를 추가하지 않는다."""
+        found: set[str] = set()
+        for code in codes:
+            current: str | None = code
+            while current is not None and current not in found:
+                found.add(current)
+                current = self.parents.get(current)
+        return sorted(found)
+
     def subtree_codes(self, code: str) -> list[str]:
         """자신과 등록된 자손. 미등록·옛 코드는 기존처럼 정확 일치로 조회한다."""
         found: set[str] = set()
