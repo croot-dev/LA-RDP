@@ -59,6 +59,7 @@ export interface BlockTable {
 
 export interface BlockView {
   id: string;
+  sectionId?: string | null;
   /** `blocks.jsonl` 의 순서. 문서 순서의 기준 */
   order: number;
   type: string | null;
@@ -293,6 +294,7 @@ export function buildExtractionModel(files: ExtractionFiles): ExtractionModel {
     return {
       id,
       order,
+      sectionId: str(raw.section_id),
       type: str(raw.type),
       level:
         typeof raw.level === "number" &&

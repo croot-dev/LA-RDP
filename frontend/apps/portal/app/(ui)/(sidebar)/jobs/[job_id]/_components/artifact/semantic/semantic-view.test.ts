@@ -1,0 +1,38 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import type { SemanticModel } from "./model";
+import { SemanticView } from "./semantic-view";
+
+describe("semantic section groups", () => {
+  it("groups only enrichment while keeping source and failure details visible", () => {
+    const model: SemanticModel = {
+      warnings: [],
+      sections: [
+        {
+          line: 1,
+          secId: "sec-1",
+          text: "# First\nOriginal content",
+          enrichment: "Enriched content",
+          success: false,
+          error: "Analysis failed",
+          domains: [],
+          sources: [],
+          expansionRatio: null,
+        },
+      ],
+    };
+    const html = renderToStaticMarkup(
+      createElement(TooltipProvider, null, createElement(SemanticView, { model })),
+    );
+    expect(html).toContain("Original content");
+    expect(html).toContain("Enriched content");
+    expect(html).toContain("Analysis failed");
+    expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);
+    expect(html.match(/aria-controls=/g)).toHaveLength(1);
+    expect(html).toContain("모두 펼치기");
+    expect(html).toContain("모두 접기");
+    expect(html).toContain("섹션 목록");
+  });
+});
