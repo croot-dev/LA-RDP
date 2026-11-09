@@ -45,8 +45,8 @@ export function getJobStageExecution(
         action: "rerun",
         label: "재시작",
         disabledReason:
-          job.status !== "DONE" && job.status !== "FAILED"
-            ? "작업이 완료되거나 실패한 후 재시작할 수 있습니다."
+          job.status !== "DONE" && job.status !== "FAILED" && job.status !== "STANDBY"
+            ? "작업이 완료 또는 실패했거나 검수 대기일 때 재시작할 수 있습니다."
             : stage.id !== "ingest" && !previous?.counts.completed
               ? "앞 단계의 성공 결과가 필요합니다."
               : undefined,

@@ -374,7 +374,7 @@ flowchart TD
 |---|---|---|
 | `DRAFT` | 등록만 됨. run 은 `REGISTERED` (대기열 아님) | 시작 · 삭제 |
 | `RUNNING` | 열린 run 이 있고 하나 이상이 움직인다 | 보류 · 취소 · 단계 재실행 |
-| `STANDBY` | 열린 run 이 **전부** 검수 대기(`STANDBY`) | 승인 · 반려 · 취소 (**삭제 불가**) |
+| `STANDBY` | 열린 run 이 **전부** 검수 대기(`STANDBY`) | 승인 · 반려 · 취소 · 대기 칸 앞까지 범위 재수행 (**삭제 불가**) |
 | `DONE` | 열린 run 0건 | 범위 재수행 · 단계 재실행 · 재발행 · 새 버전 · 삭제 |
 | `FAILED` | 대상 0건 · 앞 단계 전부 실패 · 목적지 없음으로 닫힘 | 범위 재수행 · 단계 재실행 · 새 버전 · 삭제 |
 
@@ -385,7 +385,7 @@ flowchart TD
 | `RUNNING` → `DONE` | `H42` | `settle_job` |
 | `RUNNING` → `STANDBY` | `H44` | `settle_job` |
 | `RUNNING` → `FAILED` | 대상 0건 `D5j` · 앞 단계 전부 실패 `H34` · 목적지 없음 `H36` | `abort_job` |
-| `STANDBY` → `RUNNING` | 승인 `A5j` | `wake_job` |
+| `STANDBY` → `RUNNING` | 승인 `A5j` · 범위 재수행 `A3j` | `wake_job` · `start_rerun` |
 | `STANDBY` → `DONE` | 반려 · 취소로 열린 run 이 없어짐 `H42` | `settle_job` |
 | `DONE` → `RUNNING` | 범위 재수행 `A3j` · 단계 재실행 `A10j` · 재발행 `A11j` | `start_rerun` · `resume_job` |
 | `FAILED` → `RUNNING` | 범위 재수행 `A3j` · 단계 재실행 `A10j` | `start_rerun` · `resume_job` |
@@ -614,14 +614,14 @@ flowchart TD
         A3d1{"from · to 가 화면 칸?<br/>from ≤ to?"}:::dec
         A3x1(["⛔ 422"]):::err
         A3d2{"Job 상태?"}:::dec
-        A3x2(["⛔ 404 없음 · 409 DRAFT / RUNNING / STANDBY"]):::err
+        A3x2(["⛔ 404 없음 · 409 DRAFT / RUNNING<br/>STANDBY 는 범위가 대기 칸에 닿을 때"]):::err
         A3d3{"from 바로 앞 칸에<br/>COMPLETED run 있나?<br/>from = ingest 면 등록 대상"}:::dec
         A3x3(["⛔ 409 이전 컴포넌트 결과 없음"]):::err
         A3d4{"범위 안 pass 칸 — 도착할 문서마다<br/>채택할 기존 결과가 있나?"}:::dec
         A3x4(["⛔ 409 패스할 결과 없음 + missing 목록"]):::err
         A3d5{"to = package 인데<br/>목적지 사본 없음?"}:::dec
         A3x5(["⛔ 409 목적지 없음"]):::err
-        A3j{{"JOB  DONE / FAILED ➜ RUNNING"}}:::job
+        A3j{{"JOB  DONE / FAILED / STANDBY ➜ RUNNING"}}:::job
         A3db[("orc_job.rerun_to_stage = to<br/>orc_job.rerun_started_at = now()<br/>다음 재수행이 덮어쓴다")]:::db
         A3d6{"from = ingest?"}:::dec
         A3t{"ingest 칸이 pass?"}:::dec
@@ -649,7 +649,7 @@ flowchart TD
         %% 승인 · 반려
         A5["POST /jobs/{id}/steps/{stage}/approve"]
         A5d{"그 칸에 STANDBY run?"}:::dec
-        A5x(["⛔ 404 · 409 검수 대기 없음"]):::err
+        A5x(["⛔ 404 · 409 검수 대기 없음 · 앞 칸 재수행 진행 중"]):::err
         A5r[/"RUN  STANDBY ➜ REQUESTED"/]:::run
         A5j{{"JOB  STANDBY ➜ RUNNING<br/>wake_job"}}:::job
         A5e(["■ 200 — 다음 센서 틱에 전송"]):::stop

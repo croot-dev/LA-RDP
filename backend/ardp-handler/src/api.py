@@ -1770,8 +1770,8 @@ def create_app(
             (404, "모르는 job"),
             (
                 409,
-                "등록만 된 Job · 실행 중 · 검수 대기 · 이전 결과 없음 · 패스할 결과 없음 · "
-                "목적지 없음",
+                "등록만 된 Job · 실행 중 · 검수 대기 칸에 닿는 범위 · 이전 결과 없음 · "
+                "패스할 결과 없음 · 목적지 없음",
             ),
             (422, "모르는 칸이거나 from 이 to 보다 뒤"),
         ),
@@ -1791,6 +1791,7 @@ def create_app(
           재시도 횟수는 새로 셉니다.
         - `to` 칸을 마치면 다음 칸을 열지 않습니다. 범위 밖 뒤쪽의 지난 결과는 그대로 남습니다.
         - 범위 안의 standby 칸은 pass(기존 결과 채택) · hold(검수 대기)로 동작합니다.
+        - 검수 대기(`STANDBY`) Job 은 대기 칸 앞까지만 다시 수행합니다. 대기 칸은 그대로 남습니다.
         """
         body = body or RerunRangeIn()
         with open_repo() as repo:
@@ -1866,7 +1867,7 @@ def create_app(
         response_model=ReviewOut,
         responses=_errors(
             (404, "모르는 job 이거나 모르는 stage_id"),
-            (409, "그 칸에 검수 대기(STANDBY) run 이 없다"),
+            (409, "그 칸에 검수 대기(STANDBY) run 이 없다 · 앞 칸 재수행이 진행 중이다"),
         ),
     )
     def approve_stage(

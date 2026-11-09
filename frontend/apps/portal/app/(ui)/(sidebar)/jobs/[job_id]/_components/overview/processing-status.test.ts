@@ -211,13 +211,23 @@ describe("stage execution from job details", () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
-  it("does not restart a completed stage while the Job is active", () => {
+  it("does not restart a completed stage while the Job is running", () => {
     render(stage("DONE"));
     const target = button("재시작");
     expect(target.disabled).toBe(true);
-    expect(target.title).toContain("작업이 완료되거나 실패한 후");
+    expect(target.title).toContain("검수 대기일 때 재시작");
     target.onClick!({} as Parameters<NonNullable<ComponentProps<"button">["onClick"]>>[0]);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("restarts a completed stage while the Job waits for review", async () => {
+    render(stage("DONE"), { status: "STANDBY" });
+    click(button("재시작"));
+    await succeeded();
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      `http://${API_HOST}:${API_PORT}/api/v1/jobs/definitions/jobs/42/steps/rerun-range`,
+    );
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "추출 재시작" }));
   });
 
   it("does not start a stage before its input exists", () => {

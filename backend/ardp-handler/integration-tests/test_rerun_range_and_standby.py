@@ -12,6 +12,7 @@
     ⑥ hold — 관계 분석이 STANDBY 로 서고 Job 도 STANDBY. 승인하면 큐로, 반려하면 DONE
     ⑦ 전송 직전 — 선점 뒤 검수 대기로 바뀐 건은 보내지 않는다
     ⑧ API — 경로 · 응답 · STANDBY Job 삭제 409
+    ⑨ 검수 대기 중 재수행 — 대기 칸 앞까지만 돌고, 승인하면 원래 진행을 끝까지 잇는다
 """
 
 from __future__ import annotations
@@ -355,6 +356,102 @@ def test_a_run_moved_to_review_after_the_claim_is_not_sent(db, postgres_dsn, mak
 
     external.set_standby(repo, settings, job_id, "relation", on=True)
     assert repo.not_requested(batch) == {batch[0].run_id}
+
+
+# ── ⑨ 검수 대기 중 재수행 ───────────────────────────────────────────
+
+
+def _job_waiting_for_relation_review(
+    repo: Transitions, settings: OrchestratorSettings, make_connection, names: list[str]
+) -> int:
+    """첫 실행이 관계 분석 검수에서 멈춘 Job — 범위 재수행 이력이 없다."""
+    job_id = repo.create_job(title="검수 대기", parameters={})
+    make_connection(job_id, nm="목적지", direction_type="destination")
+    connector = _module_id(repo, CONNECTOR)
+    for name in names:
+        input_uri = f"/incoming/{name}.pdf"
+        run_id = identity.run_id(job_id, connector, None, input_uri)
+        assert repo.open_run(
+            run_id=run_id,
+            job_id=job_id,
+            module_id=connector,
+            run_type=RunType.ONE_FILE,
+            input_uri=input_uri,
+            status=RunStatus.REQUESTED,
+            doc_id=run_id,
+        )
+    external.set_standby(repo, settings, job_id, "relation", on=True)
+    assert repo.start_job(job_id)
+    _drive(repo, settings, job_id)
+    repo.commit()
+    job = repo.job(job_id)
+    assert job is not None and job.status is JobStatus.STANDBY, job.status_msg
+    assert job.rerun_to_stage is None
+    return job_id
+
+
+def test_rerun_under_review_stops_before_the_review_and_approval_finishes_the_job(
+    db, postgres_dsn, make_connection
+):
+    repo = Transitions(db)
+    settings = _settings(postgres_dsn)
+    job_id = _job_waiting_for_relation_review(repo, settings, make_connection, ["a"])
+
+    started = external.rerun_range(repo, settings, job_id, from_stage="extract", to_stage="extract")
+    assert started.reopened == 1
+    assert repo.job(job_id).status is JobStatus.RUNNING
+
+    with pytest.raises(external.Refused) as caught:
+        external.approve_stage(repo, job_id, "relation")
+    assert caught.value.status == 409, "앞 칸이 다시 도는 동안 승인했다"
+    (still,) = repo.stage_runs(job_id, _module_id(repo, RELATION))
+    assert still.status is RunStatus.STANDBY
+
+    _drive(repo, settings, job_id)
+    repo.commit()
+    assert _attempts(repo, job_id, EXTRACTOR) == [2]
+    assert _attempts(repo, job_id, SEMANTIC) == [1], "끝 칸을 넘어 다음 칸을 열었다"
+    assert repo.job(job_id).status is JobStatus.STANDBY, "재수행이 끝났는데 검수로 안 돌아갔다"
+
+    assert external.approve_stage(repo, job_id, "relation") == 1
+    assert repo.job(job_id).rerun_to_stage is None
+    _drive(repo, settings, job_id)
+    repo.commit()
+    assert _attempts(repo, job_id, BUNDLING) == [1], "승인했는데 패키징이 열리지 않았다"
+    assert _attempts(repo, job_id, PUBLISHING) == [1]
+    assert repo.job(job_id).status is JobStatus.DONE
+
+
+@pytest.mark.parametrize(
+    ("from_stage", "to_stage"),
+    [("relation", "relation"), ("extract", "relation"), ("semantic", "package")],
+)
+def test_rerun_under_review_refuses_a_range_reaching_the_review(
+    db, postgres_dsn, make_connection, from_stage, to_stage
+):
+    repo = Transitions(db)
+    settings = _settings(postgres_dsn)
+    job_id = _job_waiting_for_relation_review(repo, settings, make_connection, ["a"])
+
+    with pytest.raises(external.Refused) as caught:
+        external.rerun_range(repo, settings, job_id, from_stage=from_stage, to_stage=to_stage)
+    assert caught.value.status == 409
+    job = repo.job(job_id)
+    assert job.status is JobStatus.STANDBY and job.rerun_to_stage is None, "거절했는데 바뀌었다"
+
+
+def test_rerun_under_review_keeps_the_end_of_an_enclosing_range(db, postgres_dsn, make_connection):
+    repo = Transitions(db)
+    settings = _settings(postgres_dsn)
+    job_id = _finished_job(repo, settings, make_connection, ["a"])
+    external.set_standby(repo, settings, job_id, "relation", on=True)
+    external.rerun_range(repo, settings, job_id, from_stage="relation", to_stage="relation")
+    assert repo.job(job_id).status is JobStatus.STANDBY
+
+    with pytest.raises(external.Refused) as caught:
+        external.rerun_range(repo, settings, job_id, from_stage="extract", to_stage="extract")
+    assert caught.value.status == 409
+    assert repo.job(job_id).rerun_to_stage == "relation", "범위의 끝 칸을 덮어썼다"
 
 
 # ── ⑧ API ────────────────────────────────────────────────────────────

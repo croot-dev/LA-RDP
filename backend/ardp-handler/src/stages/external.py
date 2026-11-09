@@ -1047,6 +1047,7 @@ def rerun_range(
     - 같은 run_id 에 새 시도(`attempt_seq + 1`)를 연다 — 산출물 자리가 같아 덮어써진다
     - 입력은 이 Job 안의 «from 바로 앞 단계» 최신 성공 결과다. from 이 수집이면 등록 대상이다
     - `to_stage` 를 마치면 다음을 열지 않는다(`close_run`). 판 스냅샷은 다시 받지 않는다
+    - 검수 대기 Job 은 대기 칸 앞까지만 허용 (`_refuse_range_over_review`)
     - 거절(`Refused`)이면 아무것도 바꾸지 않는다 — 검사를 전부 마친 뒤에 쓴다
     """
     try:
@@ -1060,8 +1061,10 @@ def rerun_range(
         raise Refused(404, "모르는 job")
     if job.status is JobStatus.DRAFT:
         raise Refused(409, "수행된 적 없는 Job 이다 — 처음 실행은 POST /jobs/{job_id}/start")
-    if job.status not in (JobStatus.DONE, JobStatus.FAILED):
-        raise Refused(409, f"실행 중이거나 검수 대기다 — 지금 상태: {job.status.value}")
+    if job.status not in (JobStatus.DONE, JobStatus.FAILED, JobStatus.STANDBY):
+        raise Refused(409, f"실행 중이다 — 지금 상태: {job.status.value}")
+    if job.status is JobStatus.STANDBY:
+        _refuse_range_over_review(repo, job, ti)
 
     first = stages_of(from_stage)[0]
     module = _module_of(repo, first)
@@ -1123,6 +1126,34 @@ def rerun_range(
         skipped=max(0, skipped),
         started_at=started_at,
     )
+
+
+def _refuse_range_over_review(repo: Transitions, job: Job, to_index: int) -> None:
+    """검수 대기 Job 의 재수행 범위 검사.
+
+    대기 중인 run 에는 새 시도를 열 수 없어 범위는 대기 칸 앞까지만 허용. 대기 칸에 닿는
+    범위 재수행이 이미 있으면 거절. `rerun_to_stage` 를 덮어쓰면 그 범위의 끝 칸이 사라져
+    승인 뒤 범위 밖 칸까지 진행되기 때문.
+    """
+    waiting = next(
+        (
+            index
+            for index, stage_id in enumerate(SCREEN_STAGE_ORDER)
+            if repo.runs_in_status(
+                job.job_id,
+                [_module_of(repo, stage).module_id for stage in stages_of(stage_id)],
+                RunStatus.STANDBY,
+            )
+        ),
+        None,
+    )
+    if waiting is None:  # pragma: no cover — Job 이 STANDBY 면 대기 run 이 있다
+        return
+    stage_id = SCREEN_STAGE_ORDER[waiting]
+    if to_index >= waiting:
+        raise Refused(409, f"검수 대기 칸 앞까지만 다시 수행한다 — {stage_id} 이 검수 대기다")
+    if job.rerun_to_stage and screen_index(job.rerun_to_stage) >= waiting:
+        raise Refused(409, f"범위 재수행의 검수 대기다 — {stage_id} 승인 · 반려 후 요청한다")
 
 
 def _reopen_target(
@@ -1230,11 +1261,23 @@ def set_standby(
 
 
 def approve_stage(repo: Transitions, job_id: int, stage_id: str) -> int:
-    """검수 승인 — 그 칸의 `STANDBY` run 을 큐(`REQUESTED`)로. 승인한 수. **커밋하지 않는다.**"""
+    """검수 승인 — 그 칸의 `STANDBY` run 을 큐(`REQUESTED`)로. 승인한 수. **커밋하지 않는다.**
+
+    범위 재수행의 끝 칸보다 뒤 칸을 승인하면 원래 진행의 재개이므로 끝 칸 표시 해제. 유지 시
+    승인한 칸이 끝나도 다음 칸 미개방. 그 재수행이 아직 돌고 있으면 입력이 덮어써지는 중이라 거절.
+    """
     modules = _stage_modules(repo, job_id, stage_id)
+    job = repo.job(job_id)
+    if job is None:  # pragma: no cover — `_stage_modules` 가 막는다
+        raise Refused(404, "모르는 job")
+    past_range = beyond(stages_of(stage_id)[0], job.rerun_to_stage)
+    if past_range and job.status is JobStatus.RUNNING:
+        raise Refused(409, f"앞 칸 재수행이 진행 중이다 — 끝난 뒤 {stage_id} 을 승인한다")
     moved = repo.move_runs(job_id, modules, source=RunStatus.STANDBY, target=RunStatus.REQUESTED)
     if moved == 0:
         raise Refused(409, f"{stage_id} 에 검수 대기(STANDBY) run 이 없다")
+    if past_range:
+        repo.clear_rerun_to_stage(job_id)
     repo.wake_job(job_id)
     return moved
 
