@@ -245,8 +245,10 @@ def sweep_runs_job() -> None:
 
 _INTERVAL = 10
 #: Job 시작 · 수집 발송 센서의 주기. 시작 버튼에서 수집 요청까지 거치는 두 센서만 단축.
-#: 데몬 한 바퀴가 5초라(dagster `MIN_INTERVAL_LOOP_TIME`) 5초 미만은 효과 없음.
-_START_INTERVAL = 5
+#: 데몬 한 바퀴가 5초라(dagster `MIN_INTERVAL_LOOP_TIME`) 실제 간격은 5초가 하한.
+#: 5 로 두면 경과 시간이 4.99초로 찍힌 바퀴를 건너뛰어 10초가 되므로 5 미만 필요
+#: (2026-11-09 개발서버 실측, 5초 설정에서 틱 19회 중 14회가 10초 간격).
+_START_INTERVAL = 3
 
 #: 「아직 출발하지 않은」 런. 이 잡의 런이 여기 있으면 하나 더 넣지 않는다.
 #: 실행 중(`STARTED`)은 세지 않는다 — 프로세스가 죽은 런이 STARTED 로 남으면
