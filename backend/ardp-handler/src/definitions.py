@@ -244,6 +244,9 @@ def sweep_runs_job() -> None:
 # 차고 「무엇이 실제로 돌았나」를 못 읽게 됨.
 
 _INTERVAL = 10
+#: Job 시작 · 수집 발송 센서의 주기. 시작 버튼에서 수집 요청까지 거치는 두 센서만 단축.
+#: 데몬 한 바퀴가 5초라(dagster `MIN_INTERVAL_LOOP_TIME`) 5초 미만은 효과 없음.
+_START_INTERVAL = 5
 
 #: 「아직 출발하지 않은」 런. 이 잡의 런이 여기 있으면 하나 더 넣지 않는다.
 #: 실행 중(`STARTED`)은 세지 않는다 — 프로세스가 죽은 런이 STARTED 로 남으면
@@ -271,7 +274,7 @@ def _already_waiting(
 
 @dg.sensor(
     job=activate_jobs_job,
-    minimum_interval_seconds=_INTERVAL,
+    minimum_interval_seconds=_START_INTERVAL,
     default_status=dg.DefaultSensorStatus.STOPPED,
     description="시작 대기 Job 이 있을 때만 런을 띄운다",
 )
@@ -285,7 +288,7 @@ def activate_jobs_sensor(context: dg.SensorEvaluationContext) -> dg.RunRequest |
 
 @dg.sensor(
     job=dispatch_connector_main_job,
-    minimum_interval_seconds=_INTERVAL,
+    minimum_interval_seconds=_START_INTERVAL,
     default_status=dg.DefaultSensorStatus.STOPPED,
     description="connector/main 대기열이 비지 않았을 때만",
 )
