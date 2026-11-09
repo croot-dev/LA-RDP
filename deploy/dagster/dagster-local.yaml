@@ -26,6 +26,22 @@ run_launcher:
   module: dagster.core.launcher
   class: DefaultRunLauncher
 
+# 대기열 확인 주기. 기본 5초면 런마다 출발 전 최대 5초 대기(2026-11-09 개발서버 실측 최대 5.2초).
+# 상한 판정은 아래 `concurrency` 가 그대로 담당하고, 여기서는 주기만 단축.
+# 0 은 쉬지 않고 도는 설정이라 1 이 하한.
+run_coordinator:
+  module: dagster.core.run_coordinator
+  class: QueuedRunCoordinator
+  config:
+    dequeue_interval_seconds: 1
+
+# 센서 병렬 평가. 기본값은 센서를 하나씩 차례로 평가해 데몬 한 바퀴가 5초를 넘김
+# (2026-11-09 실측, 10초 설정 센서의 틱 간격 중앙값 12.6초 · 최대 22초).
+# 센서끼리 서로 의존하지 않아 병렬 평가 가능.
+sensors:
+  use_threads: true
+  num_workers: 4
+
 # 풀 상한은 자산이 pool= 로 «이름»을 선언하고, 값은 여기가 갖는다.
 # 여기서는 런 수만 막는다 — 전역 상한과 센서별 상한.
 #
