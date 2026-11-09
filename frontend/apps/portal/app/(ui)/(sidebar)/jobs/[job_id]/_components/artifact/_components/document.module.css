@@ -18,6 +18,10 @@
     background-color: color-mix(in oklab, var(--primary) 7%, transparent);
   }
 
+  .item[data-has-header="false"] {
+    grid-template-columns: minmax(0, 1fr) clamp(1.75rem, 8%, 3.5rem);
+  }
+
   .item[data-selectable="true"] {
     cursor: pointer;
     outline-style: none;

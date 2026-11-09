@@ -1,12 +1,15 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { ArtifactPanelState, type ArtifactState } from "../_components/artifact-panel-state";
 import { DocumentModeToggle, type DocumentMode } from "../_components/document-mode-toggle";
+import { scrollDocumentItem } from "../_components/document-scroll";
 import { PanelHeader } from "../_components/panel-header";
+import { SectionNavigation, SectionControls } from "../_components/section-navigation";
+import { useSectionDisclosure } from "../_components/use-section-disclosure";
 import { BlockDetail } from "./blocks/block-detail";
 import { BlockDocument } from "./blocks/block-document";
 import { applyBlockTextEdits, updateBlockTextEdit } from "./blocks/block-edits";
@@ -14,6 +17,7 @@ import { ExtractionInfo } from "./extraction-info";
 import type { ExtractionModel } from "./model";
 import { pdfSourceOf } from "./pdf/pdf-source";
 import { SourcePdf } from "./pdf/source-pdf";
+import { groupExtractionSections } from "./sections";
 import { SourceText } from "./text/source-text";
 import { isTextSource } from "./text/text-source";
 
@@ -35,6 +39,23 @@ export function ExtractionView({
   const showSourcePdf = pdfSourceOf(model.fileType) !== null;
   const showSourceText = isTextSource(model.fileType);
   const showSource = showSourcePdf || showSourceText;
+  const sections = useMemo(() => groupExtractionSections(model.blocks), [model.blocks]);
+  const [sectionLayerContainer, setSectionLayerContainer] = useState<HTMLDivElement | null>(null);
+  const {
+    collapsed: collapsedSections,
+    reveal,
+    toggle,
+    expandAll,
+    collapseAll,
+  } = useSectionDisclosure<string>();
+  const pendingScroll = useRef<string | null>(null);
+  const revealSection = useCallback(
+    (id: string) => {
+      const section = sections.find((item) => item.blocks.some((block) => block.id === id));
+      if (section) reveal(section.id);
+    },
+    [sections, reveal],
+  );
   const [{ blockId, selectionVersion }, setSelection] = useState({
     blockId: null as string | null,
     selectionVersion: 0,
@@ -57,30 +78,24 @@ export function ExtractionView({
   const onSourceBlock = useCallback(
     (id: string) => {
       if (!model.blockById.has(id)) return;
+      pendingScroll.current = id;
+      revealSection(id);
       selectBlock(id);
       setDetailBlockId(null);
-      const container = documentRef.current;
-      const block = container?.querySelector<HTMLElement>(
-        `[data-document-block="${CSS.escape(id)}"]`,
-      );
-      if (!container || !block) return;
-      const bounds = block.getBoundingClientRect();
-      const viewport = container.getBoundingClientRect();
-      const top = bounds.top - viewport.top - container.clientTop;
-      if (top < 16 || top + bounds.height > container.clientHeight - 16) {
-        container.scrollTo({
-          top:
-            container.scrollTop +
-            top -
-            (bounds.height > container.clientHeight - 32
-              ? 16
-              : (container.clientHeight - bounds.height) / 2),
-          behavior: "instant",
-        });
-      }
     },
-    [model, selectBlock],
+    [model, selectBlock, revealSection],
   );
+  useLayoutEffect(() => {
+    const id = pendingScroll.current;
+    if (!id) return;
+    pendingScroll.current = null;
+    scrollDocumentItem(
+      documentRef.current,
+      `[data-document-block="${CSS.escape(id)}"]`,
+      "center",
+      16,
+    );
+  }, [selectionVersion, collapsedSections]);
   const onBlockDetail = useCallback(
     (id: string) => {
       if (!model.blockById.has(id)) return;
@@ -110,6 +125,30 @@ export function ExtractionView({
   const documentPanel = (
     <>
       <PanelHeader title="추출 결과">
+        <SectionNavigation
+          container={sectionLayerContainer}
+          label="추출 섹션 목록"
+          items={sections.map((section, index) => ({
+            id: section.id,
+            title: `${index + 1}. ${section.title}`,
+            description: `블록 ${section.blocks.length}개${section.page ? ` · p.${section.page}` : ""}`,
+          }))}
+          selectedId={
+            sections.find((section) => section.blocks.some((block) => block.id === blockId))?.id ??
+            null
+          }
+          onSelect={(id) => {
+            const section = sections.find((item) => item.id === id);
+            if (section) onSourceBlock(section.blocks[0]!.id);
+          }}
+        />
+        <SectionControls
+          onExpandAll={expandAll}
+          onCollapseAll={() => {
+            collapseAll(sections.map((section) => section.id));
+            setDetailBlockId(null);
+          }}
+        />
         {textEdits.size > 0 && (
           <span className="text-primary text-xs" role="status">
             {textEdits.size}개 수정됨
@@ -133,6 +172,12 @@ export function ExtractionView({
               jobId={jobId}
               runId={model.runId}
               blocks={model.blocks}
+              sections={sections}
+              collapsedSections={collapsedSections}
+              onToggleSection={(id) => {
+                setDetailBlockId(null);
+                toggle(id);
+              }}
               mode={documentMode}
               selectedBlockId={blockId}
               detailBlockId={detailBlockId}
@@ -144,6 +189,7 @@ export function ExtractionView({
           </ArtifactPanelState>
           {detailBlock && (
             <PopoverContent
+              container={sectionLayerContainer ?? undefined}
               side="bottom"
               align="end"
               sideOffset={8}
@@ -183,50 +229,52 @@ export function ExtractionView({
   return (
     <>
       <ExtractionInfo model={model} />
-      <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
-        {showSource && (
-          <>
-            <ResizablePanel
-              id="extraction-source"
-              defaultSize="45%"
-              minSize="20%"
-              className="flex min-h-0 min-w-0 flex-col"
-            >
-              {showSourcePdf ? (
-                <SourcePdf
-                  key={model.runId}
-                  jobId={jobId}
-                  runId={model.runId}
-                  fileType={model.fileType}
-                  selectedBlock={selectedBlock}
-                  onSelectBlock={onSourceBlock}
-                  blocks={model.blocks}
-                />
-              ) : (
-                <SourceText
-                  key={model.runId}
-                  jobId={jobId}
-                  runId={model.runId}
-                  fileType={model.fileType}
-                  blocks={sourceModel.blocks}
-                  selectedBlockId={blockId}
-                  selectionVersion={selectionVersion}
-                  onSelectBlock={onSourceBlock}
-                />
-              )}
-            </ResizablePanel>
-            <ResizableHandle withHandle aria-label="원본과 추출 결과 영역 너비 조절" />
-          </>
-        )}
-        <ResizablePanel
-          id="extraction-document"
-          defaultSize={showSource ? "55%" : "100%"}
-          minSize="30%"
-          className="flex min-h-0 min-w-0 flex-col"
-        >
-          {documentPanel}
-        </ResizablePanel>
-      </ResizablePanelGroup>
+      <div ref={setSectionLayerContainer} className="flex min-h-0 flex-1">
+        <ResizablePanelGroup orientation="horizontal" className="min-h-0 min-w-0 flex-1">
+          {showSource && (
+            <>
+              <ResizablePanel
+                id="extraction-source"
+                defaultSize="45%"
+                minSize="20%"
+                className="flex min-h-0 min-w-0 flex-col"
+              >
+                {showSourcePdf ? (
+                  <SourcePdf
+                    key={model.runId}
+                    jobId={jobId}
+                    runId={model.runId}
+                    fileType={model.fileType}
+                    selectedBlock={selectedBlock}
+                    onSelectBlock={onSourceBlock}
+                    blocks={model.blocks}
+                  />
+                ) : (
+                  <SourceText
+                    key={model.runId}
+                    jobId={jobId}
+                    runId={model.runId}
+                    fileType={model.fileType}
+                    blocks={sourceModel.blocks}
+                    selectedBlockId={blockId}
+                    selectionVersion={selectionVersion}
+                    onSelectBlock={onSourceBlock}
+                  />
+                )}
+              </ResizablePanel>
+              <ResizableHandle withHandle aria-label="원본과 추출 결과 영역 너비 조절" />
+            </>
+          )}
+          <ResizablePanel
+            id="extraction-document"
+            defaultSize={showSource ? "55%" : "100%"}
+            minSize="30%"
+            className="flex min-h-0 min-w-0 flex-col"
+          >
+            {documentPanel}
+          </ResizablePanel>
+        </ResizablePanelGroup>
+      </div>
     </>
   );
 }

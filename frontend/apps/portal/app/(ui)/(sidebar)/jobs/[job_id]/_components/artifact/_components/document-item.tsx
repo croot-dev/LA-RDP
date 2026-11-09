@@ -22,7 +22,7 @@ export function DocumentItem({
   ...props
 }: HTMLAttributes<HTMLDivElement> & {
   selected: boolean;
-  header: ReactNode;
+  header?: ReactNode;
   actions?: ReactNode;
   onSelectItem?: () => void;
 }) {
@@ -32,6 +32,7 @@ export function DocumentItem({
       role={onSelectItem ? "group" : props.role}
       tabIndex={onSelectItem ? 0 : props.tabIndex}
       data-selected={selected}
+      data-has-header={header != null}
       data-selectable={Boolean(onSelectItem)}
       onClick={(event) => {
         props.onClick?.(event);
@@ -55,7 +56,7 @@ export function DocumentItem({
       }}
       className={cn(styles.item, className)}
     >
-      <div className={styles.identifier}>{header}</div>
+      {header != null && <div className={styles.identifier}>{header}</div>}
       <div className={styles.body}>{children}</div>
       {actions && <div className={styles.actions}>{actions}</div>}
     </div>
