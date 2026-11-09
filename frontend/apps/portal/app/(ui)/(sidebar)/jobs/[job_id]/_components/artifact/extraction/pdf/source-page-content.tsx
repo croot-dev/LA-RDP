@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { ArtifactError } from "@/lib/api/artifacts";
 import { runFileUrlQueryOptions } from "@/lib/queries/artifacts";
@@ -137,20 +137,25 @@ export function ImagePageContent({
   selection,
   onRatio,
   onAvailable,
+  fallback,
 }: PageProps & {
   jobId: number;
   runId: string;
   onAvailable: () => void;
+  fallback?: ReactNode;
 }) {
   const current = useQuery(runFileUrlQueryOptions(jobId, runId, pageImageFile(page)));
   const [size, setSize] = useState<{ url: string; width: number; height: number } | null>(null);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const url = current.data?.url;
-  const missing = current.error instanceof ArtifactError && current.error.status === 404;
+  const missing = current.error instanceof ArtifactError && current.error.missing;
+  const imageFailed = !!url && failedUrl === url;
   useEffect(() => {
-    if (missing) onRatio(0.15);
-  }, [missing, onRatio]);
+    if (missing && !fallback) onRatio(0.15);
+  }, [missing, fallback, onRatio]);
+
+  if ((missing || imageFailed) && fallback) return fallback;
 
   if (missing)
     return (
@@ -161,7 +166,7 @@ export function ImagePageContent({
         {page} 페이지 이미지가 없습니다.
       </p>
     );
-  if (current.isError || (url && failedUrl === url))
+  if (current.isError || imageFailed)
     return (
       <div
         role="status"

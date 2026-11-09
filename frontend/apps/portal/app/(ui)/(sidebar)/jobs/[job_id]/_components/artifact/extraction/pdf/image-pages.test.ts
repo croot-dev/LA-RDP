@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { imageBoxStyle, pageImageFile } from "./image-pages";
+import { imageBoxStyle, pageImageFile, pageImageCount } from "./image-pages";
 
 describe("page images", () => {
   it("names page images by zero-padded page number", () => {
@@ -21,4 +21,24 @@ describe("page images", () => {
     expect(imageBoxStyle([10, 10, 10, 20], 1000, 2000)).toBeNull();
     expect(imageBoxStyle([1, 2, 3], 1000, 2000)).toBeNull();
   });
+});
+
+describe("page image count", () => {
+  it("reads the document page count", () => {
+    expect(pageImageCount('{"pages":{"count":10}}')).toBe(10);
+  });
+
+  it.each([undefined, "", "broken", "null", "[]", "123", "{}", '{"pages":null}', '{"pages":[]}'])(
+    "handles missing or malformed metadata: %s",
+    (text) => {
+      expect(pageImageCount(text)).toBeNull();
+    },
+  );
+
+  it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, "10", null])(
+    "rejects invalid page count %s",
+    (count) => {
+      expect(pageImageCount(JSON.stringify({ pages: { count } }))).toBeNull();
+    },
+  );
 });

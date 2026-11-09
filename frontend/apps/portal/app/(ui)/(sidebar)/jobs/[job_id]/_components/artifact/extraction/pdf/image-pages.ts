@@ -1,13 +1,24 @@
 /**
- * 페이지 이미지 파일 경로.
- *
- * @remarks
- * extractor 계약에 없는 이름 규칙. 계약에 페이지 이미지가 정해지면 교체 필요.
+ * 추출기가 내보내는 원본 페이지 이미지의 run 폴더 기준 경로.
  *
  * @param page - 1부터 시작하는 페이지 번호
  */
 export function pageImageFile(page: number) {
   return `images/page-${String(page).padStart(4, "0")}.jpg`;
+}
+
+/** 문서에 기록된 페이지 수를 읽는다. 누락되거나 유효하지 않으면 추정하지 않는다. */
+export function pageImageCount(documentText?: string): number | null {
+  try {
+    const document: unknown = JSON.parse(documentText ?? "");
+    if (typeof document !== "object" || document === null || Array.isArray(document)) return null;
+    const pages = (document as { pages?: unknown }).pages;
+    if (typeof pages !== "object" || pages === null || Array.isArray(pages)) return null;
+    const { count } = pages as Record<string, unknown>;
+    return typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
