@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Check, ClipboardCheck, RefreshCw, Search, X } from "lucide-react";
+import { Check, ClipboardCheck, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DataTable } from "@/components/ardp/data-table";
 import { DomainSelect } from "@/components/ardp/domain-select";
@@ -202,13 +202,13 @@ export function CandidateWorkspace() {
               disabled={busy || query.isPending}
             >
               <SelectTrigger className="w-40" aria-label="Job ID 필터">
-                <SelectValue>{jobId === undefined ? "Job 전체" : `Job #${jobId}`}</SelectValue>
+                <SelectValue>{jobId === undefined ? "작업 전체" : `작업 #${jobId}`}</SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="ALL">Job 전체</SelectItem>
+                <SelectItem value="ALL">작업 전체</SelectItem>
                 {query.data?.job_ids.map((id) => (
                   <SelectItem key={id} value={id} textValue={id}>
-                    Job #{id}
+                    작업 #{id}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -234,15 +234,6 @@ export function CandidateWorkspace() {
                 검색
               </Button>
             </form>
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label="후보 목록 새로고침"
-              disabled={locked}
-              onClick={() => void refresh()}
-            >
-              <RefreshCw className={cn("size-4", query.isFetching && "animate-spin")} />
-            </Button>
           </fieldset>
           {domains.isError && (
             <div
