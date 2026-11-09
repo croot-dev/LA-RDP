@@ -233,7 +233,7 @@ app-api 라우팅 표의 «표시 이름»은 `handler` 로 바꿨다(Swagger �
 
 | | 파이프라인 실행 (지금) | **범위 재수행** |
 |---|---|---|
-| 대상 | 등록만 된 Job (`DRAFT`) | **이미 수행된 Job** (`DONE` · `FAILED`) |
+| 대상 | 등록만 된 Job (`DRAFT`) | **이미 수행된 Job** (`DONE` · `FAILED`) · **검수 대기 Job** (`STANDBY`, 대기 칸 앞까지만 — §3.3) |
 | API | `POST /jobs/{job_id}/start` | **`POST /jobs/{job_id}/steps/rerun-range {from, to}`** |
 | 시작 | 첫 칸(ingest)의 등록 대상 | **`from` 칸의 첫 모듈** — 입력은 그 앞 모듈의 **이 Job 안** 문서별 최신 성공 결과 |
 | 진행 | 끝까지 이어 달림 | `from` 부터 이어 달려 **`to` 칸의 마지막 모듈까지** — 그 뒤는 열지 않는다 |
@@ -289,7 +289,10 @@ flowchart TD
     V -- 아니오 --> E422["422"]
     V -- 예 --> S{"Job 상태"}
     S -- DRAFT --> E409a["409 수행된 적 없는 Job — start 를 쓴다"]
-    S -- "RUNNING · STANDBY" --> E409b["409 실행 중 · 검수 대기 — 끝나거나 승인 · 반려 후"]
+    S -- RUNNING --> E409b["409 실행 중 — 끝난 뒤"]
+    S -- STANDBY --> SB{"to 가 검수 대기 칸 앞이고<br/>대기 칸에 닿는 범위 재수행이 없나"}
+    SB -- 아니오 --> E409f["409 검수 대기 칸과 겹침 — 승인 · 반려 후"]
+    SB -- 예 --> PR
     S -- "DONE · FAILED" --> PR{"from 의 앞 모듈에 이 Job 의<br/>문서별 성공 결과(COMPLETED)가 있나<br/>(from = ingest 면 등록 대상)"}
     PR -- 없음 --> E409c["409 이전 컴포넌트 결과 없음 {from, needs}"]
     PR -- 있음 --> PS{"범위 안 pass-standby 칸마다<br/>도착할 문서의 기존 성공 결과가 있나"}
@@ -302,6 +305,7 @@ flowchart TD
 - 앞 모듈 결과가 **일부 문서만** 있으면(1-file) 있는 문서만 돈다 — 응답 `skipped`. 결과가 «하나도» 없을 때만 409.
 - `from` 이 n-file(relation · package)이면 앞 모듈 run 이 전부 terminal 이어야 한다 — DONE/FAILED Job 이면 이미 그렇다.
 - **경합이 없다** — 이어 달리므로 한 모듈이 쓰는 동안 그 결과를 읽는 모듈이 동시에 돌지 않는다. 실행 중 Job 에는 새 요청이 409.
+- **검수 대기 중 재수행** (결정 2026-11-09) — 대기 run 은 그대로 두고 그 앞 칸만 다시 돈다. 도는 동안 끝 칸 뒤 칸의 승인은 409. 끝 칸 뒤 칸을 승인하면 `rerun_to_stage` 를 비워 원래 진행을 끝까지 잇는다.
 - 판(gov.json): Job 의 첫 판을 계속 쓴다(결정 4). 범위에 semantic 이 있는데 판이 없으면 그때 한 번 연다.
 
 ### 3.4 흐름 — 다시 열고, 이어 달리고, `to` 에서 멈춘다

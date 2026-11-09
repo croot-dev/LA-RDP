@@ -716,6 +716,7 @@ export interface paths {
          *       재시도 횟수는 새로 셉니다.
          *     - `to` 칸을 마치면 다음 칸을 열지 않습니다. 범위 밖 뒤쪽의 지난 결과는 그대로 남습니다.
          *     - 범위 안의 standby 칸은 pass(기존 결과 채택) · hold(검수 대기)로 동작합니다.
+         *     - 검수 대기(`STANDBY`) Job 은 대기 칸 앞까지만 다시 수행합니다. 대기 칸은 그대로 남습니다.
          */
         post: operations["rerun_range_jobs__job_id__steps_rerun_range_post"];
         delete?: never;
@@ -1740,7 +1741,7 @@ export interface components {
             elapsed_seconds?: number | null;
             /**
              * Finished At
-             * @description 열린 run 이 있으면 조회 시각, 없으면 마지막 run 이 끝난 시각입니다. `started_at` 이 `null` 이면 `null` 입니다
+             * @description 처리 중이거나 요청 대기 중인 run 이 있으면 조회 시각입니다. 보류로 요청이 멈췄으면 보류 시각, 그 외에는 마지막 run 이 끝난 시각입니다. `started_at` 이 `null` 이면 `null` 입니다
              */
             finished_at?: string | null;
             /**
@@ -1767,7 +1768,7 @@ export interface components {
             standby_kind: string;
             /**
              * Started At
-             * @description 이 칸의 run 을 처음 보낸 시각입니다. 보낸 run 이 없으면 `null` 입니다
+             * @description 이 칸의 run 이 처음 생성된 시각입니다. 1단계는 첫 run 을 요청한 시각입니다. 해당 run 이 없으면 `null` 입니다
              */
             started_at?: string | null;
             status: components["schemas"]["JobStatus"];
@@ -3598,7 +3599,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"];
                 };
             };
-            /** @description 그 칸에 검수 대기(STANDBY) run 이 없다 */
+            /** @description 그 칸에 검수 대기(STANDBY) run 이 없다 · 앞 칸 재수행이 진행 중이다 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3913,7 +3914,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"];
                 };
             };
-            /** @description 등록만 된 Job · 실행 중 · 검수 대기 · 이전 결과 없음 · 패스할 결과 없음 · 목적지 없음 */
+            /** @description 등록만 된 Job · 실행 중 · 검수 대기 칸에 닿는 범위 · 이전 결과 없음 · 패스할 결과 없음 · 목적지 없음 */
             409: {
                 headers: {
                     [name: string]: unknown;

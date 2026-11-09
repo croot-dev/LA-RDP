@@ -2762,27 +2762,40 @@ class Transitions:
     # run_id 로 정해지므로 같은 자리에 덮어써진다. 커밋은 호출자 담당.
 
     def start_rerun(self, job_id: int, *, to_stage: str) -> datetime | None:
-        """닫힌 Job(`DONE` · `FAILED`)을 범위 재수행으로 다시 연다. 시작 시각을 돌려준다.
+        """닫힌 Job 이나 검수 대기 Job 을 범위 재수행으로 다시 연다. 시작 시각을 돌려준다.
 
         `rerun_started_at` 은 «지금»이다 — 이보다 먼저 만든 시도는 지난 결과라 다시 연다.
-        진행 중이거나 등록만 된 Job 이면 0행 → `None`.
+        실행 중이거나 등록만 된 Job 이면 0행 → `None`.
         """
         row = self._conn.execute(
             """
             UPDATE ardp.orc_job
                SET status = %(running)s, status_msg = NULL, status_changed_at = now(),
                    rerun_to_stage = %(to)s, rerun_started_at = clock_timestamp()
-             WHERE job_id = %(job_id)s AND status = ANY(%(closed)s)
+             WHERE job_id = %(job_id)s AND status = ANY(%(restartable)s)
          RETURNING rerun_started_at
             """,
             {
                 "running": JobStatus.RUNNING.value,
                 "to": to_stage,
                 "job_id": job_id,
-                "closed": [JobStatus.FAILED.value, JobStatus.DONE.value],
+                "restartable": [
+                    JobStatus.FAILED.value,
+                    JobStatus.DONE.value,
+                    JobStatus.STANDBY.value,
+                ],
             },
         ).fetchone()
         return row["rerun_started_at"] if row else None
+
+    def clear_rerun_to_stage(self, job_id: int) -> None:
+        """범위 재수행의 끝 칸 해제.
+
+        `rerun_started_at` 은 유지. 지우면 승인 뒤 칸의 지난 결과에 새 시도를 열 수 없기 때문.
+        """
+        self._conn.execute(
+            "UPDATE ardp.orc_job SET rerun_to_stage = NULL WHERE job_id = %s", (job_id,)
+        )
 
     def set_standby_stage(self, job_id: int, stage_id: str, *, on: bool) -> tuple[str, ...]:
         """칸의 standby 를 켜거나 끈다. 바뀐 뒤의 칸 목록을 돌려준다. 두 번 켜도 한 번이다."""
