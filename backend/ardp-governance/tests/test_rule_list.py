@@ -20,7 +20,14 @@ def _client(fake):
 
 
 def _empty_page():
-    return {"items": [], "total": 0, "page": 1, "size": 20, "total_pages": 1}
+    return {
+        "domain_cds": ["IND-A", "IND-01"],
+        "items": [],
+        "total": 0,
+        "page": 1,
+        "size": 20,
+        "total_pages": 1,
+    }
 
 
 def test_route_passes_repeated_status_filter():
@@ -30,6 +37,7 @@ def test_route_passes_repeated_status_filter():
     response = _client(fake).get("/rules?status=CANDIDATE&status=ACTIVE&q=금액&term_id=7")
 
     assert response.status_code == 200
+    assert response.json()["domain_cds"] == ["IND-A", "IND-01"]
     assert fake.list_rules.call_args.kwargs["statuses"] == ["CANDIDATE", "ACTIVE"]
     assert fake.list_rules.call_args.kwargs["q"] == "금액"
     assert fake.list_rules.call_args.kwargs["term_id"] == 7
@@ -80,6 +88,7 @@ def test_service_converts_page_to_offset(monkeypatch):
         yield conn
 
     monkeypatch.setattr(rules_service, "reading", reading)
+    monkeypatch.setattr(rules_service, "domain_options", Mock(return_value=["IND-A", "IND-01"]))
     listing = Mock(return_value=([], 41))
     monkeypatch.setattr(rules_service.repo, "list_rules", listing)
 
@@ -88,6 +97,8 @@ def test_service_converts_page_to_offset(monkeypatch):
     )
 
     assert result["total_pages"] == 3
+    assert result["domain_cds"] == ["IND-A", "IND-01"]
+    rules_service.domain_options.assert_called_once_with(conn, "rules")
     assert listing.call_args.kwargs["offset"] == 40
     assert listing.call_args.kwargs["limit"] == 20
     assert listing.call_args.kwargs["statuses"] == ["ACTIVE"]

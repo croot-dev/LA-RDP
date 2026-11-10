@@ -59,9 +59,18 @@ export function createRelationGraphOption(
       value: degree,
       ...positions.get(node.id),
       symbol: "circle",
-      symbolSize: Math.min(55, (degree ? 23 : 20) + Math.log2(degree + 1) * 7),
+      symbolSize: Math.min(55, (degree ? 23 : 20) + Math.log2(degree + 1) * 7) * 0.75,
       cursor: "pointer",
       ...appearance,
+      itemStyle: { ...appearance.itemStyle, borderWidth: 1 },
+      emphasis: {
+        ...appearance.emphasis,
+        itemStyle: { ...appearance.emphasis.itemStyle, borderWidth: 1.5 },
+      },
+      select: {
+        ...appearance.select,
+        itemStyle: { ...appearance.select.itemStyle, borderWidth: 2 },
+      },
       label: {
         ...appearance.label,
         show:

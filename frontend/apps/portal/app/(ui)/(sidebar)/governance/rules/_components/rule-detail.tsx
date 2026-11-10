@@ -1,8 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { NetworkIcon } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { DetailPageContainer } from "@/components/ardp/detail-page-container";
 import { useToast } from "@/components/ardp/toast-provider";
@@ -29,7 +27,6 @@ const actions: Partial<Record<RuleStatus, { label: string; status: RuleStatus }[
 };
 
 export function RuleDetail({ id, onClose }: { id: number; onClose: () => void }) {
-  const router = useRouter();
   const query = useQuery(ruleQueryOptions(id));
   // 목록이 이미 받아 둔 코드표를 같은 키로 함께 쓴다.
   const domains = useQuery(domainsQueryOptions);
@@ -110,20 +107,6 @@ export function RuleDetail({ id, onClose }: { id: number; onClose: () => void })
       }
       footer={
         <>
-          {data && !query.isError && data.status !== "CANDIDATE" && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy || action !== null}
-              onClick={() => {
-                router.push(`/governance/relations?focus=${encodeURIComponent(`rule:${id}`)}`);
-                onClose();
-              }}
-            >
-              <NetworkIcon className="size-4" />
-              관계 보기
-            </Button>
-          )}
           {data &&
             !query.isError &&
             (action ? (

@@ -2,6 +2,22 @@ import type { RelationEdge, RelationNode } from "@/lib/api/governance-relations"
 
 export const RELATION_KINDS = ["domain", "term", "expression", "rule"] as const;
 
+/** 연결된 항목 수가 가장 많은 노드. 중복·자기 연결과 목록 밖 항목은 제외하고 동률이면 API 순서 유지. */
+export function mostConnectedNode(nodes: readonly RelationNode[], edges: readonly RelationEdge[]) {
+  const neighbors = new Map(nodes.map((node) => [node.id, new Set<string>()]));
+  for (const edge of edges) {
+    if (edge.source === edge.target || !neighbors.has(edge.source) || !neighbors.has(edge.target))
+      continue;
+    neighbors.get(edge.source)!.add(edge.target);
+    neighbors.get(edge.target)!.add(edge.source);
+  }
+  return nodes.reduce<RelationNode | undefined>(
+    (best, node) =>
+      !best || neighbors.get(node.id)!.size > neighbors.get(best.id)!.size ? node : best,
+    undefined,
+  );
+}
+
 /** 화면에서 숨긴 유형과 그 항목에 닿는 연결만 제외한다. 새로운 관계를 만들지 않는다. */
 export function visibleRelations(
   nodes: readonly RelationNode[],

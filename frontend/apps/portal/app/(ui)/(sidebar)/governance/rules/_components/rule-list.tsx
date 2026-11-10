@@ -19,7 +19,7 @@ import {
 import { TableCell, TableHead } from "@/components/ui/table";
 import type { RuleStatus } from "@/lib/api/rules";
 import day from "@/lib/dayjs";
-import { getDomainLabel } from "@/lib/domains";
+import { availableDomains, getDomainLabel } from "@/lib/domains";
 import { domainsQueryOptions } from "@/lib/queries/domains";
 import { ruleCodeOptions, rulesQueryOptions } from "@/lib/queries/rules";
 import { RuleDetail } from "./rule-detail";
@@ -67,13 +67,13 @@ export function RuleList() {
           <div className="flex flex-wrap items-center gap-2">
             <div>
               <DomainSelect
-                domains={domains.data ?? []}
+                domains={availableDomains(domains.data, query.data?.domain_cds)}
                 value={domain}
                 onValueChange={(next) => {
                   setDomain(next);
                   setPage(1);
                 }}
-                isPending={domains.isPending}
+                isPending={domains.isPending || query.isPending}
                 disabled={domains.isError}
               />
               {domains.isError && (

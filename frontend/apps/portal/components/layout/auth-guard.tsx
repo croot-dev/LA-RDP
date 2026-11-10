@@ -12,15 +12,14 @@ export function AuthGuard({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (readSession()) {
-      setAllowed(true);
-      return;
+      const timer = window.setTimeout(() => setAllowed(true), 1_500);
+      return () => window.clearTimeout(timer);
     }
 
     router.replace("/auth/signin");
   }, [router]);
 
-  if (!allowed)
-    return <BrandLoading variant="screen" delayed description="LA-RDP를 준비하고 있습니다." />;
+  if (!allowed) return <BrandLoading variant="screen" description="LA-RDP를 준비하고 있습니다." />;
 
   return <>{children}</>;
 }

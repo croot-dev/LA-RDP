@@ -959,6 +959,11 @@ export interface components {
         };
         /** RelationGraph */
         RelationGraph: {
+            /**
+             * Domain Cds
+             * @description 탐색 대상 용어·규칙이 있는 도메인과 상위 도메인. 필터·탐색 범위·표시 한도와 무관
+             */
+            domain_cds?: string[];
             /** Edges */
             edges: components["schemas"]["RelationEdge"][];
             /** Focus Id */
@@ -1200,6 +1205,11 @@ export interface components {
          * @description 목록 한 페이지입니다.
          */
         RulePage: {
+            /**
+             * Domain Cds
+             * @description 후보 제외 규칙이 있는 도메인과 상위 도메인. 필터·페이지와 무관
+             */
+            domain_cds?: string[];
             /** Items */
             items?: components["schemas"]["RuleOut"][];
             /** Page */
@@ -1459,6 +1469,11 @@ export interface components {
          * @description 목록 한 페이지입니다.
          */
         TermPage: {
+            /**
+             * Domain Cds
+             * @description 후보 제외 용어가 있는 도메인과 상위 도메인. 필터·페이지와 무관
+             */
+            domain_cds?: string[];
             /** Items */
             items: components["schemas"]["TermOut"][];
             /** Page */

@@ -5,6 +5,7 @@ import type { RelationEdge, RelationNode } from "@/lib/api/governance-relations"
 import {
   connectedItems,
   detailTarget,
+  mostConnectedNode,
   RELATION_KINDS,
   visibleRelations,
 } from "./relation-selection";
@@ -40,6 +41,22 @@ describe("connectedItems", () => {
     { id: "domain", source: child.id, target: term.id, kind: "domain_term", label: "소속 용어" },
     { id: "rule", source: term.id, target: rule.id, kind: "term_rule", label: "적용 규칙" },
   ];
+
+  it("연결된 항목 수가 가장 많은 노드를 고르고 동률이면 기존 순서를 유지한다", () => {
+    expect(mostConnectedNode(nodes, edges)?.id).toBe(child.id);
+    expect(mostConnectedNode([parent, term, child, rule], edges)?.id).toBe(term.id);
+    expect(mostConnectedNode([], [])).toBeUndefined();
+  });
+
+  it("중복 연결·자기 연결·숨겨진 항목은 연결 수를 부풀리지 않는다", () => {
+    const extras: RelationEdge[] = [
+      { ...edges[0]!, id: "duplicate" },
+      { ...edges[0]!, id: "self", source: parent.id, target: parent.id },
+      { ...edges[0]!, id: "missing", source: parent.id, target: "missing" },
+    ];
+    expect(mostConnectedNode(nodes, [...edges, ...extras])?.id).toBe(child.id);
+    expect(mostConnectedNode([parent, rule], edges)?.id).toBe(parent.id);
+  });
 
   it("선택한 쪽에서 본 상하위 관계를 구분한다", () => {
     expect(connectedItems(parent.id, nodes, edges)[0]?.label).toBe("하위 도메인");

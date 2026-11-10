@@ -28,6 +28,12 @@ class RelationEdge(BaseModel):
 
 
 class RelationGraph(BaseModel):
+    domain_cds: list[str] = Field(
+        default_factory=list,
+        description=(
+            "탐색 대상 용어·규칙이 있는 도메인과 상위 도메인. 필터·탐색 범위·표시 한도와 무관"
+        ),
+    )
     nodes: list[RelationNode]
     edges: list[RelationEdge]
     truncated: bool = Field(description="표시 한도로 생략한 검색 결과나 연결 객체가 있는지 여부")

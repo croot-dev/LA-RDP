@@ -1,8 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { NetworkIcon, Trash2Icon } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
 import { DetailPageContainer } from "@/components/ardp/detail-page-container";
@@ -85,7 +84,6 @@ export function TermDetailSheet({ termId, onClose }: TermDetailSheetProps) {
 }
 
 function TermDetailContent({ termId, onClose }: TermDetailSheetProps) {
-  const router = useRouter();
   const { data, isPending } = useQuery(termQueryOptions(termId));
   const changeStatus = useChangeTermStatus();
   const deleteTerm = useDeleteTerm();
@@ -190,22 +188,6 @@ function TermDetailContent({ termId, onClose }: TermDetailSheetProps) {
       footer={
         data ? (
           <>
-            {data.status !== "CANDIDATE" && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={dirty || busy}
-                onClick={() => {
-                  router.push(
-                    `/governance/relations?focus=${encodeURIComponent(`term:${data.term_id}`)}`,
-                  );
-                  onClose();
-                }}
-              >
-                <NetworkIcon className="size-4" />
-                관계 보기
-              </Button>
-            )}
             <Button type="button" variant="outline" onClick={() => void closeWithGuard()}>
               닫기
             </Button>

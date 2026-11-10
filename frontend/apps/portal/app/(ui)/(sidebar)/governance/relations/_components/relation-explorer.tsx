@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Loader2, Network, RotateCcw, Search } from "lucide-react";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
@@ -20,14 +21,26 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import type { RelationFilter, RelationNode, RelationResult } from "@/lib/api/governance-relations";
 import type { Domain } from "@/lib/api/terms";
+import { availableDomains } from "@/lib/domains";
 import { domainsQueryOptions } from "@/lib/queries/domains";
 import { relationsQueryOptions } from "@/lib/queries/governance-relations";
+import { cn } from "@/lib/utils";
 
 import { RuleDetail } from "../../rules/_components/rule-detail";
 import { TermDetailSheet } from "../../terms/_components/detail/term-detail-sheet";
 import { RelationDetails } from "./relation-details";
 import { RelationGraph } from "./relation-graph";
-import { RELATION_KINDS, STATUS_OPTIONS, visibleRelations } from "./relation-selection";
+import {
+  mostConnectedNode,
+  RELATION_KINDS,
+  STATUS_OPTIONS,
+  visibleRelations,
+} from "./relation-selection";
+
+const RelationGraph3D = dynamic(() => import("./relation-graph-3d"), {
+  ssr: false,
+  loading: () => <Skeleton className="h-[720px] w-full" aria-label="3D 보기 준비 중" />,
+});
 
 function RelationSearch({ keyword, onSearch }: { keyword: string; onSearch: (q: string) => void }) {
   const [draft, setDraft] = useState(keyword);
@@ -64,7 +77,9 @@ function RelationResults({
   onVisibleKindsChange,
   onExplore,
   onRefresh,
+  view,
 }: {
+  view: "2d" | "3d";
   data: RelationResult;
   domains: readonly Domain[];
   visibleKinds: readonly RelationNode["kind"][];
@@ -73,6 +88,11 @@ function RelationResults({
   onRefresh: () => void;
 }) {
   const [selection, setSelection] = useState<string | null>(data.focus_id);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const selectNode = (id: string) => {
+    setSelection(id);
+    setHighlightId(id);
+  };
   const [detail, setDetail] = useState<{ kind: "term" | "rule"; id: number } | null>(null);
   const visible = useMemo(
     () => visibleRelations(data.nodes, data.edges, visibleKinds),
@@ -81,24 +101,27 @@ function RelationResults({
   const selected =
     visible.nodes.find((node) => node.id === selection) ??
     visible.nodes.find((node) => node.id === data.focus_id) ??
-    visible.nodes[0];
+    mostConnectedNode(visible.nodes, visible.edges);
   const closeDetail = () => {
     setDetail(null);
     onRefresh();
   };
   const explore = (id: string) => (id === data.focus_id ? setSelection(id) : onExplore(id));
+  const Graph = view === "3d" ? RelationGraph3D : RelationGraph;
 
   return (
     <>
       <div className="bg-card grid min-w-0 overflow-hidden rounded-lg border lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0">
-          <RelationGraph
+          <Graph
             nodes={data.nodes}
             edges={data.edges}
             visibleKinds={visibleKinds}
             onVisibleKindsChange={onVisibleKindsChange}
             selectedId={selected?.id ?? null}
-            onSelect={setSelection}
+            onSelect={selectNode}
+            highlightId={visible.nodes.some((node) => node.id === highlightId) ? highlightId : null}
+            onClearHighlight={() => setHighlightId(null)}
             onExplore={explore}
           />
         </div>
@@ -108,7 +131,7 @@ function RelationResults({
             nodes={visible.nodes}
             edges={visible.edges}
             domains={domains}
-            onSelect={setSelection}
+            onSelect={selectNode}
             onDetail={setDetail}
           />
         ) : (
@@ -133,6 +156,7 @@ function RelationResults({
 }
 
 export function RelationExplorer() {
+  const [view, setView] = useState<"2d" | "3d">("2d");
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -172,10 +196,10 @@ export function RelationExplorer() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <DomainSelect
-          domains={domains.data ?? []}
+          domains={availableDomains(domains.data, relations.data?.domain_cds)}
           value={domainCd}
           onValueChange={(value) => navigate({ domain_cd: value, focus: null, limit: null })}
-          isPending={domains.isPending}
+          isPending={domains.isPending || relations.isPending}
           disabled={domains.isError}
           className="w-full sm:w-64"
         />
@@ -190,6 +214,21 @@ export function RelationExplorer() {
           applyOnConfirm
           className="w-full sm:w-auto sm:min-w-32"
         />
+        <Select
+          value={String(limit)}
+          onValueChange={(value) => navigate({ limit: value === "100" ? null : value })}
+        >
+          <SelectTrigger className="w-28" aria-label="표시할 최대 항목 수">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {[100, 500].map((size) => (
+              <SelectItem key={size} value={String(size)}>
+                최대 {size}개
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <RelationSearch
           key={keyword}
           keyword={keyword}
@@ -213,57 +252,64 @@ export function RelationExplorer() {
           onRetry={() => void domains.refetch()}
         />
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {focus ? (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => navigate({ focus: null, limit: null })}
-              >
-                <ArrowLeft className="size-4" />
-                전체 관계
-              </Button>
-              <span className="truncate font-medium">{focusNode?.label ?? "선택한 항목"} 중심</span>
-            </>
-          ) : (
-            <span className="font-medium">
-              {keyword
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
+        <div className="flex min-w-0 items-center gap-2">
+          {focus && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => navigate({ focus: null, limit: null })}
+            >
+              <ArrowLeft className="size-4" />
+              전체 관계
+            </Button>
+          )}
+          <span className="min-w-0 truncate font-medium">
+            {focus
+              ? `${focusNode?.label ?? "선택한 항목"} 중심`
+              : keyword
                 ? `“${keyword}” 검색 결과`
                 : domainCd
                   ? "선택한 도메인과 하위 도메인"
                   : "등록된 항목의 관계"}
+          </span>
+          {relations.data && !relations.isError && (
+            <span className="text-muted-foreground shrink-0 tabular-nums" aria-live="polite">
+              항목 {relations.data.nodes.length}개 · 연결 {relations.data.edges.length}개
             </span>
           )}
           {relations.isFetching && (
             <Loader2
               aria-label="관계 조회 중"
-              className="text-muted-foreground size-4 animate-spin"
+              className="text-muted-foreground size-4 shrink-0 animate-spin"
             />
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {relations.data && !relations.isError && (
-            <span className="text-muted-foreground tabular-nums" aria-live="polite">
-              조회 결과: 항목 {relations.data.nodes.length}개 · 연결 {relations.data.edges.length}개
-            </span>
-          )}
-          <Select
-            value={String(limit)}
-            onValueChange={(value) => navigate({ limit: value === "100" ? null : value })}
+        <div className="flex items-center gap-2">
+          <div
+            role="group"
+            aria-label="관계 보기 방식"
+            className="bg-muted inline-flex h-8 items-center rounded-md p-0.5"
           >
-            <SelectTrigger size="sm" className="w-28" aria-label="표시할 최대 항목 수">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {[100, 500].map((size) => (
-                <SelectItem key={size} value={String(size)}>
-                  최대 {size}개
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            {(["2d", "3d"] as const).map((mode) => (
+              <Button
+                key={mode}
+                size="sm"
+                variant="ghost"
+                aria-pressed={view === mode}
+                title={`${mode.toUpperCase()} 보기`}
+                className={cn(
+                  "h-full px-3",
+                  view === mode
+                    ? "bg-background hover:bg-background shadow-xs"
+                    : "text-muted-foreground",
+                )}
+                onClick={() => setView(mode)}
+              >
+                {mode.toUpperCase()}
+              </Button>
+            ))}
+          </div>
         </div>
       </div>
       {relations.isError ? (
@@ -287,6 +333,7 @@ export function RelationExplorer() {
         </div>
       ) : (
         <RelationResults
+          view={view}
           key={searchParams.toString()}
           data={relations.data}
           domains={domains.data ?? []}

@@ -14,6 +14,7 @@ from psycopg_pool import ConnectionPool
 
 from . import rules_repository as repo
 from .db import reading, writing
+from .domain_options import domain_options
 from .errors import DeletionConflict, InvalidQuery, InvalidStatus, NotFound
 
 MAX_PAGE_SIZE = 200
@@ -79,7 +80,8 @@ class RuleService:
                 limit=size,
                 offset=(page - 1) * size,
             )
-        return _page(rows, total, page, size)
+            domain_cds = domain_options(conn, "rules")
+        return {**_page(rows, total, page, size), "domain_cds": domain_cds}
 
     def get_rule(self, rule_id: int) -> dict[str, Any]:
         with reading(self._pool) as conn:

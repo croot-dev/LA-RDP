@@ -24,7 +24,11 @@ export const ruleCodeOptions = (kind: "rule-policies" | "rule-types") =>
   });
 export function useRuleActions() {
   const client = useQueryClient();
-  const refresh = () => client.invalidateQueries({ queryKey: ["rules"] });
+  const refresh = () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: ["rules"] }),
+      client.invalidateQueries({ queryKey: ["governance-relations"] }),
+    ]);
   const change = useMutation({
     mutationFn: ({
       id,
@@ -39,7 +43,7 @@ export function useRuleActions() {
   });
   const remove = useMutation({
     mutationFn: api.deleteRule,
-    onSuccess: () => client.invalidateQueries({ queryKey: ["rules", "list"] }),
+    onSuccess: refresh,
   });
   return { change, remove };
 }

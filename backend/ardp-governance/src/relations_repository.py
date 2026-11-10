@@ -6,6 +6,7 @@ from typing import Any
 
 import psycopg
 
+from .domain_options import domain_options
 from .domain_scope import DomainHierarchy, load_hierarchy
 from .errors import NotFound
 
@@ -248,4 +249,5 @@ def relation_graph(
         "truncated": context_truncated or len(known) > len(rows),
         "limit": limit,
         "focus_id": focus_id,
+        "domain_cds": domain_options(conn, "relations", hierarchy),
     }

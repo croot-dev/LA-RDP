@@ -51,6 +51,7 @@ export interface TermDetail extends Term {
 }
 
 export interface TermPage {
+  domain_cds?: string[];
   items: Term[];
   total: number;
   page: number;

@@ -37,7 +37,9 @@ import { RELATION_KINDS, visibleRelations } from "./relation-selection";
 
 echarts.use([GraphChart]);
 
-interface RelationGraphProps {
+export interface RelationGraphProps {
+  highlightId?: string | null;
+  onClearHighlight?: () => void;
   nodes: readonly RelationNode[];
   edges: readonly RelationEdge[];
   visibleKinds: readonly RelationNode["kind"][];
