@@ -4,6 +4,29 @@ import { describe, expect, it } from "vitest";
 import { DocumentBody } from "./document-body";
 
 describe("shared document body", () => {
+  it("routes Mermaid fences to the viewer with selectable diagram and text modes", () => {
+    const html = renderToStaticMarkup(
+      createElement(DocumentBody, {
+        mode: "rendered",
+        text: "```mermaid\nflowchart LR\n  A --> B\n```",
+      }),
+    );
+    expect(html).toContain("Mermaid 보기");
+    expect(html).toContain("텍스트 보기");
+    expect(html).not.toContain("A --&gt; B");
+    expect(html).not.toContain('class="language-mermaid"');
+  });
+  it("keeps ordinary code fences and inline code as code", () => {
+    const html = renderToStaticMarkup(
+      createElement(DocumentBody, {
+        mode: "rendered",
+        text: "`mermaid`\n\n```js\nconst a = 1;\n```",
+      }),
+    );
+    expect(html).toContain("<code>mermaid</code>");
+    expect(html).toContain('<pre><code class="language-js">');
+    expect(html).not.toContain("Mermaid 보기");
+  });
   it("renders headings and GFM tables in document mode", () => {
     const html = renderToStaticMarkup(
       createElement(DocumentBody, {

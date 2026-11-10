@@ -1,6 +1,6 @@
 "use client";
 
-import { List, X } from "lucide-react";
+import { FoldVertical, List, UnfoldVertical, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -29,9 +29,8 @@ export function SectionNavigation<Id extends string | number>({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button size="xs" variant="outline" aria-label="섹션 목록 열기">
+        <Button size="icon-xs" variant="outline" aria-label="섹션 목록 열기" title="섹션 목록">
           <List aria-hidden="true" />
-          섹션 목록
         </Button>
       </PopoverTrigger>
       <PopoverContent
@@ -88,12 +87,24 @@ export function SectionControls({
   onCollapseAll: () => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-1">
-      <Button size="xs" variant="ghost" onClick={onExpandAll}>
-        모두 펼치기
+    <div className="flex shrink-0 items-center gap-1">
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        onClick={onExpandAll}
+        aria-label="모두 펼치기"
+        title="모두 펼치기"
+      >
+        <UnfoldVertical aria-hidden="true" />
       </Button>
-      <Button size="xs" variant="ghost" onClick={onCollapseAll}>
-        모두 접기
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        onClick={onCollapseAll}
+        aria-label="모두 접기"
+        title="모두 접기"
+      >
+        <FoldVertical aria-hidden="true" />
       </Button>
     </div>
   );

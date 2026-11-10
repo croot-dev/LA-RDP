@@ -4,17 +4,24 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ArtifactPanelState, type ArtifactState } from "../_components/artifact-panel-state";
 import { DocumentModeToggle, type DocumentMode } from "../_components/document-mode-toggle";
 import { scrollDocumentItem } from "../_components/document-scroll";
-import { PanelHeader } from "../_components/panel-header";
 import { SectionNavigation, SectionControls } from "../_components/section-navigation";
 import { useSectionDisclosure } from "../_components/use-section-disclosure";
 import { BlockDetail } from "./blocks/block-detail";
 import { BlockDocument } from "./blocks/block-document";
 import { applyBlockTextEdits, updateBlockTextEdit } from "./blocks/block-edits";
+import { STATUS_LABEL } from "./blocks/status-label";
 import { ExtractionInfo } from "./extraction-info";
-import type { ExtractionModel } from "./model";
+import type { AutoStatus, ExtractionModel } from "./model";
 import { pdfSourceOf } from "./pdf/pdf-source";
 import { SourcePdf } from "./pdf/source-pdf";
 import { groupExtractionSections } from "./sections";
@@ -31,6 +38,7 @@ export function ExtractionView({
   blocksState: ArtifactState;
 }) {
   const [documentMode, setDocumentMode] = useState<DocumentMode>("rendered");
+  const [statusFilter, setStatusFilter] = useState<AutoStatus | "all">("all");
   const [textEdits, setTextEdits] = useState<ReadonlyMap<string, string>>(() => new Map());
   const model = useMemo(
     () => applyBlockTextEdits(sourceModel, textEdits),
@@ -39,7 +47,20 @@ export function ExtractionView({
   const showSourcePdf = pdfSourceOf(model.fileType) !== null;
   const showSourceText = isTextSource(model.fileType);
   const showSource = showSourcePdf || showSourceText;
-  const sections = useMemo(() => groupExtractionSections(model.blocks), [model.blocks]);
+  const allSections = useMemo(() => groupExtractionSections(model.blocks), [model.blocks]);
+  const sections = useMemo(
+    () =>
+      statusFilter === "all"
+        ? allSections
+        : allSections
+            .map((section) => ({
+              ...section,
+              blocks: section.blocks.filter((block) => block.auto.status === statusFilter),
+            }))
+            .filter((section) => section.blocks.length > 0),
+    [allSections, statusFilter],
+  );
+  const visibleBlocks = useMemo(() => sections.flatMap((section) => section.blocks), [sections]);
   const [sectionLayerContainer, setSectionLayerContainer] = useState<HTMLDivElement | null>(null);
   const {
     collapsed: collapsedSections,
@@ -51,10 +72,10 @@ export function ExtractionView({
   const pendingScroll = useRef<string | null>(null);
   const revealSection = useCallback(
     (id: string) => {
-      const section = sections.find((item) => item.blocks.some((block) => block.id === id));
+      const section = allSections.find((item) => item.blocks.some((block) => block.id === id));
       if (section) reveal(section.id);
     },
-    [sections, reveal],
+    [allSections, reveal],
   );
   const [{ blockId, selectionVersion }, setSelection] = useState({
     blockId: null as string | null,
@@ -77,13 +98,15 @@ export function ExtractionView({
   );
   const onSourceBlock = useCallback(
     (id: string) => {
-      if (!model.blockById.has(id)) return;
+      const block = model.blockById.get(id);
+      if (!block) return;
+      if (statusFilter !== "all" && block.auto.status !== statusFilter) setStatusFilter("all");
       pendingScroll.current = id;
       revealSection(id);
       selectBlock(id);
       setDetailBlockId(null);
     },
-    [model, selectBlock, revealSection],
+    [model, selectBlock, revealSection, statusFilter],
   );
   useLayoutEffect(() => {
     const id = pendingScroll.current;
@@ -124,33 +147,69 @@ export function ExtractionView({
 
   const documentPanel = (
     <>
-      <PanelHeader title="추출 결과">
-        <SectionNavigation
-          container={sectionLayerContainer}
-          label="추출 섹션 목록"
-          items={sections.map((section, index) => ({
-            id: section.id,
-            title: `${index + 1}. ${section.title}`,
-            description: `블록 ${section.blocks.length}개${section.page ? ` · p.${section.page}` : ""}`,
-          }))}
-          selectedId={
-            sections.find((section) => section.blocks.some((block) => block.id === blockId))?.id ??
-            null
-          }
-          onSelect={(id) => {
-            const section = sections.find((item) => item.id === id);
-            if (section) onSourceBlock(section.blocks[0]!.id);
-          }}
-        />
-        <SectionControls
-          onExpandAll={expandAll}
-          onCollapseAll={() => {
-            collapseAll(sections.map((section) => section.id));
+      <div className="bg-primary/[0.03] flex min-h-9 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-1">
+        <div className="flex shrink-0 items-center gap-1.5">
+          <h3 className="text-xs font-semibold">추출 결과</h3>
+          <span
+            className="text-muted-foreground text-[11px] tabular-nums"
+            role="status"
+            aria-label={`전체 ${model.blocks.length}개 중 ${visibleBlocks.length}개 블록 표시`}
+            title={`전체 ${model.blocks.length}개 중 ${visibleBlocks.length}개 블록 표시`}
+          >
+            {visibleBlocks.length}/{model.blocks.length}
+          </span>
+        </div>
+        <Select
+          value={statusFilter}
+          onValueChange={(value) => {
+            setStatusFilter(value as AutoStatus | "all");
             setDetailBlockId(null);
+            setSelection((previous) => ({ ...previous, blockId: null }));
           }}
-        />
+        >
+          <SelectTrigger
+            className="w-28 gap-1 px-2 py-0 text-xs data-[size=default]:h-6"
+            aria-label="추출 블록 판정 필터"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">판정 전체</SelectItem>
+            {Object.entries(STATUS_LABEL).map(([value, label]) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <div className="flex shrink-0 items-center gap-1 border-l pl-2">
+          <SectionNavigation
+            container={sectionLayerContainer}
+            label="추출 섹션 목록"
+            items={sections.map((section, index) => ({
+              id: section.id,
+              title: `${index + 1}. ${section.title}`,
+              description: `블록 ${section.blocks.length}개${section.page ? ` · p.${section.page}` : ""}`,
+            }))}
+            selectedId={
+              sections.find((section) => section.blocks.some((block) => block.id === blockId))
+                ?.id ?? null
+            }
+            onSelect={(id) => {
+              const section = sections.find((item) => item.id === id);
+              if (section) onSourceBlock(section.blocks[0]!.id);
+            }}
+          />
+          <SectionControls
+            onExpandAll={expandAll}
+            onCollapseAll={() => {
+              collapseAll(sections.map((section) => section.id));
+              setDetailBlockId(null);
+            }}
+          />
+        </div>
         {textEdits.size > 0 && (
-          <span className="text-primary text-xs" role="status">
+          <span className="text-primary shrink-0 text-[11px]" role="status">
             {textEdits.size}개 수정됨
           </span>
         )}
@@ -159,7 +218,7 @@ export function ExtractionView({
           onChange={setDocumentMode}
           label="추출 결과 표시 방식"
         />
-      </PanelHeader>
+      </div>
       <div ref={documentRef} className="min-h-0 flex-1 overflow-auto">
         <Popover
           open={!!detailBlock}
@@ -171,7 +230,7 @@ export function ExtractionView({
             <BlockDocument
               jobId={jobId}
               runId={model.runId}
-              blocks={model.blocks}
+              blocks={visibleBlocks}
               sections={sections}
               collapsedSections={collapsedSections}
               onToggleSection={(id) => {
