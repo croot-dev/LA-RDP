@@ -13,7 +13,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { TableCell, TableHead } from "@/components/ui/table";
 import type { TermStatus } from "@/lib/api/terms";
-import { getDomainLabel } from "@/lib/domains";
+import { availableDomains, getDomainLabel } from "@/lib/domains";
 import { domainsQueryOptions } from "@/lib/queries/domains";
 import { termsQueryOptions } from "@/lib/queries/terms";
 import { typography } from "@/lib/ui-presets";
@@ -64,9 +64,9 @@ export function TermTable() {
         <CardHeader>
           <div className="flex flex-wrap items-center gap-2">
             <DomainSelect
-              domains={domains.data ?? []}
+              domains={availableDomains(domains.data, data?.domain_cds)}
               value={domain}
-              isPending={domains.isPending}
+              isPending={domains.isPending || isPending}
               disabled={domains.isError}
               onValueChange={(next) => {
                 setDomain(next);

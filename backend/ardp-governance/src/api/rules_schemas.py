@@ -119,6 +119,10 @@ class RulePage(_Page):
     """목록 한 페이지입니다."""
 
     items: list[RuleOut] = Field(default_factory=list)
+    domain_cds: list[str] = Field(
+        default_factory=list,
+        description="후보 제외 규칙이 있는 도메인과 상위 도메인. 필터·페이지와 무관",
+    )
 
 
 class RuleEvidencePage(_Page):

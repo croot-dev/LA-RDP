@@ -12,6 +12,7 @@ from psycopg_pool import ConnectionPool
 
 from . import repository as repo
 from .db import reading, writing
+from .domain_options import domain_options
 from .errors import (
     DeletionConflict,
     DuplicateExpression,
@@ -102,7 +103,8 @@ class TermService:
                 limit=size,
                 offset=(page - 1) * size,
             )
-        return {"items": rows, "total": total, "page": page, "size": size}
+            domain_cds = domain_options(conn, "terms")
+        return {"items": rows, "total": total, "page": page, "size": size, "domain_cds": domain_cds}
 
     def get_term(self, term_id: int) -> dict[str, Any]:
         with reading(self._pool) as conn:

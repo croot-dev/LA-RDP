@@ -1,5 +1,14 @@
 import type { Domain } from "@/lib/api/terms";
 
+/** 서버가 전체 데이터에서 집계한 도메인만 남긴 선택지. 이름·계층은 코드표 기준. */
+export function availableDomains(
+  domains: Domain[] | undefined,
+  codes: readonly string[] | undefined,
+) {
+  const available = new Set(codes ?? []);
+  return (domains ?? []).filter((domain) => available.has(domain.code));
+}
+
 /**
  * Domain 코드의 화면 표시명을 찾는다.
  *

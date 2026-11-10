@@ -20,6 +20,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import type { RelationFilter, RelationNode, RelationResult } from "@/lib/api/governance-relations";
 import type { Domain } from "@/lib/api/terms";
+import { availableDomains } from "@/lib/domains";
 import { domainsQueryOptions } from "@/lib/queries/domains";
 import { relationsQueryOptions } from "@/lib/queries/governance-relations";
 
@@ -172,10 +173,10 @@ export function RelationExplorer() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <DomainSelect
-          domains={domains.data ?? []}
+          domains={availableDomains(domains.data, relations.data?.domain_cds)}
           value={domainCd}
           onValueChange={(value) => navigate({ domain_cd: value, focus: null, limit: null })}
-          isPending={domains.isPending}
+          isPending={domains.isPending || relations.isPending}
           disabled={domains.isError}
           className="w-full sm:w-64"
         />

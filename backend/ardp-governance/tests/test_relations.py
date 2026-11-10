@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from unittest.mock import Mock
 
 import pytest
-from ardp_governance import domain_scope
+from ardp_governance import domain_options, domain_scope
 from ardp_governance import relations_repository as repo
 from ardp_governance.api import problem
 from ardp_governance.api.relations import get_pool, router
@@ -107,6 +107,9 @@ def graph_db(domain_db, monkeypatch):
             (23, 'Unrelated rule', '', 'TEC-1', 'ACTIVE', 'EXPERT', 3, 'QUALITY', 'KEYWORD'),
             (24, 'Candidate rule', '', 'IND-01', 'CANDIDATE', 'AGENT', 1, 'QUALITY', 'KEYWORD');
     """)
+    monkeypatch.setattr(
+        domain_options, "_SQL", domain_options._SQL.replace("ardp.", namespace + ".")
+    )
     monkeypatch.setattr(repo, "_NODES_SQL", repo._NODES_SQL.replace("ardp.", namespace + "."))
     monkeypatch.setattr(
         domain_scope,
@@ -229,3 +232,18 @@ def test_candidates_and_their_expressions_are_not_relation_targets(graph_db):
     assert graph(statuses=["CANDIDATE"])["nodes"] == []
     with pytest.raises(NotFound):
         graph(focus_id="term:5")
+
+
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {"q": "missing"},
+        {"domain_cd": "IND-03"},
+        {"statuses": ["CANDIDATE"]},
+        {"limit": 1},
+        {"focus_id": "term:1"},
+    ],
+)
+def test_domain_options_ignore_graph_filters_and_limit(graph_db, filters):
+    _, _, graph = graph_db
+    assert graph(**filters)["domain_cds"] == ["IND-01", "IND-02", "IND-A", "TEC-1"]

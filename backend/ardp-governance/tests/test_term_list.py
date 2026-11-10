@@ -20,7 +20,7 @@ def _client(fake):
 
 
 def _empty_page():
-    return {"items": [], "total": 0, "page": 1, "size": 20}
+    return {"domain_cds": ["IND-A", "IND-01"], "items": [], "total": 0, "page": 1, "size": 20}
 
 
 def test_route_passes_repeated_status_filter():
@@ -30,6 +30,7 @@ def test_route_passes_repeated_status_filter():
     response = _client(fake).get("/terms?status=ACTIVE&status=REJECTED")
 
     assert response.status_code == 200
+    assert response.json()["domain_cds"] == ["IND-A", "IND-01"]
     assert fake.list_terms.call_args.kwargs["statuses"] == ["ACTIVE", "REJECTED"]
 
 
@@ -65,12 +66,15 @@ def test_service_passes_each_status_once(monkeypatch):
         yield conn
 
     monkeypatch.setattr(service, "reading", reading)
+    monkeypatch.setattr(service, "domain_options", Mock(return_value=["IND-A", "IND-01"]))
     listing = Mock(return_value=([], 0))
     monkeypatch.setattr(service.repo, "list_terms", listing)
 
-    service.TermService(Mock()).list_terms(statuses=["ACTIVE", "ACTIVE", "INACTIVE"])
+    result = service.TermService(Mock()).list_terms(statuses=["ACTIVE", "ACTIVE", "INACTIVE"])
 
     assert listing.call_args.kwargs["statuses"] == ["ACTIVE", "INACTIVE"]
+    assert result["domain_cds"] == ["IND-A", "IND-01"]
+    service.domain_options.assert_called_once_with(conn, "terms")
 
 
 @pytest.mark.parametrize("domain_cd", ["IND-A", "IND-01110", "COMMON"])
