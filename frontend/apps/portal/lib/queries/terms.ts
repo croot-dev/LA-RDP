@@ -37,6 +37,7 @@ export function useUpdateTerm() {
     onSuccess: async (term) => {
       client.setQueryData([TERMS, "detail", term.term_id], term);
       await client.invalidateQueries({ queryKey: [TERMS, "list"] });
+      await client.invalidateQueries({ queryKey: ["governance-relations"] });
       await client.invalidateQueries({ queryKey: [TERMS, "history", term.term_id] });
     },
   });
@@ -49,6 +50,7 @@ export function useCreateTerm() {
     onSuccess: async (term) => {
       client.setQueryData([TERMS, "detail", term.term_id], term);
       await client.invalidateQueries({ queryKey: [TERMS, "list"] });
+      await client.invalidateQueries({ queryKey: ["governance-relations"] });
     },
   });
 }
@@ -58,7 +60,11 @@ export function useCreateExpression() {
   return useMutation({
     mutationFn: ({ termId, input }: { termId: number; input: ExpressionCreate }) =>
       createExpression(termId, input),
-    onSuccess: () => client.invalidateQueries({ queryKey: [TERMS] }),
+    onSuccess: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: [TERMS] }),
+        client.invalidateQueries({ queryKey: ["governance-relations"] }),
+      ]),
   });
 }
 
@@ -69,6 +75,7 @@ export function useDeleteTerm() {
     onSuccess: async (_, termId) => {
       client.removeQueries({ queryKey: [TERMS, "detail", termId] });
       await client.invalidateQueries({ queryKey: [TERMS, "list"] });
+      await client.invalidateQueries({ queryKey: ["governance-relations"] });
     },
   });
 }
@@ -77,7 +84,11 @@ export function useDeleteExpression() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: deleteExpression,
-    onSuccess: () => client.invalidateQueries({ queryKey: [TERMS] }),
+    onSuccess: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: [TERMS] }),
+        client.invalidateQueries({ queryKey: ["governance-relations"] }),
+      ]),
   });
 }
 
@@ -127,7 +138,11 @@ export function useChangeExpressionStatus() {
   return useMutation({
     mutationFn: ({ expressionId, status }: { expressionId: number; status: TermStatus }) =>
       changeExpressionStatus(expressionId, status),
-    onSuccess: () => client.invalidateQueries({ queryKey: [TERMS] }),
+    onSuccess: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: [TERMS] }),
+        client.invalidateQueries({ queryKey: ["governance-relations"] }),
+      ]),
   });
 }
 
@@ -136,6 +151,10 @@ export function useChangeTermStatus() {
   return useMutation({
     mutationFn: ({ termId, status }: { termId: number; status: TermStatus }) =>
       changeTermStatus(termId, status),
-    onSuccess: () => client.invalidateQueries({ queryKey: [TERMS] }),
+    onSuccess: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: [TERMS] }),
+        client.invalidateQueries({ queryKey: ["governance-relations"] }),
+      ]),
   });
 }

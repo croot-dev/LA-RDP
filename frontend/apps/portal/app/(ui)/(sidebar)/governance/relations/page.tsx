@@ -10,7 +10,7 @@ export default function RelationsPage() {
     <>
       <PageHeader
         title="관계 탐색"
-        description="도메인별 표준용어와 변형표현, 적용 규칙을 연결해 확인합니다."
+        description="도메인별 표준용어와 변형표현, 적용 규칙을 연결해 관계를 확인합니다."
         path={[{ label: "Governance" }, { label: "관계 탐색" }]}
       />
       <Suspense fallback={<BrandLoading variant="page" delayed />}>
