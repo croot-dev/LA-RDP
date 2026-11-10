@@ -2,6 +2,7 @@
 
 import { createContext, memo, useContext, useEffect, useMemo, useRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
+import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import type { PluggableList } from "unified";
 import { cn } from "@/lib/utils";
@@ -83,7 +84,7 @@ const RenderLink: NonNullable<Components["a"]> = ({ href, title, children }) => 
   );
 };
 const COMPONENTS: Components = { img: RenderImage, a: RenderLink, span: RenderMappedText };
-const REMARK_PLUGINS = [remarkGfm];
+const REMARK_PLUGINS = [remarkGfm, remarkBreaks];
 const MarkdownContent = memo(function MarkdownContent({
   text,
   ranges,

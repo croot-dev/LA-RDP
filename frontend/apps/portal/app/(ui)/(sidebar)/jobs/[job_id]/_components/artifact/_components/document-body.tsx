@@ -1,7 +1,9 @@
 "use client";
 
 import ReactMarkdown, { type Components, type UrlTransform } from "react-markdown";
+import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
+import { MarkdownPre } from "@/components/ardp/markdown-pre";
 import { cn } from "@/lib/utils";
 import { documentMarkdownClassName } from "./document-item";
 import type { DocumentMode } from "./document-mode-toggle";
@@ -31,8 +33,8 @@ export function DocumentBody({
   return (
     <div className={cn(documentMarkdownClassName, className)}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={components}
+        remarkPlugins={[remarkGfm, remarkBreaks]}
+        components={{ pre: MarkdownPre, ...components }}
         urlTransform={urlTransform}
         disallowedElements={["a"]}
         unwrapDisallowed
