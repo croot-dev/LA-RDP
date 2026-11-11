@@ -25,7 +25,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -1861,6 +1861,49 @@ class Transitions:
             (module_id, RunStatus.COMPLETED.value),
         ).fetchone()
         return row["info"] if row else None
+
+    def job_throughput(self, *, since: date, tz: str) -> dict[date, dict[str, int]]:
+        """날짜별로 닫힌 Job 수 — `{날짜: {"done": n, "failed": n}}`. 닫힌 Job 이 없는 날은 없다.
+
+        날짜는 `tz` 의 달력이다 — 화면을 보는 사람의 하루로 끊는다. 닫힌 시각은
+        `status_changed_at` 이라, 다시 돌려 닫힌 Job 은 마지막에 닫힌 날에 한 번 세진다.
+        """
+        rows = self._conn.execute(
+            """
+            SELECT (status_changed_at AT TIME ZONE %(tz)s)::date AS day, status, count(*) AS n
+              FROM ardp.orc_job
+             WHERE status = ANY(%(closed)s)
+               AND (status_changed_at AT TIME ZONE %(tz)s)::date >= %(since)s
+             GROUP BY 1, 2
+            """,
+            {
+                "tz": tz,
+                "since": since,
+                "closed": [JobStatus.DONE.value, JobStatus.FAILED.value],
+            },
+        ).fetchall()
+        days: dict[date, dict[str, int]] = {}
+        for row in rows:
+            key = "done" if row["status"] == JobStatus.DONE.value else "failed"
+            days.setdefault(row["day"], {"done": 0, "failed": 0})[key] = int(row["n"])
+        return days
+
+    def retried_runs(self) -> tuple[int, int]:
+        """`(실패 뒤 다시 시도된 run 수, 전체 run 수)` — 재시도율의 재료.
+
+        시도가 둘 이상이고 그중 실패가 있는 run 만 센다. 범위 재수행이 연 새 시도는
+        실패 없이도 번호가 올라가므로 시도 번호만으로 세면 재수행이 재시도로 잡힌다.
+        """
+        row = self._conn.execute(
+            """
+            SELECT count(*) AS total,
+                   count(*) FILTER (WHERE attempts > 1 AND had_failure) AS retried
+              FROM (SELECT count(*) AS attempts, bool_or(status = %s) AS had_failure
+                      FROM ardp.orc_run GROUP BY run_id) t
+            """,
+            (RunStatus.FAILED.value,),
+        ).fetchone()
+        return int(row["retried"]), int(row["total"])
 
     # ── ⑥ Job 생애 ─────────────────────────────────────────────────
 

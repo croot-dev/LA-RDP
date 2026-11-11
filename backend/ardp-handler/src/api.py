@@ -23,8 +23,9 @@ import math
 import secrets
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psycopg
 from fastapi import FastAPI, Header, Path, Query, Response
@@ -42,6 +43,7 @@ from .settings import OrchestratorSettings
 from .stages import external, kpi
 from .stages.table import (
     PIPELINE,
+    POLICY,
     SCREEN_STAGES,
     SIDE_STAGES,
     first_stage,
@@ -735,6 +737,28 @@ class ComponentKpisOut(BaseModel):
 
     at: datetime
     components: list[ComponentKpiOut]
+
+
+class ThroughputDayOut(BaseModel):
+    """하루치 닫힌 Job 수."""
+
+    date: date
+    done: int = Field(description="그날 `DONE` 으로 닫힌 Job 수")
+    failed: int = Field(description="그날 `FAILED` 로 닫힌 Job 수")
+
+
+class JobKpisOut(BaseModel):
+    """`GET /kpis/jobs` 의 응답."""
+
+    at: datetime
+    tz: str
+    days: list[ThroughputDayOut] = Field(description="오래된 날부터. 마지막이 오늘이다")
+    retry_rate: float | None = Field(
+        description="실패 뒤 다시 시도된 run 의 비율(%). run 이 한 건도 없으면 `null`"
+    )
+    policy_version: str | None = Field(
+        description="가장 최근 판 스냅샷의 판 번호. 스냅샷이 없거나 콜백에 없으면 `null`"
+    )
 
 
 class JobPipelineRowOut(BaseModel):
@@ -1730,6 +1754,49 @@ def create_app(
                 )
                 for card in made
             ],
+        )
+
+    @app.get(
+        "/kpis/jobs",
+        tags=["kpi"],
+        summary="Job 처리 추이",
+        response_model=JobKpisOut,
+        responses=_errors((422, "모르는 시간대")),
+    )
+    def read_job_kpis(
+        days: int = Query(default=7, ge=1, le=90, description="오늘을 포함해 며칠을 볼지"),
+        tz: str = Query(
+            default="UTC",
+            description="날짜를 끊는 시간대(IANA 이름, 예: `Asia/Seoul`). 화면을 보는 사람의 하루",
+        ),
+    ) -> JobKpisOut | JSONResponse:
+        """대시보드의 처리 추이 · 재시도율 · 정책 판을 조회합니다.
+
+        - `days` 는 날마다 한 줄입니다. 닫힌 Job 이 없는 날도 0 으로 들어 있습니다.
+        - 닫힌 날은 Job 이 마지막으로 `DONE` · `FAILED` 가 된 날입니다.
+        - `retry_rate` 는 «실패한 뒤 다시 시도된» run 의 비율입니다. 범위 재수행이 연 새 시도는
+          세지 않습니다.
+        """
+        try:
+            today = datetime.now(ZoneInfo(tz)).date()
+        except (ZoneInfoNotFoundError, ValueError):
+            return _refuse(422, f"모르는 시간대: {tz!r}")
+        since = today - timedelta(days=days - 1)
+        with open_repo() as repo:
+            closed = repo.job_throughput(since=since, tz=tz)
+            retried, total = repo.retried_runs()
+            policy = repo.module(POLICY.component_nm, POLICY.module_nm)
+            info = repo.last_completed_info(policy.module_id) if policy else None
+        version = (info or {}).get("policy_version")
+        return JobKpisOut(
+            at=datetime.now().astimezone(),
+            tz=tz,
+            days=[
+                ThroughputDayOut(date=day, **closed.get(day, {"done": 0, "failed": 0}))
+                for day in (since + timedelta(days=offset) for offset in range(days))
+            ],
+            retry_rate=round(retried * 100 / total, 1) if total else None,
+            policy_version=version if isinstance(version, str) else None,
         )
 
     @app.put(

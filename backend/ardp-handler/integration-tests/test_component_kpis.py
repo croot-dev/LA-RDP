@@ -201,3 +201,59 @@ def test_api_component_kpis(db, postgres_dsn, make_job, make_runs) -> None:
         "seconds",
         "ratio",
     }
+
+
+# ── Job 처리 추이 (`GET /kpis/jobs`) ─────────────────────────────────
+#
+#     ⑥ 날마다 한 줄 — 닫힌 Job 이 없는 날도 0 으로
+#     ⑦ 재시도율은 «실패 뒤» 다시 시도된 run 만 센다
+#     ⑧ 정책 판은 가장 최근 판 스냅샷의 것
+
+
+def test_api_job_kpis(db, postgres_dsn, make_job, make_runs) -> None:
+    client = TestClient(
+        create_app(_settings(postgres_dsn), repo_factory=_postgres_repo(postgres_dsn))
+    )
+    empty = client.get("/kpis/jobs?days=3").json()
+    assert [(d["done"], d["failed"]) for d in empty["days"]] == [(0, 0)] * 3
+    assert empty["retry_rate"] is None and empty["policy_version"] is None
+    assert client.get("/kpis/jobs?tz=Mars/Olympus").status_code == 422
+    assert client.get("/kpis/jobs?days=0").status_code == 422
+
+    done = [make_job(f"완료 {n}", status="DONE") for n in range(2)]
+    failed = make_job("실패", status="FAILED")
+    old = make_job("지난주", status="DONE")
+    make_job("도는 중")
+    db.execute(
+        "UPDATE ardp.orc_job SET status_changed_at = %s WHERE job_id = %s", (_ago(days=1), failed)
+    )
+    db.execute(
+        "UPDATE ardp.orc_job SET status_changed_at = %s WHERE job_id = %s", (_ago(days=30), old)
+    )
+    #: 실패 뒤 재시도 1건 · 범위 재수행(실패 없이 시도 2) 1건 · 한 번에 끝난 2건.
+    retried = make_runs(done[0], *EXTRACTOR, status="FAILED", status_msg="EOF")
+    make_runs(done[0], *EXTRACTOR, status="COMPLETED", run_id=retried, attempt_seq=2)
+    rerun = make_runs(done[0], *EXTRACTOR, status="COMPLETED")
+    make_runs(done[0], *EXTRACTOR, status="COMPLETED", run_id=rerun, attempt_seq=2)
+    make_runs(done[1], *EXTRACTOR, status="COMPLETED", count=2)
+    for version, when in (("gov-old", _ago(days=2)), ("gov-new", _ago())):
+        make_runs(
+            done[0] if version == "gov-old" else done[1],
+            "ardp-governance",
+            "policy_snapshot",
+            status="COMPLETED",
+            run_type="n-file",
+            status_msg=json.dumps({"policy_version": version}),
+            completed_at=when,
+        )
+    db.commit()
+
+    body = client.get("/kpis/jobs?days=7").json()
+    assert len(body["days"]) == 7
+    assert body["days"] == sorted(body["days"], key=lambda d: d["date"])
+    assert (body["days"][-1]["done"], body["days"][-1]["failed"]) == (2, 0)
+    assert (body["days"][-2]["done"], body["days"][-2]["failed"]) == (0, 1)
+    assert sum(d["done"] for d in body["days"]) == 2, "창 밖의 Job 을 셌다"
+    #: run 6건(추출 4 + 판 스냅샷 2) 중 실패 뒤 재시도는 1건.
+    assert body["retry_rate"] == 16.7
+    assert body["policy_version"] == "gov-new"
