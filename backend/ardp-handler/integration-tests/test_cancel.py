@@ -131,3 +131,168 @@ def test_the_callback_of_a_cancelled_run_answers_200(db, postgres_dsn, make_job,
     )
     assert res.status_code == 200, res.text
     assert res.json()["outcome"] == "already"
+
+
+# ── run 한 건 — 정지 · 재시도 ────────────────────────────────────────
+#
+#     ⑥ 정지 — 그 run 만 접힌다. 나머지는 그대로 돌고 Job 은 열려 있다
+#     ⑦ 빼고 간다 — 마지막 열린 run 을 접으면 뒤의 배리어가 나머지 문서로 열린다
+#     ⑧ 재시도 — 접은 run 에 새 시도. 닫힌 Job 은 다시 RUNNING
+#     ⑨ 보낸 뒤 접은 run 은 늦은 콜백이 오기 전까지 재시도를 거절한다
+#     ⑩ Job 당 1건인 단계의 run 은 거절한다
+#     ⑪ 단계 재실행은 접은 run 을 건너뛴다
+
+SEMANTIC = ("ardp-domain-context-semantic", "semantic_analysis")
+RELATION = ("ardp-domain-context-relation", "relation_analysis")
+
+
+def test_cancel_run_folds_only_that_run(db, postgres_dsn, make_job, make_runs) -> None:
+    repo = Transitions(db)
+    job_id, queued, review, sent = _job_with_three_runs(db, make_job, make_runs)
+
+    before = external.cancel_run(repo, _settings(postgres_dsn), queued, cancelled_by="kim")
+    db.commit()
+
+    assert before.status is RunStatus.REQUESTED
+    folded = repo.run(queued)
+    assert folded.status is RunStatus.ABORTED and "kim" in (folded.status_msg or "")
+    assert repo.run(review).status is RunStatus.STANDBY
+    assert repo.run(sent).status is RunStatus.RUNNING
+    assert repo.job(job_id).status is JobStatus.RUNNING
+
+
+def test_cancelling_the_last_open_run_opens_the_barrier_without_it(
+    db, postgres_dsn, make_job, make_runs
+) -> None:
+    repo = Transitions(db)
+    job_id = make_job("한 문서만 뺀다")
+    kept = make_runs(
+        job_id,
+        *SEMANTIC,
+        status="COMPLETED",
+        output_uri="s3://ardp/job/1/5/kept/out.json",
+        completed_at="now()",
+    )
+    dropped = make_runs(job_id, *SEMANTIC, status="RUNNING", requested_at="now()")
+    db.commit()
+
+    external.cancel_run(repo, _settings(postgres_dsn), dropped)
+    db.commit()
+
+    assert repo.job(job_id).status is JobStatus.RUNNING, "남은 문서가 있는데 Job 을 닫았다"
+    opened = db.execute(
+        "SELECT r.run_id::text AS run_id FROM ardp.orc_run r"
+        " WHERE r.job_id = %s AND r.run_id NOT IN (%s, %s)",
+        (job_id, kept, dropped),
+    ).fetchall()
+    assert len(opened) == 1, "배리어(제안 가져오기 → 관계 분석)가 안 열렸다"
+    parents = {e.parent_run_id for e in repo.run_edges(opened[0]["run_id"])}
+    assert parents == {kept}, "접은 문서가 다음 단계의 입력에 들어갔다"
+
+
+def test_retry_run_revives_an_aborted_run_and_reopens_the_job(
+    db, postgres_dsn, make_job, make_runs
+) -> None:
+    repo = Transitions(db)
+    settings = _settings(postgres_dsn)
+    job_id = make_job("접었다 다시")
+    run_id = make_runs(job_id, *EXTRACTOR, status="REQUESTED")
+    db.commit()
+
+    external.cancel_run(repo, settings, run_id)
+    db.commit()
+    assert repo.job(job_id).status is not JobStatus.RUNNING
+
+    assert external.retry_run(repo, settings, run_id, reopened_by="lee") is False
+    db.commit()
+
+    revived = repo.run(run_id)
+    assert (revived.attempt_seq, revived.status) == (2, RunStatus.REQUESTED)
+    assert revived.reopened_by == "lee"
+    assert repo.job(job_id).status is JobStatus.RUNNING
+
+    with pytest.raises(external.Refused) as caught:
+        external.retry_run(repo, settings, run_id)
+    assert caught.value.status == 409, "열린 시도가 있는데 또 열었다"
+
+
+def test_retry_run_waits_for_the_component_to_finish_a_sent_run(
+    db, postgres_dsn, make_job, make_runs
+) -> None:
+    repo = Transitions(db)
+    settings = _settings(postgres_dsn)
+    job_id = make_job("보낸 뒤 접었다")
+    make_runs(job_id, *EXTRACTOR, status="REQUESTED")
+    sent = make_runs(job_id, *EXTRACTOR, status="RUNNING", requested_at="now()")
+    db.commit()
+    external.cancel_run(repo, settings, sent)
+    db.commit()
+
+    with pytest.raises(external.Refused) as caught:
+        external.retry_run(repo, settings, sent)
+    assert caught.value.status == 409
+    db.rollback()
+
+    #: 늦은 콜백 — 컴포넌트가 일을 마쳤다. 이제 연다.
+    repo.settle(sent, completed=True, output_uri="s3://ardp/x", max_attempt=3)
+    assert repo.late_callback_for_abort(sent, None) is not None
+    external.retry_run(repo, settings, sent)
+    db.commit()
+    assert (repo.run(sent).attempt_seq, repo.run(sent).status) == (2, RunStatus.REQUESTED)
+
+
+def test_a_job_wide_run_is_handled_by_stage_not_by_run(
+    db, postgres_dsn, make_job, make_runs
+) -> None:
+    repo = Transitions(db)
+    settings = _settings(postgres_dsn)
+    job_id = make_job("묶음 단계")
+    open_run = make_runs(job_id, *RELATION, status="RUNNING", run_type="n-file")
+    other = make_job("묶음 단계 실패")
+    failed = make_runs(other, *RELATION, status="FAILED", run_type="n-file")
+    db.commit()
+
+    for action, run_id in ((external.cancel_run, open_run), (external.retry_run, failed)):
+        with pytest.raises(external.Refused) as caught:
+            action(repo, settings, run_id)
+        assert caught.value.status == 409
+    assert repo.run(open_run).status is RunStatus.RUNNING
+
+    with pytest.raises(external.Refused) as caught:
+        external.cancel_run(repo, settings, "00000000-0000-0000-0000-999999999999")
+    assert caught.value.status == 404
+    with pytest.raises(external.Refused) as caught:
+        external.retry_run(repo, settings, "uuid-가-아니다")
+    assert caught.value.status == 404
+
+
+def test_api_run_cancel_and_retry(db, postgres_dsn, make_job, make_runs) -> None:
+    job_id, queued, _, sent = _job_with_three_runs(db, make_job, make_runs)
+    client = TestClient(
+        create_app(_settings(postgres_dsn), repo_factory=_postgres_repo(postgres_dsn))
+    )
+
+    res = client.post(f"/runs/{sent}/cancel", headers={"X-Ardp-User": "lee"})
+    assert res.status_code == 200, res.text
+    assert res.json() == {
+        "run_id": sent,
+        "job_id": job_id,
+        "status": "ABORTED",
+        "in_flight": True,
+        "job_status": "RUNNING",
+    }
+    assert client.post(f"/runs/{sent}/cancel").status_code == 409
+    assert client.post(f"/runs/{sent}/retry").status_code == 409, "컴포넌트가 아직 처리 중이다"
+
+    assert client.post(f"/runs/{queued}/cancel").json()["in_flight"] is False
+    res = client.post(f"/runs/{queued}/retry", headers={"X-Ardp-User": "lee"})
+    assert res.status_code == 200, res.text
+    assert res.json() == {
+        "run_id": queued,
+        "job_id": job_id,
+        "attempt_seq": 2,
+        "status": "REQUESTED",
+        "held": False,
+        "job_status": "RUNNING",
+    }
+    assert client.post("/runs/00000000-0000-0000-0000-999999999999/retry").status_code == 404

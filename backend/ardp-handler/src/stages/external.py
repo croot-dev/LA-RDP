@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from uuid import UUID
 
 from .. import identity, uri
 from ..adapters.component import (
@@ -897,8 +898,9 @@ def reopen_stage(
     - 빠진 run 을 열고(`_open_missing`), `FAILED` run 에 새 시도를 준다(`retry_failed`),
       하나라도 열었으면 Job 을 다시 연다(`resume_job`) — `settle_job` 이 나중에 닫을 수 있게
     - 성공한 run 은 다시 계산하지 않는다 — 재계산은 새 Job 이다 (ddl/009)
-    - `ABORTED` 는 되살리지 않는다 — 「취소는 되돌리지 않는다」. `ValueError`
-    - `DRAFT` · `CANCELED` Job 도 `ValueError` — 시작은 `POST /jobs/{id}/start`
+    - `ABORTED` 는 건너뛴다 — 사람이 접은 run 은 빼고 간다. 되살리는 것은 그 run 을
+      짚어서 하는 재시도(`retry_run`)와 범위 재수행이다
+    - `DRAFT` · `CANCELED` Job 은 `ValueError` — 시작은 `POST /jobs/{id}/start`
     - 누가 열었나는 둘 중 하나다: 엔진 백필이면 `backfill_engine_run_id`,
       재실행 API 면 `reopened_by`
     """
@@ -912,11 +914,6 @@ def reopen_stage(
         )
     module = _module_of(repo, stage)
     runs = repo.stage_runs(job_id, module.module_id)
-    if any(r.status is RunStatus.ABORTED for r in runs):
-        raise ValueError(
-            f"Job {job_id} 의 {stage.module_nm} 에 ABORTED run 이 있다 — "
-            "접은 Job 은 새 Job 으로 돈다"
-        )
 
     opened = _open_missing(repo, settings, job_id, stage, runs)
     reopened = skipped = 0
@@ -1317,7 +1314,7 @@ def cancel_job(repo: Transitions, job_id: int, *, cancelled_by: str | None = Non
     - 컴포넌트에는 아무것도 보내지 않는다 (설계 0008 §5A). 보낸 run 은 컴포넌트가 끝까지
       처리하고, 그 콜백은 200 already 로 받고 결과는 버린다
     - 다음 단계를 열지 않는다. 열린 run 이 없어지므로 Job 은 `DONE` 이 된다 — 다시 돌리려면
-      범위 재수행(`rerun_range`)이 취소한 run 에 새 시도를 연다
+      범위 재수행(`rerun_range`)이나 run 재시도(`retry_run`)가 취소한 run 에 새 시도를 연다
     - 단계 하나만 접는 취소는 두지 않는다 — 앞 단계 콜백이 곧 다시 연다. 단계를 세우려면
       standby(hold)를 쓴다
     """
@@ -1329,6 +1326,109 @@ def cancel_job(repo: Transitions, job_id: int, *, cancelled_by: str | None = Non
     aborted = repo.abort_open_runs(job_id, reason=f"사용자 취소 — {cancelled_by or '사용자'}")
     _settle(repo, job_id)
     return aborted
+
+
+# ── run 한 건 — 정지 · 재시도 ────────────────────────────────────────
+#
+# 문서 하나가 run 하나인 단계(`1-file`)만이다. Job 당 1건인 단계(`n-file`)는 run 이 곧
+# 단계라 단계 단위 조작(보류 · 검수 · 단계 재실행 · 범위 재수행)이 같은 일을 한다.
+
+
+def _document_run(repo: Transitions, run_id: str) -> tuple[Run, Stage]:
+    """run 한 건으로 다룰 수 있는 run 인가 — 아니면 거절한다."""
+    #: 경로에서 온 값이다. UUID 가 아니면 DB 가 캐스팅에서 터진다 — 「없다」로 답한다.
+    try:
+        UUID(run_id)
+    except ValueError:
+        raise Refused(404, "모르는 run") from None
+    run = repo.run(run_id)
+    if run is None:
+        raise Refused(404, "모르는 run")
+    stage = stage_of(run.component_nm, run.module_nm)
+    if stage is None or stage.run_type != RunType.ONE_FILE:
+        raise Refused(
+            409,
+            f"{run.module_nm} 은 Job 당 1건인 단계다 — 단계 단위로 다룬다"
+            " (보류 · Job 취소 · 단계 재실행 · 범위 재수행)",
+            run_type=run.run_type,
+        )
+    return run, stage
+
+
+def cancel_run(
+    repo: Transitions,
+    settings: OrchestratorSettings,
+    run_id: str,
+    *,
+    cancelled_by: str | None = None,
+) -> Run:
+    """run 한 건을 `ABORTED` 로 접는다. 접기 «전»의 run 을 돌려준다. **커밋하지 않는다.**
+
+    - `cancel_job` 과 같은 규칙이다 — 컴포넌트에는 아무것도 보내지 않는다. 보낸 run 은
+      컴포넌트가 끝까지 처리하고, 그 콜백은 200 already 로 받고 결과는 버린다
+    - 그 문서는 빼고 간다. 실패 확정과 같은 뒤처리(`close_run`)라, 이 run 이 단계의 마지막
+      열린 run 이었으면 뒤의 첫 배리어가 나머지 문서로 열린다
+    - 열린 run 이 없어지면 Job 은 닫힌다
+    """
+    run, _ = _document_run(repo, run_id)
+    job = repo.job(run.job_id)
+    if job is None or job.status not in (JobStatus.RUNNING, JobStatus.STANDBY):
+        state = job.status.value if job is not None else "없음"
+        raise Refused(409, f"Job 이 진행 중이 아니다 — 지금 상태: {state}")
+    if run.status not in (RunStatus.REQUESTED, RunStatus.STANDBY, RunStatus.RUNNING):
+        raise Refused(409, f"열린 run 이 아니다 — 지금 상태: {run.status.value}")
+    folded = repo.abort_open_runs(
+        run.job_id, reason=f"사용자 취소 — {cancelled_by or '사용자'}", run_id=run.run_id
+    )
+    if not folded:
+        raise Refused(409, "그 사이에 run 이 끝났다 — 다시 조회한다")
+    close_run(repo, settings, run, completed=False)
+    return run
+
+
+def retry_run(
+    repo: Transitions,
+    settings: OrchestratorSettings,
+    run_id: str,
+    *,
+    reopened_by: str | None = None,
+) -> bool:
+    """`FAILED` · `ABORTED` run 한 건에 새 시도를 연다. 보류에 걸렸으면 `True`. **커밋하지 않는다.**
+
+    - 같은 run_id 에 `attempt_seq + 1` 이다. 산출물 자리가 같고 재시도 횟수는 새로 센다
+    - 보낸 뒤 접은 run 은 컴포넌트가 아직 처리 중일 수 있다. 그동안은 거절한다 — 옛 시도와
+      새 시도가 같은 자리에 함께 쓴다. 콜백이 오거나 실행 타임아웃이 지나면 열린다
+    - 닫힌 Job(`DONE` · `FAILED`)과 검수 대기 Job 은 다시 `RUNNING` 이 된다
+    - 이미 열린 뒤 단계(관계 분석 · 패키징)는 다시 돌지 않는다. 이 문서를 거기까지 넣으려면
+      범위 재수행을 쓴다
+    """
+    run, stage = _document_run(repo, run_id)
+    job = repo.job(run.job_id)
+    if job is None or job.status in (JobStatus.DRAFT, JobStatus.CANCELED):
+        state = job.status.value if job is not None else "없음"
+        raise Refused(409, f"다시 열 수 없는 Job 이다 — 지금 상태: {state}")
+    if run.status not in (RunStatus.FAILED, RunStatus.ABORTED):
+        raise Refused(409, f"FAILED · ABORTED run 만 다시 연다 — 지금 상태: {run.status.value}")
+    timeout = settings.timeout_for(stage.component, stage.module_nm)
+    if repo.abort_in_flight(run, zombie_minutes=timeout):
+        raise Refused(
+            409,
+            "컴포넌트가 접은 시도를 아직 처리 중일 수 있다 — 그 콜백이 오거나"
+            f" 실행 타임아웃({timeout}분)이 지난 뒤 다시 연다",
+        )
+    reopened = repo.retry_failed(
+        run,
+        retry_budget=settings.max_attempt_count,
+        backfill_engine_run_id=None,
+        reopened_by=reopened_by or "api",
+        include_aborted=True,
+    )
+    if not reopened:
+        raise Refused(409, "그 사이에 다른 시도가 열렸다 — 다시 조회한다")
+    #: 열어 둔 것이 있으면 Job 도 열어야 `settle_job` 이 나중에 닫을 수 있다.
+    repo.resume_job(run.job_id)
+    repo.wake_job(run.job_id)
+    return any(h.module_id is None or h.module_id == run.module_id for h in repo.holds(run.job_id))
 
 
 #: 화면 칸 순서 — 범위 검사가 칸 이름으로 자른다.

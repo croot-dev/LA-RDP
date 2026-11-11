@@ -373,10 +373,10 @@ flowchart TD
 | 상태 | 뜻 | 화면에서 할 수 있는 것 |
 |---|---|---|
 | `DRAFT` | 등록만 됨. run 은 `REGISTERED` (대기열 아님) | 시작 · 삭제 |
-| `RUNNING` | 열린 run 이 있고 하나 이상이 움직인다 | 보류 · 취소 · 단계 재실행 |
+| `RUNNING` | 열린 run 이 있고 하나 이상이 움직인다 | 보류 · 취소 · 단계 재실행 · run 정지 · run 재시도 |
 | `STANDBY` | 열린 run 이 **전부** 검수 대기(`STANDBY`) | 승인 · 반려 · 취소 · 대기 칸 앞까지 범위 재수행 (**삭제 불가**) |
-| `DONE` | 열린 run 0건 | 범위 재수행 · 단계 재실행 · 재발행 · 새 버전 · 삭제 |
-| `FAILED` | 대상 0건 · 앞 단계 전부 실패 · 목적지 없음으로 닫힘 | 범위 재수행 · 단계 재실행 · 새 버전 · 삭제 |
+| `DONE` | 열린 run 0건 | 범위 재수행 · 단계 재실행 · run 재시도 · 재발행 · 새 버전 · 삭제 |
+| `FAILED` | 대상 0건 · 앞 단계 전부 실패 · 목적지 없음으로 닫힘 | 범위 재수행 · 단계 재실행 · run 재시도 · 새 버전 · 삭제 |
 
 | 전 → 후 | 어디서 (부록 순서도 노드) | 코드 |
 |---|---|---|
@@ -417,12 +417,12 @@ flowchart TD
 | `REQUESTED` → `STANDBY` | 실행 중 hold 켜기 `A4rh` |
 | `REQUESTED` → `COMPLETED` | 실행 중 pass 켜기 `A4rp` · 202 전에 콜백이 먼저 옴 `K7` |
 | `REQUESTED` → `FAILED` | 4xx · 5xx `H51` · 전송 못 한 채 120분 `D9r` |
-| `REQUESTED` → `ABORTED` | 취소 `A7r` |
+| `REQUESTED` → `ABORTED` | 취소 `A7r` · run 정지 (`POST /runs/{run_id}/cancel`) |
 | `STANDBY` → `REQUESTED` | 승인 `A5r` |
-| `STANDBY` → `ABORTED` | 반려 `A6r` · 취소 `A7r` |
+| `STANDBY` → `ABORTED` | 반려 `A6r` · 취소 `A7r` · run 정지 |
 | `RUNNING` → `COMPLETED` | 성공 콜백 `K7` |
 | `RUNNING` → `FAILED` | 실패 콜백 · 실행 타임아웃 `H51` |
-| `RUNNING` → `ABORTED` | 취소 `A7r` (좀비 — 컴포넌트는 계속 처리) |
+| `RUNNING` → `ABORTED` | 취소 `A7r` · run 정지 (좀비 — 컴포넌트는 계속 처리) |
 
 재시도 · 재수행 · 재발행이 «끝난 행을 다시 여는» 것처럼 보여도, 실제로는 옛 행은 그대로 두고
 `attempt_seq + 1` 행을 새로 넣는다 (`∅ → REQUESTED`). 같은 run_id 에 열린 시도는 하나뿐이다 —
@@ -496,7 +496,11 @@ flowchart TD
 | 49 | 취소된 run 의 늦은 콜백 | `K5 → K6 → K6db` | — | 변화 없음, 좀비 셈 끝 | 200 already, 취소 뒤 객체 삭제 |
 | 50 | 닫힌 Job 취소 | `A7x` | — | — | 409 |
 | 51 | 보류 · 해제 | `A8db` · `A9db` | 그대로 | 그대로 (claim 이 거름) | 201 · 200 |
-| 52 | 단계 재실행 | `A10 → A10m → A10r → A10j` | DONE/FAILED → RUNNING | FAILED → 새 시도 REQUESTED | 200 |
+| 52 | 단계 재실행 | `A10 → A10m → A10r → A10j` | DONE/FAILED → RUNNING | FAILED → 새 시도 REQUESTED (ABORTED 는 건너뜀) | 200 |
+| 52a | run 정지 (1-file 단계만) | `cancel_run → close_run` | 그대로 · 열린 것 없으면 DONE · 살아남은 문서 없으면 FAILED | 그 run 만 → ABORTED | 200, 마지막 열린 run 이었으면 뒤 배리어가 나머지 문서로 열림 |
+| 52b | run 재시도 (1-file 단계만) | `retry_run → retry_failed` | DONE/FAILED/STANDBY → RUNNING | FAILED · ABORTED → 새 시도 REQUESTED | 200 |
+| 52c | 보낸 뒤 접은 run 을 곧바로 재시도 | `retry_run` | — | — | 409 (늦은 콜백 · 실행 타임아웃 뒤에 열림) |
+| 52d | n-file 단계 run 의 정지 · 재시도 | `_document_run` | — | — | 409 |
 | 53 | 재발행 | `A11 → A11r → A11j` | DONE → RUNNING | 발행 COMPLETED → 새 시도 REQUESTED | 202 |
 | 54 | 새 버전으로 다시 | `A12 → A12j → A12r` | 새 Job ∅ → DRAFT → RUNNING | 새 run ∅ → REGISTERED | 201 |
 | 55 | 삭제 | `A13 → A13db` | (행 삭제) | (행 삭제) | 204 · RUNNING/STANDBY 면 409 |
@@ -678,10 +682,10 @@ flowchart TD
 
         %% 단계 재실행
         A10["POST /jobs/{id}/steps/{stage}/retry"]
-        A10d{"DRAFT · CANCELED 이거나<br/>그 칸에 ABORTED run 있음?"}:::dec
+        A10d{"DRAFT · CANCELED Job?"}:::dec
         A10x(["⛔ 404 · 409"]):::err
         A10m["_open_missing() — 부모는 COMPLETED 인데<br/>자식이 없는 자리를 연다"]
-        A10r[/"RUN  FAILED ➜ 새 시도 REQUESTED<br/>retry_failed · retry_limit = seq + MAX"/]:::run
+        A10r[/"RUN  FAILED ➜ 새 시도 REQUESTED<br/>retry_failed · retry_limit = seq + MAX<br/>ABORTED 는 건너뜀"/]:::run
         A10d2{"하나라도 열었나?"}:::dec
         A10j{{"JOB  DONE / FAILED ➜ RUNNING<br/>resume_job"}}:::job
         A10e(["■ 200 {reopened, opened, held}"]):::stop
