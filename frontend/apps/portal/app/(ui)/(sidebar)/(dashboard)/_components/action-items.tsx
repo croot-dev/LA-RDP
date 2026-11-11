@@ -1,21 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 
 import { DataTable } from "@/components/ardp/data-table";
+import { Pagination } from "@/components/ardp/pagination";
 import { StatusBadge, type StatusBadgeProps } from "@/components/ardp/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { TableCell, TableHead } from "@/components/ui/table";
 import { formatWhen } from "@/lib/format";
+import { pageCount } from "@/lib/pagination";
 
 /** 운영자가 확인하거나 후속 조치할 항목 한 건. */
 export interface ActionItem {
@@ -38,23 +34,35 @@ export interface ActionItemsProps {
   className?: string;
 }
 
-/** 조치 필요 항목 표. */
+/** 한 쪽에 보여줄 항목 수. */
+const PAGE_SIZE = 10;
+
+/**
+ * 사용자 검토 항목 표.
+ *
+ * @remarks
+ * 항목 전체를 props 로 받아 화면에서 쪽을 나눔. 갱신으로 항목이 줄어 보던 쪽이 사라지면
+ * 마지막 쪽 표시.
+ */
 export function ActionItems({ items, className }: ActionItemsProps) {
+  const [requested, setRequested] = useState(1);
+  const page = Math.min(requested, pageCount(items.length, PAGE_SIZE));
+  const rows = items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
   return (
     <Card className={className}>
       <CardHeader>
-        <CardTitle className="text-lg">조치 필요</CardTitle>
-        <CardDescription>운영자가 확인하거나 후속 조치할 항목입니다.</CardDescription>
+        <CardTitle className="text-lg">사용자 검토</CardTitle>
         <CardAction>
           <Badge variant="secondary">{items.length}건</Badge>
         </CardAction>
       </CardHeader>
       <CardContent>
         <DataTable
-          rows={items}
+          rows={rows}
           rowKey={(item) => item.id}
           columnCount={6}
-          empty="조치할 항목이 없습니다."
+          empty="검토할 항목이 없습니다."
           head={
             <>
               <TableHead>구분</TableHead>
@@ -89,6 +97,14 @@ export function ActionItems({ items, className }: ActionItemsProps) {
               </TableCell>
             </>
           )}
+        />
+        <Pagination
+          page={page}
+          pageSize={PAGE_SIZE}
+          total={items.length}
+          onPage={setRequested}
+          unit="건"
+          jumpable={false}
         />
       </CardContent>
     </Card>

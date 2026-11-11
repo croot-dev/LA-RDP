@@ -4,13 +4,13 @@ import { StatusBadge } from "@/components/ardp/status-badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
-/** 컴포넌트 하나가 `GET /metrics` 로 보고한 KPI. */
+/** 컴포넌트 하나의 KPI. Data Handler 가 run 기록에서 집계한 값. */
 export interface ComponentKpiItem {
   /** 카드 제목. 예: `Orchestrator` */
   name: string;
   /** 제목 아래 보조 표기. 서비스 이름 또는 담당 역할 */
   caption: string;
-  /** `unreachable` 이면 지표 대신 응답 없음 표시 */
+  /** `unreachable` 이면 지표 대신 조회 실패 표시 */
   health: "ok" | "unreachable";
   /** 표시 순서대로의 지표. 값은 단위까지 붙인 표기 */
   metrics: readonly { label: string; value: string }[];
@@ -20,17 +20,14 @@ export interface ComponentKpiItem {
  * 컴포넌트별 KPI 카드 목록.
  *
  * @remarks
- * 응답이 없는 컴포넌트의 지표를 0 으로 채우면 정상 상태와 구분 불가. 값 대신 `수집 불가` 표시.
+ * 조회에 실패한 지표를 0 으로 채우면 정상 상태와 구분 불가. 값 대신 `수집 불가` 표시.
  */
 export function ComponentKpi({ items }: { items: readonly ComponentKpiItem[] }) {
   return (
     <Card>
       <CardHeader>
         <CardTitle className="text-lg">컴포넌트 KPI</CardTitle>
-        <CardDescription>
-          각 컴포넌트가 GET /metrics 로 보고한 값입니다. 응답이 없으면 0 이 아니라 «수집 불가»로
-          표시합니다.
-        </CardDescription>
+        <CardDescription>컴포넌트 별 작업 실행 KPI</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {items.map((item) => (
@@ -67,7 +64,7 @@ function KpiTile({ item }: { item: ComponentKpiItem }) {
           ))}
         </dl>
       ) : (
-        <p className="text-destructive text-xs">GET /metrics 응답 없음</p>
+        <p className="text-destructive text-xs">KPI 조회 실패</p>
       )}
     </article>
   );
