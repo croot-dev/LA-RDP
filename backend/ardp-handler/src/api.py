@@ -39,7 +39,7 @@ from .adapters.protocol import (
 )
 from .adapters.transitions import JobProgress, Transitions, connect, elapsed_seconds
 from .settings import OrchestratorSettings
-from .stages import external
+from .stages import external, kpi
 from .stages.table import (
     PIPELINE,
     SCREEN_STAGES,
@@ -116,6 +116,11 @@ API_TAGS = [
     {
         "name": "job",
         "description": "**화면이 부르는 자리.** Job 의 등록 · 시작 · 조회 · 재발행.",
+    },
+    {
+        "name": "kpi",
+        "description": "**대시보드의 수치.** 재료는 전부 이 컴포넌트의 run 기록이다 — "
+        "다른 컴포넌트에 묻지 않는다.",
     },
     {
         "name": "lineage",
@@ -698,6 +703,38 @@ class QueuesOut(BaseModel):
 
     at: datetime
     queues: list[QueueRowOut]
+
+
+class KpiOut(BaseModel):
+    """지표 하나."""
+
+    key: str = Field(description="지표 이름. 화면이 이 값으로 라벨을 고른다")
+    value: float | None = Field(
+        description="값. `null` 은 0 이 아니다 — 컴포넌트가 그 수치를 콜백에 싣지 않아 못 셌다"
+    )
+    unit: str = Field(description="`count` · `bytes` · `percent` · `seconds` · `ratio`")
+
+
+class ComponentKpiOut(BaseModel):
+    """컴포넌트 하나의 카드 — 컨테이너 하나가 카드 한 장이다."""
+
+    component: str = Field(description="`connector` · `extractor` · `dce` · `packager`")
+    component_nms: list[str] = Field(
+        description="이 카드에 합친 카탈로그 컴포넌트 이름. `dce` 는 의미 분석 · 관계 분석 둘이다"
+    )
+    component_version: str | None = Field(description="카탈로그가 마지막으로 들은 판")
+    completed: int = Field(description="성공으로 끝난 run 수 (최신 시도 기준)")
+    failed: int = Field(description="실패로 확정된 run 수 (최신 시도 기준)")
+    running: int = Field(description="지금 컴포넌트가 처리 중인 run 수")
+    waiting: int = Field(description="대기열의 run 수")
+    kpis: list[KpiOut]
+
+
+class ComponentKpisOut(BaseModel):
+    """`GET /kpis/components` 의 응답."""
+
+    at: datetime
+    components: list[ComponentKpiOut]
 
 
 class JobPipelineRowOut(BaseModel):
@@ -1624,6 +1661,76 @@ def create_app(
                     )
                 )
         return QueuesOut(at=datetime.now().astimezone(), queues=rows)
+
+    @app.get(
+        "/kpis/components",
+        tags=["kpi"],
+        summary="컴포넌트별 KPI",
+        response_model=ComponentKpisOut,
+    )
+    def read_component_kpis() -> ComponentKpisOut:
+        """대시보드의 컴포넌트 카드 넷을 한 번에 조회합니다 — Job 전체에 걸친 누적입니다.
+
+        - 재료는 이 컴포넌트가 가진 run 기록뿐입니다. 다른 컴포넌트가 죽어 있어도 답합니다.
+        - 건수는 run 의 «최신 시도» 로 셉니다. 재시도 끝에 성공한 run 은 성공 1건입니다.
+        - 내용 수치(용량 · 파일 수 · Claim 수 …)는 성공 콜백의 `status_msg` 에서 꺼냅니다.
+          컴포넌트가 그 값을 싣지 않았으면 `value` 는 `null` 입니다 — 0 으로 그리지 않습니다.
+        - 의미 분석 · 관계 분석은 컨테이너가 하나라 `dce` 카드 한 장입니다.
+
+        카드별 `kpis[].key`:
+
+        - `connector` — `documents_collected` · `collect_failed` · `bytes_collected` ·
+          `success_rate`
+        - `extractor` — `documents_extracted` · `extract_failed` · `files_produced` ·
+          `bytes_produced` · `avg_seconds` · `success_rate`
+        - `dce` — `documents_analyzed` · `claims` · `claims_per_document` · `terms` ·
+          `entities` · `fields` · `relation_pairs` · `relation_pairs_judged` · `avg_seconds` ·
+          `success_rate`
+        - `packager` — `packs_sealed` · `packs_published` · `publish_failed` ·
+          `delivery_success_rate` · `last_pack_bytes` · `last_pack_documents`
+        """
+        with open_repo() as repo:
+            modules = {
+                (stage.component_nm, stage.module_nm): repo.module(
+                    stage.component_nm, stage.module_nm
+                )
+                for stage in PIPELINE
+            }
+            sealing = next(
+                (
+                    module
+                    for stage in PIPELINE
+                    if stage.component == "packager"
+                    and not stage.to_destination
+                    and (module := modules[stage.component_nm, stage.module_nm]) is not None
+                ),
+                None,
+            )
+            made = kpi.cards(
+                repo.module_stats(),
+                last_pack=repo.last_completed_info(sealing.module_id) if sealing else None,
+            )
+            versions = {
+                stage.component: repo.component_version(module.component_id)
+                for stage in PIPELINE
+                if (module := modules[stage.component_nm, stage.module_nm]) is not None
+            }
+        return ComponentKpisOut(
+            at=datetime.now().astimezone(),
+            components=[
+                ComponentKpiOut(
+                    component=card.component,
+                    component_nms=list(card.component_nms),
+                    component_version=versions.get(card.component),
+                    completed=card.completed,
+                    failed=card.failed,
+                    running=card.running,
+                    waiting=card.waiting,
+                    kpis=[KpiOut(key=k.key, value=k.value, unit=k.unit) for k in card.kpis],
+                )
+                for card in made
+            ],
+        )
 
     @app.put(
         "/jobs/{job_id}/priority",
