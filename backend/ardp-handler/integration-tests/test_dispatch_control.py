@@ -9,7 +9,7 @@ API 는 그 정책이 읽는 표를 사람이 고치는 문이고, 문이 표를
     ③ 보류(전체) — 모든 모듈을 건너뛴다. pending() 도 같이 본다
     ④ 보류 중 콜백 — 다음 단계 run 은 열리되 그 단계가 보류면 집히지 않는다
     ⑤ 전송 직전 확인 — 선점 뒤 걸린 보류는 보내지 않고 선점만 푼다 (시도로 안 센다)
-    ⑥ 재실행 — FAILED 만 새 시도, COMPLETED 는 손대지 않고, ABORTED 면 409. 두 번째는 0
+    ⑥ 재실행 — FAILED 만 새 시도, COMPLETED · ABORTED 는 손대지 않는다. 두 번째는 0
     ⑦ 재실행의 기록 — API 가 연 시도는 reopened_by, 백필이 연 시도는 backfill_engine_run_id
     ⑧ 큐 조회 — waiting + claimed + held = REQUESTED. waiting 은 곧이어 집히는 수와 같다
 """
@@ -383,15 +383,21 @@ def test_retry_reports_a_hold_on_that_stage(db, client) -> None:
     assert _claim(repo, *EXTRACTOR) == [], "열렸지만 보류라 집히지 않는다"
 
 
-def test_retry_refuses_an_aborted_run_and_a_draft_job(db, client, make_job, make_runs) -> None:
+def test_retry_skips_an_aborted_run_and_refuses_a_draft_job(
+    db, client, make_job, make_runs
+) -> None:
     repo = Transitions(db)
-    aborted = _job(repo, "접은 Job")
-    make_runs(aborted, *EXTRACTOR, status="ABORTED")
+    aborted = _job(repo, "접은 run 이 있는 Job")
+    folded = make_runs(aborted, *EXTRACTOR, status="ABORTED")
+    failed = make_runs(aborted, *EXTRACTOR, status="FAILED")
     draft = make_job("초안", status="DRAFT")
     db.commit()
 
-    refused = client.post(f"/jobs/{aborted}/steps/extract/retry")
-    assert refused.status_code == 409 and "ABORTED" in refused.json()["error"]
+    #: 접은 run 은 빼고 간다 — 단계 재실행을 막지도, 같이 되살아나지도 않는다.
+    body = client.post(f"/jobs/{aborted}/steps/extract/retry").json()
+    assert (body["reopened"], body["skipped"]) == (1, 1)
+    assert repo.run(folded).status is RunStatus.ABORTED
+    assert repo.run(failed).status is RunStatus.REQUESTED
     assert client.post(f"/jobs/{draft}/steps/extract/retry").status_code == 409
     assert client.post(f"/jobs/{draft}/steps/nope/retry").status_code == 404
 

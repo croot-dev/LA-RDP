@@ -53,7 +53,9 @@
 | `GET` | `/jobs/{job_id}/versions` |
 | `GET` | `/queues` |
 | `GET` | `/runs/{run_id}` |
+| `POST` | `/runs/{run_id}/cancel` |
 | `GET` | `/runs/{run_id}/lineage` |
+| `POST` | `/runs/{run_id}/retry` |
 | `GET` | `/storage/download` |
 
 ## ardp-connector — `ARDP_CONNECTOR_URL` (:8110)

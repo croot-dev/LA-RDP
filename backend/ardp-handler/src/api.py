@@ -789,6 +789,30 @@ class CancelOut(BaseModel):
     job_status: JobStatus
 
 
+class RunCancelOut(BaseModel):
+    """`POST /runs/{run_id}/cancel` 의 응답."""
+
+    run_id: str
+    job_id: int
+    status: RunStatus = Field(description="접은 뒤의 run 상태 — `ABORTED`")
+    in_flight: bool = Field(
+        description="이미 컴포넌트에 보낸 run 이었다 — 컴포넌트는 끝까지 처리하고 결과는 버린다. "
+        "그 콜백이 오거나 실행 타임아웃이 지나야 재시도할 수 있다"
+    )
+    job_status: JobStatus
+
+
+class RunRetryOut(BaseModel):
+    """`POST /runs/{run_id}/retry` 의 응답."""
+
+    run_id: str
+    job_id: int
+    attempt_seq: int = Field(description="새로 연 시도 번호")
+    status: RunStatus = Field(description="새 시도의 상태 — `REQUESTED`")
+    held: bool = Field(description="그 단계가 보류 중이라 열렸어도 집히지 않는다")
+    job_status: JobStatus
+
+
 class ReviewOut(BaseModel):
     """검수 승인 · 반려의 응답."""
 
@@ -1703,10 +1727,7 @@ def create_app(
         response_model=RetryOut,
         responses=_errors(
             (404, "모르는 job 이거나 모르는 stage_id"),
-            (
-                409,
-                "`DRAFT` · `CANCELED` 이거나 `ABORTED` run 이 있다 — 접은 Job 은 새 Job 으로 돈다",
-            ),
+            (409, "`DRAFT` · `CANCELED` Job 이다 — 시작은 `POST /jobs/{job_id}/start`"),
         ),
     )
     def retry_stage(
@@ -1717,7 +1738,8 @@ def create_app(
         """그 단계의 `FAILED` run 에 새 시도를 주고, 빠진 run 을 엽니다.
 
         - 성공한 run 은 다시 계산하지 않습니다 — 재계산은 새 Job 입니다.
-        - `ABORTED`(접은 Job)는 되살리지 않습니다 — 409.
+        - `ABORTED`(정지 · 취소로 접은 run)는 건너뜁니다. 되살리려면 그 run 을 짚어
+          `POST /runs/{run_id}/retry` 를 부르거나 범위 재수행을 씁니다.
         - 닫힌 Job(`DONE` · `FAILED`)은 재개한 run 이 있으면 다시 `RUNNING` 이 됩니다.
         - 그 단계가 보류 중이면 열리되 집히지 않습니다 — 응답의 `held` 가 `true` 입니다.
         - 재개된 run 은 엔진 백필이 아니라 이 API 가 연 것으로 기록됩니다 (`reopened_by`).
@@ -1928,6 +1950,96 @@ def create_app(
             repo.commit()
             status = repo.job(job_id).status
         return CancelOut(job_id=job_id, aborted=aborted, job_status=status)
+
+    # ── run 한 건 — 정지 · 재시도 ─────────────────────────────────────
+    #
+    # 문서 하나가 run 하나인 단계(수집 · 추출 · 의미 분석)만이다. Job 당 1건인 단계는 409 —
+    # 보류 · 검수 · 단계 재실행 · 범위 재수행이 같은 일을 한다.
+
+    @app.post(
+        "/runs/{run_id}/cancel",
+        tags=["job"],
+        summary="run 정지",
+        response_model=RunCancelOut,
+        responses=_errors(
+            (404, "모르는 run"),
+            (409, "열린 run 이 아니다 · Job 이 진행 중이 아니다 · Job 당 1건인 단계의 run 이다"),
+        ),
+    )
+    def cancel_run(
+        run_id: str = Path(description="run 번호"),
+        cancelled_by: str | None = Header(default=None, alias="X-Ardp-User"),
+    ) -> RunCancelOut | JSONResponse:
+        """run 한 건을 `ABORTED` 로 접습니다 — 그 문서는 빼고 나머지로 계속 갑니다.
+
+        - 대기열 · 검수 대기의 run 은 바로 접힙니다.
+        - 이미 보낸 run 은 컴포넌트가 끝까지 처리합니다(취소를 전달하지 않습니다). 그 결과는
+          버립니다 — 응답의 `in_flight` 가 `true` 입니다.
+        - 이 run 이 그 단계의 마지막 열린 run 이었으면 다음 묶음 단계(관계 분석)가 나머지
+          문서로 열립니다. 열린 run 이 없어지면 Job 은 닫힙니다.
+        - 다시 돌리려면 `POST /runs/{run_id}/retry` 입니다.
+        """
+        with open_repo() as repo:
+            try:
+                before = external.cancel_run(repo, config, run_id, cancelled_by=cancelled_by)
+            except external.Refused as exc:
+                repo.rollback()
+                return _refused(exc)
+            repo.commit()
+            after = repo.run(run_id)
+            job_status = repo.job(before.job_id).status
+        return RunCancelOut(
+            run_id=run_id,
+            job_id=before.job_id,
+            status=after.status,
+            in_flight=before.status is RunStatus.RUNNING,
+            job_status=job_status,
+        )
+
+    @app.post(
+        "/runs/{run_id}/retry",
+        tags=["job"],
+        summary="run 재시도",
+        response_model=RunRetryOut,
+        responses=_errors(
+            (404, "모르는 run"),
+            (
+                409,
+                "`FAILED` · `ABORTED` 가 아니다 · 접은 시도를 컴포넌트가 아직 처리 중이다 · "
+                "`DRAFT` · `CANCELED` Job 이다 · Job 당 1건인 단계의 run 이다",
+            ),
+        ),
+    )
+    def retry_run(
+        run_id: str = Path(description="run 번호"),
+        reopened_by: str | None = Header(default=None, alias="X-Ardp-User"),
+    ) -> RunRetryOut | JSONResponse:
+        """`FAILED` · `ABORTED` run 한 건에 새 시도를 엽니다.
+
+        - 같은 run_id 에 새 시도(`attempt_seq + 1`)입니다. 재시도 횟수는 새로 셉니다.
+        - 보낸 뒤 정지한 run 은 컴포넌트가 아직 처리 중일 수 있습니다. 그 콜백이 오거나 실행
+          타임아웃이 지나기 전에는 409 입니다 — 두 시도가 같은 자리에 함께 쓰기 때문입니다.
+        - 닫힌 Job(`DONE` · `FAILED`)과 검수 대기 Job 은 다시 `RUNNING` 이 됩니다.
+        - 성공하면 뒤 단계가 이 문서로 이어집니다. 다만 이미 열린 묶음 단계(관계 분석 ·
+          패키징)는 다시 돌지 않습니다 — 거기까지 넣으려면 범위 재수행을 씁니다.
+        """
+        with open_repo() as repo:
+            try:
+                held = external.retry_run(repo, config, run_id, reopened_by=reopened_by)
+            except external.Refused as exc:
+                repo.rollback()
+                return _refused(exc)
+            repo.commit()
+            run = repo.run(run_id)
+            job_status = repo.job(run.job_id).status
+        return RunRetryOut(
+            run_id=run_id,
+            job_id=run.job_id,
+            attempt_seq=run.attempt_seq,
+            status=run.status,
+            held=held,
+            job_status=job_status,
+        )
 
     def _review(action: Callable[[Any, int, str], int], job_id: int, stage_id: str):
         with open_repo() as repo:

@@ -2482,6 +2482,7 @@ class Transitions:
         retry_budget: int,
         backfill_engine_run_id: str | None,
         reopened_by: str | None = None,
+        include_aborted: bool = False,
     ) -> bool:
         """격리된(`FAILED`) run 에 새 시도 행과 새 예산을 준다. 만들었으면 `True`.
 
@@ -2493,12 +2494,15 @@ class Transitions:
           성공한 run 은 다시 계산하지 않는다 (재계산은 새 Job 이다)
         - 누가 열었나는 둘 중 하나다 — 엔진 백필이면 `backfill_engine_run_id`, 재실행 API 면
           `reopened_by` (012). 둘 다 `None` 이면 열린 경위가 없는 시도라 부르는 쪽이 틀렸다
+        - `include_aborted` 면 접은(`ABORTED`) run 도 되살린다 — run 을 «짚어서» 다시 돌릴 때만
+          쓴다. 단계 재실행은 접은 run 을 건너뛴다
         """
         if backfill_engine_run_id is None and reopened_by is None:
             raise ValueError(
                 "retry_failed: backfill_engine_run_id 나 reopened_by 중 하나는 있어야 한다"
             )
-        if run.status is not RunStatus.FAILED:
+        revivable = {RunStatus.FAILED} | ({RunStatus.ABORTED} if include_aborted else set())
+        if run.status not in revivable:
             return False
         row = self._conn.execute(
             """
@@ -3009,11 +3013,13 @@ class Transitions:
         )
         return cursor.rowcount
 
-    def abort_open_runs(self, job_id: int, *, reason: str) -> int:
+    def abort_open_runs(self, job_id: int, *, reason: str, run_id: str | None = None) -> int:
         """Job 의 열린 시도(대기열 · 검수 대기 · 보낸 것)를 전부 `ABORTED` 로. 접은 수 (021).
 
         보낸 것(`RUNNING`)만 `aborted_at` 을 찍는다 — 컴포넌트가 아직 처리 중일 수 있어
         in-flight 로 계속 세고, 늦은 콜백이 오면 지운다. 컴포넌트에는 아무것도 보내지 않는다.
+
+        `run_id` 를 주면 그 run 하나만 접는다 — 같은 규칙이라 SQL 을 한 벌 더 두지 않는다.
         """
         cursor = self._conn.execute(
             """
@@ -3022,12 +3028,14 @@ class Transitions:
                    aborted_at = CASE WHEN status = %(running)s THEN now() END,
                    requested_at = CASE WHEN status = %(running)s THEN requested_at END
              WHERE job_id = %(job_id)s AND status = ANY(%(open)s)
+               AND (%(run_id)s::uuid IS NULL OR run_id = %(run_id)s::uuid)
             """,
             {
                 "aborted": RunStatus.ABORTED.value,
                 "reason": reason[:4000],
                 "running": RunStatus.RUNNING.value,
                 "job_id": job_id,
+                "run_id": run_id,
                 "open": [
                     RunStatus.REQUESTED.value,
                     RunStatus.STANDBY.value,
@@ -3036,6 +3044,29 @@ class Transitions:
             },
         )
         return cursor.rowcount
+
+    def abort_in_flight(self, run: Run, *, zombie_minutes: int) -> bool:
+        """그 시도는 접었지만 컴포넌트가 아직 처리 중일 수 있나 — `open_count_in` 과 같은 판정.
+
+        보낸 뒤 접은 시도(`aborted_at`)가 실행 타임아웃 안이면 참이다. 늦은 콜백이 오면
+        `aborted_at` 이 지워져 거짓이 된다. 참인 동안 새 시도를 열면 옛 시도와 새 시도가
+        같은 산출물 자리에 함께 쓴다.
+        """
+        row = self._conn.execute(
+            """
+            SELECT 1 FROM ardp.orc_run
+             WHERE run_id = %(run_id)s::uuid AND attempt_seq = %(seq)s
+               AND status = %(aborted)s
+               AND aborted_at > now() - make_interval(mins => %(zombie)s)
+            """,
+            {
+                "run_id": run.run_id,
+                "seq": run.attempt_seq,
+                "aborted": RunStatus.ABORTED.value,
+                "zombie": zombie_minutes,
+            },
+        ).fetchone()
+        return row is not None
 
     def late_callback_for_abort(self, run_id: str, attempt_seq: int | None) -> datetime | None:
         """취소로 접은 시도에 콜백이 늦게 왔다 — `aborted_at` 을 지우고 그 시각을 돌려준다.
