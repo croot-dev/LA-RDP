@@ -6,7 +6,7 @@ import type { SemanticModel } from "./model";
 import { SemanticView } from "./semantic-view";
 
 describe("semantic section groups", () => {
-  it("groups only enrichment while keeping source and failure details visible", () => {
+  it("groups enrichment by section while keeping failure details visible", () => {
     const model: SemanticModel = {
       warnings: [],
       sections: [
@@ -26,7 +26,8 @@ describe("semantic section groups", () => {
     const html = renderToStaticMarkup(
       createElement(TooltipProvider, null, createElement(SemanticView, { model })),
     );
-    expect(html).toContain("Original content");
+    expect(html).toContain("First");
+    expect(html).not.toContain("Original content");
     expect(html).toContain("Enriched content");
     expect(html).toContain("Analysis failed");
     expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);

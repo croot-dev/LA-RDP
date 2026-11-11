@@ -1,6 +1,15 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { useGroupRef } from "react-resizable-panels";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
@@ -11,7 +20,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 import { ArtifactPanelState, type ArtifactState } from "../_components/artifact-panel-state";
+import type { ArtifactView, BlockLink } from "../_components/block-link";
 import { DocumentModeToggle, type DocumentMode } from "../_components/document-mode-toggle";
 import { scrollDocumentItem } from "../_components/document-scroll";
 import { SectionNavigation, SectionControls } from "../_components/section-navigation";
@@ -28,14 +39,44 @@ import { groupExtractionSections } from "./sections";
 import { SourceText } from "./text/source-text";
 import { isTextSource } from "./text/text-source";
 
+const SOURCE_PANEL = "extraction-source";
+const DOCUMENT_PANEL = "extraction-document";
+const SIDE_PANEL = "extraction-side";
+/** 보기 전환 시 영역 너비가 바뀌는 시간(ms). 전환 클래스의 `duration-300` 과 같은 값 */
+const VIEW_TRANSITION_MS = 300;
+
+/** 보기 방식별 영역 너비(%). 의미분석 보기에서는 원본을 접고 옆 영역을 펼침. */
+function panelLayout(view: ArtifactView, showSource: boolean, hasSide: boolean) {
+  const semantic = hasSide && view === "semantic";
+  const layout: Record<string, number> = {
+    [DOCUMENT_PANEL]: semantic ? 50 : showSource ? 55 : 100,
+  };
+  if (showSource) layout[SOURCE_PANEL] = semantic ? 0 : 45;
+  if (hasSide) layout[SIDE_PANEL] = semantic ? 50 : 0;
+  return layout;
+}
+
+/**
+ * 원본 · 추출 결과 · 옆 영역(의미분석 결과)을 가로로 나란히 놓는 화면.
+ *
+ * @remarks
+ * `view` 가 `extract` 면 원본과 추출 결과를, `semantic` 이면 원본을 접고 추출 결과와 옆 영역을 표시.
+ * 옆 영역은 `semantic` 을 처음 고른 뒤에만 그려, 그 전에는 옆 영역의 데이터를 조회하지 않음.
+ *
+ * @param renderSide - 옆 영역의 내용. 추출 결과와 선택을 주고받는 연결을 받음
+ */
 export function ExtractionView({
   jobId,
   sourceModel,
   blocksState,
+  view = "extract",
+  renderSide,
 }: {
   jobId: number;
   sourceModel: ExtractionModel;
   blocksState: ArtifactState;
+  view?: ArtifactView;
+  renderSide?: (link: BlockLink) => ReactNode;
 }) {
   const [documentMode, setDocumentMode] = useState<DocumentMode>("rendered");
   const [statusFilter, setStatusFilter] = useState<AutoStatus | "all">("all");
@@ -143,6 +184,39 @@ export function ExtractionView({
         setTextEdits((edits) => updateBlockTextEdit(edits, original, text));
     },
     [sourceModel],
+  );
+
+  const hasSide = renderSide !== undefined;
+  const semanticView = hasSide && view === "semantic";
+  const groupRef = useGroupRef();
+  const [seenView, setSeenView] = useState(view);
+  const [sideMounted, setSideMounted] = useState(semanticView);
+  const [animating, setAnimating] = useState(false);
+  const [sourceCollapsed, setSourceCollapsed] = useState(semanticView);
+  if (seenView !== view) {
+    setSeenView(view);
+    if (hasSide) setAnimating(true);
+    if (semanticView) setSideMounted(true);
+  }
+  const appliedLayout = useRef({ view, showSource });
+  useEffect(() => {
+    const applied = appliedLayout.current;
+    if (applied.view === view && applied.showSource === showSource) return;
+    const viewChanged = applied.view !== view;
+    appliedLayout.current = { view, showSource };
+    groupRef.current?.setLayout(panelLayout(view, showSource, hasSide));
+    if (!viewChanged) return;
+    const timer = window.setTimeout(() => setAnimating(false), VIEW_TRANSITION_MS);
+    return () => window.clearTimeout(timer);
+  }, [view, showSource, hasSide, groupRef]);
+  const layout = panelLayout(view, showSource, hasSide);
+  const selectLinkedBlock = useCallback(
+    (id: string) => {
+      if (!model.blockById.has(id)) return false;
+      onSourceBlock(id);
+      return true;
+    },
+    [model, onSourceBlock],
   );
 
   const documentPanel = (
@@ -289,13 +363,25 @@ export function ExtractionView({
     <>
       <ExtractionInfo model={model} />
       <div ref={setSectionLayerContainer} className="flex min-h-0 flex-1">
-        <ResizablePanelGroup orientation="horizontal" className="min-h-0 min-w-0 flex-1">
+        <ResizablePanelGroup
+          groupRef={groupRef}
+          orientation="horizontal"
+          className={cn(
+            "min-h-0 min-w-0 flex-1",
+            animating &&
+              "motion-safe:[&>[data-panel]]:transition-[flex-grow] motion-safe:[&>[data-panel]]:duration-300 motion-safe:[&>[data-panel]]:ease-in-out",
+          )}
+        >
           {showSource && (
             <>
               <ResizablePanel
-                id="extraction-source"
-                defaultSize="45%"
+                id={SOURCE_PANEL}
+                defaultSize={`${layout[SOURCE_PANEL]}%`}
                 minSize="20%"
+                collapsible
+                collapsedSize="0%"
+                inert={sourceCollapsed}
+                onResize={(size) => setSourceCollapsed(size.asPercentage === 0)}
                 className="flex min-h-0 min-w-0 flex-col"
               >
                 {showSourcePdf ? (
@@ -325,13 +411,41 @@ export function ExtractionView({
             </>
           )}
           <ResizablePanel
-            id="extraction-document"
-            defaultSize={showSource ? "55%" : "100%"}
+            id={DOCUMENT_PANEL}
+            defaultSize={`${layout[DOCUMENT_PANEL]}%`}
             minSize="30%"
             className="flex min-h-0 min-w-0 flex-col"
           >
             {documentPanel}
           </ResizablePanel>
+          {renderSide && (
+            <>
+              <ResizableHandle
+                withHandle={semanticView}
+                disabled={!semanticView}
+                className={cn(!semanticView && "w-0")}
+                aria-label="추출 결과와 의미분석 결과 영역 너비 조절"
+              />
+              <ResizablePanel
+                id={SIDE_PANEL}
+                defaultSize={`${layout[SIDE_PANEL]}%`}
+                minSize="25%"
+                collapsible
+                collapsedSize="0%"
+                inert={!semanticView}
+                className="flex min-h-0 min-w-0 flex-col"
+              >
+                {sideMounted &&
+                  renderSide({
+                    blockId,
+                    sectionId: selectedBlock?.sectionId?.trim() || null,
+                    version: selectionVersion,
+                    active: semanticView && !animating,
+                    onSelectBlock: selectLinkedBlock,
+                  })}
+              </ResizablePanel>
+            </>
+          )}
         </ResizablePanelGroup>
       </div>
     </>

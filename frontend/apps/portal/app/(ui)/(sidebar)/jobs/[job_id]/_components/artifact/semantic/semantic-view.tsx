@@ -1,15 +1,13 @@
 "use client";
 
 import { Info } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { DocumentBody } from "../_components/document-body";
+import type { BlockLink } from "../_components/block-link";
 import { DocumentItem, DocumentText, documentListClassName } from "../_components/document-item";
-import { DocumentModeToggle, type DocumentMode } from "../_components/document-mode-toggle";
 import { scrollDocumentItem } from "../_components/document-scroll";
 import { DocumentSection } from "../_components/document-section";
 import { PanelHeader } from "../_components/panel-header";
@@ -24,10 +22,14 @@ const SOURCE_LABEL: Record<string, string> = {
   gm_term: "거버넌스 용어",
 };
 
-/** 원문과 의미 보강을 같은 섹션 순서로 이어 읽는 문서 화면. */
-export function SemanticView({ model }: { model: SemanticModel }) {
-  const [sourceMode, setSourceMode] = useState<DocumentMode>("rendered");
-  const [line, setLine] = useState<number | null>(null);
+/**
+ * 의미 보강을 섹션 순서로 읽는 영역. 추출 결과 영역 옆에 놓이며 선택을 서로 주고받음.
+ *
+ * @param link - 추출 결과와의 연결. 없으면 단독으로 표시
+ */
+export function SemanticView({ model, link }: { model: SemanticModel; link?: BlockLink }) {
+  const version = link?.version ?? 0;
+  const active = link?.active ?? true;
   const {
     collapsed,
     reveal,
@@ -36,55 +38,67 @@ export function SemanticView({ model }: { model: SemanticModel }) {
     collapseAll,
   } = useSectionDisclosure<number>();
   const [layerContainer, setLayerContainer] = useState<HTMLDivElement | null>(null);
-  const [navigation, setNavigation] = useState<{
-    line: number;
-    target: "source" | "enrichment" | "both";
-  } | null>(null);
-  const sourceRef = useRef<HTMLDivElement>(null);
-  const enrichmentRef = useRef<HTMLDivElement>(null);
-  const selectSection = (next: number, target: "source" | "enrichment" | "both") => {
-    setLine(next);
-    reveal(next);
-    setNavigation({ line: next, target });
-  };
-  useLayoutEffect(() => {
-    if (!navigation) return;
-    const { line: next, target } = navigation;
-    const containers =
-      target === "both"
-        ? [sourceRef.current, enrichmentRef.current]
-        : [target === "source" ? sourceRef.current : enrichmentRef.current];
-    for (const container of containers) {
-      scrollDocumentItem(container, `[data-semantic-section="${next}"]`);
+  const linked = useMemo(
+    () => sectionOfBlock(model.sections, link?.blockId ?? null, link?.sectionId ?? null),
+    [model.sections, link?.blockId, link?.sectionId],
+  );
+  const [pick, setPick] = useState<{ line: number; version: number } | null>(null);
+  const [navigation, setNavigation] = useState<{ line: number } | null>(() =>
+    linked ? { line: linked.line } : null,
+  );
+  const [seenVersion, setSeenVersion] = useState(version);
+  if (seenVersion !== version) {
+    setSeenVersion(version);
+    if (pick?.version !== version && linked) {
+      reveal(linked.line);
+      setNavigation({ line: linked.line });
     }
-  }, [navigation]);
+  }
+  const enrichmentRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!active || !navigation) return;
+    scrollDocumentItem(enrichmentRef.current, `[data-semantic-section="${navigation.line}"]`);
+  }, [navigation, active]);
+
+  const picked = pick ? model.sections.find((section) => section.line === pick.line) : undefined;
   const selected =
-    model.sections.find((section) => section.line === line) ?? model.sections[0] ?? null;
+    (pick?.version === version ? picked : linked) ?? picked ?? model.sections[0] ?? null;
+  const selectSection = (section: SemanticSection, scroll: boolean) => {
+    const blockId = section.sources.find((source) => source.type === "block")?.id;
+    const moved = blockId !== undefined && (link?.onSelectBlock(blockId) ?? false);
+    setPick({ line: section.line, version: moved ? version + 1 : version });
+    reveal(section.line);
+    setNavigation(scroll ? { line: section.line } : null);
+  };
+  const failed = model.sections.filter((section) => !section.success).length;
 
   return (
     <div ref={setLayerContainer} className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
-        <SectionNavigation
-          container={layerContainer}
-          label="의미분석 섹션 목록"
-          items={model.sections.map((section) => ({
-            id: section.line,
-            title: sectionTitle(section),
-            description: `${section.secId ?? `#${section.line}`} · ${section.success ? "성공" : "실패"} · 근거 ${section.sources.length}개`,
-          }))}
-          selectedId={selected?.line ?? null}
-          onSelect={(id) => selectSection(id, "both")}
-        />
-        <SectionControls
-          onExpandAll={expandAll}
-          onCollapseAll={() => collapseAll(model.sections.map((section) => section.line))}
-        />
+      <PanelHeader title="의미분석 결과">
+        <div className="flex shrink-0 items-center gap-1 border-l pl-2">
+          <SectionNavigation
+            container={layerContainer}
+            label="의미분석 섹션 목록"
+            items={model.sections.map((section) => ({
+              id: section.line,
+              title: sectionTitle(section),
+              description: `${section.secId ?? `#${section.line}`} · ${section.success ? "성공" : "실패"} · 근거 ${section.sources.length}개`,
+            }))}
+            selectedId={selected?.line ?? null}
+            onSelect={(id) => {
+              const section = model.sections.find((item) => item.line === id);
+              if (section) selectSection(section, true);
+            }}
+          />
+          <SectionControls
+            onExpandAll={expandAll}
+            onCollapseAll={() => collapseAll(model.sections.map((section) => section.line))}
+          />
+        </div>
         <span className="text-muted-foreground ml-auto text-xs">
-          섹션 {model.sections.length}개 · 성공{" "}
-          {model.sections.filter((section) => section.success).length} · 실패{" "}
-          {model.sections.filter((section) => !section.success).length}
+          섹션 {model.sections.length}개 · 성공 {model.sections.length - failed} · 실패 {failed}
         </span>
-      </div>
+      </PanelHeader>
       {model.warnings.length > 0 && (
         <ul role="status" className="text-status-review border-b px-4 py-2 text-xs">
           {model.warnings.map((warning) => (
@@ -92,122 +106,79 @@ export function SemanticView({ model }: { model: SemanticModel }) {
           ))}
         </ul>
       )}
-      <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
-        <ResizablePanel
-          id="semantic-text"
-          defaultSize="50%"
-          minSize="25%"
-          className="flex min-h-0 min-w-0 flex-col"
-        >
-          <PanelHeader title="추출 결과">
-            <DocumentModeToggle
-              value={sourceMode}
-              onChange={setSourceMode}
-              label="추출 결과 표시 방식"
-            />
-          </PanelHeader>
-          <div ref={sourceRef} className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
-            {model.sections.length === 0 ? (
-              <p className="text-muted-foreground p-1 text-sm">표시할 섹션이 없습니다.</p>
-            ) : (
-              model.sections.map((section) => (
-                <div
-                  key={section.line}
-                  data-semantic-section={section.line}
-                  role="button"
-                  tabIndex={0}
-                  aria-pressed={section === selected}
-                  aria-label={`${section.secId ?? `#${section.line}`} 원문`}
-                  onClick={() => selectSection(section.line, "enrichment")}
-                  onKeyDown={(event) => {
-                    if (event.target !== event.currentTarget) return;
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      selectSection(section.line, "enrichment");
-                    }
-                  }}
-                  className={`focus-visible:outline-ring cursor-pointer rounded-r-md px-3 py-2 outline-none focus-visible:outline-2 ${section === selected ? "bg-primary/5" : "hover:bg-muted/40 border-transparent"}`}
-                >
-                  <DocumentBody text={section.text} mode={sourceMode} />
-                </div>
-              ))
-            )}
-          </div>
-        </ResizablePanel>
-        <ResizableHandle withHandle aria-label="원문과 의미 보강 영역 너비 조절" />
-        <ResizablePanel
-          id="semantic-enrichment"
-          defaultSize="50%"
-          minSize="30%"
-          className="flex min-h-0 min-w-0 flex-col"
-        >
-          <PanelHeader title="의미분석 결과">
-            <span className="text-muted-foreground ml-auto text-xs">
-              섹션 {model.sections.length}개
-            </span>
-          </PanelHeader>
-          <div
-            ref={enrichmentRef}
-            className={`min-h-0 flex-1 overflow-auto ${documentListClassName}`}
-          >
-            {model.sections.length === 0 ? (
-              <p className="text-muted-foreground p-1 text-sm">표시할 섹션이 없습니다.</p>
-            ) : (
-              model.sections.map((section) => (
-                <DocumentSection
-                  key={section.line}
-                  title={sectionTitle(section)}
-                  className="mb-3"
-                  metadata={<SemanticSectionMetadata section={section} />}
-                  collapsed={collapsed.has(section.line)}
-                  selected={section === selected}
-                  onToggle={() => toggleSection(section.line)}
-                >
-                  <DocumentItem
-                    key={section.line}
-                    data-semantic-section={section.line}
-                    selected={section === selected}
-                    aria-label={`${section.secId ?? `#${section.line}`} 의미 보강`}
-                    onSelectItem={() => selectSection(section.line, "source")}
-                    actions={
-                      <Popover>
-                        <PopoverTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-label={`${section.secId ?? `#${section.line}`} 도메인 · 근거 상세`}
-                            title="도메인 · 근거 상세"
-                            className="text-muted-foreground"
-                          >
-                            <Info aria-hidden="true" />
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent
-                          container={layerContainer ?? undefined}
-                          align="end"
-                          aria-label={`${section.secId ?? `#${section.line}`} 도메인 · 근거 상세`}
-                          className="max-h-96 w-96 max-w-[calc(100vw-2rem)] overflow-auto p-0"
-                        >
-                          <SectionDetail section={section} />
-                        </PopoverContent>
-                      </Popover>
-                    }
-                  >
-                    {!section.success && (
-                      <p role="alert" className="text-status-error mb-2">
-                        의미 분석에 실패한 섹션입니다.{section.error ? ` ${section.error}` : ""}
-                      </p>
-                    )}
-                    <DocumentText>{section.enrichment || "보강 내용이 없습니다."}</DocumentText>
-                  </DocumentItem>
-                </DocumentSection>
-              ))
-            )}
-          </div>
-        </ResizablePanel>
-      </ResizablePanelGroup>
+      <div ref={enrichmentRef} className={`min-h-0 flex-1 overflow-auto ${documentListClassName}`}>
+        {model.sections.length === 0 ? (
+          <p className="text-muted-foreground p-1 text-sm">표시할 섹션이 없습니다.</p>
+        ) : (
+          model.sections.map((section) => (
+            <DocumentSection
+              key={section.line}
+              title={sectionTitle(section)}
+              className="mb-3"
+              metadata={<SemanticSectionMetadata section={section} />}
+              collapsed={collapsed.has(section.line)}
+              selected={section === selected}
+              onToggle={() => toggleSection(section.line)}
+            >
+              <DocumentItem
+                key={section.line}
+                data-semantic-section={section.line}
+                selected={section === selected}
+                aria-label={`${section.secId ?? `#${section.line}`} 의미 보강`}
+                onSelectItem={() => selectSection(section, false)}
+                actions={
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={`${section.secId ?? `#${section.line}`} 도메인 · 근거 상세`}
+                        title="도메인 · 근거 상세"
+                        className="text-muted-foreground"
+                      >
+                        <Info aria-hidden="true" />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent
+                      container={layerContainer ?? undefined}
+                      align="end"
+                      aria-label={`${section.secId ?? `#${section.line}`} 도메인 · 근거 상세`}
+                      className="max-h-96 w-96 max-w-[calc(100vw-2rem)] overflow-auto p-0"
+                    >
+                      <SectionDetail section={section} />
+                    </PopoverContent>
+                  </Popover>
+                }
+              >
+                {!section.success && (
+                  <p role="alert" className="text-status-error mb-2">
+                    의미 분석에 실패한 섹션입니다.{section.error ? ` ${section.error}` : ""}
+                  </p>
+                )}
+                <DocumentText>{section.enrichment || "보강 내용이 없습니다."}</DocumentText>
+              </DocumentItem>
+            </DocumentSection>
+          ))
+        )}
+      </div>
     </div>
+  );
+}
+
+/** 블록을 근거로 든 섹션. 근거에 없으면 추출 섹션 ID 가 같은 섹션. */
+function sectionOfBlock(
+  sections: readonly SemanticSection[],
+  blockId: string | null,
+  sectionId: string | null,
+) {
+  if (!blockId) return null;
+  return (
+    sections.find((section) =>
+      section.sources.some((source) => source.type === "block" && source.id === blockId),
+    ) ??
+    (sectionId ? sections.find((section) => section.secId === sectionId) : undefined) ??
+    null
   );
 }
 
