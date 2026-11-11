@@ -1,13 +1,15 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 
+import { useScrollToPageBottom } from "@/hooks/use-scroll-to-page-bottom";
+
 /** 전체 화면 중 Dialog·Popover 를 띄울 컨테이너. body 에 띄우면 전체 화면 요소 밖이라 미표시. */
 export function fullscreenContainer(): HTMLElement | undefined {
   if (typeof document === "undefined") return undefined;
   return document.fullscreenElement instanceof HTMLElement ? document.fullscreenElement : undefined;
 }
 
-/** 분석 영역의 최소 높이를 확보하고 큰 화면에서는 남은 세로 공간까지 사용한다. */
+/** 분석 영역의 최소 높이를 확보하고 큰 화면에서는 남은 세로 공간까지 사용한다. 마운트되면 페이지를 맨 아래로 스크롤한다. */
 export function useWorkspace() {
   const ref = useRef<HTMLElement>(null);
   const [size, setSize] = useState({ width: 1280, height: 780 });
@@ -45,6 +47,8 @@ export function useWorkspace() {
       document.removeEventListener("fullscreenchange", update);
     };
   }, []);
+  // 높이를 잰 위 effect 다음에 실행되어야 늘어난 높이 기준으로 이동
+  useScrollToPageBottom();
   const toggle = async () => {
     try {
       setError(null);
