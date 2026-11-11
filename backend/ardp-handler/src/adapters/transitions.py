@@ -25,7 +25,8 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 import psycopg
@@ -118,6 +119,27 @@ _HELD = """
              WHERE h.job_id = r.job_id
                AND (h.module_id IS NULL OR h.module_id = r.module_id))
 """
+
+
+def _info_number(*path: str) -> str:
+    """`latest.info` 의 그 자리가 수일 때만 수로 꺼내는 SQL 조각. 아니면 `NULL`.
+
+    `path` 는 코드에 적은 상수다 — 바깥에서 온 값을 넣지 않는다.
+    """
+    at = "{" + ",".join(path) + "}"
+    return (
+        f"CASE WHEN jsonb_typeof(l.info #> '{at}') = 'number' THEN (l.info #>> '{at}')::numeric END"
+    )
+
+
+def _info_items(kind: str) -> str:
+    """의미 분석 콜백의 `chunks[].items[]` 중 그 `type` 의 수. `chunks` 가 없으면 `NULL`."""
+    return (
+        "CASE WHEN jsonb_typeof(l.info -> 'chunks') = 'array' THEN jsonb_array_length("
+        f"jsonb_path_query_array(l.info, '$.chunks[*].items[*] ? (@.type == \"{kind}\")'))"
+        " END"
+    )
+
 
 #: 간선 한 줄을 읽는 자리는 이 하나다.
 _EDGE_COLUMNS = """
@@ -1767,6 +1789,121 @@ class Transitions:
             """
         ).fetchall()
         return [(r["component_nm"], r["module_nm"], r["status"], int(r["n"])) for r in rows]
+
+    def module_stats(self) -> dict[tuple[str, str], dict[str, Any]]:
+        """모듈별 집계 — 컴포넌트 KPI 의 재료 (`stages/kpi.py`). 열쇠는 `(component_nm, module_nm)`.
+
+        - run 의 «최신 시도» 로 센다. 재시도 끝에 성공한 run 은 성공 1건이다
+        - 내용 수치는 성공 콜백의 `status_msg`(계보 정보)에서 꺼낸다. 그 모양은 컴포넌트의
+          것이라 JSON 이 아니거나 그 칸이 없을 수 있다 — 그러면 그 run 은 합에서 빠지고,
+          실은 run 이 한 건도 없으면 합은 `None` 이다 (0 이 아니다)
+        - `avg_seconds` 는 보낸 시각부터 콜백까지다
+        """
+        rows = self._conn.execute(
+            f"""
+            WITH latest AS (
+                SELECT DISTINCT ON (r.run_id)
+                       r.module_id, r.status, r.requested_at, r.completed_at,
+                       CASE WHEN r.status = %(completed)s AND r.status_msg IS JSON OBJECT
+                            THEN r.status_msg::jsonb END AS info
+                  FROM ardp.orc_run r
+                 ORDER BY r.run_id, r.attempt_seq DESC
+            )
+            SELECT c.component_nm, m.module_nm,
+                   count(*) FILTER (WHERE l.status = %(completed)s) AS completed,
+                   count(*) FILTER (WHERE l.status = %(failed)s) AS failed,
+                   count(*) FILTER (WHERE l.status = %(running)s) AS running,
+                   count(*) FILTER (WHERE l.status = %(requested)s) AS waiting,
+                   avg(extract(epoch FROM l.completed_at - l.requested_at))
+                       FILTER (WHERE l.status = %(completed)s
+                                 AND l.completed_at >= l.requested_at) AS avg_seconds,
+                   sum({_info_number("size_bytes")}) AS size_bytes,
+                   sum({_info_number("document_management", "lineage", "file_count")})
+                       AS file_count,
+                   sum({_info_number("document_management", "lineage", "total_size")})
+                       AS total_size,
+                   sum({_info_number("pairs", "total")}) AS pairs_total,
+                   sum({_info_number("pairs", "judged")}) AS pairs_judged,
+                   sum({_info_items("term")}) AS terms,
+                   sum({_info_items("entity")}) AS entities,
+                   sum({_info_items("field")}) AS fields,
+                   sum({_info_items("claim")}) AS claims
+              FROM latest l
+              JOIN ardp.orc_component_module m ON m.module_id = l.module_id
+              JOIN ardp.orc_component c ON c.component_id = m.component_id
+             GROUP BY c.component_nm, m.module_nm
+            """,
+            {
+                "completed": RunStatus.COMPLETED.value,
+                "failed": RunStatus.FAILED.value,
+                "running": RunStatus.RUNNING.value,
+                "requested": RunStatus.REQUESTED.value,
+            },
+        ).fetchall()
+        return {
+            (row["component_nm"], row["module_nm"]): {
+                key: (float(value) if isinstance(value, Decimal) else value)
+                for key, value in row.items()
+                if key not in ("component_nm", "module_nm")
+            }
+            for row in rows
+        }
+
+    def last_completed_info(self, module_id: int) -> dict[str, Any] | None:
+        """그 모듈에서 가장 최근에 성공한 run 의 계보 정보(`status_msg`). 없으면 `None`."""
+        row = self._conn.execute(
+            """
+            SELECT r.status_msg::jsonb AS info FROM ardp.orc_run r
+             WHERE r.module_id = %s AND r.status = %s AND r.status_msg IS JSON OBJECT
+             ORDER BY r.completed_at DESC NULLS LAST
+             LIMIT 1
+            """,
+            (module_id, RunStatus.COMPLETED.value),
+        ).fetchone()
+        return row["info"] if row else None
+
+    def job_throughput(self, *, since: date, tz: str) -> dict[date, dict[str, int]]:
+        """날짜별로 닫힌 Job 수 — `{날짜: {"done": n, "failed": n}}`. 닫힌 Job 이 없는 날은 없다.
+
+        날짜는 `tz` 의 달력이다 — 화면을 보는 사람의 하루로 끊는다. 닫힌 시각은
+        `status_changed_at` 이라, 다시 돌려 닫힌 Job 은 마지막에 닫힌 날에 한 번 세진다.
+        """
+        rows = self._conn.execute(
+            """
+            SELECT (status_changed_at AT TIME ZONE %(tz)s)::date AS day, status, count(*) AS n
+              FROM ardp.orc_job
+             WHERE status = ANY(%(closed)s)
+               AND (status_changed_at AT TIME ZONE %(tz)s)::date >= %(since)s
+             GROUP BY 1, 2
+            """,
+            {
+                "tz": tz,
+                "since": since,
+                "closed": [JobStatus.DONE.value, JobStatus.FAILED.value],
+            },
+        ).fetchall()
+        days: dict[date, dict[str, int]] = {}
+        for row in rows:
+            key = "done" if row["status"] == JobStatus.DONE.value else "failed"
+            days.setdefault(row["day"], {"done": 0, "failed": 0})[key] = int(row["n"])
+        return days
+
+    def retried_runs(self) -> tuple[int, int]:
+        """`(실패 뒤 다시 시도된 run 수, 전체 run 수)` — 재시도율의 재료.
+
+        시도가 둘 이상이고 그중 실패가 있는 run 만 센다. 범위 재수행이 연 새 시도는
+        실패 없이도 번호가 올라가므로 시도 번호만으로 세면 재수행이 재시도로 잡힌다.
+        """
+        row = self._conn.execute(
+            """
+            SELECT count(*) AS total,
+                   count(*) FILTER (WHERE attempts > 1 AND had_failure) AS retried
+              FROM (SELECT count(*) AS attempts, bool_or(status = %s) AS had_failure
+                      FROM ardp.orc_run GROUP BY run_id) t
+            """,
+            (RunStatus.FAILED.value,),
+        ).fetchone()
+        return int(row["retried"]), int(row["total"])
 
     # ── ⑥ Job 생애 ─────────────────────────────────────────────────
 

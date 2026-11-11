@@ -656,7 +656,8 @@ export interface paths {
          * @description 그 단계의 `FAILED` run 에 새 시도를 주고, 빠진 run 을 엽니다.
          *
          *     - 성공한 run 은 다시 계산하지 않습니다 — 재계산은 새 Job 입니다.
-         *     - `ABORTED`(접은 Job)는 되살리지 않습니다 — 409.
+         *     - `ABORTED`(정지 · 취소로 접은 run)는 건너뜁니다. 되살리려면 그 run 을 짚어
+         *       `POST /runs/{run_id}/retry` 를 부르거나 범위 재수행을 씁니다.
          *     - 닫힌 Job(`DONE` · `FAILED`)은 재개한 run 이 있으면 다시 `RUNNING` 이 됩니다.
          *     - 그 단계가 보류 중이면 열리되 집히지 않습니다 — 응답의 `held` 가 `true` 입니다.
          *     - 재개된 run 은 엔진 백필이 아니라 이 API 가 연 것으로 기록됩니다 (`reopened_by`).
@@ -750,6 +751,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/definitions/kpis/components": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 컴포넌트별 KPI
+         * @description 대시보드의 컴포넌트 카드 넷을 한 번에 조회합니다 — Job 전체에 걸친 누적입니다.
+         *
+         *     - 재료는 이 컴포넌트가 가진 run 기록뿐입니다. 다른 컴포넌트가 죽어 있어도 답합니다.
+         *     - 건수는 run 의 «최신 시도» 로 셉니다. 재시도 끝에 성공한 run 은 성공 1건입니다.
+         *     - 내용 수치(용량 · 파일 수 · Claim 수 …)는 성공 콜백의 `status_msg` 에서 꺼냅니다.
+         *       컴포넌트가 그 값을 싣지 않았으면 `value` 는 `null` 입니다 — 0 으로 그리지 않습니다.
+         *     - 의미 분석 · 관계 분석은 컨테이너가 하나라 `dce` 카드 한 장입니다.
+         *
+         *     카드별 `kpis[].key`:
+         *
+         *     - `connector` — `documents_collected` · `collect_failed` · `bytes_collected` ·
+         *       `success_rate`
+         *     - `extractor` — `documents_extracted` · `extract_failed` · `files_produced` ·
+         *       `bytes_produced` · `avg_seconds` · `success_rate`
+         *     - `dce` — `documents_analyzed` · `claims` · `claims_per_document` · `terms` ·
+         *       `entities` · `fields` · `relation_pairs` · `relation_pairs_judged` · `avg_seconds` ·
+         *       `success_rate`
+         *     - `packager` — `packs_sealed` · `packs_published` · `publish_failed` ·
+         *       `delivery_success_rate` · `last_pack_bytes` · `last_pack_documents`
+         */
+        get: operations["read_component_kpis_kpis_components_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/kpis/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job 처리 추이
+         * @description 대시보드의 처리 추이 · 재시도율 · 정책 판을 조회합니다.
+         *
+         *     - `days` 는 날마다 한 줄입니다. 닫힌 Job 이 없는 날도 0 으로 들어 있습니다.
+         *     - 닫힌 날은 Job 이 마지막으로 `DONE` · `FAILED` 가 된 날입니다.
+         *     - `retry_rate` 는 «실패한 뒤 다시 시도된» run 의 비율입니다. 범위 재수행이 연 새 시도는
+         *       세지 않습니다.
+         */
+        get: operations["read_job_kpis_kpis_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/definitions/queues": {
         parameters: {
             query?: never;
@@ -801,6 +865,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/definitions/runs/{run_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * run 정지
+         * @description run 한 건을 `ABORTED` 로 접습니다 — 그 문서는 빼고 나머지로 계속 갑니다.
+         *
+         *     - 대기열 · 검수 대기의 run 은 바로 접힙니다.
+         *     - 이미 보낸 run 은 컴포넌트가 끝까지 처리합니다(취소를 전달하지 않습니다). 그 결과는
+         *       버립니다 — 응답의 `in_flight` 가 `true` 입니다.
+         *     - 이 run 이 그 단계의 마지막 열린 run 이었으면 다음 묶음 단계(관계 분석)가 나머지
+         *       문서로 열립니다. 열린 run 이 없어지면 Job 은 닫힙니다.
+         *     - 다시 돌리려면 `POST /runs/{run_id}/retry` 입니다.
+         */
+        post: operations["cancel_run_runs__run_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/definitions/runs/{run_id}/lineage": {
         parameters: {
             query?: never;
@@ -829,6 +920,33 @@ export interface paths {
         get: operations["read_run_lineage_runs__run_id__lineage_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/runs/{run_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * run 재시도
+         * @description `FAILED` · `ABORTED` run 한 건에 새 시도를 엽니다.
+         *
+         *     - 같은 run_id 에 새 시도(`attempt_seq + 1`)입니다. 재시도 횟수는 새로 셉니다.
+         *     - 보낸 뒤 정지한 run 은 컴포넌트가 아직 처리 중일 수 있습니다. 그 콜백이 오거나 실행
+         *       타임아웃이 지나기 전에는 409 입니다 — 두 시도가 같은 자리에 함께 쓰기 때문입니다.
+         *     - 닫힌 Job(`DONE` · `FAILED`)과 검수 대기 Job 은 다시 `RUNNING` 이 됩니다.
+         *     - 성공하면 뒤 단계가 이 문서로 이어집니다. 다만 이미 열린 묶음 단계(관계 분석 ·
+         *       패키징)는 다시 돌지 않습니다 — 거기까지 넣으려면 범위 재수행을 씁니다.
+         */
+        post: operations["retry_run_runs__run_id__retry_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -937,6 +1055,62 @@ export interface components {
             /** Job Id */
             job_id: number;
             job_status: components["schemas"]["JobStatus"];
+        };
+        /**
+         * ComponentKpiOut
+         * @description 컴포넌트 하나의 카드 — 컨테이너 하나가 카드 한 장이다.
+         */
+        ComponentKpiOut: {
+            /**
+             * Completed
+             * @description 성공으로 끝난 run 수 (최신 시도 기준)
+             */
+            completed: number;
+            /**
+             * Component
+             * @description `connector` · `extractor` · `dce` · `packager`
+             */
+            component: string;
+            /**
+             * Component Nms
+             * @description 이 카드에 합친 카탈로그 컴포넌트 이름. `dce` 는 의미 분석 · 관계 분석 둘이다
+             */
+            component_nms: string[];
+            /**
+             * Component Version
+             * @description 카탈로그가 마지막으로 들은 판
+             */
+            component_version: string | null;
+            /**
+             * Failed
+             * @description 실패로 확정된 run 수 (최신 시도 기준)
+             */
+            failed: number;
+            /** Kpis */
+            kpis: components["schemas"]["KpiOut"][];
+            /**
+             * Running
+             * @description 지금 컴포넌트가 처리 중인 run 수
+             */
+            running: number;
+            /**
+             * Waiting
+             * @description 대기열의 run 수
+             */
+            waiting: number;
+        };
+        /**
+         * ComponentKpisOut
+         * @description `GET /kpis/components` 의 응답.
+         */
+        ComponentKpisOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Components */
+            components: components["schemas"]["ComponentKpiOut"][];
         };
         /**
          * DocumentLineageOut
@@ -1341,6 +1515,34 @@ export interface components {
              * @description 이 Job 이 대체하는 이전 Job. 버전 사슬의 부모다. 새 계열이면 `null`
              */
             supersedes_job_id?: number | null;
+        };
+        /**
+         * JobKpisOut
+         * @description `GET /kpis/jobs` 의 응답.
+         */
+        JobKpisOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Days
+             * @description 오래된 날부터. 마지막이 오늘이다
+             */
+            days: components["schemas"]["ThroughputDayOut"][];
+            /**
+             * Policy Version
+             * @description 가장 최근 판 스냅샷의 판 번호. 스냅샷이 없거나 콜백에 없으면 `null`
+             */
+            policy_version: string | null;
+            /**
+             * Retry Rate
+             * @description 실패 뒤 다시 시도된 run 의 비율(%). run 이 한 건도 없으면 `null`
+             */
+            retry_rate: number | null;
+            /** Tz */
+            tz: string;
         };
         /**
          * JobLineageEdgeOut
@@ -1849,6 +2051,27 @@ export interface components {
             versions: components["schemas"]["JobVersionRowOut"][];
         };
         /**
+         * KpiOut
+         * @description 지표 하나.
+         */
+        KpiOut: {
+            /**
+             * Key
+             * @description 지표 이름. 화면이 이 값으로 라벨을 고른다
+             */
+            key: string;
+            /**
+             * Unit
+             * @description `count` · `bytes` · `percent` · `seconds` · `ratio`
+             */
+            unit: string;
+            /**
+             * Value
+             * @description 값. `null` 은 0 이 아니다 — 컴포넌트가 그 수치를 콜백에 싣지 않아 못 셌다
+             */
+            value: number | null;
+        };
+        /**
          * LineageRunOut
          * @description 계보 안의 run 하나 — «최신 시도» 한 줄. 화면이 상자 하나를 그리는 데 필요한 전부.
          */
@@ -2217,6 +2440,24 @@ export interface components {
             status_msg: string | null;
         };
         /**
+         * RunCancelOut
+         * @description `POST /runs/{run_id}/cancel` 의 응답.
+         */
+        RunCancelOut: {
+            /**
+             * In Flight
+             * @description 이미 컴포넌트에 보낸 run 이었다 — 컴포넌트는 끝까지 처리하고 결과는 버린다. 그 콜백이 오거나 실행 타임아웃이 지나야 재시도할 수 있다
+             */
+            in_flight: boolean;
+            /** Job Id */
+            job_id: number;
+            job_status: components["schemas"]["JobStatus"];
+            /** Run Id */
+            run_id: string;
+            /** @description 접은 뒤의 run 상태 — `ABORTED` */
+            status: components["schemas"]["RunStatus"];
+        };
+        /**
          * RunDetailOut
          * @description `GET /runs/{run_id}` 의 응답 — run 1건과 시도 이력.
          */
@@ -2337,6 +2578,29 @@ export interface components {
             component_nm: string;
             /** Module Nm */
             module_nm: string;
+        };
+        /**
+         * RunRetryOut
+         * @description `POST /runs/{run_id}/retry` 의 응답.
+         */
+        RunRetryOut: {
+            /**
+             * Attempt Seq
+             * @description 새로 연 시도 번호
+             */
+            attempt_seq: number;
+            /**
+             * Held
+             * @description 그 단계가 보류 중이라 열렸어도 집히지 않는다
+             */
+            held: boolean;
+            /** Job Id */
+            job_id: number;
+            job_status: components["schemas"]["JobStatus"];
+            /** Run Id */
+            run_id: string;
+            /** @description 새 시도의 상태 — `REQUESTED` */
+            status: components["schemas"]["RunStatus"];
         };
         /**
          * RunStatus
@@ -2495,6 +2759,27 @@ export interface components {
             stage_id: string;
             /** Standby Stages */
             standby_stages: string[];
+        };
+        /**
+         * ThroughputDayOut
+         * @description 하루치 닫힌 Job 수.
+         */
+        ThroughputDayOut: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Done
+             * @description 그날 `DONE` 으로 닫힌 Job 수
+             */
+            done: number;
+            /**
+             * Failed
+             * @description 그날 `FAILED` 로 닫힌 Job 수
+             */
+            failed: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -3802,7 +4087,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"];
                 };
             };
-            /** @description `DRAFT` · `CANCELED` 이거나 `ABORTED` run 이 있다 — 접은 Job 은 새 Job 으로 돈다 */
+            /** @description `DRAFT` · `CANCELED` Job 이다 — 시작은 `POST /jobs/{job_id}/start` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3975,6 +4260,60 @@ export interface operations {
             };
         };
     };
+    read_component_kpis_kpis_components_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComponentKpisOut"];
+                };
+            };
+        };
+    };
+    read_job_kpis_kpis_jobs_get: {
+        parameters: {
+            query?: {
+                /** @description 오늘을 포함해 며칠을 볼지 */
+                days?: number;
+                /** @description 날짜를 끊는 시간대(IANA 이름, 예: `Asia/Seoul`). 화면을 보는 사람의 하루 */
+                tz?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobKpisOut"];
+                };
+            };
+            /** @description 모르는 시간대 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     read_queues_queues_get: {
         parameters: {
             query?: never;
@@ -4036,6 +4375,58 @@ export interface operations {
             };
         };
     };
+    cancel_run_runs__run_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Ardp-User"?: string | null;
+            };
+            path: {
+                /** @description run 번호 */
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunCancelOut"];
+                };
+            };
+            /** @description 모르는 run */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description 열린 run 이 아니다 · Job 이 진행 중이 아니다 · Job 당 1건인 단계의 run 이다 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_run_lineage_runs__run_id__lineage_get: {
         parameters: {
             query?: never;
@@ -4059,6 +4450,58 @@ export interface operations {
             };
             /** @description 모르는 run */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_run_runs__run_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Ardp-User"?: string | null;
+            };
+            path: {
+                /** @description run 번호 */
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRetryOut"];
+                };
+            };
+            /** @description 모르는 run */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description `FAILED` · `ABORTED` 가 아니다 · 접은 시도를 컴포넌트가 아직 처리 중이다 · `DRAFT` · `CANCELED` Job 이다 · Job 당 1건인 단계의 run 이다 */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

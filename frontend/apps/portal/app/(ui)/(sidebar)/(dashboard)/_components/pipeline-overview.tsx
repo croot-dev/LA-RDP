@@ -60,7 +60,7 @@ export function PipelineOverview({ pipeline, className }: PipelineOverviewProps)
   return (
     <Card className={className}>
       <CardHeader className="border-b">
-        <CardTitle className="text-lg">전체 Pipeline</CardTitle>
+        <CardTitle className="text-lg">전체 작업</CardTitle>
         <CardDescription>최근 Job 의 단계 순서와 대기량입니다.</CardDescription>
         {pipeline ? (
           <CardAction>

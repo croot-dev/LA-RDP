@@ -12,7 +12,8 @@ export interface DashboardSummary {
   failedJobs: number;
   failureRate: number;
   completionRate: number;
-  retryRate: number;
+  /** 실패 뒤 다시 시도된 run 의 비율. run 이 없거나 조회 전이면 `null` */
+  retryRate: number | null;
   /** 대기 중인 단계가 없으면 `null` */
   bottleneck: PipelineBottleneck | null;
 }
@@ -40,7 +41,7 @@ export function SummaryStrip({ summary }: { summary: DashboardSummary }) {
     {
       label: "완료율",
       value: `${summary.completionRate.toFixed(1)}%`,
-      detail: `재시도율 ${summary.retryRate}%`,
+      detail: `재시도율 ${summary.retryRate === null ? "—" : `${summary.retryRate.toFixed(1)}%`}`,
       icon: CircleCheck,
     },
     {

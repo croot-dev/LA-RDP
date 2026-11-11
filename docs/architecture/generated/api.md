@@ -51,6 +51,8 @@
 | `POST` | `/jobs/{job_id}/steps/{stage_id}/retry` |
 | `PUT` | `/jobs/{job_id}/steps/{stage_id}/standby` |
 | `GET` | `/jobs/{job_id}/versions` |
+| `GET` | `/kpis/components` |
+| `GET` | `/kpis/jobs` |
 | `GET` | `/queues` |
 | `GET` | `/runs/{run_id}` |
 | `POST` | `/runs/{run_id}/cancel` |

@@ -3,14 +3,7 @@
 import type { EChartsOption } from "echarts";
 
 import { EChart } from "@/components/ardp/echarts";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { ECHARTS_THEME } from "@/lib/charts/theme";
 import day from "@/lib/dayjs";
 
@@ -40,10 +33,7 @@ export function ThroughputChart({ days, metrics, className }: ThroughputChartPro
   return (
     <Card className={className}>
       <CardHeader>
-        <CardTitle className="text-lg">Pipeline 처리 추이</CardTitle>
-        <CardDescription>
-          일별 완료 · 실패 Job 건수와 완료율 변화를 함께 확인합니다.
-        </CardDescription>
+        <CardTitle className="text-lg font-bold">일별 작업 처리 추이</CardTitle>
       </CardHeader>
       <CardContent>
         <EChart option={throughputOption(days)} height={260} />
