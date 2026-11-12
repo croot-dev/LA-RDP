@@ -1,6 +1,5 @@
 "use client";
 
-import { Download } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -11,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { cn } from "@/lib/utils";
+import type { ArtifactView } from "./_components/block-link";
 import { ExtractionContent } from "./extraction/extraction-content";
 import { SemanticContent } from "./semantic/semantic-content";
 
@@ -27,7 +26,13 @@ export interface ArtifactDetailDialogProps {
   inputName: string;
 }
 
-/** 산출물의 추출·의미분석 결과를 함께 보여주는 상세 모달. */
+/**
+ * 산출물의 추출·의미분석 결과를 이어서 보여주는 상세 모달.
+ *
+ * @remarks
+ * 추출 결과 보기는 원본과 추출 결과를, 의미분석 결과 보기는 원본을 접고 추출 결과와 의미분석 결과를 표시.
+ * 의미분석 결과는 그 보기를 처음 고를 때 조회.
+ */
 export function ArtifactDetailDialog({
   jobId,
   open,
@@ -36,7 +41,12 @@ export function ArtifactDetailDialog({
   semanticRunId,
   inputName,
 }: ArtifactDetailDialogProps) {
-  const [view, setView] = useState<"extract" | "semantic">("extract");
+  const [view, setView] = useState<ArtifactView>("extract");
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    if (open) setView("extract");
+  }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -53,17 +63,6 @@ export function ArtifactDetailDialog({
               <DialogDescription className="text-foreground min-w-0 break-all text-base font-semibold">
                 {inputName}
               </DialogDescription>
-              <span title="다운로드 연결 준비 중" className="shrink-0">
-                <Button
-                  type="button"
-                  variant="link"
-                  size="xs"
-                  className="h-auto p-0 has-[>svg]:px-0"
-                >
-                  <Download />
-                  원본 다운로드
-                </Button>
-              </span>
             </div>
           </div>
           <ButtonGroup aria-label="산출물 보기 방식" className="shrink-0">
@@ -86,43 +85,50 @@ export function ArtifactDetailDialog({
             ))}
           </ButtonGroup>
         </DialogHeader>
-        <div className="grid min-h-0 flex-1">
-          <section
-            aria-label="추출 결과"
-            className={cn("flex min-h-0 min-w-0 flex-col", view === "semantic" && "hidden")}
-          >
-            {open && runId ? (
-              <ExtractionContent
-                key={jobId + ":" + runId}
-                jobId={jobId}
-                runId={runId}
-                inputName={inputName}
-              />
-            ) : (
-              <p className="text-muted-foreground p-5 text-sm">
-                아직 추출 단계에 도달하지 않아 볼 수 있는 결과가 없습니다.
-              </p>
-            )}
-          </section>
-          <section
-            aria-label="의미분석 결과"
-            className={cn("flex min-h-0 min-w-0 flex-col", view === "extract" && "hidden")}
-          >
-            {open && semanticRunId ? (
-              <SemanticContent
-                key={jobId + ":" + semanticRunId}
-                jobId={jobId}
-                runId={semanticRunId}
-                enabled={view === "semantic"}
-              />
-            ) : (
-              <p className="text-muted-foreground p-5 text-sm">
-                아직 의미 분석 단계에 도달하지 않아 볼 수 있는 결과가 없습니다.
-              </p>
-            )}
-          </section>
+        <div className="flex min-h-0 flex-1 flex-col">
+          {!open ? null : runId ? (
+            <ExtractionContent
+              key={jobId + ":" + runId}
+              jobId={jobId}
+              runId={runId}
+              inputName={inputName}
+              view={view}
+              renderSide={(link) =>
+                semanticRunId ? (
+                  <SemanticContent
+                    key={jobId + ":" + semanticRunId}
+                    jobId={jobId}
+                    runId={semanticRunId}
+                    link={link}
+                  />
+                ) : (
+                  <SemanticPending />
+                )
+              }
+            />
+          ) : view === "extract" ? (
+            <p className="text-muted-foreground p-5 text-sm">
+              아직 추출 단계에 도달하지 않아 볼 수 있는 결과가 없습니다.
+            </p>
+          ) : semanticRunId ? (
+            <SemanticContent
+              key={jobId + ":" + semanticRunId}
+              jobId={jobId}
+              runId={semanticRunId}
+            />
+          ) : (
+            <SemanticPending />
+          )}
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function SemanticPending() {
+  return (
+    <p className="text-muted-foreground p-5 text-sm">
+      아직 의미 분석 단계에 도달하지 않아 볼 수 있는 결과가 없습니다.
+    </p>
   );
 }

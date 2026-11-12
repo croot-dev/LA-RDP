@@ -19,6 +19,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useScrollToPageBottom } from "@/hooks/use-scroll-to-page-bottom";
 import type { RelationFilter, RelationNode, RelationResult } from "@/lib/api/governance-relations";
 import type { Domain } from "@/lib/api/terms";
 import { availableDomains } from "@/lib/domains";
@@ -191,6 +192,8 @@ export function RelationExplorer() {
     navigate({ focus: id, q: null, domain_cd: null, status: null, limit: null });
   const focusNode = relations.data?.nodes.find((node) => node.id === focus);
   const filtered = Boolean(keyword || domainCd || statuses.length || focus);
+  // 그래프가 처음 그려지면 한 번만 이동. 조건을 바꿔 다시 조회할 때는 이동하지 않음
+  useScrollToPageBottom(Boolean(relations.data?.nodes.length));
 
   return (
     <div className="space-y-4">

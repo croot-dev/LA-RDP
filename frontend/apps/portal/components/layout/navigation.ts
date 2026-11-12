@@ -9,17 +9,17 @@ export type NavItem = {
 
 export const navigation: readonly NavItem[] = [
   { label: "Dashboard", href: "/", icon: Gauge },
-  { label: "Project", href: "/jobs", icon: Package },
   { label: "Connection", href: "/connections", icon: Cable },
+  { label: "Project", href: "/jobs", icon: Package },
   {
     label: "Governance",
     href: "/governance/terms",
     icon: Landmark,
     items: [
-      { label: "후보 관리", href: "/governance/candidates" },
       { label: "용어 관리", href: "/governance/terms" },
       { label: "규칙 관리", href: "/governance/rules" },
       { label: "관계 탐색", href: "/governance/relations" },
+      { label: "후보 관리", href: "/governance/candidates" },
     ],
   },
   {
