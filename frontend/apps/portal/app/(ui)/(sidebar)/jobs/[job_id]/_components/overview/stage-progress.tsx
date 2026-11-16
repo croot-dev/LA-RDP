@@ -131,7 +131,7 @@ export function StageProgress({
               처리 내역
             </TableHead>
             <TableHead scope="col" className="w-[40%]">
-              시간 정보
+              총 소요 시간
             </TableHead>
             <TableHead scope="col" className="w-[5%]">
               실행

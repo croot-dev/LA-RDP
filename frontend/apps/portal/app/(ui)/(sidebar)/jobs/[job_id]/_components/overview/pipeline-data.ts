@@ -15,6 +15,13 @@ export function statusLabel(status: string): string {
   return STATUS_LABEL[status] ?? status;
 }
 
+const CLOSED = new Set(["COMPLETED", "FAILED", "ABORTED"]);
+
+/** run 의 종료 여부. 완료 · 실패 · 중단이 종료 상태. */
+export function isRunClosed(status: string): boolean {
+  return CLOSED.has(status);
+}
+
 /** `orc_run.status` 의 배지 톤. `statusColor` 와 달리 {@link StatusBadge} 가 쓴다. */
 const STATUS_TONE: Record<string, JobTone> = {
   COMPLETED: "success",

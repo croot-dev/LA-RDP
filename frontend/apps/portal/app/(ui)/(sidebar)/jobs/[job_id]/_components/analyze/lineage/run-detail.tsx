@@ -12,28 +12,18 @@ export interface RunDetailProps {
 }
 
 /**
- * 선택 단계 상세. 실행 정보와 lineage_info 코드 뷰.
+ * 선택 단계 상세. Step 정보(실행 정보)와 Lineage(`lineage_info`) 두 구역.
  *
  * @remarks
  * `requested_at` 은 요청 시각이라 처리 시작 시각으로 표시하지 않음.
  */
 export function RunDetail({ run }: RunDetailProps) {
   return (
-    <section className="space-y-3" aria-label={`${run.label} 상세`}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 space-y-0.5">
-          <h3 className="text-sm font-semibold">
-            {run.label}
-            {run.detail ? (
-              <span className="text-muted-foreground font-normal"> · {run.detail}</span>
-            ) : null}
-          </h3>
-        </div>
-      </div>
-
+    <section className="space-y-5" aria-label={`${run.label} 상세`}>
       <div className="space-y-2">
+        <h3 className="text-sm font-semibold">Step 정보</h3>
         <dl className="@2xl/inspector:grid-cols-[100px_minmax(0,1fr)_100px_minmax(0,1fr)] @2xl/inspector:gap-x-6 grid grid-cols-[100px_minmax(0,1fr)] items-start gap-x-2 gap-y-2 text-xs leading-5">
-          <DetailRow label="컴포넌트명" value={run.componentNm} />
+          <DetailRow label="컴포넌트명" value={`${run.label} (${run.componentNm})`} />
           <DetailRow label="컴포넌트 버전" value={run.componentVersion ?? "—"} />
           <DetailRow label="모듈명" value={run.moduleNm} />
           <DetailRow label="상태" value={statusLabel(run.status)} />
@@ -51,21 +41,17 @@ export function RunDetail({ run }: RunDetailProps) {
   );
 }
 
-/**
- * API에서 파싱한 lineage_info 객체의 JSON 뷰.
- *
- * @remarks
- * `steps` 는 작업 목록에서 따로 표시하므로 제외.
- */
+/** API에서 파싱한 `lineage_info` 객체의 JSON 뷰. */
 function LineageInfo({ value }: { value: RunView["lineageInfo"] }) {
-  const rest = value
-    ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== "steps"))
-    : null;
   return (
     <div className="space-y-2">
-      <h4 className="text-xs font-medium">
-        Lineage 상세(<code>lineage_info</code>)
-      </h4>
+      <h3 className="text-sm font-semibold">
+        Lineage
+        <span className="text-muted-foreground font-normal">
+          {" "}
+          · <code>lineage_info</code>
+        </span>
+      </h3>
       {value && Object.keys(value).length ? (
         <JsonBlock
           label="처리 기록"

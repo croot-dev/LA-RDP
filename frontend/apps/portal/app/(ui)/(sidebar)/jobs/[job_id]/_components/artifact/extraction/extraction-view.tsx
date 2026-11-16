@@ -203,11 +203,27 @@ export function ExtractionView({
     const applied = appliedLayout.current;
     if (applied.view === view && applied.showSource === showSource) return;
     const viewChanged = applied.view !== view;
+    const panelsChanged = applied.showSource !== showSource;
     appliedLayout.current = { view, showSource };
-    groupRef.current?.setLayout(panelLayout(view, showSource, hasSide));
-    if (!viewChanged) return;
-    const timer = window.setTimeout(() => setAnimating(false), VIEW_TRANSITION_MS);
-    return () => window.clearTimeout(timer);
+    const target = panelLayout(view, showSource, hasSide);
+    // `setLayout` 은 그룹에 등록된 패널 수와 레이아웃의 키 수가 다르면 예외를 던진다.
+    // 수가 다르면 적용하지 않고 각 패널의 `defaultSize` 에 맡긴다.
+    const apply = () => {
+      const group = groupRef.current;
+      if (!group) return;
+      if (Object.keys(group.getLayout()).length !== Object.keys(target).length) return;
+      group.setLayout(target);
+    };
+    // 원본 패널이 생기거나 사라진 커밋에서는 그룹에 아직 반영되지 않아 다음 프레임에 적용한다.
+    const frame = panelsChanged ? window.requestAnimationFrame(apply) : null;
+    if (!panelsChanged) apply();
+    const timer = viewChanged
+      ? window.setTimeout(() => setAnimating(false), VIEW_TRANSITION_MS)
+      : null;
+    return () => {
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      if (timer !== null) window.clearTimeout(timer);
+    };
   }, [view, showSource, hasSide, groupRef]);
   const layout = panelLayout(view, showSource, hasSide);
   const selectLinkedBlock = useCallback(

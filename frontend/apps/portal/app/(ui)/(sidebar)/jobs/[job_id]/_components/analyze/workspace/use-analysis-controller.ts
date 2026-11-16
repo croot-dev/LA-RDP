@@ -108,8 +108,10 @@ export function useAnalysisController(jobId: number, revision: string, narrow: b
     if (openInspector) setInspectorOpen(true);
   };
   const selectDocument = (id: string | null) => {
+    // Lineage 는 문서를 바꿔도 유지한다. 선택 해제 시에는 대상 문서가 없어 기본 보기로 복귀.
+    const keepLineage = mode === "lineage" && id !== null;
     update({
-      view: analysis.hasRelations ? "relation" : "semantic",
+      view: keepLineage ? "lineage" : analysis.hasRelations ? "relation" : "semantic",
       doc: id,
       domain: null,
       run: null,

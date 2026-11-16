@@ -4,7 +4,7 @@ import type { JobCounts } from "@/lib/api/jobs";
 
 import { isFiltered, STATE_OPTIONS, toggleState, toQuery, type JobFilterState } from "./job-filter";
 
-const COUNTS: JobCounts = { total: 24, draft: 4, running: 3, standby: 0, done: 16, failed: 1 };
+const COUNTS: JobCounts = { total: 26, draft: 4, running: 3, standby: 2, done: 16, failed: 1 };
 
 function filter(overrides: Partial<JobFilterState> = {}): JobFilterState {
   return { keyword: "", states: [], page: 1, pageSize: 10, ...overrides };
@@ -16,6 +16,7 @@ describe("job list filter", () => {
     expect(STATE_OPTIONS.map((option) => option.key)).toEqual([
       "DRAFT",
       "RUNNING",
+      "STANDBY",
       "DONE",
       "FAILED",
     ]);
@@ -26,7 +27,7 @@ describe("job list filter", () => {
       STATE_OPTIONS.map((option) => [option.key, option.count(COUNTS)]),
     );
 
-    expect(counted).toEqual({ DRAFT: 4, RUNNING: 3, DONE: 16, FAILED: 1 });
+    expect(counted).toEqual({ DRAFT: 4, RUNNING: 3, STANDBY: 2, DONE: 16, FAILED: 1 });
   });
 
   // 빈 배열이 전체. 그대로 보내면 서버가 상태로 거르지 않는다.
