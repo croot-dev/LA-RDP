@@ -30,6 +30,7 @@ export type JobStateOption = {
 export const STATE_OPTIONS: readonly JobStateOption[] = [
   { key: "DRAFT", label: "대기", count: (c) => c.draft, tone: "text-muted-foreground" },
   { key: "RUNNING", label: "실행 중", count: (c) => c.running, tone: "text-status-running" },
+  { key: "STANDBY", label: "검토필요", count: (c) => c.standby, tone: "text-status-review" },
   { key: "DONE", label: "완료", count: (c) => c.done, tone: "text-status-success" },
   { key: "FAILED", label: "실패", count: (c) => c.failed, tone: "text-status-error" },
 ];

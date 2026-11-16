@@ -21,7 +21,7 @@ export function LineageView({ view, selectedRun, onRun }: Props) {
   return (
     <div className={styles.panel} aria-label="문서 처리 계보">
       <header className={styles.panelHeader}>
-        <h3 className="text-xs font-semibold">Lineage</h3>
+        <h3 className="text-xs font-semibold">처리 흐름</h3>
       </header>
       {!view.explicit && (
         <p role="note" className="text-muted-foreground shrink-0 border-b px-4 py-2 text-xs">

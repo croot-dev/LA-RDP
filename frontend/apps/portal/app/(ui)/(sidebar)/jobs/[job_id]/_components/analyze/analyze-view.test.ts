@@ -335,6 +335,21 @@ it("puts the Lineage graph in the central canvas and run details in the inspecto
   expect(url).toContain("view=relation");
 });
 
+// 선택한 run 은 이전 문서의 것이라 지우고, 탭만 유지한다.
+it("stays on the Lineage tab when another document is selected", () => {
+  const client = setup();
+  navigation.search = "tab=analyze&doc=document&view=lineage&run=semantic";
+  controller(client).actions.selectDocument("neighbor");
+  const url = navigation.replace.mock.calls.at(-1)![0] as string;
+  expect(url).toContain("view=lineage");
+  expect(url).toContain("doc=neighbor");
+  expect(url).not.toContain("run=");
+  navigation.search = url.split("?")[1];
+  const model = controller(client);
+  expect(model.route.mode).toBe("lineage");
+  expect(model.analysis.selected?.id).toBe("neighbor");
+});
+
 it("loads meaning items only on the semantic tab and preserves explicit semantic deep links", () => {
   const client = setup();
   navigation.search = "tab=analyze&doc=document";

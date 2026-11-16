@@ -121,19 +121,7 @@ export function Inspector(props: Props) {
   return (
     <aside className={cn(styles.panel, "@container/inspector")} aria-label="Inspector">
       <header className={styles.panelHeader}>
-        <h2 className="truncate text-sm font-semibold">
-          {props.mode === "lineage"
-            ? "처리 상세"
-            : props.mode === "relation"
-              ? props.relation
-                ? "관계 상세"
-                : "문서 관계"
-              : detail
-                ? selected
-                  ? "항목 상세"
-                  : "관계 상세"
-                : "문서 분석"}
-        </h2>
+        <h2 className="truncate text-sm font-semibold">상세 정보</h2>
         <div className="flex items-center gap-1">
           {activeDetail && (
             <Tooltip>
@@ -178,7 +166,7 @@ export function Inspector(props: Props) {
             )}
             <TabsTrigger value="semantic">의미 분석</TabsTrigger>
             <TabsTrigger value="lineage" disabled={!document}>
-              Lineage
+              처리 흐름
             </TabsTrigger>
           </TabsList>
           {props.hasRelations && document && (
