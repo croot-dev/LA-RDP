@@ -6,7 +6,7 @@
 
     ① 범위 재수행 — from 칸만 새 시도로 열고, 이어 달리다 to 칸에서 멈춘다. 뒤쪽 결과는 그대로
     ② 덮어쓰기 — run_id 는 같고 attempt_seq 만 오른다. 재시도 예산(retry_limit)을 새로 받는다
-    ③ 거절 — 등록만 된 Job · 실행 중 · 앞 칸 결과 없음 · 모르는 칸 · from > to 는 아무것도 안 바꾼다
+    ③ 거절 — 등록만 된 Job · 처리 중인 단계 · 앞 칸 결과 없음 · 모르는 칸 · from > to
     ④ pass — 추출을 부르지 않고 지난 결과를 채택(COMPLETED, PASSED ←)해 의미 분석까지 간다
     ⑤ pass 검사 — 채택할 결과가 없는 문서가 있으면 켜기를 거절한다
     ⑥ hold — 관계 분석이 STANDBY 로 서고 Job 도 STANDBY. 승인하면 큐로, 반려하면 DONE
@@ -233,6 +233,149 @@ def test_rerun_refuses_a_running_job(db, postgres_dsn, make_connection):
     with pytest.raises(external.Refused) as caught:
         external.rerun_range(repo, settings, job_id, from_stage="extract", to_stage="extract")
     assert caught.value.status == 409
+
+
+def _running_after_semantic(repo, settings, make_connection):
+    job_id = _finished_job(repo, settings, make_connection, ["a"])
+    semantic = repo.stage_runs(job_id, _module_id(repo, SEMANTIC))[0]
+    proposal = repo.stage_runs(
+        job_id, _module_id(repo, (PROPOSALS.component_nm, PROPOSALS.module_nm))
+    )[0]
+    # 실제 Job 44처럼 정책 콜백은 아직이고 후보 등록은 선점 전 대기 중이다.
+    snapshot_id = external._open_policy(repo, settings, job_id)
+    repo.mark_running(snapshot_id)
+    queued = repo.reopen_for_rerun(proposal, status=RunStatus.REQUESTED, retry_budget=3)
+    repo.link_inputs(queued, [semantic])
+    repo.resume_job(job_id)
+    repo.commit()
+    return job_id, semantic, queued, snapshot_id
+
+
+def test_running_job_reopens_completed_step_and_queued_consumer_waits(
+    db,
+    postgres_dsn,
+    make_connection,
+):
+    repo, settings = Transitions(db), _settings(postgres_dsn)
+    job_id, old, proposal, snapshot_id = _running_after_semantic(repo, settings, make_connection)
+    old_relation = _attempts(repo, job_id, RELATION)
+
+    started = external.rerun_range(
+        repo, settings, job_id, from_stage="semantic", to_stage="semantic"
+    )
+    repo.commit()
+    rerun = repo.run(old.run_id)
+    assert started.reopened == 1
+    assert rerun.attempt_seq == old.attempt_seq + 1 and rerun.status is RunStatus.REQUESTED
+    assert repo.run(snapshot_id).status is RunStatus.RUNNING
+    assert repo.job(job_id).rerun_to_stage is None
+    assert repo.job(job_id).rerun_started_at is None
+    module = repo.module(PROPOSALS.component_nm, PROPOSALS.module_nm)
+    assert not repo.pending(module.module_id, stale_minutes=30)
+    assert repo.claim(module, limit=10, stale_minutes=30) == []
+
+    result, settled = repo.settle(
+        rerun.run_id,
+        completed=True,
+        output_uri=old.output_uri,
+        max_attempt=3,
+        attempt_seq=rerun.attempt_seq,
+    )
+    assert result == "completed"
+    external.close_run(repo, settings, settled, completed=True)
+    repo.commit()
+    (claimed,) = repo.claim(module, limit=10, stale_minutes=30)
+    assert claimed.run_id == proposal.run_id
+    current_edges = [
+        e for e in repo.run_edges(proposal.run_id) if e.child_attempt_seq == proposal.attempt_seq
+    ]
+    assert [(e.parent_run_id, e.parent_attempt_seq) for e in current_edges] == [
+        (rerun.run_id, rerun.attempt_seq)
+    ]
+    assert _attempts(repo, job_id, RELATION) == old_relation
+
+
+@pytest.mark.parametrize("claimed", [False, True])
+def test_running_job_refuses_a_busy_consumer(db, postgres_dsn, make_connection, claimed):
+    repo, settings = Transitions(db), _settings(postgres_dsn)
+    job_id, old, proposal, _ = _running_after_semantic(repo, settings, make_connection)
+    module = repo.module(PROPOSALS.component_nm, PROPOSALS.module_nm)
+    repo.claim(module, limit=10, stale_minutes=30)
+    if not claimed:
+        repo.mark_running(proposal.run_id)
+    with pytest.raises(external.Refused, match="후속 단계"):
+        external.rerun_range(repo, settings, job_id, from_stage="semantic", to_stage="semantic")
+    assert repo.run(old.run_id).attempt_seq == old.attempt_seq
+
+
+def test_running_job_only_allows_one_completed_step(db, postgres_dsn, make_connection):
+    repo, settings = Transitions(db), _settings(postgres_dsn)
+    job_id, old, _, _ = _running_after_semantic(repo, settings, make_connection)
+    with pytest.raises(external.Refused, match="한 단계"):
+        external.rerun_range(repo, settings, job_id, from_stage="extract", to_stage="semantic")
+    external.rerun_range(repo, settings, job_id, from_stage="semantic", to_stage="semantic")
+    with pytest.raises(external.Refused, match="완료된 단계"):
+        external.rerun_range(repo, settings, job_id, from_stage="semantic", to_stage="semantic")
+    assert repo.run(old.run_id).attempt_seq == old.attempt_seq + 1
+
+
+def test_running_job_rerun_keeps_completed_child_lineage(db, postgres_dsn, make_connection):
+    repo, settings = Transitions(db), _settings(postgres_dsn)
+    job_id, semantic, _, _ = _running_after_semantic(repo, settings, make_connection)
+    before = repo.run_edges(semantic.run_id)
+    old = repo.stage_runs(job_id, _module_id(repo, EXTRACTOR))[0]
+    external.rerun_range(repo, settings, job_id, from_stage="extract", to_stage="extract")
+    outcome, settled = repo.settle(
+        old.run_id,
+        completed=True,
+        output_uri=old.output_uri,
+        max_attempt=3,
+    )
+    assert outcome == "completed"
+    external.close_run(repo, settings, settled, completed=True)
+    assert repo.run(semantic.run_id).attempt_seq == semantic.attempt_seq
+    assert repo.run_edges(semantic.run_id) == before
+
+
+def test_running_job_rerun_preserves_existing_range(db, postgres_dsn, make_connection):
+    repo, settings = Transitions(db), _settings(postgres_dsn)
+    job_id, _, _, _ = _running_after_semantic(repo, settings, make_connection)
+    # 원래 범위가 수행 중인 채 정책 응답을 기다리는 경우에도 끝 칸을 덮지 않는다.
+    db.execute(
+        "UPDATE ardp.orc_job SET rerun_to_stage = 'package', rerun_started_at = now()"
+        " WHERE job_id = %s",
+        (job_id,),
+    )
+    original = repo.job(job_id)
+    external.rerun_range(repo, settings, job_id, from_stage="semantic", to_stage="semantic")
+    after = repo.job(job_id)
+    assert (after.rerun_to_stage, after.rerun_started_at) == (
+        original.rerun_to_stage,
+        original.rerun_started_at,
+    )
+
+
+def test_running_job_refuses_rerun_before_pending_review_import(db, postgres_dsn, make_connection):
+    repo, settings = Transitions(db), _settings(postgres_dsn)
+    job_id, _, _, _ = _running_after_semantic(repo, settings, make_connection)
+    with pytest.raises(external.Refused, match="앞 단계"):
+        external.rerun_range(repo, settings, job_id, from_stage="relation", to_stage="relation")
+    assert _attempts(repo, job_id, RELATION) == [1]
+
+
+def test_rerun_lock_prevents_dispatch_of_a_queued_consumer(db, postgres_dsn, make_connection):
+    import psycopg
+    from psycopg.rows import dict_row
+
+    repo, settings = Transitions(db), _settings(postgres_dsn)
+    job_id, _, _, _ = _running_after_semantic(repo, settings, make_connection)
+    external.rerun_range(repo, settings, job_id, from_stage="semantic", to_stage="semantic")
+    with psycopg.connect(postgres_dsn, row_factory=dict_row) as other:
+        other.execute("SET statement_timeout = '2s'")
+        worker = Transitions(other)
+        module = worker.module(PROPOSALS.component_nm, PROPOSALS.module_nm)
+        assert worker.claim(module, limit=10, stale_minutes=30) == []
+    repo.commit()
 
 
 # ── ④ ⑤ pass ────────────────────────────────────────────────────────
@@ -501,3 +644,23 @@ def test_api_rerun_range_refusal_body(db, postgres_dsn, make_connection, client)
     res = client.post(f"/jobs/{job_id}/steps/rerun-range", json={"from": "package", "to": "ingest"})
     assert res.status_code == 422
     assert res.json()["ok"] is False
+
+
+def test_api_running_job_reruns_only_the_completed_step(db, postgres_dsn, make_connection, client):
+    repo = Transitions(db)
+    job_id, old, _, _ = _running_after_semantic(repo, _settings(postgres_dsn), make_connection)
+    res = client.post(
+        f"/jobs/{job_id}/steps/rerun-range",
+        json={"from": "semantic", "to": "semantic"},
+    )
+    assert res.status_code == 202, res.text
+    assert res.json()["reopened"] == 1
+    assert repo.run(old.run_id).attempt_seq == old.attempt_seq + 1
+    assert repo.job(job_id).status is JobStatus.RUNNING
+    assert (
+        client.post(
+            f"/jobs/{job_id}/steps/rerun-range",
+            json={"from": "semantic", "to": "semantic"},
+        ).status_code
+        == 409
+    )

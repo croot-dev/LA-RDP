@@ -37,7 +37,7 @@ export function useStageExecution(job: JobOverview, stages: JobPipelineStage[]) 
     const index = stages.findIndex((stage) => stage.id === stageId);
     const stage = stages[index];
     if (!stage) return;
-    const execution = getJobStageExecution(job, stage, stages[index - 1]);
+    const execution = getJobStageExecution(job, stage, stages[index - 1], stages.slice(index + 1));
     if (!execution || execution.action !== action || execution.disabledReason) return;
     const label = STAGE_LABEL[stageId] ?? stageId;
     acting.current = true;

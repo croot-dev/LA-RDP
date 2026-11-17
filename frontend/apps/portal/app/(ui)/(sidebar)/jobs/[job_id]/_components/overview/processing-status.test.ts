@@ -104,9 +104,10 @@ function render(
   target: JobPipelineStage,
   jobChanges: Partial<JobOverview> = {},
   previous = stage("DONE", "ingest"),
+  following: JobPipelineStage[] = [],
 ) {
   const currentJob = { ...job, ...jobChanges };
-  const stages = target.id === "ingest" ? [target] : [previous, target];
+  const stages = [...(target.id === "ingest" ? [target] : [previous, target]), ...following];
   client.setQueryData(["jobs", "details", 42], { job_id: 42, stages });
   client.setQueryData(["job-overview", "42"], currentJob);
   return renderToStaticMarkup(
@@ -211,11 +212,25 @@ describe("stage execution from job details", () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
-  it("does not restart a completed stage while the Job is running", () => {
+  it("restarts a completed stage while the Job is running", async () => {
     render(stage("DONE"));
+    click(button("재시작"));
+    await succeeded();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      `http://${API_HOST}:${API_PORT}/api/v1/jobs/definitions/jobs/42/steps/rerun-range`,
+    );
+    expect(JSON.parse(new TextDecoder().decode(fetchMock.mock.calls[0][1].body))).toEqual({
+      from: "extract",
+      to: "extract",
+    });
+  });
+
+  it("does not restart a completed stage while a following stage is processing", () => {
+    render(stage("DONE"), {}, stage("DONE", "ingest"), [stage("RUNNING", "semantic")]);
     const target = button("재시작");
     expect(target.disabled).toBe(true);
-    expect(target.title).toContain("검수 대기일 때 재시작");
+    expect(target.title).toContain("후속 단계의 처리");
     target.onClick!({} as Parameters<NonNullable<ComponentProps<"button">["onClick"]>>[0]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
