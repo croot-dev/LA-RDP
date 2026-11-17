@@ -35,7 +35,7 @@ import { ExtractionInfo } from "./extraction-info";
 import type { AutoStatus, ExtractionModel } from "./model";
 import { pdfSourceOf } from "./pdf/pdf-source";
 import { SourcePdf } from "./pdf/source-pdf";
-import { groupExtractionSections } from "./sections";
+import { extractionSectionTitle } from "./sections";
 import { SourceText } from "./text/source-text";
 import { isTextSource } from "./text/text-source";
 
@@ -88,7 +88,7 @@ export function ExtractionView({
   const showSourcePdf = pdfSourceOf(model.fileType) !== null;
   const showSourceText = isTextSource(model.fileType);
   const showSource = showSourcePdf || showSourceText;
-  const allSections = useMemo(() => groupExtractionSections(model.blocks), [model.blocks]);
+  const allSections = model.sections;
   const sections = useMemo(
     () =>
       statusFilter === "all"
@@ -101,7 +101,13 @@ export function ExtractionView({
             .filter((section) => section.blocks.length > 0),
     [allSections, statusFilter],
   );
-  const visibleBlocks = useMemo(() => sections.flatMap((section) => section.blocks), [sections]);
+  const visibleBlocks = useMemo(
+    () =>
+      statusFilter === "all"
+        ? model.blocks
+        : model.blocks.filter((block) => block.auto.status === statusFilter),
+    [model.blocks, statusFilter],
+  );
   const [sectionLayerContainer, setSectionLayerContainer] = useState<HTMLDivElement | null>(null);
   const {
     collapsed: collapsedSections,
@@ -276,9 +282,9 @@ export function ExtractionView({
           <SectionNavigation
             container={sectionLayerContainer}
             label="추출 섹션 목록"
-            items={sections.map((section, index) => ({
+            items={sections.map((section) => ({
               id: section.id,
-              title: `${index + 1}. ${section.title}`,
+              title: extractionSectionTitle(section),
               description: `블록 ${section.blocks.length}개${section.page ? ` · p.${section.page}` : ""}`,
             }))}
             selectedId={
@@ -286,8 +292,8 @@ export function ExtractionView({
                 ?.id ?? null
             }
             onSelect={(id) => {
-              const section = sections.find((item) => item.id === id);
-              if (section) onSourceBlock(section.blocks[0]!.id);
+              const block = sections.find((item) => item.id === id)?.blocks[0];
+              if (block) onSourceBlock(block.id);
             }}
           />
           <SectionControls
@@ -321,7 +327,7 @@ export function ExtractionView({
               jobId={jobId}
               runId={model.runId}
               blocks={visibleBlocks}
-              sections={sections}
+              sections={model.sections.length ? sections : undefined}
               collapsedSections={collapsedSections}
               onToggleSection={(id) => {
                 setDetailBlockId(null);

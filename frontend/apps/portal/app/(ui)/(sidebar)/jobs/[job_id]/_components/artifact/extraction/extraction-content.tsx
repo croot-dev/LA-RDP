@@ -5,6 +5,7 @@ import { useMemo, type ReactNode } from "react";
 import {
   extractionBlocksQueryOptions,
   extractionInputQueryOptions,
+  extractionTextQueryOptions,
 } from "@/lib/queries/extractions";
 import type { ArtifactView, BlockLink } from "../_components/block-link";
 import { ExtractionView } from "./extraction-view";
@@ -25,6 +26,7 @@ export function ExtractionContent({
   renderSide?: (link: BlockLink) => ReactNode;
 }) {
   const blocks = useQuery(extractionBlocksQueryOptions(jobId, runId));
+  const document = useQuery(extractionTextQueryOptions(jobId, runId, "document.json"));
   const input = useQuery(extractionInputQueryOptions(jobId, runId));
   const model = useMemo(
     () =>
@@ -33,14 +35,20 @@ export function ExtractionContent({
         input_name: inputName,
         input_uri: input.data,
         blocks: blocks.data,
+        document: document.data,
       }),
-    [runId, inputName, input.data, blocks.data],
+    [runId, inputName, input.data, blocks.data, document.data],
   );
   return (
     <ExtractionView
       jobId={jobId}
       sourceModel={model}
-      blocksState={blocks}
+      blocksState={{
+        isPending: blocks.isPending || document.isPending,
+        isError: blocks.isError || document.isError,
+        error: blocks.error ?? document.error,
+        refetch: () => Promise.all([blocks.refetch(), document.refetch()]),
+      }}
       view={view}
       renderSide={renderSide}
     />

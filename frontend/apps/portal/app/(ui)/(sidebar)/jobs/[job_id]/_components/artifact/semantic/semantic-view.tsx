@@ -156,7 +156,7 @@ export function SemanticView({ model, link }: { model: SemanticModel; link?: Blo
                     의미 분석에 실패한 섹션입니다.{section.error ? ` ${section.error}` : ""}
                   </p>
                 )}
-                <DocumentText>{section.enrichment || "보강 내용이 없습니다."}</DocumentText>
+                <DocumentText>{section.enrichment || "내용이 없습니다."}</DocumentText>
               </DocumentItem>
             </DocumentSection>
           ))

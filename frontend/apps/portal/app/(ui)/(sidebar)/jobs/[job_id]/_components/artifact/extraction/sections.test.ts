@@ -1,46 +1,59 @@
 import { describe, expect, it } from "vitest";
 import { buildExtractionModel } from "./model";
-import { groupExtractionSections } from "./sections";
+import { extractionSectionTitle } from "./sections";
 
-function group(rows: Record<string, unknown>[]) {
-  const model = buildExtractionModel({
+function model(rows: Record<string, unknown>[], sections?: unknown) {
+  return buildExtractionModel({
     run_id: "test",
-    input_name: "test.pdf",
     blocks: rows.map((row, i) => JSON.stringify({ block_id: `b${i}`, ...row })).join("\n"),
+    document: sections === undefined ? undefined : JSON.stringify({ sections }),
   });
-  return groupExtractionSections(model.blocks);
 }
 
-describe("extraction sections", () => {
-  it("uses recorded section IDs without splitting multiple headings in one section", () => {
-    const sections = group([
-      { section_id: "sec-1", type: "heading", text: "## First", page: 1 },
-      { section_id: "sec-1", type: "heading", text: "Subheading" },
-      { section_id: "sec-1", type: "paragraph", text: "Body" },
-      { section_id: "sec-2", type: "heading", text: "Next", page: 2 },
+describe("document section display", () => {
+  it("displays every supplied section and its title, including the whole-document section", () => {
+    const result = model(
+      [
+        { type: "heading", text: "Parent", page: 1 },
+        { type: "heading", text: "Child" },
+        { type: "footer", text: "Footer", section_id: "recorded-id" },
+        { type: "paragraph", text: "Body" },
+      ],
+      [
+        { section_id: "sec-0000", title: null, block_range: ["b0", "b3"] },
+        { section_id: "sec-0003", title: "  Recorded title  ", block_range: ["b0", "b2"] },
+        { section_id: "sec-0004", title: null, block_range: ["b3", "b3"] },
+      ],
+    );
+    expect(result.sections.map((s) => [s.id, s.title, s.blocks.map((b) => b.id)])).toEqual([
+      ["sec-0000", null, ["b0", "b1", "b2", "b3"]],
+      ["sec-0003", "  Recorded title  ", ["b0", "b1", "b2"]],
+      ["sec-0004", null, ["b3"]],
     ]);
-    expect(sections.map((s) => [s.sourceId, s.title, s.blocks.length, s.page])).toEqual([
-      ["sec-1", "First", 3, "1"],
-      ["sec-2", "Next", 1, "2"],
-    ]);
+    expect(result.blocks[2].sectionId).toBe("recorded-id");
+    expect(result.dataWarnings).toEqual([]);
+    expect(extractionSectionTitle(result.sections[2])).toBe("sec-0004");
   });
 
-  it("falls back to headings and preserves the preamble and untitled documents", () => {
-    const sections = group([
-      { type: "paragraph", text: "Preamble" },
-      { type: "heading", text: "First" },
-      { type: "paragraph", text: "Body" },
-      { type: "heading", text: "Second" },
-    ]);
-    expect(sections.map((s) => s.blocks.length)).toEqual([1, 2, 1]);
-    expect(sections.flatMap((s) => s.blocks.map((b) => b.id))).toEqual(["b0", "b1", "b2", "b3"]);
-    expect(group([{ text: "Body" }])).toHaveLength(1);
-    expect(group([])).toEqual([]);
+  it("does not generate sections or titles when they are absent", () => {
+    for (const sections of [undefined, []]) {
+      const result = model([{ type: "heading", text: "Title" }, { text: "Body" }], sections);
+      expect(result.sections).toEqual([]);
+      expect(result.blocks.map((b) => b.text)).toEqual(["Title", "Body"]);
+    }
   });
 
-  it("does not reorder noncontiguous section IDs or conflate their collapse state", () => {
-    const sections = group([{ section_id: "a" }, { section_id: "b" }, { section_id: "a" }]);
-    expect(sections.map((s) => s.sourceId)).toEqual(["a", "b", "a"]);
-    expect(new Set(sections.map((s) => s.id)).size).toBe(3);
+  it("keeps the supplied section order without rejecting or filling gaps", () => {
+    const result = model(
+      [{ text: "First" }, { text: "Outside" }, { text: "Last" }],
+      [
+        { section_id: "last", title: "Last", block_range: ["b2", "b2"] },
+        { section_id: "first", title: "First", block_range: ["b0", "b0"] },
+      ],
+    );
+    expect(result.sections.map((s) => s.id)).toEqual(["last", "first"]);
+    expect(result.sections.map((s) => s.blocks.map((b) => b.id))).toEqual([["b2"], ["b0"]]);
+    expect(result.blocks).toHaveLength(3);
+    expect(result.dataWarnings).toEqual([]);
   });
 });

@@ -3,6 +3,7 @@ import { isConfidence } from "@/lib/confidence";
 import { parseJsonLines } from "@/lib/jsonl";
 
 import { parseMarkdown, type MdSegment } from "./markdown/markdown";
+import type { ExtractedSection, ExtractionSection } from "./sections";
 
 /**
  * 추출 결과 상세 화면의 모델. 산출물 원문을 블록과 경고로 정리.
@@ -106,6 +107,7 @@ export interface ExtractionModel {
   renderIsOriginal: boolean;
   segments: MdSegment[];
   blocks: BlockView[];
+  sections: ExtractionSection[];
   blockById: ReadonlyMap<string, BlockView>;
   processingWarnings: ProcessingWarning[];
   dataWarnings: DataWarning[];
@@ -205,6 +207,8 @@ function fileExtension(path: string | undefined): string | null {
 /** 산출물 원문으로 화면 모델 생성. */
 export function buildExtractionModel(files: ExtractionFiles): ExtractionModel {
   const dataWarnings: DataWarning[] = [];
+  const document =
+    files.document === undefined ? null : parseJson(files.document, "document.json", dataWarnings);
   const manifest = files.manifest == null ? null : parseJson(files.manifest, "매니페스트", []);
   if (files.manifest != null && manifest === null) {
     dataWarnings.push({ message: "매니페스트를 해석할 수 없습니다." });
@@ -334,6 +338,21 @@ export function buildExtractionModel(files: ExtractionFiles): ExtractionModel {
     return [{ message: warning.message as string, page: num(warning.page) }];
   });
 
+  const sections = ((document?.sections ?? []) as ExtractedSection[]).map((section) => {
+    const content = blocks.slice(
+      orderById.get(section.block_range[0]),
+      orderById.get(section.block_range[1])! + 1,
+    );
+    return {
+      id: section.section_id,
+      title: section.title,
+      blocks: content,
+      page:
+        content.flatMap((block) => block.location).find((item) => item.label === "페이지")?.value ??
+        null,
+    };
+  });
+
   return {
     runId: files.run_id,
     blocksLoaded: files.blocks !== undefined,
@@ -344,6 +363,7 @@ export function buildExtractionModel(files: ExtractionFiles): ExtractionModel {
     renderIsOriginal: false,
     segments,
     blocks,
+    sections,
     blockById: new Map(blocks.map((block) => [block.id, block])),
     processingWarnings,
     dataWarnings,

@@ -6,6 +6,11 @@ function sourceModel() {
   return buildExtractionModel({
     run_id: "extract-run",
     input_name: "sample.pdf",
+    document: JSON.stringify({
+      sections: [
+        { section_id: "sec-0001", title: "원래 제목", block_range: ["block-0001", "block-0002"] },
+      ],
+    }),
     blocks: [
       {
         block_id: "block-0001",
@@ -34,6 +39,7 @@ describe("local block text edits", () => {
     expect(model.blockById.get(original.id)).toBe(model.blocks[0]);
     expect(model.blocks[0].bbox).toBe(original.bbox);
     expect(model.blocks[0].auto).toBe(original.auto);
+    expect(model.sections[0].blocks[0]).toBe(model.blocks[0]);
     expect(model.blocks[1]).toBe(source.blocks[1]);
     expect(source.blockById.get(original.id)?.text).toBe("Original text");
   });
