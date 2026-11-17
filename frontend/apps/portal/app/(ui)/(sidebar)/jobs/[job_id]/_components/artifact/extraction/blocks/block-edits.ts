@@ -22,5 +22,10 @@ export function applyBlockTextEdits(
   const blocks = model.blocks.map((block) =>
     !block.generated && edits.has(block.id) ? { ...block, text: edits.get(block.id)! } : block,
   );
-  return { ...model, blocks, blockById: new Map(blocks.map((block) => [block.id, block])) };
+  const blockById = new Map(blocks.map((block) => [block.id, block]));
+  const sections = model.sections.map((section) => ({
+    ...section,
+    blocks: section.blocks.map((block) => blockById.get(block.id)!),
+  }));
+  return { ...model, blocks, sections, blockById };
 }

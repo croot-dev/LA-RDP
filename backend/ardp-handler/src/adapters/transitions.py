@@ -111,6 +111,15 @@ _CLAIMABLE = """
     AND NOT EXISTS (SELECT 1 FROM ardp.orc_job_hold h
                      WHERE h.job_id = r.job_id
                        AND (h.module_id IS NULL OR h.module_id = r.module_id))
+    AND NOT EXISTS (
+        SELECT 1 FROM ardp.orc_run_edge e
+        CROSS JOIN LATERAL (
+            SELECT p.status FROM ardp.orc_run p
+             WHERE p.run_id = e.parent_run_id ORDER BY p.attempt_seq DESC LIMIT 1
+        ) parent
+        WHERE e.child_run_id = r.run_id AND e.child_attempt_seq = r.attempt_seq
+          AND parent.status <> 'COMPLETED'
+    )
 """
 
 #: 보류 «만» 보는 조각 — `queue_counts()` 의 `held` 와 `held_run_ids()`(전송 직전 확인).
@@ -546,6 +555,15 @@ class Transitions:
                 "dispatch_engine_run_id": dispatch_engine_run_id,
             },
         ).fetchall()
+        # 선점 질의의 스냅샷 뒤에 부모 재실행이 커밋됐을 수 있다. 다음 질의에서 다시 보고,
+        # 완료된 새 부모 시도의 URI·계보로 갱신한다. 선점 표시가 커밋된 뒤에는 재실행이 거절된다.
+        ready = []
+        for row in rows:
+            if self._refresh_claimed_inputs(row):
+                ready.append(row)
+            else:
+                self.release(str(row["run_id"]), attempt_seq=row["attempt_seq"])
+        rows = ready
         self._conn.commit()
         #: 이름은 조인 대신 선점한 단계에서 그대로 — 배치 전부가 같은 모듈이다.
         runs = [to_run(r) for r in rows]
@@ -554,6 +572,54 @@ class Transitions:
             run.component_nm = module.component_nm
             run.module_nm = module.module_nm
         return runs
+
+    def _refresh_claimed_inputs(self, run: dict[str, Any]) -> bool:
+        """미전송 자식이 부모의 재실행을 기다리고, 실제 읽을 최신 성공 시도로 계보를 바꾼다."""
+        child = to_run(run)
+        args = {"run_id": run["run_id"], "seq": run["attempt_seq"]}
+        edges = [
+            edge
+            for edge in self.run_edges(child.run_id)
+            if edge.child_run_id == child.run_id and edge.child_attempt_seq == child.attempt_seq
+        ]
+        parents = {
+            parent.run_id: parent
+            for parent in self.runs_by_ids(child.job_id, [e.parent_run_id for e in edges])
+        }
+        if any(
+            (parent := parents.get(edge.parent_run_id)) is None
+            or parent.status is not RunStatus.COMPLETED
+            or not parent.output_uri
+            for edge in edges
+        ):
+            return False
+        for edge in edges:
+            parent = parents[edge.parent_run_id]
+            if edge.parent_attempt_seq == parent.attempt_seq:
+                continue
+            params = {**args, "parent": parent.run_id, "uri": parent.output_uri}
+            self._conn.execute(
+                "DELETE FROM ardp.orc_run_edge WHERE child_run_id = %(run_id)s"
+                " AND child_attempt_seq = %(seq)s AND parent_run_id = %(parent)s",
+                params,
+            )
+            self.link_inputs(child, [parent])
+            if run["input_uri"] == edge.input_uri:
+                run["input_uri"] = parent.output_uri
+                self._conn.execute(
+                    "UPDATE ardp.orc_run SET input_uri = %(uri)s"
+                    " WHERE run_id = %(run_id)s AND attempt_seq = %(seq)s",
+                    params,
+                )
+        return True
+
+    def lock_job_runs(self, job_id: int) -> None:
+        """재실행 검사 동안 기존 run의 선점·콜백을 막는다. 네트워크 I/O 전에 해제한다."""
+        self._conn.execute(
+            "SELECT run_id FROM ardp.orc_run WHERE job_id = %s"
+            " ORDER BY run_id, attempt_seq FOR UPDATE",
+            (job_id,),
+        ).fetchall()
 
     # ── ③ 보냈다 · 되돌린다 ─────────────────────────────────────────
 

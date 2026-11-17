@@ -15,7 +15,7 @@ import {
 import { DocumentSection } from "../../_components/document-section";
 import { MarkdownImage, markdownAssetUrlTransform } from "../markdown/markdown-assets";
 import type { BlockView } from "../model";
-import type { ExtractionSection } from "../sections";
+import { extractionSectionTitle, type ExtractionSection } from "../sections";
 import { formatConfidence } from "./badges";
 import { BlockEditor } from "./block-editor";
 import { blockMarkdown } from "./block-markdown";
@@ -223,13 +223,13 @@ export function BlockDocument({
   return (
     <div className={sections ? "space-y-3 p-3" : documentListClassName}>
       {sections
-        ? sections.map((section, index) => {
+        ? sections.map((section) => {
             const collapsed = collapsedSections?.has(section.id) ?? false;
             return (
               <DocumentSection
                 key={section.id}
                 sectionId={section.id}
-                title={`${index + 1}. ${section.title}`}
+                title={extractionSectionTitle(section)}
                 metadata={
                   <span className="text-muted-foreground">
                     {section.page && `p.${section.page} · `}블록 {section.blocks.length}개

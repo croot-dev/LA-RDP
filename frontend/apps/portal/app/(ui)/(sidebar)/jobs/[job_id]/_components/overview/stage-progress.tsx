@@ -87,7 +87,7 @@ export function StageProgress({
   let files = 0;
   const rows = stages.map((stage, index) => {
     const held = isWholeJobHeld(job) || stage.held;
-    const execution = getJobStageExecution(job, stage, stages[index - 1]);
+    const execution = getJobStageExecution(job, stage, stages[index - 1], stages.slice(index + 1));
     // 시간 셀과 실행 판단은 서버 `counts` 기준이라 처리 내역 셀에만 전달
     const counts =
       index > 0 && BUNDLE_STAGES.has(stage.id) ? toFileCounts(stage.counts, files) : stage.counts;

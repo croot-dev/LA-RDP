@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from uuid import UUID
 
 from .. import identity, uri
@@ -722,9 +723,9 @@ def _open(
     같은 프리픽스라도 목적지가 다르면 다른 run 이 된다. `doc_id` 는 1-file 단계만
     채운다 — 앞 run 의 값이다 (017).
 
-    **간선은 행이 있든 없든 쓴다.** 배리어의 형제 콜백이 같은 자식을 두 번 «열면»
+    **열린 자식의 간선은 행이 있든 없든 쓴다.** 배리어의 형제 콜백이 같은 자식을 두 번 «열면»
     두 번째는 행이 없지만(`ON CONFLICT`), 그 사이 성공으로 바뀐 부모가 있을 수 있다.
-    간선도 `ON CONFLICT` 라 두 번 써도 한 벌이다.
+    간선도 `ON CONFLICT` 라 두 번 써도 한 벌이다. 끝난 자식의 계보는 당시 입력을 유지한다.
 
     019 — 도착한 칸의 standby 와 범위 재수행을 여기서 가른다 (설계 0008 §3.4 · §3.5).
 
@@ -777,7 +778,8 @@ def _open(
         child = repo.run(rid)
         if child is None:  # pragma: no cover — 방금 INSERT 했거나 이미 있던 행이다
             raise RuntimeError(f"{rid}: 열었는데 읽히지 않는다")
-        repo.link_inputs(child, parents)
+        if child.status not in RUN_TERMINAL:
+            repo.link_inputs(child, parents)
     return rid if created else None
 
 
@@ -1045,6 +1047,7 @@ def rerun_range(
     - 입력은 이 Job 안의 «from 바로 앞 단계» 최신 성공 결과다. from 이 수집이면 등록 대상이다
     - `to_stage` 를 마치면 다음을 열지 않는다(`close_run`). 판 스냅샷은 다시 받지 않는다
     - 검수 대기 Job 은 대기 칸 앞까지만 허용 (`_refuse_range_over_review`)
+    - 실행 중 Job 은 완료된 한 칸만 다시 연다. 원래 진행 범위를 유지한다
     - 거절(`Refused`)이면 아무것도 바꾸지 않는다 — 검사를 전부 마친 뒤에 쓴다
     """
     try:
@@ -1058,6 +1061,10 @@ def rerun_range(
         raise Refused(404, "모르는 job")
     if job.status is JobStatus.DRAFT:
         raise Refused(409, "수행된 적 없는 Job 이다 — 처음 실행은 POST /jobs/{job_id}/start")
+    if job.status is JobStatus.RUNNING:
+        if from_stage != to_stage:
+            raise Refused(409, "실행 중에는 완료된 한 단계만 재실행할 수 있다")
+        return _rerun_completed_stage(repo, settings, job, from_stage, requested_by=requested_by)
     if job.status not in (JobStatus.DONE, JobStatus.FAILED, JobStatus.STANDBY):
         raise Refused(409, f"실행 중이다 — 지금 상태: {job.status.value}")
     if job.status is JobStatus.STANDBY:
@@ -1123,6 +1130,63 @@ def rerun_range(
         skipped=max(0, skipped),
         started_at=started_at,
     )
+
+
+def _rerun_completed_stage(
+    repo: Transitions,
+    settings: OrchestratorSettings,
+    job: Job,
+    stage_id: str,
+    *,
+    requested_by: str | None,
+) -> RerunStarted:
+    """진행 중인 Job의 완료 단계만 다시 연다. 기존 진행 범위와 후속 결과는 유지한다."""
+    repo.lock_job_runs(job.job_id)
+    current = repo.job(job.job_id)
+    if current is None or current.status is not JobStatus.RUNNING:
+        raise Refused(409, "Job 상태가 바뀌었다 — 다시 요청한다")
+    job = current
+    stages = stages_of(stage_id)
+    targets = []
+    for stage in stages:
+        runs = repo.stage_runs(job.job_id, _module_of(repo, stage).module_id)
+        if not runs or any(r.status is not RunStatus.COMPLETED or not r.output_uri for r in runs):
+            raise Refused(409, "실행 중에는 모든 항목이 완료된 단계만 재실행할 수 있다")
+        targets.extend(runs)
+    if stage_id in job.standby_stages and standby_kind(stage_id) == STANDBY_PASS:
+        raise Refused(409, "완료 단계의 패스 설정을 해제한 뒤 재실행한다")
+
+    first = PIPELINE.index(stages[0])
+    upstream = [_module_of(repo, s).module_id for s in PIPELINE[:first]]
+    if first >= PIPELINE.index(reviewed_stage()):
+        upstream.append(_module_of(repo, PROPOSALS).module_id)
+    if repo.open_in_modules(job.job_id, upstream):
+        raise Refused(409, "앞 단계의 대기·처리가 끝난 뒤 재실행한다")
+    consumers = [*PIPELINE[first + len(stages) :]]
+    if first <= PIPELINE.index(reviewed_stage()) - 1:
+        consumers.append(PROPOSALS)
+    for stage in consumers:
+        for run in repo.stage_runs(job.job_id, _module_of(repo, stage).module_id):
+            if run.status is RunStatus.RUNNING or (
+                run.status is RunStatus.REQUESTED and run.requested_at is not None
+            ):
+                raise Refused(409, f"후속 단계 {stage.module_nm}의 전송·처리가 끝난 뒤 재실행한다")
+
+    started = datetime.now(UTC)
+    hold = stage_id in job.standby_stages and standby_kind(stage_id) == STANDBY_HOLD
+    for run in targets:
+        child = repo.reopen_for_rerun(
+            run,
+            status=RunStatus.STANDBY if hold else RunStatus.REQUESTED,
+            retry_budget=settings.max_attempt_count,
+            reopened_by=requested_by or "api",
+        )
+        if child is None:
+            raise Refused(409, "그 사이에 다른 시도가 열렸다 — 다시 조회한다")
+        repo.copy_input_edges(run.run_id, run.attempt_seq, child.attempt_seq)
+    # rerun_to_stage/started_at은 원래 파이프라인의 범위다. 한 단계 재실행으로 덮지 않는다.
+    _settle(repo, job.job_id)
+    return RerunStarted(stage_id, stage_id, len(targets), 0, started)
 
 
 def _refuse_range_over_review(repo: Transitions, job: Job, to_index: int) -> None:

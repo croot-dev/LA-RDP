@@ -27,6 +27,8 @@ export interface ExtractionFiles {
   markdown?: string | null;
   /** `blocks.jsonl`. 블록 정보의 기준 */
   blocks?: string | JsonLines | null;
+  /** `document.json`. 섹션 ID·제목·블록 범위의 기준 */
+  document?: string | null;
   /** 처리 경고가 담긴 매니페스트 */
   manifest?: string | null;
 }

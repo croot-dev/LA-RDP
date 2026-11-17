@@ -14,6 +14,7 @@ export function getJobStageExecution(
   job: JobSnapshot,
   stage: JobPipelineStage,
   previous?: JobPipelineStage,
+  following: readonly JobPipelineStage[] = [],
 ): JobStageExecution | null {
   if (job.status === "CANCELED" || stage.status === "CANCELED") return null;
   const active = job.status === "RUNNING" || job.status === "STANDBY";
@@ -44,12 +45,7 @@ export function getJobStageExecution(
       return {
         action: "rerun",
         label: "재시작",
-        disabledReason:
-          job.status !== "DONE" && job.status !== "FAILED" && job.status !== "STANDBY"
-            ? "작업이 완료 또는 실패했거나 검수 대기일 때 재시작할 수 있습니다."
-            : stage.id !== "ingest" && !previous?.counts.completed
-              ? "앞 단계의 성공 결과가 필요합니다."
-              : undefined,
+        disabledReason: rerunDisabledReason(job, stage, previous, following),
       };
     case "FAILED":
       return {
@@ -80,4 +76,28 @@ export function getJobStageExecution(
     default:
       return null;
   }
+}
+
+function rerunDisabledReason(
+  job: JobSnapshot,
+  stage: JobPipelineStage,
+  previous: JobPipelineStage | undefined,
+  following: readonly JobPipelineStage[],
+): string | undefined {
+  if (!["DONE", "FAILED", "STANDBY", "RUNNING"].includes(job.status))
+    return "작업을 먼저 시작해 주세요.";
+  if (job.status === "RUNNING") {
+    if (following.some((next) => next.counts.running > 0))
+      return "후속 단계의 처리가 끝난 뒤 재시작할 수 있습니다.";
+    if (
+      previous &&
+      previous.counts.requested + previous.counts.running + previous.counts.standby > 0
+    )
+      return "앞 단계의 대기·처리가 끝난 뒤 재시작할 수 있습니다.";
+    if (stage.standby && stage.standby_kind === "pass")
+      return "패스 설정을 해제한 뒤 재시작해 주세요.";
+  }
+  if (stage.id !== "ingest" && !previous?.counts.completed)
+    return "앞 단계의 성공 결과가 필요합니다.";
+  return undefined;
 }
