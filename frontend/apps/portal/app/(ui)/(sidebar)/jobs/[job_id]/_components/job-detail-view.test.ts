@@ -69,6 +69,7 @@ const semantic: JobPipelineStage = {
   status: "DONE",
   held: false,
   standby: false,
+  review: false,
   standby_kind: "pass",
   percent: 100,
   counts: {

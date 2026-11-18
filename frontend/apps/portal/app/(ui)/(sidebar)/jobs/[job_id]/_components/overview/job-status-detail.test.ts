@@ -13,6 +13,7 @@ const stage = (id: string, status: JobPipelineStage["status"] = "RUNNING"): JobP
   status,
   held: false,
   standby: false,
+  review: false,
   standby_kind: "hold",
   percent: 0,
   counts: {
