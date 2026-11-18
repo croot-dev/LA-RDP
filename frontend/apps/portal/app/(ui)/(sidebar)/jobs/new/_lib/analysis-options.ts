@@ -1,6 +1,6 @@
 import { DEFAULT_CONFIDENCE_THRESHOLDS, type ConfidenceThresholdValues } from "./confidence";
 
-/** 화면에서만 유지하는 추가 옵션. 작업 생성 parameters에 포함하지 않는다. */
+/** 분석 옵션 단계의 추가 옵션. 전부 작업 생성 `parameters` 로 전송. */
 export interface AnalysisPreviewOptions {
   confidenceThresholds: ConfidenceThresholdValues;
   generateCandidates: boolean;

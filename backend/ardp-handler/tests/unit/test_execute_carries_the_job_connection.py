@@ -78,3 +78,82 @@ def test_publishing_without_a_destination_is_refused_loudly() -> None:
 
     with pytest.raises(ValueError, match="목적지"):
         _parameters(repo, run)
+
+
+THRESHOLDS = {"green_min": 0.85, "yellow_min": 0.5}
+
+
+def test_thresholds_go_to_the_extractor(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`thresholds` 는 추출 전용 옵션이다 (`Stage.own_parameters`). 값은 손대지 않는다."""
+    #: `documents` 는 간선에서 만든다. 여기서 보는 것은 사용자 옵션뿐.
+    monkeypatch.setattr("ardp_handler.stages.external._documents", lambda repo, run: [])
+    repo = JobRepo({"domain_code": "DOM-001", "thresholds": THRESHOLDS})
+    run = _run(module_nm="main", job_connection_id=None)
+    run.component_nm = "ardp-extractor"
+
+    parameters = _parameters(repo, run)
+
+    assert parameters["thresholds"] == THRESHOLDS
+    assert parameters["domain_code"] == "DOM-001"
+
+
+@pytest.mark.parametrize(
+    ("component_nm", "module_nm", "job_connection_id"),
+    [
+        ("ardp-connector", "main", 17),
+        ("ardp-packager", "bundling", None),
+        ("ardp-governance", "policy_snapshot", None),
+    ],
+)
+def test_thresholds_stay_out_of_every_other_stage(
+    component_nm: str, module_nm: str, job_connection_id: int | None
+) -> None:
+    """추출 전용 키는 다른 단계의 요청에서 빠진다. 나머지 옵션은 그대로 간다."""
+    repo = JobRepo({"domain_code": "DOM-001", "thresholds": THRESHOLDS})
+    run = _run(module_nm=module_nm, job_connection_id=job_connection_id)
+    run.component_nm = component_nm
+
+    parameters = _parameters(repo, run)
+
+    assert "thresholds" not in parameters
+    assert parameters["domain_code"] == "DOM-001"
+
+
+ANALYSIS_OPTIONS = {
+    "domain_code": "DOM-001",
+    "thresholds": THRESHOLDS,
+    "domain_expert": True,
+    "governance": False,
+    "enrichment": True,
+    "generate_candidates": False,
+    "analyze_relations": True,
+}
+
+
+@pytest.mark.parametrize(
+    ("component_nm", "module_nm", "owned"),
+    [
+        ("ardp-extractor", "main", {"thresholds"}),
+        (
+            "ardp-domain-context-semantic",
+            "semantic_analysis",
+            {"domain_expert", "governance", "enrichment", "generate_candidates"},
+        ),
+        ("ardp-domain-context-relation", "relation_analysis", {"analyze_relations"}),
+        ("ardp-packager", "bundling", set()),
+    ],
+)
+def test_each_analysis_option_goes_only_to_its_stage(
+    monkeypatch: pytest.MonkeyPatch, component_nm: str, module_nm: str, owned: set[str]
+) -> None:
+    """분석 옵션은 해석하는 단계의 요청에만 실린다. 소유 단계가 없는 키는 전 단계 공통."""
+    monkeypatch.setattr("ardp_handler.stages.external._documents", lambda repo, run: [])
+    repo = JobRepo(ANALYSIS_OPTIONS)
+    run = _run(module_nm=module_nm, job_connection_id=None)
+    run.component_nm = component_nm
+
+    parameters = _parameters(repo, run)
+    parameters.pop("documents", None)
+
+    assert set(parameters) == owned | {"domain_code"}
+    assert all(parameters[key] == ANALYSIS_OPTIONS[key] for key in parameters)

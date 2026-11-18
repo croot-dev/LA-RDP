@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Block Text Check</title>
+<!--
+  blocks.jsonl 의 text 가 extracted.md 의 같은 block_id 구간과 맞는지 본다.
+  파일은 브라우저 밖으로 나가지 않는다 — 열어서 두 파일을 끌어다 놓으면 끝.
+
+  md 구간: `<!-- ... block-0001 ... -->` 주석부터 다음 주석 직전까지.
+  판정 순서: 일치 → 정규화 일치(제목 `#` · 공백) → 플레이스홀더(text 가 비고 md 가 `> (…)`)
+           → 불일치. md 에 없는 블록은 header/footer/page_number 면 «제외됨», 아니면 «누락».
+-->
+<style>
+:root {
+  --bg: #f7f7f5; --panel: #ffffff; --fg: #1d1d1b; --muted: #6b6b66; --line: #e2e2dc;
+  --ok: #1f7a4a; --ok-bg: #e6f4ec; --norm: #2f6fb0; --norm-bg: #e7f0fa;
+  --warn: #8a6100; --warn-bg: #fdf3dc; --bad: #b3261e; --bad-bg: #fbe9e7;
+  --skip: #6b6b66; --skip-bg: #efefeb; --ins: #c9f0d6; --del: #f8d0cc; --accent: #2f6fb0;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161615; --panel: #1f1f1d; --fg: #ececea; --muted: #9a9a94; --line: #34342f;
+    --ok: #6fd39b; --ok-bg: #1d3327; --norm: #8ab8ec; --norm-bg: #1c2a3a;
+    --warn: #e8c060; --warn-bg: #3a3020; --bad: #f2948c; --bad-bg: #3c2220;
+    --skip: #9a9a94; --skip-bg: #2a2a27; --ins: #1f4a30; --del: #5a2622; --accent: #8ab8ec;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; }
+header { padding: 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+h1 { margin: 0 0 4px; font-size: 18px; }
+.sub { color: var(--muted); font-size: 13px; }
+main { padding: 16px; max-width: 1400px; margin: 0 auto; }
+.drops { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.drop { border: 2px dashed var(--line); border-radius: 8px; padding: 18px; text-align: center;
+  background: var(--panel); cursor: pointer; }
+.drop.over { border-color: var(--accent); }
+.drop.loaded { border-style: solid; border-color: var(--ok); }
+.drop b { display: block; margin-bottom: 4px; }
+.drop .name { color: var(--muted); font-size: 12px; word-break: break-all; }
+.errors { margin-top: 12px; color: var(--bad); font-size: 13px; white-space: pre-wrap; }
+.summary { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 8px; }
+.chip { border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; background: var(--panel);
+  cursor: pointer; font-size: 13px; user-select: none; }
+.chip.on { outline: 2px solid var(--accent); }
+.chip .n { font-weight: 600; margin-left: 4px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.controls input, .controls select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel); color: var(--fg); font: inherit; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.list { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top;
+  font-size: 13px; }
+th { color: var(--muted); font-weight: 500; background: var(--bg); }
+tr.row { cursor: pointer; }
+tr.row:hover { background: var(--bg); }
+tr.row.sel { background: var(--norm-bg); }
+td.prev { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; white-space: nowrap; }
+.s-exact { color: var(--ok); background: var(--ok-bg); }
+.s-norm { color: var(--norm); background: var(--norm-bg); }
+.s-placeholder { color: var(--warn); background: var(--warn-bg); }
+.s-diff, .s-missing, .s-mdonly, .s-dup { color: var(--bad); background: var(--bad-bg); }
+.s-excluded { color: var(--skip); background: var(--skip-bg); }
+.pager { display: flex; gap: 8px; align-items: center; padding: 8px; color: var(--muted); font-size: 13px; }
+.pager button { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel);
+  color: var(--fg); cursor: pointer; font: inherit; }
+.detail { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px;
+  position: sticky; top: 12px; align-self: start; max-height: calc(100vh - 24px); overflow: auto; }
+.detail h2 { font-size: 15px; margin: 0 0 8px; }
+.detail h3 { font-size: 12px; color: var(--muted); font-weight: 500; margin: 12px 0 4px; text-transform: uppercase; }
+pre { margin: 0; padding: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+  white-space: pre-wrap; word-break: break-word; font: 12px/1.5 ui-monospace, Consolas, monospace; }
+ins { background: var(--ins); text-decoration: none; }
+del { background: var(--del); text-decoration: line-through; }
+.empty { color: var(--muted); padding: 24px; text-align: center; }
+.progress { display: flex; align-items: center; gap: 12px; margin: 12px 0 4px; font-size: 13px; }
+.bar { flex: 1; height: 8px; background: var(--skip-bg); border-radius: 4px; overflow: hidden; display: flex; }
+.bar span { display: block; height: 100%; }
+.controls button, .verdicts button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel); color: var(--fg); cursor: pointer; font: inherit; }
+.verdicts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+.verdicts button.on.v-ok { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+.verdicts button.on.v-ng { background: var(--bad-bg); border-color: var(--bad); color: var(--bad); }
+.verdicts button.on.v-hold { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); }
+.verdicts kbd { font-size: 11px; color: var(--muted); margin-left: 4px; }
+textarea { width: 100%; min-height: 56px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel); color: var(--fg); font: inherit; resize: vertical; }
+.v { font-weight: 600; }
+.v-ok { color: var(--ok); } .v-ng { color: var(--bad); } .v-hold { color: var(--warn); }
+.keys { color: var(--muted); font-size: 12px; margin-top: 8px; }
+@media (max-width: 860px) {
+  .drops, .layout { grid-template-columns: 1fr; }
+  .detail { position: static; max-height: none; }
+  th.c-type, td.c-type, th.c-page, td.c-page { display: none; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Block Text Check</h1>
+  <div class="sub">blocks.jsonl 의 <code>text</code> 가 extracted.md 의 같은 <code>block_id</code> 구간과 맞는지 확인한다. 파일은 이 브라우저 밖으로 나가지 않는다.</div>
+</header>
+<main>
+  <div class="drops">
+    <label class="drop" id="drop-jsonl"><b>blocks.jsonl</b><span class="name">끌어다 놓거나 클릭</span>
+      <input type="file" accept=".jsonl,.json,.txt" hidden></label>
+    <label class="drop" id="drop-md"><b>extracted.md</b><span class="name">끌어다 놓거나 클릭</span>
+      <input type="file" accept=".md,.markdown,.txt" hidden></label>
+  </div>
+  <div class="errors" id="errors"></div>
+  <div id="result" hidden>
+    <div class="progress"><span id="progress-text"></span><div class="bar" id="bar"></div></div>
+    <div class="summary" id="summary"></div>
+    <div class="controls">
+      <input id="q" type="search" placeholder="block_id 또는 텍스트 검색">
+      <select id="type"><option value="">모든 type</option></select>
+      <select id="verdict">
+        <option value="">모든 검토 상태</option><option value="none">미검토</option>
+        <option value="ok">맞음</option><option value="ng">틀림</option><option value="hold">보류</option>
+      </select>
+      <button id="bulk-ok" title="자동 판정이 «일치»인 미검토 블록을 한 번에 맞음으로">일치 블록 일괄 맞음</button>
+      <button id="export-csv">CSV 내보내기</button>
+      <button id="export-jsonl">JSONL 내보내기</button>
+      <button id="reset">검토 초기화</button>
+    </div>
+    <div class="layout">
+      <div class="list">
+        <table>
+          <colgroup><col style="width:100px"><col style="width:96px" class="c-type"><col style="width:44px" class="c-page"><col style="width:96px"><col style="width:52px"><col></colgroup>
+          <thead><tr><th>block_id</th><th class="c-type">type</th><th class="c-page">p.</th><th>자동</th><th>검토</th><th>text</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div class="pager" id="pager"></div>
+      </div>
+      <div class="detail" id="detail"><div class="empty">행을 누르면 jsonl text 와 md 구간을 나란히 보여준다.</div></div>
+    </div>
+  </div>
+</main>
+<script>
+const STATUS = {
+  exact:       { label: "일치",         hint: "글자 그대로 같다" },
+  norm:        { label: "정규화 일치",   hint: "제목 # · 공백만 다르다" },
+  placeholder: { label: "플레이스홀더",  hint: "text 가 비어 md 가 > (…) 를 넣었다" },
+  diff:        { label: "불일치",       hint: "내용이 다르다" },
+  missing:     { label: "md 누락",      hint: "md 에 구간이 없다" },
+  excluded:    { label: "제외됨",       hint: "header/footer/page_number — md 에서 빼는 것이 정상" },
+  mdonly:      { label: "md 에만",      hint: "jsonl 에 없는 block_id" },
+  dup:         { label: "중복 id",      hint: "jsonl 에 같은 block_id 가 둘 이상" },
+};
+const VERDICT = { ok: "맞음", ng: "틀림", hold: "보류" };
+const EXCLUDED_TYPES = new Set(["header", "footer", "page_number"]);
+const PAGE = 200;
+
+const state = { jsonl: null, md: null, names: {}, items: [], filter: new Set(), page: 0, selected: null,
+  reviews: {} };
+
+// 검토 결과는 이 브라우저에만 남는다(파일 이름 쌍별). 넘겨줄 때는 내보내기를 쓴다.
+const storeKey = () => `block-review:${state.names.jsonl}:${state.names.md}`;
+function loadReviews() {
+  try { state.reviews = JSON.parse(localStorage.getItem(storeKey()) || "{}"); } catch { state.reviews = {}; }
+}
+function saveReviews() {
+  try { localStorage.setItem(storeKey(), JSON.stringify(state.reviews)); } catch {}
+}
+
+function parseJsonl(text) {
+  const rows = [], errors = [];
+  text.split(/\r?\n/).forEach((line, i) => {
+    if (!line.trim()) return;
+    try {
+      const r = JSON.parse(line);
+      if (typeof r.block_id !== "string") errors.push(`jsonl ${i + 1}행: block_id 가 없다`);
+      else if (typeof r.text !== "string") errors.push(`jsonl ${i + 1}행 (${r.block_id}): text 가 문자열이 아니다`);
+      rows.push({ ...r, _line: i + 1 });
+    } catch (e) {
+      errors.push(`jsonl ${i + 1}행: JSON 파싱 실패 — ${e.message}`);
+    }
+  });
+  return { rows, errors };
+}
+
+// `<!-- sec-0011 block-0041 -->` 처럼 주석 하나에 id 가 여럿일 수 있다. 구간은 다음 주석 직전까지.
+function parseMd(text) {
+  const map = new Map();
+  const parts = text.replace(/\r\n/g, "\n").split(/(<!--[\s\S]*?-->)/);
+  for (let i = 1; i < parts.length; i += 2) {
+    const body = (parts[i + 1] || "").trim();
+    for (const id of parts[i].match(/block-\d+/g) || []) map.set(id, body);
+  }
+  return map;
+}
+
+const normalize = s => s.replace(/^\s*#{1,6}\s+/, "").replace(/\s+/g, " ").trim();
+const isPlaceholder = s => /^>\s*\(.*\)$/s.test(s.trim());
+
+function compare(rows, md) {
+  const items = [], seen = new Map();
+  for (const r of rows) {
+    if (typeof r.block_id !== "string") continue;
+    seen.set(r.block_id, (seen.get(r.block_id) || 0) + 1);
+  }
+  for (const r of rows) {
+    if (typeof r.block_id !== "string") continue;
+    const text = typeof r.text === "string" ? r.text : "";
+    const mdText = md.get(r.block_id);
+    let status;
+    if (seen.get(r.block_id) > 1) status = "dup";
+    else if (mdText === undefined) status = EXCLUDED_TYPES.has(r.type) ? "excluded" : "missing";
+    else if (mdText === text.trim() || mdText === text) status = "exact";
+    else if (normalize(mdText) === normalize(text)) status = "norm";
+    else if (!text.trim() && isPlaceholder(mdText)) status = "placeholder";
+    else status = "diff";
+    items.push({ id: r.block_id, type: r.type ?? "", page: r.page ?? "", text, md: mdText, status, record: r });
+  }
+  const ids = new Set(items.map(x => x.id));
+  for (const [id, body] of md) {
+    if (!ids.has(id)) items.push({ id, type: "", page: "", text: "", md: body, status: "mdonly", record: null });
+  }
+  return items;
+}
+
+// 앞뒤 공통부를 잘라낸 뒤 가운데만 문자 단위 LCS. 너무 길면 통째로 바뀐 것으로 본다.
+function diffHtml(a, b) {
+  let p = 0;
+  while (p < a.length && p < b.length && a[p] === b[p]) p++;
+  let s = 0;
+  while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+  const A = a.slice(p, a.length - s), B = b.slice(p, b.length - s);
+  let mid;
+  if (A.length * B.length > 4e6) {
+    mid = (A ? `<del>${esc(A)}</del>` : "") + (B ? `<ins>${esc(B)}</ins>` : "");
+  } else {
+    const n = A.length, m = B.length, dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+    for (let i = n - 1; i >= 0; i--)
+      for (let j = m - 1; j >= 0; j--)
+        dp[i][j] = A[i] === B[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    const out = []; let i = 0, j = 0;
+    const push = (tag, ch) => {
+      const last = out[out.length - 1];
+      if (last && last.tag === tag) last.s += ch; else out.push({ tag, s: ch });
+    };
+    while (i < n && j < m) {
+      if (A[i] === B[j]) { push("", A[i]); i++; j++; }
+      else if (dp[i + 1][j] >= dp[i][j + 1]) push("del", A[i++]);
+      else push("ins", B[j++]);
+    }
+    while (i < n) push("del", A[i++]);
+    while (j < m) push("ins", B[j++]);
+    mid = out.map(o => o.tag ? `<${o.tag}>${esc(o.s)}</${o.tag}>` : esc(o.s)).join("");
+  }
+  return esc(a.slice(0, p)) + mid + esc(a.slice(a.length - s));
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
+function visible() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  const type = document.getElementById("type").value;
+  const verdict = document.getElementById("verdict").value;
+  return state.items.filter(x =>
+    (!state.filter.size || state.filter.has(x.status)) &&
+    (!type || x.type === type) &&
+    (!verdict || (state.reviews[x.id]?.verdict || "none") === verdict) &&
+    (!q || x.id.toLowerCase().includes(q) || x.text.toLowerCase().includes(q) || (x.md || "").toLowerCase().includes(q)));
+}
+
+function renderSummary() {
+  const counts = {};
+  for (const x of state.items) counts[x.status] = (counts[x.status] || 0) + 1;
+  const total = state.items.length;
+  const chips = [`<span class="chip${state.filter.size ? "" : " on"}" data-s="">전체<span class="n">${total}</span></span>`];
+  for (const [k, v] of Object.entries(STATUS)) {
+    if (!counts[k]) continue;
+    chips.push(`<span class="chip${state.filter.has(k) ? " on" : ""}" data-s="${k}" title="${v.hint}">
+      <span class="badge s-${k}">${v.label}</span><span class="n">${counts[k]}</span></span>`);
+  }
+  const box = document.getElementById("summary");
+  box.innerHTML = chips.join("");
+  box.querySelectorAll(".chip").forEach(el => el.onclick = () => {
+    const s = el.dataset.s;
+    if (!s) state.filter.clear();
+    else if (state.filter.has(s)) state.filter.delete(s); else state.filter.add(s);
+    state.page = 0; renderSummary(); renderRows();
+  });
+}
+
+function renderRows() {
+  const list = visible();
+  const pages = Math.max(1, Math.ceil(list.length / PAGE));
+  state.page = Math.min(state.page, pages - 1);
+  const slice = list.slice(state.page * PAGE, (state.page + 1) * PAGE);
+  document.getElementById("rows").innerHTML = slice.length ? slice.map(x => `
+    <tr class="row${state.selected === x ? " sel" : ""}" data-i="${state.items.indexOf(x)}">
+      <td>${esc(x.id)}</td><td class="c-type">${esc(x.type)}</td><td class="c-page">${esc(x.page)}</td>
+      <td><span class="badge s-${x.status}">${STATUS[x.status].label}</span></td>
+      <td>${verdictCell(x.id)}</td>
+      <td class="prev">${esc((x.text || x.md || "").slice(0, 160))}</td></tr>`).join("")
+    : `<tr><td colspan="6" class="empty">조건에 맞는 블록이 없다</td></tr>`;
+  document.querySelectorAll("tr.row").forEach(tr => tr.onclick = () => {
+    state.selected = state.items[+tr.dataset.i]; renderRows(); renderDetail();
+  });
+  const pager = document.getElementById("pager");
+  pager.innerHTML = `<button ${state.page ? "" : "disabled"} data-d="-1">이전</button>
+    <span>${list.length}건 · ${state.page + 1}/${pages}</span>
+    <button ${state.page < pages - 1 ? "" : "disabled"} data-d="1">다음</button>`;
+  pager.querySelectorAll("button").forEach(b => b.onclick = () => { state.page += +b.dataset.d; renderRows(); });
+}
+
+function renderDetail() {
+  const x = state.selected, box = document.getElementById("detail");
+  if (!x) return;
+  const st = STATUS[x.status];
+  let html = `<h2>${esc(x.id)} <span class="badge s-${x.status}">${st.label}</span></h2>
+    <div class="sub">${esc(st.hint)}${x.record ? ` · jsonl ${x.record._line}행 · type ${esc(x.type)} · page ${esc(x.page)}` : ""}</div>`;
+  const rv = state.reviews[x.id] || {};
+  html += `<div class="verdicts">
+      <button class="v-ok${rv.verdict === "ok" ? " on" : ""}" data-v="ok">✓ 맞음<kbd>1</kbd></button>
+      <button class="v-ng${rv.verdict === "ng" ? " on" : ""}" data-v="ng">✗ 틀림<kbd>2</kbd></button>
+      <button class="v-hold${rv.verdict === "hold" ? " on" : ""}" data-v="hold">? 보류<kbd>3</kbd></button>
+      <button data-v="">지우기<kbd>0</kbd></button>
+    </div>
+    <textarea id="note" placeholder="메모 — 틀린 이유, 기대값 등">${esc(rv.note || "")}</textarea>
+    <div class="keys">1/2/3 판정 후 다음 블록으로 · J/K 또는 ↓/↑ 이동 · 메모 입력 중에는 단축키 꺼짐</div>`;
+  if (x.status === "diff" || x.status === "norm") {
+    html += `<h3>차이 (jsonl → md)</h3><pre>${diffHtml(x.text, x.md)}</pre>`;
+  }
+  html += `<h3>jsonl text</h3><pre>${x.record ? esc(x.text) || "<i>(빈 문자열)</i>" : "<i>(jsonl 에 없음)</i>"}</pre>`;
+  html += `<h3>md 구간</h3><pre>${x.md === undefined ? "<i>(md 에 없음)</i>" : esc(x.md) || "<i>(빈 구간)</i>"}</pre>`;
+  if (x.record) {
+    const { _line, ...rec } = x.record;
+    html += `<h3>jsonl 레코드</h3><pre>${esc(JSON.stringify(rec, null, 2))}</pre>`;
+  }
+  box.innerHTML = html;
+  box.querySelectorAll(".verdicts button").forEach(b => b.onclick = () => setVerdict(b.dataset.v, false));
+  box.querySelector("#note").oninput = e => {
+    const r = state.reviews[x.id] || (state.reviews[x.id] = {});
+    r.note = e.target.value; r.at = new Date().toISOString();
+    if (!r.verdict && !r.note) delete state.reviews[x.id];
+    saveReviews();
+  };
+}
+
+function verdictCell(id) {
+  const v = state.reviews[id]?.verdict;
+  return v ? `<span class="v v-${v}">${VERDICT[v]}</span>` : `<span class="sub">–</span>`;
+}
+
+function setVerdict(v, advance) {
+  const x = state.selected;
+  if (!x) return;
+  const r = state.reviews[x.id] || {};
+  if (v) state.reviews[x.id] = { ...r, verdict: v, at: new Date().toISOString() };
+  else if (r.note) { delete r.verdict; state.reviews[x.id] = r; }
+  else delete state.reviews[x.id];
+  saveReviews();
+  if (advance) move(1); else { renderRows(); renderDetail(); }
+  renderProgress();
+}
+
+function move(d) {
+  const list = visible();
+  if (!list.length) return;
+  let i = list.indexOf(state.selected);
+  i = i < 0 ? 0 : Math.min(list.length - 1, Math.max(0, i + d));
+  state.selected = list[i];
+  state.page = Math.floor(i / PAGE);
+  renderRows(); renderDetail();
+  document.querySelector("tr.row.sel")?.scrollIntoView({ block: "nearest" });
+}
+
+function renderProgress() {
+  const total = state.items.length, c = { ok: 0, ng: 0, hold: 0 };
+  for (const x of state.items) { const v = state.reviews[x.id]?.verdict; if (v) c[v]++; }
+  const done = c.ok + c.ng + c.hold, pct = n => total ? (n / total * 100) + "%" : "0";
+  document.getElementById("progress-text").innerHTML =
+    `검토 <b>${done}</b>/${total} · <span class="v-ok">맞음 ${c.ok}</span> · <span class="v-ng">틀림 ${c.ng}</span> · <span class="v-hold">보류 ${c.hold}</span>`;
+  document.getElementById("bar").innerHTML =
+    `<span style="width:${pct(c.ok)};background:var(--ok)"></span><span style="width:${pct(c.ng)};background:var(--bad)"></span><span style="width:${pct(c.hold)};background:var(--warn)"></span>`;
+}
+
+function download(name, text, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function exportRows() {
+  return state.items.map(x => ({
+    block_id: x.id, type: x.type, page: x.page, auto_status: x.status,
+    verdict: state.reviews[x.id]?.verdict || "", note: state.reviews[x.id]?.note || "",
+    reviewed_at: state.reviews[x.id]?.at || "", jsonl_text: x.text, md_text: x.md ?? "",
+  }));
+}
+const base = () => (state.names.jsonl || "blocks").replace(/\.[^.]+$/, "") + "_review";
+
+function bindReviewControls() {
+  document.getElementById("verdict").onchange = () => { state.page = 0; renderRows(); };
+  document.getElementById("bulk-ok").onclick = () => {
+    const targets = state.items.filter(x => x.status === "exact" && !state.reviews[x.id]?.verdict);
+    if (!targets.length || !confirm(`자동 «일치» ${targets.length}건을 맞음으로 표시한다. 계속할까?`)) return;
+    const at = new Date().toISOString();
+    for (const x of targets) state.reviews[x.id] = { ...(state.reviews[x.id] || {}), verdict: "ok", at, bulk: true };
+    saveReviews(); renderRows(); renderProgress(); renderDetail();
+  };
+  document.getElementById("export-csv").onclick = () => {
+    const rows = exportRows(), cols = Object.keys(rows[0] || {});
+    const cell = v => `"${String(v).replace(/"/g, '""')}"`;
+    download(base() + ".csv", "﻿" + [cols.join(","), ...rows.map(r => cols.map(c => cell(r[c])).join(","))].join("\r\n"), "text/csv");
+  };
+  document.getElementById("export-jsonl").onclick = () =>
+    download(base() + ".jsonl", exportRows().map(r => JSON.stringify(r)).join("\n") + "\n", "application/jsonl");
+  document.getElementById("reset").onclick = () => {
+    if (!confirm("이 파일 쌍의 검토 결과를 전부 지운다. 계속할까?")) return;
+    state.reviews = {}; saveReviews(); renderRows(); renderProgress(); renderDetail();
+  };
+  document.addEventListener("keydown", e => {
+    if (document.getElementById("result").hidden || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    const k = e.key.toLowerCase();
+    if (k === "1") setVerdict("ok", true);
+    else if (k === "2") setVerdict("ng", true);
+    else if (k === "3") setVerdict("hold", true);
+    else if (k === "0") setVerdict("", false);
+    else if (k === "j" || k === "arrowdown") { e.preventDefault(); move(1); }
+    else if (k === "k" || k === "arrowup") { e.preventDefault(); move(-1); }
+    else return;
+  });
+}
+
+function run() {
+  if (state.jsonl === null || state.md === null) return;
+  const { rows, errors } = parseJsonl(state.jsonl);
+  const md = parseMd(state.md);
+  state.items = compare(rows, md);
+  state.filter.clear(); state.page = 0; state.selected = null;
+  loadReviews();
+  const errBox = document.getElementById("errors");
+  errBox.textContent = errors.length
+    ? `jsonl 문제 ${errors.length}건\n` + errors.slice(0, 20).join("\n") + (errors.length > 20 ? `\n… 외 ${errors.length - 20}건` : "")
+    : (md.size ? "" : "md 에서 <!-- block-… --> 주석을 하나도 찾지 못했다");
+  const types = [...new Set(state.items.map(x => x.type).filter(Boolean))].sort();
+  document.getElementById("type").innerHTML = `<option value="">모든 type</option>` +
+    types.map(t => `<option>${esc(t)}</option>`).join("");
+  document.getElementById("detail").innerHTML = `<div class="empty">행을 누르면 jsonl text 와 md 구간을 나란히 보여준다.</div>`;
+  document.getElementById("result").hidden = false;
+  renderSummary(); renderRows(); renderProgress();
+}
+
+function bindDrop(id, key) {
+  const el = document.getElementById(id), input = el.querySelector("input");
+  const load = file => {
+    if (!file) return;
+    file.text().then(t => {
+      state[key] = t;
+      state.names[key] = file.name;
+      el.classList.add("loaded");
+      el.querySelector(".name").textContent = `${file.name} · ${(file.size / 1024).toFixed(0)} KB`;
+      run();
+    });
+  };
+  input.onchange = () => load(input.files[0]);
+  el.ondragover = e => { e.preventDefault(); el.classList.add("over"); };
+  el.ondragleave = () => el.classList.remove("over");
+  el.ondrop = e => {
+    e.preventDefault(); el.classList.remove("over");
+    // 두 파일을 한 번에 놓으면 확장자로 나눠 담는다.
+    const files = [...e.dataTransfer.files];
+    if (files.length > 1) {
+      files.forEach(f => (/\.jsonl?$/i.test(f.name) ? loadInto("drop-jsonl") : loadInto("drop-md"))(f));
+    } else load(files[0]);
+  };
+  el._load = load;
+}
+const loadInto = id => f => document.getElementById(id)._load(f);
+
+bindDrop("drop-jsonl", "jsonl");
+bindDrop("drop-md", "md");
+document.getElementById("q").oninput = () => { state.page = 0; renderRows(); };
+document.getElementById("type").onchange = () => { state.page = 0; renderRows(); };
+bindReviewControls();
+</script>
+</body>
+</html>

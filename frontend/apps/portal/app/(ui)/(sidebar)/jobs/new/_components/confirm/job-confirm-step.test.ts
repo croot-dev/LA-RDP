@@ -89,7 +89,7 @@ beforeEach(() => {
 });
 
 describe("Job registration confirmation", () => {
-  it("excludes preview-only options from the job API payload", async () => {
+  it("sends every analysis option in the job API payload", async () => {
     render(vi.fn(), false, true, false, {
       ...DEFAULT_ANALYSIS_PREVIEW,
       confidenceThresholds: [0.6, 0.9],
@@ -102,7 +102,14 @@ describe("Job registration confirmation", () => {
       scan_ids: source.scanIds,
       destination_connection_id: destination.connection_id,
       priority: 0,
-      parameters: { domain_expert: false, governance: true, enrichment: false },
+      parameters: {
+        domain_expert: false,
+        governance: true,
+        enrichment: false,
+        thresholds: { green_min: 0.9, yellow_min: 0.6 },
+        generate_candidates: false,
+        analyze_relations: false,
+      },
     });
   });
 
@@ -122,7 +129,14 @@ describe("Job registration confirmation", () => {
       await mocks.submit!();
       expect(mocks.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          parameters: { domain_expert: domainExpert, governance, enrichment },
+          parameters: {
+            domain_expert: domainExpert,
+            governance,
+            enrichment,
+            thresholds: { green_min: 0.85, yellow_min: 0.5 },
+            generate_candidates: true,
+            analyze_relations: true,
+          },
         }),
       );
     },

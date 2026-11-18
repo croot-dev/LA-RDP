@@ -139,6 +139,7 @@
 | `dpi` | integer | 200 | 스캔 페이지 렌더 해상도 |
 | `max_captions` | integer | 구현 | VLM 으로 설명을 붙일 그림 수 상한. CPU 서빙 시간 한도 조절용 (§6) |
 | `use_llm` | boolean | `true` | `false` 면 ollama 를 부르지 않는다 (캡션 · 요약 생성 생략) |
+| `thresholds` | object | 서비스 설정 (`ARDP_GREEN_MIN` 0.85 · `ARDP_YELLOW_MIN` 0.5) | 블록 신뢰도 등급 기준 `{green_min, yellow_min}`. 각각 0~1 이고 `yellow_min < green_min` 이어야 한다. `green_min` 이상이면 green, `yellow_min` 이상이면 yellow, 그 아래는 red. 한쪽만 줘도 되고 빠진 쪽은 서비스 설정을 쓴다. 이 둘 말고 다른 키가 있으면 거절한다. 적용한 값은 `validation_report.json` · `extractor_manifest.json` 과 콜백의 `configuration_snapshot` 에 남는다. **0.0.4 부터 읽는다** (0.0.2 는 무시). **추출에만 온다** — Job 의 `parameters.thresholds` 를 오케스트레이터가 다른 컴포넌트의 요청에서는 뺀다 (`stages/table.py` 의 `own_parameters`) |
 
 > **미정** — 위 키 목록은 샘플과 외주 산출물(`plan.json` · `구성명세.json` 의 `parameters`)에서 뽑은 초안이다.
 > 로렌과 확정해 이 표를 고친다. 확정 전까지 extractor 는 모르는 키를 무시하고 기본값으로 돈다.
@@ -286,19 +287,19 @@
 ```json
 {
   "record_version": "2.2",
-  "document_id": "20260710_company_575054000",
+  "doc_id": "20260710_company_575054000",
   "safe_prefix": "20260710_company_575054000",
   "source":  { "file": "20260710_company_575054000.pdf", "format": "pdf", "sha256": "f92dc4ee…" },
   "status":  "success",
   "pages":   { "count": 5, "bbox_space": "pdf_points" },
   "sections": [
-    { "section_id": "sec-0000", "title": "병목 해소되며 가이던스 상향",
+    { "sec_id": "sec-0000", "title": "병목 해소되며 가이던스 상향",
       "block_range": ["block-0008", "block-0012"],
       "intent": { "status": "no_signal", "label": null, "signals": [],
                   "hypothesis": { "label": "가이던스를 상향시킨다", "epistemic_status": "generated" } } }
   ],
   "summary": [
-    { "section_id": "sec-0000", "lines": ["…"], "method": "generated",
+    { "sec_id": "sec-0000", "lines": ["…"], "method": "generated",
       "evidence_block_ids": ["block-0009"], "truncated": false, "used_generated": false }
   ]
 }
@@ -306,7 +307,7 @@
 
 | 필드 | 규칙 |
 |---|---|
-| `document_id` | 입력 파일 이름에서 확장자를 뗀 것 |
+| `doc_id` | 입력 파일 이름에서 확장자를 뗀 것 |
 | `source.sha256` | 입력 바이트의 sha256 (접두사 없음) — §4.2 의 연결 고리 |
 | `status` | `success` 가 아니면 콜백도 `FAILED` 여야 한다 |
 | `sections[].block_range` | `blocks.jsonl` 의 `block_id` 두 개 (시작 · 끝) |

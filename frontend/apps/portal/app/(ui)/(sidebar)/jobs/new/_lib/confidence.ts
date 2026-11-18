@@ -1,3 +1,4 @@
+/** 신뢰점수 경계값 `[yellow_min, green_min]`. 낮은 쪽이 먼저. */
 export type ConfidenceThresholdValues = [number, number];
 
 export const DEFAULT_CONFIDENCE_THRESHOLDS: ConfidenceThresholdValues = [0.5, 0.85];

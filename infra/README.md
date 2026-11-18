@@ -114,10 +114,14 @@ ARDP_S3_SECRET_KEY=ardp-secret
 
 ```bash
 make install-modules                                        # 모듈별 런타임 venv
+backend/ardp-handler/.venv/bin/python -m src migrate        # 루트에서 — 아래 참고
 (cd backend/ardp-connector        && .venv/bin/python -m src migrate)
-(cd backend/ardp-handler && .venv/bin/python -m src migrate)
 (cd backend/ardp-governance       && .venv/bin/python -m src migrate)
 ```
+
+handler 는 **레포 루트에서** 돌린다. 설정이 `env_file=".env"` 를 cwd 기준으로 찾아서, 모듈 폴더에서
+돌리면 루트 `.env` 를 못 읽고 `handler_callback_url` · `callback_secret` 이 없다며 멈춘다.
+순서는 handler 가 먼저다 — 커넥터가 handler 의 `orc_job_connection` 을 읽는다.
 
 S3 버킷 `ardp` 는 `make infra-up` 뒤 한 번 있어야 한다 — 커넥터의 `doctor` 가 버킷이 있는지
 확인하고 없으면 이름을 대며 알려 준다 (`python -m src doctor`).
@@ -174,6 +178,78 @@ docker compose exec postgres dropdb -U ardp dagster
 docker compose exec postgres createdb -U ardp -O dagster dagster
 ```
 
+### 6.1 로컬 콜드스타트 — 초기화부터 Job 한 건까지 (WSL, 2026-11-02)
+
+**언제 하나.** 로컬 DB 의 표 모양이 main 과 어긋났을 때. 다른 브랜치에서 `migrate` 를 돌리면
+그 브랜치의 DDL 이 적용 기록(`ardp.orc_migrations`)과 함께 남는다 — 2026-11-02 에는
+`poc/accuver-wip` 의 `013_accuver_poc.sql` 이 `orc_run` 에 컬럼 5개(`source_kind` ·
+`source_object_id` · `parent_object_id` · `accepted_at` · `held_reason`)를, `orc_job` 에
+`policy_version` · `job_role` 을 더했고, 카탈로그(모듈 · parameters)도 덮어썼다. 컬럼만 지워서는
+카탈로그가 남으므로 볼륨째 다시 만든다. 어긋났는지는 `orc_migrations` 에 있는데
+`backend/ardp-handler/schema/ddl/` 에 없는 파일명으로 안다.
+
+명령은 전부 **WSL 셸, 레포 루트**에서 돈다.
+
+**① 볼륨째 지우고 인프라만 다시 띄운다.** DB · S3 · FTP 데이터가 전부 사라진다 (되돌릴 수 없다).
+
+```bash
+make infra-reset && make infra-up
+```
+
+**② 표를 만든다.** `make infra-up` 은 컨테이너만 띄우고 표는 만들지 않는다. 컨테이너로 돌리면
+`.env` 를 그대로 쓴다 (안에서 `postgres:5432` 로 붙는다):
+
+```bash
+docker compose --env-file .env up handler-migrate connector-migrate governance-migrate
+```
+
+**③ S3 버킷 `ardp` 를 만든다.** 볼륨과 함께 지워졌다:
+
+```bash
+docker compose --env-file .env exec seaweedfs sh -c "echo 's3.bucket.create -name ardp' | weed shell"
+```
+
+**④ handler 를 다시 띄운다.** 초기화 전부터 떠 있던 `handler-ui`(Dagster)는 지워진 DB 에 물린 채
+남는다. Dagster 는 «뜰 때» 자기 표를 만들므로, 다시 띄우기 전까지 `dagster` DB 는 비어 있고
+센서가 돌지 않는다 — Job 을 시작해도 수집 run 이 `REGISTERED` 에서 움직이지 않는다:
+
+```bash
+docker compose --env-file .env up -d --force-recreate handler-api handler-ui
+```
+
+**⑤ 확인한다.** 커넥터 `doctor` 가 DB · 버킷 · `orc_job_connection` 을 한 번에 본다. 호스트에서 돌리면
+`.env` 의 `postgres:5432` 가 닿지 않으므로(호스트에 열린 포트는 `ARDP_PG_PORT`=5500) DSN 을 그 명령에만
+덮어쓴다. Windows 의 `python.exe` 에 넘기려면 `WSLENV` 가 필요하고, **같은 줄**에 써야 한다:
+
+```bash
+ARDP_PG_DSN='postgresql://ardp:<비밀번호>@localhost:5500/ardp' WSLENV=ARDP_PG_DSN \
+  backend/ardp-connector/.venv/Scripts/python.exe -m src doctor
+```
+
+**⑥ 수집할 파일을 올린다.** `ftp-data` 도 비었다. FTP 클라이언트로 `127.0.0.1:2121`
+(`ARDP_FTP_USER` / `ARDP_FTP_PASSWORD`, 기본 `ardp`/`ardp`)에 붙어 시작 경로 폴더와 문서를 올린다.
+
+**⑦ 포털에서 Connection 을 만든다.** 연결 테스트는 «커넥터 컨테이너 안»에서 돈다. 그 안의
+`127.0.0.1` 은 커넥터 자신이므로 호스트는 서비스 이름, 포트는 컨테이너 포트다:
+
+| 항목 | 값 |
+|---|---|
+| 호스트 · 포트 | `ftp` · `21` (호스트 기준 `127.0.0.1:2121` 이 아니다) |
+| 계정 | `ardp` / `ardp` · Passive 사용 |
+
+PASV 응답이 `127.0.0.1` 을 알려도 괜찮다 — `ftplib` 은 그 주소를 믿지 않고 제어 연결의 호스트로
+데이터 연결을 연다.
+
+**⑧ domain-context 에 도메인을 다시 넣는다.** domain-context(외주)는 도메인 트리를 SeaweedFS 위의
+LanceDB(`ARDP_DCE_EXPERT_PATH`)에 둔다 — ①이 같이 지웠다. governance 의 `gov_domain` 은 `migrate` 가
+다시 채우지만 이쪽은 아무도 안 채운다. 빠뜨리면 의미 분석이 `domains_not_found` 경고만 남기고 돌고,
+후보의 `domain_cd` 가 전부 `null` 이 되어 제안 가져오기가 `proposals_rejected`(형식 오류)로 실패한다.
+ardp-expert-builder 에서 내보낸 zip 을 `POST /v1/imports/domain` 으로 넣는다
+(`docs/runbooks/2026-10-20-domain-context-engine.md` 「도메인 트리」).
+
+**⑨ Job 을 만들고 시작한다.** 30초 안팎으로 수집 run 이 `REGISTERED` → `REQUESTED` → `RUNNING` 으로
+가야 한다. `REGISTERED` 에 머물면 ④를 본다.
+
 ---
 
 ## 7. 자주 막히는 곳
@@ -187,6 +263,11 @@ docker compose exec postgres createdb -U ardp -O dagster dagster
 | 개발 PC 에서 `connection refused` | 서버 방화벽. `sudo ufw allow 5432,8333/tcp` (사내망 전용일 때만) |
 | S3 `SignatureDoesNotMatch` | 앱 `.env` 의 `ARDP_S3_*` 와 `seaweedfs/s3.json` 이 어긋났다. JSON 은 치환이 안 돼 손으로 맞춰야 한다 |
 | Dagster 기동 시 DB 연결 실패 | Dagster 는 **cwd 의 `.env` 만** 읽는다. 레포 루트에서 `uv run --project backend` 로 띄운다 |
+| 초기화 뒤 표가 하나도 없다 | `make infra-up` 은 표를 만들지 않는다. 6.1 ② |
+| Job 을 시작했는데 run 이 `REGISTERED` 에 머문다 | Dagster 센서가 안 돈다. 초기화 뒤면 `dagster` DB 가 비어 있다 — 6.1 ④ |
+| 호스트의 `doctor` 가 `postgres:5432` 에 `connection refused` | `.env` 의 DSN 은 컨테이너용이다. 그 명령에만 `localhost:5500` 으로 덮어쓴다 — 6.1 ⑤ |
+| 포털 Connection 테스트가 `[Errno 111] Connection refused` | 커넥터 컨테이너 안의 `127.0.0.1` 은 자기 자신이다. 호스트 `ftp` · 포트 `21` — 6.1 ⑦ |
+| 제안 가져오기가 `proposals_rejected`, 보고서는 「형식이 맞지 않다 — N건」 | 후보의 `domain_cd` 가 `null` 이다. domain-context 에 도메인이 없다 — 6.1 ⑧ |
 
 ---
 

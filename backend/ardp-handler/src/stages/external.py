@@ -42,9 +42,11 @@ from ..state import RUN_OPEN, RUN_TERMINAL, Job, JobStatus, Run, RunStatus, RunT
 from ..storage import ObjectStore
 from .runner import run_stage
 from .table import (
+    OWNED_PARAMETERS,
     PIPELINE,
     POLICY,
     PROPOSALS,
+    REVIEW_STAGES,
     SIDE_STAGES,
     STANDBY_HOLD,
     STANDBY_PASS,
@@ -331,7 +333,9 @@ def _parameters(repo: Transitions, run: Run) -> dict:
             f"{run.run_id}: {run.module_nm} 은 목적지로 보내는 단계인데 목적지 connection 이 없다"
         )
     #: 사용자 옵션은 해석하지 않고 전달만 한다. 안에 든 것은 남의 어휘다.
-    parameters = dict(job.parameters)
+    #: 다른 단계 전용 키(`Stage.own_parameters`)만 제외.
+    foreign = OWNED_PARAMETERS - set(stage.own_parameters if stage is not None else ())
+    parameters = {key: value for key, value in job.parameters.items() if key not in foreign}
     if run.job_connection_id is not None:
         #: 원천에 접속하는 커넥터 단계(CN-IF-002)와 목적지로 보내는 단계만 채워진다.
         #: 사용자 키와 겹치면 우리 값이 이긴다 — 어느 사본인지는 등록이 정한 것이다.
@@ -734,6 +738,10 @@ def _open(
       만들었다) standby 가 안 걸린 칸도 그렇게 연다
     - 범위 재수행 중이고 자식의 최신 시도가 재수행보다 먼저 만들어졌으면 «지난 결과» —
       같은 run_id 에 새 시도를 연다(덮어쓰기). 판 스냅샷은 다시 받지 않는다 (결정 4)
+
+    023 — 칸에 검토(`review_stages`)가 걸렸으면 종류와 무관하게 `STANDBY` 로 연다. 멈추는
+    자리는 칸의 첫 단계 하나 — `package` 는 봉인 앞에서만 멈추고 발행은 이어서 돈다. pass 가
+    같이 걸렸으면 pass 우선. 건너뛴 칸에는 검토할 새 결과가 없기 때문.
     """
     job = repo.job(job_id)
     rid = identity.run_id(job_id, module.module_id, job_connection_id, input_uri)
@@ -753,7 +761,8 @@ def _open(
             parents=parents,
             doc_id=doc_id,
         )
-    status = RunStatus.STANDBY if kind == STANDBY_HOLD or hold else RunStatus.REQUESTED
+    held = kind == STANDBY_HOLD or hold or _under_review(job, stage)
+    status = RunStatus.STANDBY if held else RunStatus.REQUESTED
 
     if existing is not None and settings is not None and _stale(existing, job, stage):
         child = repo.reopen_for_rerun(
@@ -781,6 +790,13 @@ def _open(
         if child.status not in RUN_TERMINAL:
             repo.link_inputs(child, parents)
     return rid if created else None
+
+
+def _under_review(job: Job | None, stage: Stage) -> bool:
+    """이 단계가 검토가 걸린 칸의 첫 단계인가 (ddl/023)."""
+    if job is None or stage.stage_id not in job.review_stages:
+        return False
+    return stages_of(stage.stage_id)[0] is stage
 
 
 def _stale(existing: Run, job: Job | None, stage: Stage) -> bool:
@@ -1321,11 +1337,47 @@ def set_standby(
     return stages
 
 
-def approve_stage(repo: Transitions, job_id: int, stage_id: str) -> int:
+def set_review(repo: Transitions, job_id: int, stage_id: str, *, on: bool) -> tuple[str, ...]:
+    """칸의 검토를 켜거나 끈다 (ddl/023). 바뀐 뒤 검토 칸 목록. 커밋하지 않는다.
+
+    - 켜면 그 칸에 도착하는 run 이 `STANDBY` 로 열린다. 실행 중이면 칸의 첫 단계 대기열
+      (`REQUESTED`)도 `STANDBY` 로 이동. 보낸 run 은 끝까지 수행
+    - 끄면 이후 도착분부터 그냥 실행. 이미 검수 대기인 run 은 승인 · 반려로만 이동
+    - 첫 칸(`ingest`)은 검토할 앞 칸 결과가 없어 거절
+    """
+    if not stages_of(stage_id):
+        raise Refused(404, f"모르는 단계: {stage_id!r}")
+    if stage_id not in REVIEW_STAGES:
+        raise Refused(
+            422, f"{stage_id} 에는 검토를 걸 수 없다 — {', '.join(REVIEW_STAGES)} 중 하나"
+        )
+    if repo.job(job_id) is None:
+        raise Refused(404, "모르는 job")
+    stages = repo.set_review_stage(job_id, stage_id, on=on)
+    if on:
+        first = _module_of(repo, stages_of(stage_id)[0])
+        repo.move_runs(
+            job_id, [first.module_id], source=RunStatus.REQUESTED, target=RunStatus.STANDBY
+        )
+        _settle(repo, job_id)
+    return stages
+
+
+def standby_count(repo: Transitions, job_id: int, stage_id: str) -> int:
+    """그 칸에 남은 검수 대기(`STANDBY`) run 수."""
+    modules = _stage_modules(repo, job_id, stage_id)
+    return len(repo.runs_in_status(job_id, modules, RunStatus.STANDBY))
+
+
+def approve_stage(
+    repo: Transitions, job_id: int, stage_id: str, *, run_ids: Sequence[str] | None = None
+) -> int:
     """검수 승인 — 그 칸의 `STANDBY` run 을 큐(`REQUESTED`)로. 승인한 수. **커밋하지 않는다.**
 
     범위 재수행의 끝 칸보다 뒤 칸을 승인하면 원래 진행의 재개이므로 끝 칸 표시 해제. 유지 시
     승인한 칸이 끝나도 다음 칸 미개방. 그 재수행이 아직 돌고 있으면 입력이 덮어써지는 중이라 거절.
+
+    `run_ids` 지정 시 그 run 만 승인 (ddl/023). 그 칸의 검수 대기가 아닌 run 이 섞이면 거절.
     """
     modules = _stage_modules(repo, job_id, stage_id)
     job = repo.job(job_id)
@@ -1334,9 +1386,11 @@ def approve_stage(repo: Transitions, job_id: int, stage_id: str) -> int:
     past_range = beyond(stages_of(stage_id)[0], job.rerun_to_stage)
     if past_range and job.status is JobStatus.RUNNING:
         raise Refused(409, f"앞 칸 재수행이 진행 중이다 — 끝난 뒤 {stage_id} 을 승인한다")
-    moved = repo.move_runs(job_id, modules, source=RunStatus.STANDBY, target=RunStatus.REQUESTED)
-    if moved == 0:
-        raise Refused(409, f"{stage_id} 에 검수 대기(STANDBY) run 이 없다")
+    picked = _picked(run_ids)
+    moved = repo.move_runs(
+        job_id, modules, source=RunStatus.STANDBY, target=RunStatus.REQUESTED, run_ids=picked
+    )
+    _check_moved(moved, picked, stage_id)
     if past_range:
         repo.clear_rerun_to_stage(job_id)
     repo.wake_job(job_id)
@@ -1344,24 +1398,62 @@ def approve_stage(repo: Transitions, job_id: int, stage_id: str) -> int:
 
 
 def reject_stage(
-    repo: Transitions, job_id: int, stage_id: str, *, rejected_by: str | None = None
+    repo: Transitions,
+    settings: OrchestratorSettings,
+    job_id: int,
+    stage_id: str,
+    *,
+    rejected_by: str | None = None,
+    run_ids: Sequence[str] | None = None,
 ) -> int:
     """검수 반려 — 그 칸의 `STANDBY` run 을 `ABORTED` 로 접는다. 다음 단계는 열지 않는다.
 
     반려한 수. 열린 run 이 없어지면 Job 은 `DONE`. **커밋하지 않는다.**
+
+    `run_ids` 지정 시 그 run 만 반려 (ddl/023). 문서마다 run 이 따로인 단계(`1-file`)에서는
+    그 문서만 빼고 진행 — `cancel_run` 과 같은 뒤처리라, 마지막 열린 run 이었으면 뒤의 첫
+    배리어가 나머지 문서로 열린다. Job 당 1건인 단계는 run 이 곧 칸이라 칸 반려와 동일.
     """
     modules = _stage_modules(repo, job_id, stage_id)
+    reason = f"검수 반려 — {rejected_by or '사용자'}"
+    picked = _picked(run_ids)
+    if picked is not None and stages_of(stage_id)[0].run_type == RunType.ONE_FILE:
+        waiting = {
+            str(run.run_id): run for run in repo.runs_in_status(job_id, modules, RunStatus.STANDBY)
+        }
+        _check_moved(len(waiting.keys() & set(picked)), picked, stage_id)
+        for run_id in picked:
+            repo.abort_open_runs(job_id, reason=reason, run_id=run_id)
+            close_run(repo, settings, waiting[run_id], completed=False)
+        return len(picked)
     moved = repo.move_runs(
         job_id,
         modules,
         source=RunStatus.STANDBY,
         target=RunStatus.ABORTED,
-        status_msg=f"검수 반려 — {rejected_by or '사용자'}",
+        status_msg=reason,
+        run_ids=picked,
     )
-    if moved == 0:
-        raise Refused(409, f"{stage_id} 에 검수 대기(STANDBY) run 이 없다")
+    _check_moved(moved, picked, stage_id)
     _settle(repo, job_id)
     return moved
+
+
+def _picked(run_ids: Sequence[str] | None) -> list[str] | None:
+    """요청이 고른 run — 중복 제거, 순서 유지. 미지정이면 `None`(칸 전체)."""
+    return None if run_ids is None else list(dict.fromkeys(str(r) for r in run_ids))
+
+
+def _check_moved(moved: int, picked: Sequence[str] | None, stage_id: str) -> None:
+    """옮긴 수가 요청과 맞나 — 아니면 거절. 호출자가 롤백한다."""
+    if moved == 0:
+        raise Refused(409, f"{stage_id} 에 검수 대기(STANDBY) run 이 없다")
+    if picked is not None and moved != len(picked):
+        raise Refused(
+            409,
+            f"{stage_id} 의 검수 대기(STANDBY)가 아닌 run 이 섞였다 —"
+            f" 요청 {len(picked)}건 중 {moved}건만 해당",
+        )
 
 
 def _stage_modules(repo: Transitions, job_id: int, stage_id: str) -> list[int]:

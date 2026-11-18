@@ -346,6 +346,7 @@ def to_job(row: dict[str, Any]) -> Job:
         rerun_to_stage=row.get("rerun_to_stage"),
         rerun_started_at=row.get("rerun_started_at"),
         standby_stages=tuple(row.get("standby_stages") or ()),
+        review_stages=tuple(row.get("review_stages") or ()),
     )
 
 
@@ -1980,17 +1981,27 @@ class Transitions:
         parameters: dict | None,
         supersedes_job_id: int | None = None,
         priority: int = 0,
+        review_stages: Sequence[str] = (),
     ) -> int:
         """Job 을 `DRAFT` 로 만듦 (`OR-IF-003`). 대상 등록은 `open_run(REGISTERED)`.
 
         - `DRAFT` 가 기본 — 저장만 하고 닫은 Job 이 밤사이 혼자 돌면 안 됨
         - `parameters` 는 **해석하지 않고 보관.** 컴포넌트로 그대로 넘어감
         - `supersedes_job_id` 는 데이터의 버전 사슬 (ddl/009). 존재 검증은 호출자가 한다
+        - `review_stages` 는 검토가 걸린 칸 (ddl/023). 칸 이름 검증은 호출자 담당
         """
         row = self._conn.execute(
-            "INSERT INTO ardp.orc_job (title, status, parameters, supersedes_job_id, priority)"
-            " VALUES (%s, %s, %s, %s, %s) RETURNING job_id",
-            (title, JobStatus.DRAFT.value, Json(parameters or {}), supersedes_job_id, priority),
+            "INSERT INTO ardp.orc_job"
+            " (title, status, parameters, supersedes_job_id, priority, review_stages)"
+            " VALUES (%s, %s, %s, %s, %s, %s) RETURNING job_id",
+            (
+                title,
+                JobStatus.DRAFT.value,
+                Json(parameters or {}),
+                supersedes_job_id,
+                priority,
+                list(review_stages),
+            ),
         ).fetchone()
         return int(row["job_id"])
 
@@ -2311,8 +2322,8 @@ class Transitions:
     def job(self, job_id: int) -> Job | None:
         row = self._conn.execute(
             "SELECT job_id, title, status, status_msg, parameters, created_at,"
-            " supersedes_job_id, priority, rerun_to_stage, rerun_started_at, standby_stages"
-            " FROM ardp.orc_job WHERE job_id = %s",
+            " supersedes_job_id, priority, rerun_to_stage, rerun_started_at, standby_stages,"
+            " review_stages FROM ardp.orc_job WHERE job_id = %s",
             (job_id,),
         ).fetchone()
         return to_job(row) if row else None
@@ -3020,6 +3031,22 @@ class Transitions:
         ).fetchone()
         return tuple(row["standby_stages"] or ()) if row else ()
 
+    def set_review_stage(self, job_id: int, stage_id: str, *, on: bool) -> tuple[str, ...]:
+        """칸의 검토를 켜거나 끈다 (ddl/023). 바뀐 뒤의 칸 목록 반환. 두 번 켜도 한 번."""
+        row = self._conn.execute(
+            """
+            UPDATE ardp.orc_job
+               SET review_stages = CASE WHEN %(on)s
+                                        THEN array_append(array_remove(review_stages, %(stage)s),
+                                                          %(stage)s)
+                                        ELSE array_remove(review_stages, %(stage)s) END
+             WHERE job_id = %(job_id)s
+         RETURNING review_stages
+            """,
+            {"on": on, "stage": stage_id, "job_id": job_id},
+        ).fetchone()
+        return tuple(row["review_stages"] or ()) if row else ()
+
     def reopen_for_rerun(
         self,
         run: Run,
@@ -3187,8 +3214,11 @@ class Transitions:
         source: RunStatus,
         target: RunStatus,
         status_msg: str | None = None,
+        run_ids: Sequence[str] | None = None,
     ) -> int:
         """그 모듈들의 `source` 시도를 `target` 으로. 옮긴 수.
+
+        `run_ids` 를 주면 그 run 들만 옮긴다 — 문서를 골라 승인할 때 (ddl/023).
 
         쓰는 짝은 셋이다 — `REQUESTED → STANDBY`(검수 대기로 뺌) · `STANDBY → REQUESTED`(승인) ·
         `STANDBY → ABORTED`(반려). 선점 표시(`requested_at`)는 지운다 — 큐에 다시 들어가면
@@ -3204,8 +3234,10 @@ class Transitions:
                    completed_at = CASE WHEN %(target)s = ANY(%(terminal)s) THEN now()
                                        ELSE completed_at END
              WHERE job_id = %(job_id)s AND module_id = ANY(%(modules)s) AND status = %(source)s
+               AND (%(run_ids)s::uuid[] IS NULL OR run_id = ANY(%(run_ids)s::uuid[]))
             """,
             {
+                "run_ids": list(run_ids) if run_ids is not None else None,
                 "target": target.value,
                 "source": source.value,
                 "msg": status_msg,

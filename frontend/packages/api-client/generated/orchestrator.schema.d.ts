@@ -467,8 +467,9 @@ export interface paths {
          *       다시 하고 `POST /jobs` 로 등록합니다.
          *     - 성공한 산출물도 다시 계산합니다. 실패분만 다시 돌리려면 같은 Job 에서
          *       `POST /jobs/{job_id}/steps/{stage_id}/retry` 를 씁니다.
-         *     - 바꿀 수 있는 것은 이름(`job_name`)뿐입니다. 실행 옵션과 우선순위는 옛 Job 의
-         *       값을 그대로 씁니다. 본문을 비우면 이름도 옛 Job 그대로입니다.
+         *     - 바꿀 수 있는 것은 이름(`job_name`)뿐입니다. 실행 옵션 · 우선순위 · 검토 칸
+         *       (`review_stages`)은 옛 Job 의 값을 그대로 씁니다. 본문을 비우면 이름도 옛 Job
+         *       그대로입니다.
          *     - 옛 Job 과 산출물은 그대로 남습니다.
          *     - 끝난 Job(`DONE` · `FAILED` · `CANCELED`)만 받습니다. 진행 중인 Job 을 대체하면
          *       같은 데이터의 두 판이 동시에 돕니다.
@@ -562,8 +563,11 @@ export interface paths {
         put?: never;
         /**
          * 검수 승인
-         * @description 그 칸의 검수 대기(`STANDBY`) run 을 승인합니다 — 큐(`REQUESTED`)로 들어가 다음 센서
-         *     주기에 보내집니다. Job 이 `STANDBY` 면 `RUNNING` 이 됩니다.
+         * @description 그 칸의 검수 대기(`STANDBY`) run 을 승인합니다.
+         *
+         *     승인한 run 은 큐(`REQUESTED`)로 들어가 다음 센서 주기에 보내집니다. Job 이 `STANDBY`
+         *     면 `RUNNING` 이 됩니다. 본문을 비우면 칸 전체를 승인합니다. `run_ids` 를 주면 그
+         *     run 만 승인하고 나머지는 검수 대기로 남습니다. 남은 수는 응답의 `remaining` 입니다.
          */
         post: operations["approve_stage_jobs__job_id__steps__stage_id__approve_post"];
         delete?: never;
@@ -632,8 +636,12 @@ export interface paths {
         put?: never;
         /**
          * 검수 반려
-         * @description 그 칸의 검수 대기(`STANDBY`) run 을 반려합니다 — `ABORTED` 로 접고 다음 칸은 열지
-         *     않습니다. 열린 run 이 없어지면 Job 은 `DONE` 입니다.
+         * @description 그 칸의 검수 대기(`STANDBY`) run 을 반려합니다.
+         *
+         *     반려한 run 은 `ABORTED` 로 접고 다음 칸은 열지 않습니다. 열린 run 이 없어지면 Job 은
+         *     `DONE` 입니다. `run_ids` 를 주면 그 run 만 반려합니다. 추출 · 의미 분석처럼 문서마다
+         *     run 이 따로인 칸에서는 그 문서만 빼고 나머지 문서로 계속 진행합니다. 관계 분석 ·
+         *     패키징은 run 이 하나라 칸 전체 반려와 같습니다.
          */
         post: operations["reject_stage_jobs__job_id__steps__stage_id__reject_post"];
         delete?: never;
@@ -663,6 +671,33 @@ export interface paths {
          *     - 재개된 run 은 엔진 백필이 아니라 이 API 가 연 것으로 기록됩니다 (`reopened_by`).
          */
         post: operations["retry_stage_jobs__job_id__steps__stage_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/jobs/{job_id}/steps/{stage_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 단계 검토 설정
+         * @description 칸의 사용자 검토를 켜거나 끕니다. 등록 때 고른 `review_stages` 를 바꾸는 자리입니다.
+         *
+         *     - 켜면 그 칸에 도착하는 run 이 검수 대기(`STANDBY`)로 열립니다. 검토 대상은 앞 칸의
+         *       결과입니다. 승인(`approve`)해야 큐에 들어갑니다.
+         *     - `package` 는 봉인 앞에서만 멈춥니다. 발행은 이어서 돕니다.
+         *     - 실행 중에 켜면 그 칸 대기열의 run 에 바로 적용됩니다. 보낸 run 은 끝까지 돕니다.
+         *     - 끄면 이후 도착분부터 그냥 실행합니다. 이미 검수 대기인 run 은 승인 · 반려로만 움직입니다.
+         *     - 같은 칸에 standby(pass)가 함께 걸려 있으면 pass 가 우선입니다.
+         */
+        put: operations["set_review_jobs__job_id__steps__stage_id__review_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1340,6 +1375,11 @@ export interface components {
             file_count: number;
             /** Job Id */
             job_id: number;
+            /**
+             * Review Stages
+             * @description 저장된 검토 칸. 칸 순서로 정렬된다 (023)
+             */
+            review_stages?: string[];
             status: components["schemas"]["JobStatus"];
         };
         /**
@@ -1504,6 +1544,15 @@ export interface components {
              * @default 0
              */
             priority: number;
+            /**
+             * Review Stages
+             * @description 사용자 검토를 걸 칸. `extract` · `semantic` · `relation` · `package` 중에서 고른다. 그 칸의 run 은 검수 대기(`STANDBY`)로 열리고 승인해야 실행된다 — 검토 대상은 앞 칸의 결과다(`semantic` 이면 추출 결과). 모르는 칸이거나 `ingest` 면 422. 뒤에 `PUT /jobs/{job_id}/steps/{stage_id}/review` 로 바꿀 수 있다
+             * @example [
+             *       "semantic",
+             *       "package"
+             *     ]
+             */
+            review_stages?: string[];
             /**
              * Scan Ids
              * @description 커넥터 `ardp.con_scans.scan_id` 목록. 훑기가 «끝난»(`done`) 스캔만 받는다 — 진행 중이면 400. 선택 항목이 0건이어도 400
@@ -1693,6 +1742,11 @@ export interface components {
             priority: number;
             /** @description 마지막 범위 재수행. 다음 재수행이 덮어쓴다. 한 번도 안 했으면 `null` (019) */
             rerun?: components["schemas"]["RerunStateOut"] | null;
+            /**
+             * Review Stages
+             * @description 사용자 검토가 걸린 칸 (023). 그 칸의 run 은 검수 대기로 열린다
+             */
+            review_stages?: string[];
             /**
              * Standby Stages
              * @description standby 가 걸린 칸 (019). 동작은 칸의 종류가 정한다 — 수집 · 추출 · 의미 분석은 pass, 관계 분석 · 패키징은 hold(검수 대기)
@@ -1959,6 +2013,12 @@ export interface components {
             id: string;
             /** Percent */
             percent: number;
+            /**
+             * Review
+             * @description 이 칸에 사용자 검토가 걸려 있나 — 도착한 run 이 검수 대기로 열린다 (023)
+             * @default false
+             */
+            review: boolean;
             /**
              * Standby
              * @description 이 칸에 standby 가 걸려 있나 (019)
@@ -2398,6 +2458,18 @@ export interface components {
             stage_id: string;
         };
         /**
+         * ReviewIn
+         * @description 검수 승인 · 반려의 본문. 비우면 그 칸의 검수 대기 run 전부가 대상이다.
+         * @example {}
+         */
+        ReviewIn: {
+            /**
+             * Run Ids
+             * @description 골라서 처리할 run. 없으면 칸 전체다. 그 칸의 검수 대기(`STANDBY`)가 아닌 run 이 하나라도 섞이면 409 이고 아무것도 옮기지 않는다
+             */
+            run_ids?: string[] | null;
+        };
+        /**
          * ReviewOut
          * @description 검수 승인 · 반려의 응답.
          */
@@ -2410,6 +2482,27 @@ export interface components {
              * @description 승인이면 큐로 보낸 수, 반려면 접은 수
              */
             moved: number;
+            /**
+             * Remaining
+             * @description 그 칸에 아직 남은 검수 대기 run 수 (023)
+             * @default 0
+             */
+            remaining: number;
+            /** Stage Id */
+            stage_id: string;
+        };
+        /**
+         * ReviewSetOut
+         * @description `PUT /jobs/{job_id}/steps/{stage_id}/review` 의 응답.
+         */
+        ReviewSetOut: {
+            /** Job Id */
+            job_id: number;
+            job_status: components["schemas"]["JobStatus"];
+            /** On */
+            on: boolean;
+            /** Review Stages */
+            review_stages: string[];
             /** Stage Id */
             stage_id: string;
         };
@@ -3867,7 +3960,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReviewIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -3887,7 +3984,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"];
                 };
             };
-            /** @description 그 칸에 검수 대기(STANDBY) run 이 없다 · 앞 칸 재수행이 진행 중이다 */
+            /** @description 그 칸에 검수 대기(STANDBY) run 이 없다 · 앞 칸 재수행이 진행 중이다 · `run_ids` 에 그 칸의 검수 대기가 아닌 run 이 섞였다 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4016,7 +4113,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReviewIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -4036,7 +4137,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"];
                 };
             };
-            /** @description 그 칸에 검수 대기(STANDBY) run 이 없다 */
+            /** @description 그 칸에 검수 대기(STANDBY) run 이 없다 · `run_ids` 에 그 칸의 검수 대기가 아닌 run 이 섞였다 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4106,6 +4207,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_review_jobs__job_id__steps__stage_id__review_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Job 번호 */
+                job_id: number;
+                /** @description 화면 칸 이름. `extract` · `semantic` · `relation` · `package` 중 하나 */
+                stage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StandbyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewSetOut"];
+                };
+            };
+            /** @description 모르는 job 이거나 모르는 stage_id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description 검토를 걸 수 없는 칸(`ingest`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
