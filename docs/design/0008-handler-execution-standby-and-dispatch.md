@@ -334,6 +334,12 @@ flowchart TD
 
 ### 3.5 standby — 칸별 pass / 검수 대기 (Job 별 설정)
 
+> 추가 2026-11-13 (ddl/023) — **사용자 검토는 등록할 때 고른다.** `POST /jobs` 의 `review_stages`
+> (`extract` · `semantic` · `relation` · `package`)에 든 칸은 종류와 무관하게 run 이 `STANDBY` 로 열린다.
+> 아래 표의 pass / hold 는 `standby_stages` 의 동작이고 그대로다 — pass 는 범위 재수행이 쓴다. 같은 칸에
+> 둘 다 걸리면 pass 가 우선이다. 승인 · 반려는 칸 전체와 run 단위(`run_ids`)를 모두 받는다.
+> 규격은 `contracts/interface.md` `OR-IF-021`.
+
 | 칸 | standby 를 켜면 |
 |---|---|
 | `ingest` · `extract` · `semantic` | **pass** — 컴포넌트를 부르지 않고 그 문서의 기존 성공 결과를 채택해 다음 칸으로 자동 진행. 새 시도 행을 `COMPLETED` 로 INSERT, `output_uri` 복사, `status_msg = 'PASSED ← {run_id}#{attempt}'` → 곧바로 `close_run(성공)`. **검수 대상 아님** |

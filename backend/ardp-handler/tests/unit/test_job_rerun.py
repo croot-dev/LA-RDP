@@ -83,6 +83,7 @@ def _job(status: JobStatus) -> Job:
         status=status,
         parameters={"domain_code": "VOC"},
         priority=5,
+        review_stages=("semantic",),
     )
 
 
@@ -106,6 +107,7 @@ def test_a_settled_job_becomes_a_new_running_job_that_supersedes_it(status: JobS
             "parameters": {"domain_code": "VOC"},
             "supersedes_job_id": 42,
             "priority": 5,
+            "review_stages": ("semantic",),
         }
     ]
     (registered,) = repo.registered

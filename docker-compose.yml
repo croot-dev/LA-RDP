@@ -220,13 +220,20 @@ services:
       start_period: 15s
 
   # 워크플로우 엔진 (webserver + daemon + code server)
+  # 로그는 warning 부터 — 센서 11개가 10초마다 «Checking · skipped» 두 줄씩(하루 약 19만 줄) 찍는다.
+  # 틱 결과와 skip 사유는 Dagster DB 에 남아 UI(Sensors → Tick history)에서 본다. stdout 은 그 사본이다.
   handler-ui:
     <<: *handler
     entrypoint: ["/app/.venv/bin/dagster"]
-    command: ["dev", "--host", "0.0.0.0", "--port", "3070", "--module-name", "src.definitions"]
+    command: ["dev", "--host", "0.0.0.0", "--port", "3070", "--module-name", "src.definitions",
+              "--log-level", "warning"]
     ports:
       - "${ARDP_HANDLER_PORT}:3070"
     restart: unless-stopped
+    # json-file 은 기본이 무제한이다 — 오래 띄워 두면 디스크를 채운다.
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "3" }
     volumes:
       - ./backend:/app/backend
       - ./deploy/dagster/dagster-local.yaml:/app/dagster/dagster.yaml:ro

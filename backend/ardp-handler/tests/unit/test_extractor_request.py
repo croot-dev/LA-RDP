@@ -48,8 +48,8 @@ def test_extractor_request_names_the_run_folder_and_sends_the_source_file(monkey
     #: 앞 단계(수집) run의 출력 폴더가 다음 단계의 입력이다.
     assert sent[0]["input_uri"] == "s3://ardp/job/44/3/d8e8c6d6-dfea-530c-bc68-6ed5084f3bbe/"
     assert sent[0]["output_uri"] == f"s3://ardp/job/44/4/{run.run_id}/"
+    #: Job 의 `enrichment` 는 의미 분석 전용이라 추출 요청에서 제외 (`Stage.own_parameters`).
     assert sent[0]["parameters"] == {
-        "enrichment": True,
         "documents": [{"document_id": "d8e8c6d6-dfea-530c-bc68-6ed5084f3bbe", "uri": source}],
     }
     #: DB 의 입력 주소(계보)는 원본 파일 그대로다.

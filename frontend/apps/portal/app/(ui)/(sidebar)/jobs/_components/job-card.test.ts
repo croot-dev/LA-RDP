@@ -21,6 +21,7 @@ const pipelineDetails: JobPipelineDetails = {
       percent: 100,
       held: false,
       standby: false,
+      review: false,
       standby_kind: "pass",
       counts: {
         total: 120,
@@ -39,6 +40,7 @@ const pipelineDetails: JobPipelineDetails = {
       percent: 69,
       held: false,
       standby: false,
+      review: false,
       standby_kind: "pass",
       counts: {
         total: 120,

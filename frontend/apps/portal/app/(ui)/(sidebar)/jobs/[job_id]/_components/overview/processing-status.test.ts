@@ -48,6 +48,7 @@ function stage(status: JobState, id = "extract"): JobPipelineStage {
     percent: 0,
     held: false,
     standby: false,
+    review: false,
     standby_kind: "pass",
     counts: {
       total: 3,

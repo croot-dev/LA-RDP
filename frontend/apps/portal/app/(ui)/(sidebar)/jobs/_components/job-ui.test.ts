@@ -16,6 +16,7 @@ const detail: JobPipelineStage = {
   percent: 16,
   held: false,
   standby: false,
+  review: false,
   standby_kind: "pass",
   counts: {
     total: 150,

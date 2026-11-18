@@ -25,12 +25,13 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from typing import Any
+from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psycopg
 from fastapi import FastAPI, Header, Path, Query, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from . import identity, uri
 from .adapters.protocol import (
@@ -44,6 +45,7 @@ from .stages import external, kpi
 from .stages.table import (
     PIPELINE,
     POLICY,
+    REVIEW_STAGES,
     SCREEN_STAGES,
     SIDE_STAGES,
     first_stage,
@@ -255,6 +257,27 @@ class JobIn(BaseModel):
         le=PRIORITY_MAX,
         description="선점 순서. 클수록 먼저. 뒤에 `PUT /jobs/{job_id}/priority` 로 바꿀 수 있다",
     )
+    #: 023 — `parameters` 안이 아니라 본문 최상위. 멈출지 말지는 오케스트레이터의 판단이고
+    #: `parameters` 는 읽지 않고 컴포넌트로 넘기는 자리이기 때문.
+    review_stages: list[str] = Field(
+        default_factory=list,
+        description="사용자 검토를 걸 칸. `extract` · `semantic` · `relation` · `package` 중에서 "
+        "고른다. 그 칸의 run 은 검수 대기(`STANDBY`)로 열리고 승인해야 실행된다 — 검토 대상은 "
+        "앞 칸의 결과다(`semantic` 이면 추출 결과). 모르는 칸이거나 `ingest` 면 422. "
+        "뒤에 `PUT /jobs/{job_id}/steps/{stage_id}/review` 로 바꿀 수 있다",
+        examples=[["semantic", "package"]],
+    )
+
+    @field_validator("review_stages")
+    @classmethod
+    def _known_review_stages(cls, value: list[str]) -> list[str]:
+        unknown = [stage for stage in value if stage not in REVIEW_STAGES]
+        if unknown:
+            raise ValueError(
+                f"검토를 걸 수 없는 칸: {', '.join(unknown)} — {', '.join(REVIEW_STAGES)} 중에서"
+            )
+        #: 저장 순서는 칸 순서. 요청 순서를 따르면 같은 설정이 Job 마다 다르게 보인다.
+        return [stage for stage in REVIEW_STAGES if stage in value]
 
 
 # ── 조회 응답의 모양 ──────────────────────────────────────────────
@@ -360,6 +383,10 @@ class JobStageDetailOut(BaseModel):
     standby_kind: str = Field(
         default="",
         description="standby 를 걸면 어떻게 되나 — `pass`(기존 결과 채택) · `hold`(검수 대기)",
+    )
+    review: bool = Field(
+        default=False,
+        description="이 칸에 사용자 검토가 걸려 있나 — 도착한 run 이 검수 대기로 열린다 (023)",
     )
     started_at: datetime | None = Field(
         default=None,
@@ -581,6 +608,9 @@ class JobCreatedOut(BaseModel):
     job_id: int
     status: JobStatus
     file_count: int = Field(description="방금 등록한 대상 수. 컬럼을 읽은 값이 아니다")
+    review_stages: list[str] = Field(
+        default_factory=list, description="저장된 검토 칸. 칸 순서로 정렬된다 (023)"
+    )
 
 
 class RerunIn(BaseModel):
@@ -842,6 +872,29 @@ class StandbyOut(BaseModel):
     job_status: JobStatus
 
 
+class ReviewSetOut(BaseModel):
+    """`PUT /jobs/{job_id}/steps/{stage_id}/review` 의 응답."""
+
+    job_id: int
+    stage_id: str
+    on: bool
+    review_stages: list[str]
+    job_status: JobStatus
+
+
+class ReviewIn(BaseModel):
+    """검수 승인 · 반려의 본문. 비우면 그 칸의 검수 대기 run 전부가 대상이다."""
+
+    model_config = ConfigDict(extra="forbid", json_schema_extra={"examples": [{}]})
+
+    run_ids: list[UUID] | None = Field(
+        default=None,
+        min_length=1,
+        description="골라서 처리할 run. 없으면 칸 전체다. 그 칸의 검수 대기(`STANDBY`)가 아닌 "
+        "run 이 하나라도 섞이면 409 이고 아무것도 옮기지 않는다",
+    )
+
+
 class CancelOut(BaseModel):
     """`POST /jobs/{job_id}/cancel` 의 응답."""
 
@@ -880,6 +933,7 @@ class ReviewOut(BaseModel):
     job_id: int
     stage_id: str
     moved: int = Field(description="승인이면 큐로 보낸 수, 반려면 접은 수")
+    remaining: int = Field(default=0, description="그 칸에 아직 남은 검수 대기 run 수 (023)")
     job_status: JobStatus
 
 
@@ -928,6 +982,10 @@ class JobOut(BaseModel):
         default_factory=list,
         description="standby 가 걸린 칸 (019). 동작은 칸의 종류가 정한다 — "
         "수집 · 추출 · 의미 분석은 pass, 관계 분석 · 패키징은 hold(검수 대기)",
+    )
+    review_stages: list[str] = Field(
+        default_factory=list,
+        description="사용자 검토가 걸린 칸 (023). 그 칸의 run 은 검수 대기로 열린다",
     )
     rerun: RerunStateOut | None = Field(
         default=None,
@@ -1445,6 +1503,7 @@ def create_app(
                 parameters=body.parameters,
                 supersedes_job_id=body.supersedes_job_id,
                 priority=body.priority,
+                review_stages=body.review_stages,
             )
             repo.snapshot_sources(job_id, body.scan_ids)
             repo.snapshot_destination(job_id, body.destination_connection_id)
@@ -1458,7 +1517,12 @@ def create_app(
             #: **한 트랜잭션이다.** 나뉘면 사본은 있는데 대상이 없는 Job 이 남고,
             #: 사용자는 시작을 누를 수 있다.
             repo.commit()
-        return JobCreatedOut(job_id=job_id, status=JobStatus.DRAFT, file_count=made)
+        return JobCreatedOut(
+            job_id=job_id,
+            status=JobStatus.DRAFT,
+            file_count=made,
+            review_stages=body.review_stages,
+        )
 
     @app.post(
         "/jobs/{job_id}/start",
@@ -1630,6 +1694,7 @@ def create_app(
                 else None
             ),
             standby_stages=list(job.standby_stages),
+            review_stages=list(job.review_stages),
             rerun=(
                 RerunStateOut(to=job.rerun_to_stage, started_at=job.rerun_started_at)
                 if job.rerun_to_stage
@@ -2059,6 +2124,48 @@ def create_app(
             job_status=status,
         )
 
+    @app.put(
+        "/jobs/{job_id}/steps/{stage_id}/review",
+        tags=["job"],
+        summary="단계 검토 설정",
+        response_model=ReviewSetOut,
+        responses=_errors(
+            (404, "모르는 job 이거나 모르는 stage_id"),
+            (422, "검토를 걸 수 없는 칸(`ingest`)"),
+        ),
+    )
+    def set_review(
+        body: StandbyIn,
+        job_id: int = Path(description="Job 번호"),
+        stage_id: str = Path(
+            description="화면 칸 이름. `extract` · `semantic` · `relation` · `package` 중 하나"
+        ),
+    ) -> ReviewSetOut | JSONResponse:
+        """칸의 사용자 검토를 켜거나 끕니다. 등록 때 고른 `review_stages` 를 바꾸는 자리입니다.
+
+        - 켜면 그 칸에 도착하는 run 이 검수 대기(`STANDBY`)로 열립니다. 검토 대상은 앞 칸의
+          결과입니다. 승인(`approve`)해야 큐에 들어갑니다.
+        - `package` 는 봉인 앞에서만 멈춥니다. 발행은 이어서 돕니다.
+        - 실행 중에 켜면 그 칸 대기열의 run 에 바로 적용됩니다. 보낸 run 은 끝까지 돕니다.
+        - 끄면 이후 도착분부터 그냥 실행합니다. 이미 검수 대기인 run 은 승인 · 반려로만 움직입니다.
+        - 같은 칸에 standby(pass)가 함께 걸려 있으면 pass 가 우선입니다.
+        """
+        with open_repo() as repo:
+            try:
+                stages = external.set_review(repo, job_id, stage_id, on=body.on)
+            except external.Refused as exc:
+                repo.rollback()
+                return _refused(exc)
+            repo.commit()
+            status = repo.job(job_id).status
+        return ReviewSetOut(
+            job_id=job_id,
+            stage_id=stage_id,
+            on=body.on,
+            review_stages=list(stages),
+            job_status=status,
+        )
+
     @app.post(
         "/jobs/{job_id}/steps/{stage_id}/approve",
         tags=["job"],
@@ -2066,16 +2173,30 @@ def create_app(
         response_model=ReviewOut,
         responses=_errors(
             (404, "모르는 job 이거나 모르는 stage_id"),
-            (409, "그 칸에 검수 대기(STANDBY) run 이 없다 · 앞 칸 재수행이 진행 중이다"),
+            (
+                409,
+                "그 칸에 검수 대기(STANDBY) run 이 없다 · 앞 칸 재수행이 진행 중이다 · "
+                "`run_ids` 에 그 칸의 검수 대기가 아닌 run 이 섞였다",
+            ),
         ),
     )
     def approve_stage(
         job_id: int = Path(description="Job 번호"),
         stage_id: str = Path(description="화면 칸 이름"),
+        body: ReviewIn | None = None,
     ) -> ReviewOut | JSONResponse:
-        """그 칸의 검수 대기(`STANDBY`) run 을 승인합니다 — 큐(`REQUESTED`)로 들어가 다음 센서
-        주기에 보내집니다. Job 이 `STANDBY` 면 `RUNNING` 이 됩니다."""
-        return _review(external.approve_stage, job_id, stage_id)
+        """그 칸의 검수 대기(`STANDBY`) run 을 승인합니다.
+
+        승인한 run 은 큐(`REQUESTED`)로 들어가 다음 센서 주기에 보내집니다. Job 이 `STANDBY`
+        면 `RUNNING` 이 됩니다. 본문을 비우면 칸 전체를 승인합니다. `run_ids` 를 주면 그
+        run 만 승인하고 나머지는 검수 대기로 남습니다. 남은 수는 응답의 `remaining` 입니다.
+        """
+        run_ids = _run_ids(body)
+        return _review(
+            lambda repo, j, s: external.approve_stage(repo, j, s, run_ids=run_ids),
+            job_id,
+            stage_id,
+        )
 
     @app.post(
         "/jobs/{job_id}/steps/{stage_id}/reject",
@@ -2084,18 +2205,31 @@ def create_app(
         response_model=ReviewOut,
         responses=_errors(
             (404, "모르는 job 이거나 모르는 stage_id"),
-            (409, "그 칸에 검수 대기(STANDBY) run 이 없다"),
+            (
+                409,
+                "그 칸에 검수 대기(STANDBY) run 이 없다 · `run_ids` 에 그 칸의 검수 대기가 "
+                "아닌 run 이 섞였다",
+            ),
         ),
     )
     def reject_stage(
         job_id: int = Path(description="Job 번호"),
         stage_id: str = Path(description="화면 칸 이름"),
         rejected_by: str | None = Header(default=None, alias="X-Ardp-User"),
+        body: ReviewIn | None = None,
     ) -> ReviewOut | JSONResponse:
-        """그 칸의 검수 대기(`STANDBY`) run 을 반려합니다 — `ABORTED` 로 접고 다음 칸은 열지
-        않습니다. 열린 run 이 없어지면 Job 은 `DONE` 입니다."""
+        """그 칸의 검수 대기(`STANDBY`) run 을 반려합니다.
+
+        반려한 run 은 `ABORTED` 로 접고 다음 칸은 열지 않습니다. 열린 run 이 없어지면 Job 은
+        `DONE` 입니다. `run_ids` 를 주면 그 run 만 반려합니다. 추출 · 의미 분석처럼 문서마다
+        run 이 따로인 칸에서는 그 문서만 빼고 나머지 문서로 계속 진행합니다. 관계 분석 ·
+        패키징은 run 이 하나라 칸 전체 반려와 같습니다.
+        """
+        run_ids = _run_ids(body)
         return _review(
-            lambda repo, j, s: external.reject_stage(repo, j, s, rejected_by=rejected_by),
+            lambda repo, j, s: external.reject_stage(
+                repo, config, j, s, rejected_by=rejected_by, run_ids=run_ids
+            ),
             job_id,
             stage_id,
         )
@@ -2227,7 +2361,10 @@ def create_app(
                 return _refused(exc)
             repo.commit()
             status = repo.job(job_id).status
-        return ReviewOut(job_id=job_id, stage_id=stage_id, moved=moved, job_status=status)
+            remaining = external.standby_count(repo, job_id, stage_id)
+        return ReviewOut(
+            job_id=job_id, stage_id=stage_id, moved=moved, remaining=remaining, job_status=status
+        )
 
     # ── 데이터의 버전 (`OR-IF-008` · `OR-IF-009`) ──────────────────────
     #
@@ -2369,8 +2506,9 @@ def create_app(
           다시 하고 `POST /jobs` 로 등록합니다.
         - 성공한 산출물도 다시 계산합니다. 실패분만 다시 돌리려면 같은 Job 에서
           `POST /jobs/{job_id}/steps/{stage_id}/retry` 를 씁니다.
-        - 바꿀 수 있는 것은 이름(`job_name`)뿐입니다. 실행 옵션과 우선순위는 옛 Job 의
-          값을 그대로 씁니다. 본문을 비우면 이름도 옛 Job 그대로입니다.
+        - 바꿀 수 있는 것은 이름(`job_name`)뿐입니다. 실행 옵션 · 우선순위 · 검토 칸
+          (`review_stages`)은 옛 Job 의 값을 그대로 씁니다. 본문을 비우면 이름도 옛 Job
+          그대로입니다.
         - 옛 Job 과 산출물은 그대로 남습니다.
         - 끝난 Job(`DONE` · `FAILED` · `CANCELED`)만 받습니다. 진행 중인 Job 을 대체하면
           같은 데이터의 두 판이 동시에 돕니다.
@@ -2394,6 +2532,7 @@ def create_app(
                 parameters=old.parameters,
                 supersedes_job_id=job_id,
                 priority=old.priority,
+                review_stages=old.review_stages,
             )
             connections = repo.copy_connections(job_id, new_job_id)
             made = repo.register_rerun_targets(
@@ -2479,7 +2618,11 @@ def create_app(
         found = progress.get(job_id)
         return JobDetailsOut(
             job_id=job_id,
-            stages=_with_holds(found.stages, held, job.standby_stages) if found else [],
+            stages=(
+                _with_holds(found.stages, held, job.standby_stages, job.review_stages)
+                if found
+                else []
+            ),
         )
 
     # `/details` 의 같은 칸과 값이 언제나 같다. 집계가 한 자리에서 나온다.
@@ -3565,13 +3708,19 @@ def _output_stage(stage_id: str, runs: list[dict[str, Any]]) -> JobOutputStageOu
     )
 
 
-def _with_holds(stages: list[dict], held: set[str], standby: tuple[str, ...] = ()) -> list[dict]:
+def _with_holds(
+    stages: list[dict],
+    held: set[str],
+    standby: tuple[str, ...] = (),
+    review: tuple[str, ...] = (),
+) -> list[dict]:
     return [
         {
             **stage,
             "held": stage["id"] in held,
             "standby": stage["id"] in standby,
             "standby_kind": standby_kind(stage["id"]),
+            "review": stage["id"] in review,
         }
         for stage in stages
     ]
@@ -3625,6 +3774,13 @@ def _prune_late_outputs(store: Store, prefix: str, aborted_at: datetime) -> None
     prune = getattr(store, "prune_newer_than", None)
     if prune is not None:
         prune(prefix, after=aborted_at, keep=frozenset({external.POLICY_FILENAME}))
+
+
+def _run_ids(body: ReviewIn | None) -> list[str] | None:
+    """검수 본문이 고른 run. 본문이 없거나 비었으면 `None`(칸 전체)."""
+    if body is None or body.run_ids is None:
+        return None
+    return [str(run_id) for run_id in body.run_ids]
 
 
 def _refused(exc: external.Refused) -> JSONResponse:

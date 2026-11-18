@@ -111,6 +111,9 @@ class Stage:
     #: - `hold` — run 을 `STANDBY`(검수 대기)로 연다. 사람이 승인해야 큐에 들어간다
     #: - 빈 값 — standby 를 걸 수 없는 단계 (판 스냅샷)
     standby: str = ""
+    #: 이 단계만 받는 `job.parameters` 의 키. 다른 단계의 요청에서는 제외.
+    #: 여기 없는 키는 전 단계 공통 전달.
+    own_parameters: tuple[str, ...] = ()
 
 
 #: standby 의 두 종류 — `Stage.standby` 의 값.
@@ -141,6 +144,8 @@ PIPELINE: tuple[Stage, ...] = (
         stage_id="extract",
         documents=True,
         standby=STANDBY_PASS,
+        #: 블록 신뢰도 등급 기준 `{green_min, yellow_min}`. 추출만 해석.
+        own_parameters=("thresholds",),
     ),
     Stage(
         3,
@@ -152,6 +157,8 @@ PIPELINE: tuple[Stage, ...] = (
         documents=True,
         needs_policy=True,
         standby=STANDBY_PASS,
+        #: 의미 분석 설정과 후보 생성 여부. 의미 분석만 해석.
+        own_parameters=("domain_expert", "governance", "enrichment", "generate_candidates"),
     ),
     Stage(
         4,
@@ -163,6 +170,8 @@ PIPELINE: tuple[Stage, ...] = (
         documents=True,
         needs_review=True,
         standby=STANDBY_HOLD,
+        #: 관계 분석 수행 여부. 관계 분석만 해석.
+        own_parameters=("analyze_relations",),
     ),
     Stage(
         5,
@@ -206,6 +215,12 @@ _BY_KEY: dict[tuple[str, str], Stage] = {
 }
 
 
+#: 어느 한 단계에만 보내는 `job.parameters` 의 키 전부 (`Stage.own_parameters`).
+OWNED_PARAMETERS: frozenset[str] = frozenset(
+    key for stage in (*PIPELINE, *SIDE_STAGES) for key in stage.own_parameters
+)
+
+
 def reviewed_stage() -> Stage:
     """제안 가져오기 뒤에 열리는 단계 — `needs_review` 인 단 하나."""
     (stage,) = (s for s in PIPELINE if s.needs_review)
@@ -217,6 +232,9 @@ def reviewed_stage() -> Stage:
 SCREEN_STAGES: tuple[str, ...] = tuple(
     dict.fromkeys(stage.stage_id for stage in PIPELINE if stage.stage_id)
 )
+
+#: 검토를 걸 수 있는 칸 (ddl/023). 첫 칸은 검토할 앞 칸 결과가 없어 제외.
+REVIEW_STAGES: tuple[str, ...] = SCREEN_STAGES[1:]
 
 
 def first_stage() -> Stage:

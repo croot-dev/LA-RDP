@@ -49,6 +49,7 @@
 | `GET` | `/jobs/{job_id}/steps/{stage_id}/pipeline` |
 | `POST` | `/jobs/{job_id}/steps/{stage_id}/reject` |
 | `POST` | `/jobs/{job_id}/steps/{stage_id}/retry` |
+| `PUT` | `/jobs/{job_id}/steps/{stage_id}/review` |
 | `PUT` | `/jobs/{job_id}/steps/{stage_id}/standby` |
 | `GET` | `/jobs/{job_id}/versions` |
 | `GET` | `/kpis/components` |

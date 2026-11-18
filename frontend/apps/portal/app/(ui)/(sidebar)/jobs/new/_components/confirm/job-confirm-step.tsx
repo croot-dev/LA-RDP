@@ -53,8 +53,17 @@ export function JobConfirmStep({
       scan_ids: source.scanIds,
       destination_connection_id: destination.connection_id,
       priority: 0,
-      // 미리보기 옵션은 전송하지 않는다. DCE가 지원하는 기존 세 플래그만 전달한다.
-      parameters: { domain_expert: domainExpert, governance, enrichment },
+      parameters: {
+        domain_expert: domainExpert,
+        governance,
+        enrichment,
+        thresholds: {
+          green_min: analysisPreview.confidenceThresholds[1],
+          yellow_min: analysisPreview.confidenceThresholds[0],
+        },
+        generate_candidates: analysisPreview.generateCandidates,
+        analyze_relations: analysisPreview.analyzeRelations,
+      },
     });
     setLeaving(true);
     toast({

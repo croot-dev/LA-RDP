@@ -224,6 +224,8 @@ class Job:
     rerun_started_at: datetime | None = None
     #: ── 019 — standby 가 걸린 화면 칸. 동작은 칸의 종류(`Stage.standby`)가 정한다.
     standby_stages: tuple[str, ...] = ()
+    #: ── 023 — 검토가 걸린 화면 칸. 그 칸에 도착한 run 은 `STANDBY`(검수 대기)로 열린다.
+    review_stages: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
