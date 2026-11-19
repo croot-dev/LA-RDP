@@ -1,0 +1,94 @@
+# The texts the vision models are asked with. Edit the wording here, not in the code.
+#
+# - A text is sent as written, line breaks included. Keep the `|-` after each name and the
+#   four spaces before each line of a text; a line is not wrapped.
+# - A name in braces ({labels}, {graph}, {boxes}) is filled in by the code and must stay.
+#   Other braces are part of the text, as in the JSON examples.
+# - The code reads the model's answer in the format each text asks for. Change the wording
+#   freely; change the answer format only together with the code that reads it.
+# - A run records the hash of each text it was asked with (extractor_manifest.json,
+#   processing.parameters), so a change here shows in the results it produced.
+#
+# To change a text on a deployed server without a new image, name a file of the same form
+# in ARDP_PROMPTS_FILE. It holds only the texts to replace; the others stay as they are here.
+
+# The page layout model (shared/inference/layout_vlm.py). One call a page.
+layout:
+
+  # Sent with the rendered page. {labels} is replaced by the label names the code reads.
+  # Keep the answer format (a JSON array of bbox_2d, label, confidence) or no region is read.
+  page: |-
+    Detect every layout region on this document page, in reading order.
+    Answer with a JSON array only. Each item is {"bbox_2d": [x1, y1, x2, y2], "label": "<label>", "confidence": <0.00-1.00>}.
+    label is one of: {labels}.
+    Rules:
+    - A heading is always a region of its own (paragraph_title), never part of the text below it. doc_title is the title of the whole document.
+    - text is one paragraph or one list. Start a new region at every new paragraph.
+    - table covers the whole table. image is a photo, screenshot or illustration. chart is a plot of data. flowchart is boxes joined by arrows that show a process or structure.
+    - figure_title, table_title, chart_title: the caption of a picture, table or chart.
+    - header and footer: running text at the top or bottom edge of the page. number: the page number.
+    - A box encloses all of its region and nothing else. Regions do not overlap.
+    confidence is the probability that the label is right for that region. Every item has all three keys: bbox_2d, label and confidence.
+
+  # Added on a line of its own after `page` under LLM_LAYOUT_RESPONSE_FORMAT=json_schema.
+  schema_note: |-
+    Wrap the array in an object: {"regions": [...]}.
+
+# The picture description model (shared/enrichment/caption.py). ARDP_CAPTION_PROMPT chooses the task:
+# `plain`, `context` (also used by `paragraphs`) or `core`.
+caption:
+
+  # The task of `plain`: the picture alone.
+  plain: |-
+    이미지에 보이는 내용을 한 문장으로 적어라. '이 이미지는', '사진에는' 같은 머리말 없이 내용부터 바로 쓴다. 실제로 보이는 것만 적고 추측하거나 배경을 덧붙이지 마라. 글자가 보이면 그 글자를 인용하라.
+
+  # The task of `context` and `paragraphs`. It is sent last, after the notes below.
+  context: |-
+    문서 안에 있는 그림이다. 이 그림이 무엇을 보여 주는지 한두 문장으로 적어라. '이 이미지는', '사진에는' 같은 머리말 없이 내용부터 바로 쓴다. 실제로 보이는 것만 적고 추측하거나 배경을 덧붙이지 마라. 그림 안의 글자와 숫자는 그림을 설명하는 데 필요한 것만 인용하고, 줄줄이 나열하지 마라. 읽을 수 없는 값은 지어내지 말고 '알 수 없음'이라고 쓴다.
+
+  # The task of `core`: one sentence that names the picture.
+  core: |-
+    문서 안에 있는 그림이다. 이 그림이 무엇인지 핵심만 한 문장, 50자 이내로 적어라. '이 이미지는', '사진에는' 같은 머리말 없이 내용부터 바로 쓴다. 그림의 종류와 주제만 적는다. 색, 개수, 배치 같은 세부 묘사와 그림 안의 글자, 숫자, 항목, 값의 변화를 적지 마라. 그림에 보이지 않는 내용, 추측, 배경 설명을 덧붙이지 마라. 무엇인지 알 수 없으면 '알 수 없음'이라고 쓴다.
+
+  # Stands before the picture's caption and the heading over it (`context`, `core`).
+  context_note: |-
+    아래는 그림이 놓인 자리의 제목이다. 그림을 이해하는 데만 쓰고 옮겨 적지 마라.
+
+  # Stands before the titles and the paragraphs around the picture (`paragraphs`).
+  paragraphs_note: |-
+    아래는 그림이 놓인 자리의 제목과 앞뒤 문단이다. 그림을 이해하는 데만 쓰고 옮겨 적지 마라.
+
+  # Stands before the text OCR read inside the picture, when there is any.
+  ocr_note: |-
+    아래는 OCR 이 이 이미지 안에서 읽은 글자다. 오독이 섞여 있을 수 있다. 글자를 인용할 때 참고하되, 이미지에서 보이는 것과 맞지 않으면 쓰지 마라.
+
+# The flowchart reading (shared/enrichment/flowchart.py). {graph} is replaced by `graph` below.
+flowchart:
+
+  # For a picture not known to be a flowchart: asks first whether it is one.
+  # Keep the answer {"flowchart": false} for a picture that is none.
+  detect: |-
+    이 이미지가 순서도(flowchart)인지 먼저 판정하라. 순서도가 아니면(사진, 표, 차트, 일반 그림) 정확히 {"flowchart": false} 만 출력하라.
+    순서도라면 이미지에 실제로 보이는 도형과 화살표만 근거로, 아래 JSON 형식으로만 답하라. 설명 문장 금지, JSON 외 다른 출력 금지.
+    {graph}
+
+  # For a picture whose title says it is a flowchart: the question is not asked first.
+  title: |-
+    이 이미지는 문서에서 업무 흐름도(순서도)로 제목이 붙은 그림이다. 이미지에 실제로 보이는 도형과 화살표만 근거로, 아래 JSON 형식으로만 답하라. 설명 문장 금지, JSON 외 다른 출력 금지. 도형과 화살표가 하나도 없는 그림일 때만 정확히 {"flowchart": false} 를 출력하라.
+    {graph}
+
+  # The answer format and the rules, shared by `detect` and `title`.
+  # Keep the keys nodes, edges, groups and the four type names, or the answer is not read.
+  graph: |-
+    {"nodes": [{"id": "n1", "type": "terminal|process|decision|io", "text": "도형 안 텍스트"}], "edges": [{"from": "n1", "to": "n2", "label": "화살표 라벨(없으면 생략)"}], "groups": [{"name": "구획 제목", "nodes": ["n1", "n2"]}]}
+    도형 분류: 타원=terminal, 사각형=process, 마름모=decision, 평행사변형=io.
+    groups: 도형 여러 개를 감싼 큰 구획(색 면이나 테두리로 묶고 제목을 붙인 영역, 담당 주체별 레인)이 있으면 구획마다 제목과 그 안의 도형 id 를 적어라. 구획 제목은 도형(nodes)으로 적지 마라. 구획이 없으면 groups 를 생략하라.
+    규칙: 이미지에 없는 노드와 화살표를 만들지 마라. 텍스트는 보이는 그대로 옮겨라. 화살표 방향(from→to)을 정확히 지켜라.
+
+  # The second reading of the arrows. {boxes} is replaced by the boxes found, one a line.
+  # Keep the answer format (edges with from, to, label).
+  arrows: |-
+    이 순서도 이미지의 도형 목록이다(번호: 도형 안 글자).
+    {boxes}
+    각 번호의 도형에서 화살표가 나가 어느 번호의 도형에 닿는지만 답하라. 이미지에 실제로 보이는 화살표만 적고, 없는 화살표를 만들지 마라. 화살표에 라벨(예, 아니오 등)이 있으면 함께 적어라. 아래 JSON 형식으로만 답하라. 설명 문장 금지.
+    {"edges": [{"from": "n1", "to": "n2", "label": "라벨(없으면 빈 문자열)"}]}
