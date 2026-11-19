@@ -852,6 +852,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/definitions/kpis/step-timings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Step Timings */
+        get: operations["read_step_timings_kpis_step_timings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/definitions/kpis/step-timings/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Timing Jobs */
+        get: operations["read_timing_jobs_kpis_step_timings_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/definitions/queues": {
         parameters: {
             query?: never;
@@ -1093,6 +1127,23 @@ export interface components {
             /** Job Id */
             job_id: number;
             job_status: components["schemas"]["JobStatus"];
+        };
+        /** ChunkRunOut */
+        ChunkRunOut: {
+            /** Attempt Seq */
+            attempt_seq: number;
+            /** Chunk Count */
+            chunk_count: number;
+            /** Doc Id */
+            doc_id: string;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Job Id */
+            job_id: number;
+            /** Models */
+            models: string[];
+            /** Run Id */
+            run_id: string;
         };
         /**
          * ComponentKpiOut
@@ -2877,6 +2928,67 @@ export interface components {
              */
             failed: number;
         };
+        /** TimingJobOut */
+        TimingJobOut: {
+            /**
+             * Completed At
+             * Format: date-time
+             */
+            completed_at: string;
+            /** Extract Runs */
+            extract_runs: number;
+            /** Job Id */
+            job_id: number;
+            /** Semantic Runs */
+            semantic_runs: number;
+            /** Title */
+            title: string;
+        };
+        /** TimingJobsOut */
+        TimingJobsOut: {
+            /** Jobs */
+            jobs: components["schemas"]["TimingJobOut"][];
+        };
+        /** TimingPointOut */
+        TimingPointOut: {
+            /** Attempt Seq */
+            attempt_seq: number;
+            /** Chunk No */
+            chunk_no: number | null;
+            /** Doc Id */
+            doc_id: string;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Job Id */
+            job_id: number;
+            /** Models */
+            models: string;
+            /** Run Id */
+            run_id: string;
+            /** Section Id */
+            section_id: string | null;
+            /** Section Piece */
+            section_piece: number | null;
+            /** Stage */
+            stage: string;
+            /** Step */
+            step: string;
+        };
+        /** TimingPointsOut */
+        TimingPointsOut: {
+            /** Chunks */
+            chunks: components["schemas"]["ChunkRunOut"][];
+            /** Date From */
+            date_from: string | null;
+            /** Date To */
+            date_to: string | null;
+            /** Job Ids */
+            job_ids: number[];
+            /** Points */
+            points: components["schemas"]["TimingPointOut"][];
+            /** Truncated */
+            truncated: boolean;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -4461,6 +4573,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    read_step_timings_kpis_step_timings_get: {
+        parameters: {
+            query?: {
+                /** @description Inclusive KST date */
+                date_from?: string | null;
+                /** @description Inclusive KST date */
+                date_to?: string | null;
+                job_ids?: number[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimingPointsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_timing_jobs_kpis_step_timings_jobs_get: {
+        parameters: {
+            query?: {
+                /** @description Inclusive KST date */
+                date_from?: string | null;
+                /** @description Inclusive KST date */
+                date_to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimingJobsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

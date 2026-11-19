@@ -35,21 +35,33 @@ def chunk_run_for_run(run: dict[str, Any]) -> dict[str, Any] | None:
     steps = info.get("steps")
     if not isinstance(steps, list):
         return None
-    chunks = next((step.get("chunks") for step in steps
-                   if isinstance(step, dict) and step.get("name") == "chunks"), None)
+    chunks = next(
+        (
+            step.get("chunks")
+            for step in steps
+            if isinstance(step, dict) and step.get("name") == "chunks"
+        ),
+        None,
+    )
     elapsed = duration_ms(info)
     if not isinstance(chunks, list) or elapsed is None or elapsed < 0:
         return None
     names = {
         name
-        for chunk in chunks if isinstance(chunk, dict)
-        for step in (chunk.get("steps") or []) if isinstance(step, dict)
-        for name in (step.get("models") or []) if isinstance(name, str) and name
+        for chunk in chunks
+        if isinstance(chunk, dict)
+        for step in (chunk.get("steps") or [])
+        if isinstance(step, dict)
+        for name in (step.get("models") or [])
+        if isinstance(name, str) and name
     }
     return {
-        "job_id": run["job_id"], "run_id": str(run["run_id"]),
-        "attempt_seq": run["attempt_seq"], "doc_id": str(run["doc_id"] or ""),
-        "chunk_count": len(chunks), "duration_ms": elapsed,
+        "job_id": run["job_id"],
+        "run_id": str(run["run_id"]),
+        "attempt_seq": run["attempt_seq"],
+        "doc_id": str(run["doc_id"] or ""),
+        "chunk_count": len(chunks),
+        "duration_ms": elapsed,
         "models": sorted(names),
     }
 
@@ -70,19 +82,34 @@ def points_for_run(run: dict[str, Any]) -> list[dict[str, Any]]:
             elapsed = duration_ms(step)
             if elapsed is None or elapsed < 0:
                 continue
-            result.append({
-                "stage": stage, "job_id": run["job_id"], "run_id": str(run["run_id"]),
-                "attempt_seq": run["attempt_seq"], "doc_id": str(run["doc_id"] or ""),
-                "chunk_no": None, "section_id": None, "section_piece": None,
-                "step": step["name"], "models": model_names(step), "duration_ms": elapsed,
-            })
+            result.append(
+                {
+                    "stage": stage,
+                    "job_id": run["job_id"],
+                    "run_id": str(run["run_id"]),
+                    "attempt_seq": run["attempt_seq"],
+                    "doc_id": str(run["doc_id"] or ""),
+                    "chunk_no": None,
+                    "section_id": None,
+                    "section_piece": None,
+                    "step": step["name"],
+                    "models": model_names(step),
+                    "duration_ms": elapsed,
+                }
+            )
         return result
 
     steps = info.get("steps")
     if not isinstance(steps, list):
         return []
-    chunks = next((step.get("chunks") for step in steps
-                   if isinstance(step, dict) and step.get("name") == "chunks"), None)
+    chunks = next(
+        (
+            step.get("chunks")
+            for step in steps
+            if isinstance(step, dict) and step.get("name") == "chunks"
+        ),
+        None,
+    )
     if not isinstance(chunks, list):
         return []
     pieces: dict[str, int] = {}
@@ -100,11 +127,19 @@ def points_for_run(run: dict[str, Any]) -> list[dict[str, Any]]:
             elapsed = duration_ms(step)
             if elapsed is None or elapsed < 0:
                 continue
-            result.append({
-                "stage": stage, "job_id": run["job_id"], "run_id": str(run["run_id"]),
-                "attempt_seq": run["attempt_seq"], "doc_id": str(run["doc_id"] or ""),
-                "chunk_no": chunk.get("chunk"), "section_id": section_id,
-                "section_piece": pieces[section_id], "step": step["name"],
-                "models": model_names(step), "duration_ms": elapsed,
-            })
+            result.append(
+                {
+                    "stage": stage,
+                    "job_id": run["job_id"],
+                    "run_id": str(run["run_id"]),
+                    "attempt_seq": run["attempt_seq"],
+                    "doc_id": str(run["doc_id"] or ""),
+                    "chunk_no": chunk.get("chunk"),
+                    "section_id": section_id,
+                    "section_piece": pieces[section_id],
+                    "step": step["name"],
+                    "models": model_names(step),
+                    "duration_ms": elapsed,
+                }
+            )
     return result

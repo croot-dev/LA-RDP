@@ -1901,10 +1901,22 @@ def create_app(
             for point in timing.points_for_run(run):
                 points.append(TimingPointOut(**point))
                 if len(points) >= limit:
-                    return TimingPointsOut(job_ids=selected, date_from=start, date_to=end,
-                                           points=points, chunks=chunks, truncated=True)
-        return TimingPointsOut(job_ids=selected, date_from=start, date_to=end,
-                               points=points, chunks=chunks, truncated=False)
+                    return TimingPointsOut(
+                        job_ids=selected,
+                        date_from=start,
+                        date_to=end,
+                        points=points,
+                        chunks=chunks,
+                        truncated=True,
+                    )
+        return TimingPointsOut(
+            job_ids=selected,
+            date_from=start,
+            date_to=end,
+            points=points,
+            chunks=chunks,
+            truncated=False,
+        )
 
     @app.get(
         "/kpis/jobs",

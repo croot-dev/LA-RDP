@@ -54,6 +54,8 @@
 | `GET` | `/jobs/{job_id}/versions` |
 | `GET` | `/kpis/components` |
 | `GET` | `/kpis/jobs` |
+| `GET` | `/kpis/step-timings` |
+| `GET` | `/kpis/step-timings/jobs` |
 | `GET` | `/queues` |
 | `GET` | `/runs/{run_id}` |
 | `POST` | `/runs/{run_id}/cancel` |
