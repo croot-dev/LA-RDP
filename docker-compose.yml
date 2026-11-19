@@ -310,10 +310,10 @@ services:
       LLM_DIAGRAM_MODEL: ${ARDP_EXTRACTOR_LLM_DIAGRAM_MODEL}
       LLM_DIAGRAM_EXTRA_BODY: '{"reasoning_effort": "none"}'
       LLM_TLS_VERIFY: off
-      ARDP_PROMPTS_FILE: /etc/ardp/prompts/prompts.yaml
+      ARDP_PROMPTS_FILE: ${ARDP_EXTRACTOR_PROMPTS_FILE}
     volumes:
       - ./infra/certs/vessl-ai.pem:/etc/ardp/certs/vessl-ai.pem:ro
-      - ./infra/prompts/extractor/prompts.yaml:/etc/ardp/prompts/prompts.yaml:ro
+      - ./infra/prompts/extractor/prompts.yaml:${ARDP_EXTRACTOR_PROMPTS_FILE}:ro
     extra_hosts:
       # 인증서 이름(vessl.ai)을 GPU 서버 IP 로 잇는다. 이 컨테이너 안에서만 적용된다.
       - vessl.ai:${ARDP_VESSL_IP}
