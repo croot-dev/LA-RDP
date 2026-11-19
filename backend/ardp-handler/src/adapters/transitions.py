@@ -1929,6 +1929,53 @@ class Transitions:
         ).fetchone()
         return row["info"] if row else None
 
+    def timing_jobs(self, *, date_from: date, date_to: date) -> list[dict[str, Any]]:
+        """Jobs with completed timing runs inside the selected Korean-calendar period."""
+        return self._conn.execute(
+            """
+            SELECT r.job_id, j.title, max(r.completed_at) AS completed_at,
+                   count(*) FILTER (WHERE c.component_nm = 'ardp-extractor') AS extract_runs,
+                   count(*) FILTER (WHERE m.module_nm = 'semantic_analysis') AS semantic_runs
+              FROM ardp.orc_run r
+              JOIN ardp.orc_job j ON j.job_id = r.job_id
+              JOIN ardp.orc_component_module m ON m.module_id = r.module_id
+              JOIN ardp.orc_component c ON c.component_id = m.component_id
+             WHERE r.status = 'COMPLETED' AND r.status_msg IS JSON OBJECT
+               AND (r.completed_at AT TIME ZONE 'Asia/Seoul')::date BETWEEN %s AND %s
+               AND (c.component_nm = 'ardp-extractor'
+                    OR (m.module_nm = 'semantic_analysis'
+                        AND c.component_nm = 'ardp-domain-context-semantic'))
+             GROUP BY r.job_id, j.title
+             ORDER BY completed_at DESC, r.job_id DESC
+            """,
+            (date_from, date_to),
+        ).fetchall()
+
+    def timing_runs(
+        self, job_ids: Sequence[int], *, date_from: date, date_to: date
+    ) -> list[dict[str, Any]]:
+        """Completed lineage in a period, narrowed to Jobs when IDs are given."""
+        return self._conn.execute(
+            """
+            SELECT r.job_id, r.run_id, r.attempt_seq, r.doc_id,
+                   CASE WHEN c.component_nm = 'ardp-extractor'
+                        THEN 'extract' ELSE 'semantic' END AS stage,
+                   r.status_msg::jsonb AS info
+              FROM ardp.orc_run r
+              JOIN ardp.orc_component_module m ON m.module_id = r.module_id
+              JOIN ardp.orc_component c ON c.component_id = m.component_id
+             WHERE (cardinality(%s::bigint[]) = 0 OR r.job_id = ANY(%s::bigint[]))
+               AND r.status = 'COMPLETED'
+               AND (r.completed_at AT TIME ZONE 'Asia/Seoul')::date BETWEEN %s AND %s
+               AND r.status_msg IS JSON OBJECT
+               AND (c.component_nm = 'ardp-extractor'
+                    OR (m.module_nm = 'semantic_analysis'
+                        AND c.component_nm = 'ardp-domain-context-semantic'))
+             ORDER BY r.completed_at, r.run_id, r.attempt_seq
+            """,
+            (list(job_ids), list(job_ids), date_from, date_to),
+        ).fetchall()
+
     def job_throughput(self, *, since: date, tz: str) -> dict[date, dict[str, int]]:
         """날짜별로 닫힌 Job 수 — `{날짜: {"done": n, "failed": n}}`. 닫힌 Job 이 없는 날은 없다.
 
