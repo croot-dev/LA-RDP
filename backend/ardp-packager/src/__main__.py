@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 from pydantic import ValidationError
 
 from .console import line, run
-from .contents import RunRow
+from .contents import JobRow, RunRow
 from .db import Database
 from .pack import Target, seal
 from .settings import PackagerSettings
@@ -99,8 +99,8 @@ class _DemoSource:
         ),
     )
 
-    def job_title(self, job_id: int) -> str:
-        return "demo 보고서"
+    def job(self, job_id: int) -> JobRow:
+        return JobRow("demo 보고서", {}, _DEMO_AT)
 
     def runs(self, job_id: int) -> Iterator[RunRow]:
         yield from self.rows

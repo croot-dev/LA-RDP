@@ -13,7 +13,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from ardp_packager.contents import RunRow
+from ardp_packager.contents import JobRow, RunRow
 from ardp_packager.pack import Target, seal
 from ardp_packager.storage import S3Storage
 
@@ -63,8 +63,8 @@ class _Source:
     def __init__(self, rows: list[RunRow]) -> None:
         self.rows = rows
 
-    def job_title(self, job_id: int) -> str:
-        return "s3 통합"
+    def job(self, job_id: int) -> JobRow:
+        return JobRow("s3 통합", {}, AT)
 
     def runs(self, job_id: int) -> Iterator[RunRow]:
         yield from self.rows

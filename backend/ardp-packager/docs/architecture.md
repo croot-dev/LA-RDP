@@ -80,8 +80,8 @@ sequenceDiagram
         P->>S: 원본 파일 스트리밍 조회
         P->>S: 64MB 단위 멀티파트 업로드 · sha256 계산
     end
-    P->>S: lineage.jsonl → manifest.json → checksums.txt 추가 · 업로드 완료
-    P->>S: 동일 경로에 manifest.json · checksums.txt · metadata/lineage.jsonl 저장
+    P->>S: lineage.jsonl → job.json → manifest.json → checksums.txt 추가 · 업로드 완료
+    P->>S: 동일 경로에 manifest.json · checksums.txt · metadata/lineage.jsonl · metadata/job.json 저장
     P->>O: 콜백 COMPLETED {output_uri: …/{job}_{run}.tar.gz}
 ```
 
@@ -152,11 +152,11 @@ sequenceDiagram
         end
     end
     L->>P: lineage.jsonl 읽기
-    P->>M: lineage.jsonl · manifest.json · checksums.txt 기록
+    P->>M: lineage.jsonl · job.json · manifest.json · checksums.txt 기록
     M->>SO: UploadPart (남은 버퍼 = 마지막 조각)
     M->>SO: CompleteMultipartUpload (UploadId · ETag 목록)
     Note over SO: 이 시점에 tar.gz 오브젝트가 생성됨
-    P->>SO: manifest.json · checksums.txt · metadata/lineage.jsonl 별도 저장
+    P->>SO: manifest.json · checksums.txt · metadata/lineage.jsonl · metadata/job.json 별도 저장
 ```
 
 | 영역 | 머무는 데이터 | 크기 | 수명 |
@@ -164,7 +164,7 @@ sequenceDiagram
 | S3 원본 | 수집 · 추출 · 의미 분석 run 의 산출물 | 원본 전체 | 변경 없음. 읽기만 함 |
 | 패키저 메모리 | 읽기 청크(16KB), gzip 압축 상태, 업로드 버퍼(최대 64MB), 전송 중인 조각 복사본(64MB) | 팩 크기와 무관하게 약 130MB 내외 (4.5GB 팩 실측 138MB) | 조각 전송이 끝나면 해제 |
 | 패키저 로컬 디스크 | `lineage.jsonl` 임시 파일(run 레코드 기록용, `packaged` 반영본) | Job 의 run 수에 비례. 수만 건 기준 수백 MB | 봉인 종료 시 자동 삭제 (`tempfile.TemporaryFile`) |
-| S3 결과 | 전송된 조각(part)과 메타 파일 3종. 조각은 완료 전에는 일반 오브젝트로 보이지 않음 | 압축된 팩 크기 | `CompleteMultipartUpload` 시 하나의 tar.gz 로 합쳐짐. 실패 시 `AbortMultipartUpload` 로 폐기 |
+| S3 결과 | 전송된 조각(part)과 메타 파일 4종. 조각은 완료 전에는 일반 오브젝트로 보이지 않음 | 압축된 팩 크기 | `CompleteMultipartUpload` 시 하나의 tar.gz 로 합쳐짐. 실패 시 `AbortMultipartUpload` 로 폐기 |
 
 원본 파일과 tar.gz 전체는 패키저 메모리와 로컬 디스크 어디에도 저장되지 않는다.
 로컬 디스크에 쓰는 것은 `lineage.jsonl` 임시 파일뿐이다.
@@ -184,8 +184,8 @@ sequenceDiagram
 | 5. tar 기록 | `tarfile` 이 원본 본문을 16KB 씩 읽어 tar 항목으로 기록. 헤더의 크기는 3단계의 목록 크기를 사용하고, 읽는 동안 원본 sha256 과 바이트 수를 계산 | `TarWriter.add_stream`, `_Hashing` |
 | 6. 압축 | `w\|gz` 스트림 모드로 열린 `tarfile` 이 기록과 동시에 gzip 압축하여 `MultipartUpload.write` 로 전달 | `tarfile.open(mode="w\|gz")` |
 | 7. 조각 전송 | 압축 바이트를 버퍼에 누적하고, 64MB 이상이 되면 앞쪽 64MB 를 잘라 2단계의 UploadId 로 `UploadPart` 전송. 응답 ETag 를 순서대로 보관 | `MultipartUpload.write`, `_send` |
-| 8. 업로드 완료 | `lineage.jsonl`, `manifest.json`, `checksums.txt` 까지 기록한 뒤 남은 버퍼를 마지막 조각으로 전송하고 `CompleteMultipartUpload` 호출 | `MultipartUpload.complete` |
-| 9. 메타 파일 저장 | tar.gz 와 같은 경로에 메타 파일 3종을 별도 오브젝트로 저장. 실패 시 tar.gz 도 삭제 | `pack.seal` |
+| 8. 업로드 완료 | `lineage.jsonl`, `job.json`, `manifest.json`, `checksums.txt` 까지 기록한 뒤 남은 버퍼를 마지막 조각으로 전송하고 `CompleteMultipartUpload` 호출 | `MultipartUpload.complete` |
+| 9. 메타 파일 저장 | tar.gz 와 같은 경로에 메타 파일 4종을 별도 오브젝트로 저장. 실패 시 tar.gz 도 삭제 | `pack.seal` |
 | 실패 처리 | 2~8단계 중 예외가 발생하면 `AbortMultipartUpload` 로 전송된 조각을 모두 폐기 | `MultipartUpload.abort` |
 
 설계상 제약과 검증 항목은 다음과 같다.
@@ -214,6 +214,7 @@ flowchart LR
         M1["manifest.json"]
         C1["checksums.txt"]
         L1["metadata/lineage.jsonl"]
+        J1["metadata/job.json"]
     end
     subgraph TAR["tar.gz 내부 · {job_id}_{yyyymmddhhmmss}/"]
         D1["data/raw/{doc_id}/… · include_raw 일 때만"]
@@ -221,9 +222,10 @@ flowchart LR
         D3["data/semantic/{doc_id}/…"]
         D4["data/relation/… · Job 당 하나"]
         L2["metadata/lineage.jsonl"]
+        J2["metadata/job.json"]
         M2["manifest.json"]
         C2["checksums.txt"]
-        D1 --> D2 --> D3 --> D4 --> L2 --> M2 --> C2
+        D1 --> D2 --> D3 --> D4 --> L2 --> J2 --> M2 --> C2
     end
     T -. 압축 해제 .-> TAR
 ```
@@ -243,14 +245,15 @@ LA-RDP 규격 v0.96 §2 와 다른 점은 다음과 같다.
 |---|---|---|---|
 | 최상위 폴더 | `{dataset_name}_v{version}/` | `{job_id}_{yyyymmddhhmmss}/` | `dataset_name`(Job 제목)은 한글·공백·`/` 가 들어갈 수 있고, `version` 은 사람이 읽는 판 번호가 아니라 bundling run_id 다. Job 과 봉인 시각으로 같은 구분을 한다 |
 | 실행 안 한 관계 분석 | 폴더 생략, `not_run` 기록 | 빈 `data/relation/` + `not_run`·`failed` 기록 | 팩 구조를 Job 마다 같게 둔다 (2026-10-29 결정) |
-- tar 내부 순서는 `data/…`, `lineage.jsonl`, `manifest.json`, `checksums.txt` 이며, `checksums.txt` 가 마지막에 위치한다.
-- tar.gz 와 같은 경로에 저장되는 메타 파일 3종은 tar 내부 파일과 내용이 동일하다. 압축 해제 없이 내용을 확인하기 위한 용도다.
+- tar 내부 순서는 `data/…`, `lineage.jsonl`, `job.json`, `manifest.json`, `checksums.txt` 이며, `checksums.txt` 가 마지막에 위치한다.
+- tar.gz 와 같은 경로에 저장되는 메타 파일 4종은 tar 내부 파일과 내용이 동일하다. 압축 해제 없이 내용을 확인하기 위한 용도다.
 
 | 파일 | 내용 |
 |---|---|
 | `manifest.json` | `dataset_id`(job_id), `dataset_name`(Job 제목), `version`(bundling run_id), `components`(`raw` 는 `include_raw` 가 아니면 `not_included`, `relation` 은 넣었으면 run·파일 수이고 아니면 `failed`·`not_run`), `dependencies`(빈 배열), `files[]`(path · role · component · run_id · doc_id · bytes · sha256) |
 | `checksums.txt` | `sha256sum -c` 형식. 자기 자신을 제외한 tar 내부 파일 전체 |
 | `metadata/lineage.jsonl` | Job 의 run 별 레코드 1행. 필드 정의는 봉인 설계서 §2.6. `doc_id` 는 `orc_run.doc_id`(n-file run 은 `null`), `packaged` 는 팩 포함 여부, `stub` 은 테스트용 컴포넌트 처리 여부 |
+| `metadata/job.json` | `job_id` · `title` · `parameters` · `created_at` 은 `orc_job` 값 그대로다(`parameters` 는 해석하지 않고 옮긴다). `completed_at` 은 봉인이 데이터를 다 쓴 시각이다. `orc_job` 에 완료 시각 컬럼이 없고, 봉인 시점에는 발행이 남아 Job 이 아직 진행 중이다 |
 
 ## 5. 발행 처리 흐름
 

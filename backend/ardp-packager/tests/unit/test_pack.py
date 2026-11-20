@@ -1,4 +1,4 @@
-"""봉인 결과(tar.gz 와 메타 파일 3개)가 설계서 §2 와 같은지 확인한다."""
+"""봉인 결과(tar.gz 와 메타 파일 4개)가 설계서 §2 와 같은지 확인한다."""
 
 from __future__ import annotations
 
@@ -28,11 +28,11 @@ ROOT = "81_20261013100000/"
 PACK = f"{TARGET.prefix}81_20261013100000.tar.gz"
 
 
-def _seal(rows, store=None, **options):
+def _seal(rows, store=None, source=None, **options):
     store = store or store_for(rows)
     sealed = seal(
         TARGET,
-        FakeSource(rows),
+        source or FakeSource(rows),
         store,
         version="0.2.0",
         clock=lambda: T0,
@@ -71,6 +71,7 @@ def test_tar_holds_the_documents_then_lineage_manifest_checksums() -> None:
         ROOT + "data/semantic/raw-1/items.jsonl",
         ROOT + "data/relation",
         ROOT + "metadata/lineage.jsonl",
+        ROOT + "metadata/job.json",
         ROOT + "manifest.json",
         ROOT + "checksums.txt",
     ]
@@ -163,6 +164,21 @@ def test_manifest_fields() -> None:
     semantic = files["data/semantic/raw-1/items.jsonl"]
     assert (semantic["doc_id"], semantic["run_id"]) == ("raw-1", "sem-1")
     assert files["metadata/lineage.jsonl"]["doc_id"] is None
+    assert files["metadata/job.json"]["role"] == "job"
+
+
+def test_job_json_copies_the_job_row_and_the_seal_time() -> None:
+    parameters = {"include_raw": True, "domain_code": "LAW", "job_connection_id": 3}
+    rows = chain(1)
+    store, sealed = _seal(rows, source=FakeSource(rows, parameters=parameters))
+
+    assert json.loads(_members(store, sealed)[ROOT + "metadata/job.json"]) == {
+        "job_id": 81,
+        "title": "2026 보고서",
+        "parameters": parameters,
+        "created_at": "2026-10-13T01:00:00+00:00",
+        "completed_at": "2026-10-13T01:00:00+00:00",
+    }
 
 
 def test_manifest_with_raw_counts_and_hashes_the_source_files() -> None:
@@ -209,7 +225,7 @@ def test_sidecars_match_the_tar_copies() -> None:
     store, sealed = _seal(chain(1))
     members = _members(store, sealed)
 
-    for name in ("manifest.json", "checksums.txt", "metadata/lineage.jsonl"):
+    for name in ("manifest.json", "checksums.txt", "metadata/lineage.jsonl", "metadata/job.json"):
         assert store.objects[TARGET.prefix + name] == members[ROOT + name]
 
 
@@ -225,6 +241,7 @@ def test_callback_status_follows_lineage_info() -> None:
         "manifest.json",
         "checksums.txt",
         "metadata/lineage.jsonl",
+        "metadata/job.json",
     ]
     assert body["inputs"] == [{"uri": "s3://ardp/job/81/", "documents": 1, "runs": 3}]
     assert [s["name"] for s in body["steps"]] == ["query", "archive", "seal"]

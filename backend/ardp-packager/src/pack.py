@@ -1,4 +1,4 @@
-"""봉인. 대상 run 을 골라 tar.gz 하나와 메타 파일 3개를 만든다 (설계서 §2 · §4)."""
+"""봉인. 대상 run 을 골라 tar.gz 하나와 메타 파일 4개를 만든다 (설계서 §2 · §4)."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from .contents import (
     RELATION,
     SEMANTIC,
     Indexed,
+    JobRow,
     RunRow,
     index_entry,
     lineage_record,
@@ -40,7 +41,7 @@ log = logging.getLogger(_PACKAGER)
 class Source(Protocol):
     """봉인 대상 run 을 읽는 쪽. 운영은 `db.Database`, 테스트와 `demo` 는 메모리 구현이다."""
 
-    def job_title(self, job_id: int) -> str: ...
+    def job(self, job_id: int) -> JobRow: ...
     def runs(self, job_id: int) -> Iterator[RunRow]: ...
     def first_requested_at(self, run_id: str) -> datetime | None: ...
 
@@ -146,7 +147,7 @@ def seal(
     if requested_at is None:
         raise UnknownRun(f"{target.run_id}: 봉인 run 의 요청 시각이 없다")
     name = target.pack_name(requested_at)
-    title = source.job_title(target.job_id)
+    job = source.job(target.job_id)
     entries = []
     with tempfile.TemporaryFile() as pending, tempfile.TemporaryFile() as lineage:
         for run in source.runs(target.job_id):
@@ -187,10 +188,24 @@ def seal(
                     lineage_sha,
                 )
             )
+            # 데이터를 다 쓴 시각을 Job 완료 시각으로 적는다. Job 은 발행이 남아 아직 진행 중이다
+            job_json = _json(build_job(target, job, clock()))
+            job_sha = tar.add_bytes("metadata/job.json", job_json)
+            files.append(
+                _file(
+                    "metadata/job.json",
+                    "job",
+                    _PACKAGER,
+                    target.run_id,
+                    None,
+                    len(job_json),
+                    job_sha,
+                )
+            )
             manifest = _json(
                 build_manifest(
                     target,
-                    title,
+                    job.title,
                     archive_started,
                     files,
                     include_raw=include_raw,
@@ -217,6 +232,7 @@ def seal(
         try:
             lineage.seek(0)
             storage.upload(target.prefix + "metadata/lineage.jsonl", lineage)
+            storage.put(target.prefix + "metadata/job.json", job_json)
             storage.put(target.prefix + "manifest.json", manifest)
             storage.put(target.prefix + "checksums.txt", checksums)
         except BaseException:
@@ -251,8 +267,26 @@ def seal(
             lineage_sha,
             "artifact",
         ),
+        _output(
+            target.prefix + "metadata/job.json",
+            "metadata/job.json",
+            len(job_json),
+            job_sha,
+            "artifact",
+        ),
     ]
     return Sealed(tar_uri, name, outputs, len(documents), len(entries), steps)
+
+
+def build_job(target: Target, job: JobRow, completed_at: datetime) -> dict[str, Any]:
+    """`metadata/job.json`. `parameters` 는 `orc_job.parameters` 를 그대로 옮긴다."""
+    return {
+        "job_id": target.job_id,
+        "title": job.title,
+        "parameters": job.parameters,
+        "created_at": job.created_at.isoformat(timespec="seconds"),
+        "completed_at": completed_at.isoformat(timespec="seconds"),
+    }
 
 
 def build_manifest(
@@ -425,6 +459,7 @@ __all__ = [
     "Source",
     "Superseded",
     "Target",
+    "build_job",
     "build_manifest",
     "callback_status",
     "checksums_text",

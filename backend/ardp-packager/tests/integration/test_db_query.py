@@ -58,13 +58,15 @@ def test_only_edges_of_the_latest_attempt_are_attached(
     assert runs[old_parent].parent_run_ids == ()
 
 
-def test_job_title_and_unknown_job(postgres_dsn, make_job) -> None:
+def test_job_and_unknown_job(postgres_dsn, make_job) -> None:
     job = make_job("2026 분기 보고서")
     database = Database(postgres_dsn)
 
-    assert database.job_title(job) == "2026 분기 보고서"
+    found = database.job(job)
+    assert (found.title, found.parameters) == ("2026 분기 보고서", {})
+    assert found.created_at.tzinfo is not None
     with pytest.raises(JobNotFound):
-        database.job_title(job + 1000)
+        database.job(job + 1000)
 
 
 def test_no_required_column_is_missing(postgres_dsn, db) -> None:
