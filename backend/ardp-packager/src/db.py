@@ -12,9 +12,9 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
-from .contents import RunRow
+from .contents import JobRow, RunRow
 
-TITLE_SQL = "SELECT title FROM ardp.orc_job WHERE job_id = %(job_id)s"
+JOB_SQL = "SELECT title, parameters, created_at FROM ardp.orc_job WHERE job_id = %(job_id)s"
 
 #: 목적지 접속 정보 복사본. 커넥터가 수집할 때 같은 테이블을 같은 방식으로 읽는다.
 JOB_CONNECTION_SQL = """
@@ -52,7 +52,7 @@ FIRST_REQUESTED_SQL = "SELECT min(requested_at) FROM ardp.orc_run WHERE run_id =
 
 #: 패키저가 읽는 테이블과 컬럼. 오케스트레이터가 이름을 바꾸면 `doctor` 가 여기서 찾아낸다.
 REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
-    "orc_job": ("job_id", "title"),
+    "orc_job": ("job_id", "title", "parameters", "created_at"),
     "orc_run": (
         "run_id",
         "attempt_seq",
@@ -98,12 +98,12 @@ class Database:
     def _connect(self) -> psycopg.Connection:
         return psycopg.connect(self._dsn, row_factory=dict_row, connect_timeout=5)
 
-    def job_title(self, job_id: int) -> str:
+    def job(self, job_id: int) -> JobRow:
         with self._connect() as conn:
-            row = conn.execute(TITLE_SQL, {"job_id": job_id}).fetchone()
+            row = conn.execute(JOB_SQL, {"job_id": job_id}).fetchone()
         if row is None:
             raise JobNotFound(f"모르는 job: {job_id}")
-        return str(row["title"])
+        return JobRow(str(row["title"]), dict(row["parameters"] or {}), row["created_at"])
 
     def job_connection(self, job_connection_id: int) -> tuple[str, dict[str, Any], str | None]:
         """`(connection_type, config, secret)`. 비밀번호가 담기므로 로그에 쓰지 않는다."""
@@ -158,8 +158,8 @@ __all__ = [
     "ConnectionNotFound",
     "Database",
     "JOB_CONNECTION_SQL",
+    "JOB_SQL",
     "JobNotFound",
     "REQUIRED_COLUMNS",
     "RUNS_SQL",
-    "TITLE_SQL",
 ]

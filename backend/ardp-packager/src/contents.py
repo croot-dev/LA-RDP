@@ -25,6 +25,16 @@ FOLDERS: dict[tuple[str, str], str] = {
 
 
 @dataclass(frozen=True)
+class JobRow:
+    """오케스트레이터 Job 하나. `db.Database.job` 이 만든다."""
+
+    title: str
+    #: 사용자가 고른 실행 옵션. 해석하지 않고 `metadata/job.json` 에 그대로 옮긴다.
+    parameters: dict[str, Any]
+    created_at: datetime
+
+
+@dataclass(frozen=True)
 class RunRow:
     """오케스트레이터 run 하나의 최신 시도. `db.Database.runs` 가 한 줄씩 만든다."""
 

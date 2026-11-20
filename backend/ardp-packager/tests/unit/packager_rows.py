@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from datetime import UTC, datetime
 
-from ardp_packager.contents import RunRow
+from ardp_packager.contents import JobRow, RunRow
 from ardp_packager.storage import MemoryStorage
 
 T0 = datetime(2026, 10, 13, 1, 0, tzinfo=UTC)
@@ -80,14 +80,16 @@ class FakeSource:
         title: str = "2026 보고서",
         connections: dict[int, tuple[str, dict, str | None]] | None = None,
         requested_at: datetime | None = T0,
+        parameters: dict | None = None,
     ) -> None:
         self.rows = rows
         self.title = title
+        self.parameters = parameters or {}
         self.connections = connections or {}
         self.requested_at = requested_at
 
-    def job_title(self, job_id: int) -> str:
-        return self.title
+    def job(self, job_id: int) -> JobRow:
+        return JobRow(self.title, self.parameters, T0)
 
     def runs(self, job_id: int) -> Iterator[RunRow]:
         yield from self.rows
