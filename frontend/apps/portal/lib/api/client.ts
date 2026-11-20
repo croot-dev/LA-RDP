@@ -144,8 +144,12 @@ export const apiClient = createApiClient<UncontractedPaths>({
 });
 
 /** OpenAPI 타입이 아직 갱신되지 않은 Job 조작 경로도 같은 라우팅·오류 처리로 보낸다. */
-export function requestPendingContract(path: string, method: "POST" | "DELETE"): Promise<Response> {
-  return routedFetch(new Request(`${BASE_PLACEHOLDER}${path}`, { method }));
+export function requestPendingContract(
+  path: string,
+  method: "GET" | "POST" | "DELETE",
+  signal?: AbortSignal,
+): Promise<Response> {
+  return routedFetch(new Request(`${BASE_PLACEHOLDER}${path}`, { method, signal }));
 }
 
 /** Storage의 목록과 ZIP 응답도 공통 API 라우팅을 사용한다. */

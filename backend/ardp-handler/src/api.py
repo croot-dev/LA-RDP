@@ -24,12 +24,12 @@ import secrets
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psycopg
-from fastapi import FastAPI, Header, Path, Query, Response
+from fastapi import FastAPI, Header, HTTPException, Path, Query, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -41,7 +41,7 @@ from .adapters.protocol import (
 )
 from .adapters.transitions import JobProgress, Transitions, connect, elapsed_seconds
 from .settings import OrchestratorSettings
-from .stages import external, kpi
+from .stages import external, kpi, timing
 from .stages.table import (
     PIPELINE,
     POLICY,
@@ -789,6 +789,51 @@ class JobKpisOut(BaseModel):
     policy_version: str | None = Field(
         description="가장 최근 판 스냅샷의 판 번호. 스냅샷이 없거나 콜백에 없으면 `null`"
     )
+
+
+class TimingJobOut(BaseModel):
+    job_id: int
+    title: str
+    completed_at: datetime
+    extract_runs: int
+    semantic_runs: int
+
+
+class TimingJobsOut(BaseModel):
+    jobs: list[TimingJobOut]
+
+
+class TimingPointOut(BaseModel):
+    stage: str
+    job_id: int
+    run_id: str
+    attempt_seq: int
+    doc_id: str
+    chunk_no: int | None
+    section_id: str | None
+    section_piece: int | None
+    step: str
+    models: str
+    duration_ms: float
+
+
+class ChunkRunOut(BaseModel):
+    job_id: int
+    run_id: str
+    attempt_seq: int
+    doc_id: str
+    chunk_count: int
+    duration_ms: float
+    models: list[str]
+
+
+class TimingPointsOut(BaseModel):
+    job_ids: list[int]
+    date_from: date | None
+    date_to: date | None
+    points: list[TimingPointOut]
+    chunks: list[ChunkRunOut]
+    truncated: bool
 
 
 class JobPipelineRowOut(BaseModel):
@@ -1819,6 +1864,58 @@ def create_app(
                 )
                 for card in made
             ],
+        )
+
+    @app.get("/kpis/step-timings/jobs", tags=["kpi"], response_model=TimingJobsOut)
+    def read_timing_jobs(
+        date_from: Annotated[date | None, Query(description="Inclusive KST date")] = None,
+        date_to: Annotated[date | None, Query(description="Inclusive KST date")] = None,
+    ) -> TimingJobsOut:
+        end = date_to or datetime.now(ZoneInfo("Asia/Seoul")).date()
+        start = date_from or end - timedelta(days=13)
+        if start > end:
+            raise HTTPException(status_code=422, detail="Invalid date range")
+        with open_repo() as repo:
+            jobs = repo.timing_jobs(date_from=start, date_to=end)
+        return TimingJobsOut(jobs=[TimingJobOut(**job) for job in jobs])
+
+    @app.get("/kpis/step-timings", tags=["kpi"], response_model=TimingPointsOut)
+    def read_step_timings(
+        job_ids: Annotated[list[int] | None, Query(max_length=100)] = None,
+        date_from: Annotated[date | None, Query(description="Inclusive KST date")] = None,
+        date_to: Annotated[date | None, Query(description="Inclusive KST date")] = None,
+    ) -> TimingPointsOut:
+        selected = job_ids or []
+        end = date_to or datetime.now(ZoneInfo("Asia/Seoul")).date()
+        start = date_from or end - timedelta(days=13)
+        if any(job_id < 1 for job_id in selected) or start > end:
+            raise HTTPException(status_code=422, detail="Invalid Job IDs or date range")
+        with open_repo() as repo:
+            runs = repo.timing_runs(selected, date_from=start, date_to=end)
+        points: list[TimingPointOut] = []
+        chunks: list[ChunkRunOut] = []
+        limit = 50_000
+        for run in runs:
+            if summary := timing.chunk_run_for_run(run):
+                chunks.append(ChunkRunOut(**summary))
+            for point in timing.points_for_run(run):
+                points.append(TimingPointOut(**point))
+                if len(points) >= limit:
+                    return TimingPointsOut(
+                        job_ids=selected,
+                        date_from=start,
+                        date_to=end,
+                        points=points,
+                        chunks=chunks,
+                        truncated=True,
+                    )
+        return TimingPointsOut(
+            job_ids=selected,
+            date_from=start,
+            date_to=end,
+            points=points,
+            chunks=chunks,
+            truncated=False,
         )
 
     @app.get(
