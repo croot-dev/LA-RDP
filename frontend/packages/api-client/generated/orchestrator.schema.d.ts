@@ -859,8 +859,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read Step Timings */
-        get: operations["read_step_timings_kpis_step_timings_get"];
+        /**
+         * Job 들의 단계별 처리 시간
+         * @description Job 들의 단계 처리 시간과 step 실행 기록을 조회합니다.
+         *
+         *     - 단계 시간은 Job 마다 실제 처리 시간(`processing_ms`)으로 잽니다. 대기열 · 검수 대기는
+         *       빠지고, 병렬 run 은 한 번만 셉니다. step 시간의 합이 아닙니다
+         *     - `points` 는 컴포넌트에 실제로 보낸 성공 시도의 계보에서 꺼냅니다. 재시도는 별도
+         *       점입니다. 모든 Job 을 합쳐 50,000건에서 잘리면 `truncated` 가 참입니다
+         *     - 없는 `job_id` 는 `jobs` 에서 빠집니다. 1 미만의 번호가 있으면 422 를 반환합니다
+         */
+        get: operations["read_job_timings_kpis_step_timings_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -876,7 +885,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read Timing Jobs */
+        /**
+         * 처리 시간 분석 대상 Job
+         * @description 기간 안에 파이프라인 단계 시도가 끝난 Job 을 조회합니다.
+         *
+         *     미지정 시 오늘까지 14일입니다. 마지막으로 끝난 시도가 최근인 순서입니다.
+         */
         get: operations["read_timing_jobs_kpis_step_timings_jobs_get"];
         put?: never;
         post?: never;
@@ -1127,23 +1141,6 @@ export interface components {
             /** Job Id */
             job_id: number;
             job_status: components["schemas"]["JobStatus"];
-        };
-        /** ChunkRunOut */
-        ChunkRunOut: {
-            /** Attempt Seq */
-            attempt_seq: number;
-            /** Chunk Count */
-            chunk_count: number;
-            /** Doc Id */
-            doc_id: string;
-            /** Duration Ms */
-            duration_ms: number;
-            /** Job Id */
-            job_id: number;
-            /** Models */
-            models: string[];
-            /** Run Id */
-            run_id: string;
         };
         /**
          * ComponentKpiOut
@@ -2097,6 +2094,17 @@ export interface components {
             id: string;
             status: components["schemas"]["JobStatus"];
         };
+        /** JobStageTimingsOut */
+        JobStageTimingsOut: {
+            /** Job Id */
+            job_id: number;
+            /** Stages */
+            stages: components["schemas"]["StageTimingOut"][];
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+        };
         /**
          * JobStartedOut
          * @description `POST /jobs/{job_id}/start` 의 응답.
@@ -2117,6 +2125,24 @@ export interface components {
          * @enum {string}
          */
         JobStatus: "DRAFT" | "RUNNING" | "STANDBY" | "DONE" | "FAILED" | "CANCELED";
+        /** JobTimingsOut */
+        JobTimingsOut: {
+            /**
+             * Jobs
+             * @description 요청한 Job 중 있는 것만, `job_id` 순서입니다
+             */
+            jobs: components["schemas"]["JobStageTimingsOut"][];
+            /**
+             * Points
+             * @description 성공한 시도의 step 실행 기록입니다. 한 점이 문서 또는 Chunk × step 실행 한 건입니다
+             */
+            points: components["schemas"]["TimingPointOut"][];
+            /**
+             * Truncated
+             * @description `points` 가 한도에서 잘렸으면 참입니다
+             */
+            truncated: boolean;
+        };
         /**
          * JobVersionRowOut
          * @description 버전 사슬의 한 칸.
@@ -2882,6 +2908,54 @@ export interface components {
              */
             status: string;
         };
+        /** StageTimingOut */
+        StageTimingOut: {
+            /**
+             * Attempts
+             * @description 재시도를 포함한 시도 수입니다
+             */
+            attempts: number;
+            /**
+             * Chunk Count
+             * @description 의미 분석 칸만 값이 있습니다. 성공한 run 의 Chunk 수 합입니다. 다른 칸 또는 계보에 Chunk 기록이 없으면 `null` 입니다
+             */
+            chunk_count: number | null;
+            /** Completed Runs */
+            completed_runs: number;
+            /**
+             * Ended At
+             * @description 열린 시도가 있으면 `null` 입니다
+             */
+            ended_at: string | null;
+            /** Failed Runs */
+            failed_runs: number;
+            /** Open Runs */
+            open_runs: number;
+            /**
+             * Processing Ms
+             * @description 대기를 뺀 실제 처리 시간입니다. 컴포넌트에 보낸 시각~콜백 시각 구간들의 합집합이라 병렬 run 은 한 번만 셉니다. 대기열 · 배리어 · 검수 대기는 빠지고 컴포넌트 내부 대기는 포함될 수 있습니다. `running` 이면 지금까지의 시간이라 확정값이 아닙니다. 보낸 시도가 없으면 `null` 입니다
+             */
+            processing_ms: number | null;
+            /** Run Type */
+            run_type: string;
+            /**
+             * Runs
+             * @description run 수입니다. `1-file` 칸은 문서 수와 같습니다
+             */
+            runs: number;
+            /** Stage Id */
+            stage_id: string;
+            /**
+             * Started At
+             * @description 컴포넌트에 처음 보낸 시각입니다
+             */
+            started_at: string | null;
+            /**
+             * Status
+             * @description `completed` · `failed` · `running` · `standby`(검수 대기) · `adopted`(실행 없이 기존 결과 채택) · `not_run`(시도 없음)
+             */
+            status: string;
+        };
         /** StandbyIn */
         StandbyIn: {
             /**
@@ -2933,14 +3007,13 @@ export interface components {
             /**
              * Completed At
              * Format: date-time
+             * @description 기간 안에서 마지막으로 끝난 단계 시도의 시각입니다
              */
             completed_at: string;
-            /** Extract Runs */
-            extract_runs: number;
             /** Job Id */
             job_id: number;
-            /** Semantic Runs */
-            semantic_runs: number;
+            /** Status */
+            status: string;
             /** Title */
             title: string;
         };
@@ -2957,8 +3030,15 @@ export interface components {
             chunk_no: number | null;
             /** Doc Id */
             doc_id: string;
+            /** Doc Name */
+            doc_name: string | null;
             /** Duration Ms */
             duration_ms: number;
+            /**
+             * Ended At
+             * @description 계보의 step 종료 시각입니다. 없으면 `null` 입니다
+             */
+            ended_at: string | null;
             /** Job Id */
             job_id: number;
             /** Models */
@@ -2969,25 +3049,23 @@ export interface components {
             section_id: string | null;
             /** Section Piece */
             section_piece: number | null;
-            /** Stage */
+            /**
+             * Stage
+             * @description `extract`(문서 단위) 또는 `semantic`(Chunk 단위)
+             */
             stage: string;
+            /**
+             * Started At
+             * @description 계보의 step 시작 시각입니다. 없으면 `null` 입니다
+             */
+            started_at: string | null;
             /** Step */
             step: string;
-        };
-        /** TimingPointsOut */
-        TimingPointsOut: {
-            /** Chunks */
-            chunks: components["schemas"]["ChunkRunOut"][];
-            /** Date From */
-            date_from: string | null;
-            /** Date To */
-            date_to: string | null;
-            /** Job Ids */
-            job_ids: number[];
-            /** Points */
-            points: components["schemas"]["TimingPointOut"][];
-            /** Truncated */
-            truncated: boolean;
+            /**
+             * Step Seq
+             * @description 계보에 적힌 step 순서입니다. 실행 순서 정렬 기준입니다
+             */
+            step_seq: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -4577,14 +4655,10 @@ export interface operations {
             };
         };
     };
-    read_step_timings_kpis_step_timings_get: {
+    read_job_timings_kpis_step_timings_get: {
         parameters: {
-            query?: {
-                /** @description Inclusive KST date */
-                date_from?: string | null;
-                /** @description Inclusive KST date */
-                date_to?: string | null;
-                job_ids?: number[] | null;
+            query: {
+                job_ids: number[];
             };
             header?: never;
             path?: never;
@@ -4598,16 +4672,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TimingPointsOut"];
+                    "application/json": components["schemas"]["JobTimingsOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Job 번호가 없거나 잘못됨 */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };
@@ -4615,9 +4689,9 @@ export interface operations {
     read_timing_jobs_kpis_step_timings_jobs_get: {
         parameters: {
             query?: {
-                /** @description Inclusive KST date */
+                /** @description 시작일(포함, 한국 시간) */
                 date_from?: string | null;
-                /** @description Inclusive KST date */
+                /** @description 종료일(포함, 한국 시간) */
                 date_to?: string | null;
             };
             header?: never;
@@ -4635,13 +4709,13 @@ export interface operations {
                     "application/json": components["schemas"]["TimingJobsOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description 잘못된 기간 */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };

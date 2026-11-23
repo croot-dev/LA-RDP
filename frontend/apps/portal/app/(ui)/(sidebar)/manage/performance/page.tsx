@@ -1,5 +1,13 @@
+import { Suspense } from "react";
+
+import { BrandLoading } from "@/components/ardp/brand-loading";
+
 import { PerformanceDashboard } from "./performance-dashboard";
 
 export default function PerformancePage() {
-  return <PerformanceDashboard />;
+  return (
+    <Suspense fallback={<BrandLoading variant="page" delayed />}>
+      <PerformanceDashboard />
+    </Suspense>
+  );
 }

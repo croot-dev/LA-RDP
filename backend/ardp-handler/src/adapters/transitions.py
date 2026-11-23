@@ -35,6 +35,7 @@ from psycopg.types.json import Json
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ..stages.table import as_arrays, first_stage, stages_of
+from ..stages.timing import STEP_STAGES
 from ..state import (
     RUN_ACTIVE,
     RUN_OPEN,
@@ -1930,50 +1931,67 @@ class Transitions:
         return row["info"] if row else None
 
     def timing_jobs(self, *, date_from: date, date_to: date) -> list[dict[str, Any]]:
-        """Jobs with completed timing runs inside the selected Korean-calendar period."""
+        """기간 안에 파이프라인 단계 시도가 끝난 Job. 기간은 한국 시간 달력의 날짜.
+
+        마지막으로 끝난 시도가 최근인 순서.
+        """
         return self._conn.execute(
             """
-            SELECT r.job_id, j.title, max(r.completed_at) AS completed_at,
-                   count(*) FILTER (WHERE c.component_nm = 'ardp-extractor') AS extract_runs,
-                   count(*) FILTER (WHERE m.module_nm = 'semantic_analysis') AS semantic_runs
+            WITH stage_table AS (
+                SELECT * FROM unnest(%(components)s::text[], %(modules)s::text[])
+                    AS t(component_nm, module_nm)
+            )
+            SELECT r.job_id, j.title, j.status, max(r.completed_at) AS completed_at
               FROM ardp.orc_run r
               JOIN ardp.orc_job j ON j.job_id = r.job_id
               JOIN ardp.orc_component_module m ON m.module_id = r.module_id
               JOIN ardp.orc_component c ON c.component_id = m.component_id
-             WHERE r.status = 'COMPLETED' AND r.status_msg IS JSON OBJECT
-               AND (r.completed_at AT TIME ZONE 'Asia/Seoul')::date BETWEEN %s AND %s
-               AND (c.component_nm = 'ardp-extractor'
-                    OR (m.module_nm = 'semantic_analysis'
-                        AND c.component_nm = 'ardp-domain-context-semantic'))
-             GROUP BY r.job_id, j.title
+              JOIN stage_table s ON s.component_nm = c.component_nm
+                                AND s.module_nm = m.module_nm
+             WHERE (r.completed_at AT TIME ZONE 'Asia/Seoul')::date
+                   BETWEEN %(date_from)s AND %(date_to)s
+             GROUP BY r.job_id, j.title, j.status
              ORDER BY completed_at DESC, r.job_id DESC
             """,
-            (date_from, date_to),
+            {**as_arrays(), "date_from": date_from, "date_to": date_to},
         ).fetchall()
 
-    def timing_runs(
-        self, job_ids: Sequence[int], *, date_from: date, date_to: date
-    ) -> list[dict[str, Any]]:
-        """Completed lineage in a period, narrowed to Jobs when IDs are given."""
+    def timing_jobs_by_id(self, job_ids: Sequence[int]) -> list[dict[str, Any]]:
+        """처리 시간 분석에 표시할 Job 정보. 없는 `job_id` 는 결과에서 빠짐. `job_id` 순서."""
+        return self._conn.execute(
+            "SELECT job_id, title, status FROM ardp.orc_job"
+            " WHERE job_id = ANY(%s::bigint[]) ORDER BY job_id",
+            (list(job_ids),),
+        ).fetchall()
+
+    def timing_attempts(self, job_ids: Sequence[int]) -> list[dict[str, Any]]:
+        """Job 들의 파이프라인 단계 시도 전부. 단계 경과 시간과 step 기록의 재료.
+
+        `info`(계보 JSON)는 step 기록을 남기는 칸(`timing.STEP_STAGES`)의 성공 시도만 읽음.
+        나머지 칸의 `status_msg` 는 시각 계산에 불필요하고 크기 때문.
+        """
         return self._conn.execute(
             """
-            SELECT r.job_id, r.run_id, r.attempt_seq, r.doc_id,
-                   CASE WHEN c.component_nm = 'ardp-extractor'
-                        THEN 'extract' ELSE 'semantic' END AS stage,
-                   r.status_msg::jsonb AS info
+            WITH stage_table AS (
+                SELECT * FROM unnest(
+                    %(seqs)s::int[], %(components)s::text[], %(modules)s::text[],
+                    %(run_types)s::text[], %(stage_ids)s::text[]
+                ) AS t(seq, component_nm, module_nm, run_type, stage_id)
+            )
+            SELECT s.stage_id, r.job_id, r.run_id, r.attempt_seq, r.doc_id, r.input_name,
+                   r.status, r.created_at, r.requested_at, r.completed_at,
+                   CASE WHEN r.status = 'COMPLETED' AND s.stage_id = ANY(%(step_stages)s)
+                             AND r.status_msg IS JSON OBJECT
+                        THEN r.status_msg::jsonb END AS info
               FROM ardp.orc_run r
               JOIN ardp.orc_component_module m ON m.module_id = r.module_id
               JOIN ardp.orc_component c ON c.component_id = m.component_id
-             WHERE (cardinality(%s::bigint[]) = 0 OR r.job_id = ANY(%s::bigint[]))
-               AND r.status = 'COMPLETED'
-               AND (r.completed_at AT TIME ZONE 'Asia/Seoul')::date BETWEEN %s AND %s
-               AND r.status_msg IS JSON OBJECT
-               AND (c.component_nm = 'ardp-extractor'
-                    OR (m.module_nm = 'semantic_analysis'
-                        AND c.component_nm = 'ardp-domain-context-semantic'))
-             ORDER BY r.completed_at, r.run_id, r.attempt_seq
+              JOIN stage_table s ON s.component_nm = c.component_nm
+                                AND s.module_nm = m.module_nm
+             WHERE r.job_id = ANY(%(job_ids)s::bigint[])
+             ORDER BY r.job_id, s.seq, r.created_at, r.run_id, r.attempt_seq
             """,
-            (list(job_ids), list(job_ids), date_from, date_to),
+            {**as_arrays(), "job_ids": list(job_ids), "step_stages": list(STEP_STAGES)},
         ).fetchall()
 
     def job_throughput(self, *, since: date, tz: str) -> dict[date, dict[str, int]]:
