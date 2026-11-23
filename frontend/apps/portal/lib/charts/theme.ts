@@ -6,7 +6,16 @@ export const ECHARTS_THEME = {
   destructive: "var(--destructive)",
   border: "var(--border)",
   card: "var(--card)",
-  categorical: ["#4c78a8", "#6f86c9", "#a06ab4", "#4d9b75", "#b38b4d"],
+  /** 계열 구분 색. 순서가 색각 이상 대비 구분 기준이라 재정렬 불가 (`globals.css` `--series-*`). */
+  categorical: [
+    "var(--series-1)",
+    "var(--series-2)",
+    "var(--series-3)",
+    "var(--series-4)",
+    "var(--series-5)",
+  ],
+  /** 꼬리 · 기준 초과 표시 색. 실패(`destructive`)와 구분되는 주의 수준. */
+  attention: "var(--status-attention)",
   sankey: {
     source: "#3f8fb8",
     input: "#7f8da3",

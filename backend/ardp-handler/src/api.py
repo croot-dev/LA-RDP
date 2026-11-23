@@ -794,46 +794,74 @@ class JobKpisOut(BaseModel):
 class TimingJobOut(BaseModel):
     job_id: int
     title: str
-    completed_at: datetime
-    extract_runs: int
-    semantic_runs: int
+    status: str
+    completed_at: datetime = Field(description="기간 안에서 마지막으로 끝난 단계 시도의 시각입니다")
 
 
 class TimingJobsOut(BaseModel):
     jobs: list[TimingJobOut]
 
 
+class StageTimingOut(BaseModel):
+    stage_id: str
+    run_type: str
+    status: str = Field(
+        description="`completed` · `failed` · `running` · `standby`(검수 대기) · "
+        "`adopted`(실행 없이 기존 결과 채택) · `not_run`(시도 없음)"
+    )
+    started_at: datetime | None = Field(description="컴포넌트에 처음 보낸 시각입니다")
+    ended_at: datetime | None = Field(description="열린 시도가 있으면 `null` 입니다")
+    processing_ms: float | None = Field(
+        description="대기를 뺀 실제 처리 시간입니다. 컴포넌트에 보낸 시각~콜백 시각 구간들의 "
+        "합집합이라 병렬 run 은 한 번만 셉니다. 대기열 · 배리어 · 검수 대기는 빠지고 컴포넌트 "
+        "내부 대기는 포함될 수 있습니다. `running` 이면 지금까지의 시간이라 확정값이 아닙니다. "
+        "보낸 시도가 없으면 `null` 입니다"
+    )
+    runs: int = Field(description="run 수입니다. `1-file` 칸은 문서 수와 같습니다")
+    attempts: int = Field(description="재시도를 포함한 시도 수입니다")
+    completed_runs: int
+    failed_runs: int
+    open_runs: int
+    chunk_count: int | None = Field(
+        description="의미 분석 칸만 값이 있습니다. 성공한 run 의 Chunk 수 합입니다. "
+        "다른 칸 또는 계보에 Chunk 기록이 없으면 `null` 입니다"
+    )
+
+
 class TimingPointOut(BaseModel):
-    stage: str
+    stage: str = Field(description="`extract`(문서 단위) 또는 `semantic`(Chunk 단위)")
     job_id: int
     run_id: str
     attempt_seq: int
     doc_id: str
+    doc_name: str | None
     chunk_no: int | None
     section_id: str | None
     section_piece: int | None
     step: str
+    step_seq: int = Field(description="계보에 적힌 step 순서입니다. 실행 순서 정렬 기준입니다")
     models: str
     duration_ms: float
+    started_at: str | None = Field(description="계보의 step 시작 시각입니다. 없으면 `null` 입니다")
+    ended_at: str | None = Field(description="계보의 step 종료 시각입니다. 없으면 `null` 입니다")
 
 
-class ChunkRunOut(BaseModel):
+class JobStageTimingsOut(BaseModel):
     job_id: int
-    run_id: str
-    attempt_seq: int
-    doc_id: str
-    chunk_count: int
-    duration_ms: float
-    models: list[str]
+    title: str
+    status: str
+    stages: list[StageTimingOut]
 
 
-class TimingPointsOut(BaseModel):
-    job_ids: list[int]
-    date_from: date | None
-    date_to: date | None
-    points: list[TimingPointOut]
-    chunks: list[ChunkRunOut]
-    truncated: bool
+class JobTimingsOut(BaseModel):
+    jobs: list[JobStageTimingsOut] = Field(
+        description="요청한 Job 중 있는 것만, `job_id` 순서입니다"
+    )
+    points: list[TimingPointOut] = Field(
+        description="성공한 시도의 step 실행 기록입니다. "
+        "한 점이 문서 또는 Chunk × step 실행 한 건입니다"
+    )
+    truncated: bool = Field(description="`points` 가 한도에서 잘렸으면 참입니다")
 
 
 class JobPipelineRowOut(BaseModel):
@@ -1866,11 +1894,21 @@ def create_app(
             ],
         )
 
-    @app.get("/kpis/step-timings/jobs", tags=["kpi"], response_model=TimingJobsOut)
+    @app.get(
+        "/kpis/step-timings/jobs",
+        tags=["kpi"],
+        summary="처리 시간 분석 대상 Job",
+        response_model=TimingJobsOut,
+        responses=_errors((422, "잘못된 기간")),
+    )
     def read_timing_jobs(
-        date_from: Annotated[date | None, Query(description="Inclusive KST date")] = None,
-        date_to: Annotated[date | None, Query(description="Inclusive KST date")] = None,
+        date_from: Annotated[date | None, Query(description="시작일(포함, 한국 시간)")] = None,
+        date_to: Annotated[date | None, Query(description="종료일(포함, 한국 시간)")] = None,
     ) -> TimingJobsOut:
+        """기간 안에 파이프라인 단계 시도가 끝난 Job 을 조회합니다.
+
+        미지정 시 오늘까지 14일입니다. 마지막으로 끝난 시도가 최근인 순서입니다.
+        """
         end = date_to or datetime.now(ZoneInfo("Asia/Seoul")).date()
         start = date_from or end - timedelta(days=13)
         if start > end:
@@ -1879,43 +1917,61 @@ def create_app(
             jobs = repo.timing_jobs(date_from=start, date_to=end)
         return TimingJobsOut(jobs=[TimingJobOut(**job) for job in jobs])
 
-    @app.get("/kpis/step-timings", tags=["kpi"], response_model=TimingPointsOut)
-    def read_step_timings(
-        job_ids: Annotated[list[int] | None, Query(max_length=100)] = None,
-        date_from: Annotated[date | None, Query(description="Inclusive KST date")] = None,
-        date_to: Annotated[date | None, Query(description="Inclusive KST date")] = None,
-    ) -> TimingPointsOut:
-        selected = job_ids or []
-        end = date_to or datetime.now(ZoneInfo("Asia/Seoul")).date()
-        start = date_from or end - timedelta(days=13)
-        if any(job_id < 1 for job_id in selected) or start > end:
-            raise HTTPException(status_code=422, detail="Invalid Job IDs or date range")
+    @app.get(
+        "/kpis/step-timings",
+        tags=["kpi"],
+        summary="Job 들의 단계별 처리 시간",
+        response_model=JobTimingsOut,
+        responses=_errors((422, "Job 번호가 없거나 잘못됨")),
+    )
+    def read_job_timings(
+        job_ids: Annotated[list[int], Query(min_length=1, max_length=100)],
+    ) -> JobTimingsOut | JSONResponse:
+        """Job 들의 단계 처리 시간과 step 실행 기록을 조회합니다.
+
+        - 단계 시간은 Job 마다 실제 처리 시간(`processing_ms`)으로 잽니다. 대기열 · 검수 대기는
+          빠지고, 병렬 run 은 한 번만 셉니다. step 시간의 합이 아닙니다
+        - `points` 는 컴포넌트에 실제로 보낸 성공 시도의 계보에서 꺼냅니다. 재시도는 별도
+          점입니다. 모든 Job 을 합쳐 50,000건에서 잘리면 `truncated` 가 참입니다
+        - 없는 `job_id` 는 `jobs` 에서 빠집니다. 1 미만의 번호가 있으면 422 를 반환합니다
+        """
+        if any(job_id < 1 for job_id in job_ids):
+            return _refuse(422, "Job 번호는 1 이상")
+        selected = sorted(set(job_ids))
         with open_repo() as repo:
-            runs = repo.timing_runs(selected, date_from=start, date_to=end)
+            jobs = repo.timing_jobs_by_id(selected)
+            attempts = repo.timing_attempts(selected)
+
         points: list[TimingPointOut] = []
-        chunks: list[ChunkRunOut] = []
         limit = 50_000
-        for run in runs:
-            if summary := timing.chunk_run_for_run(run):
-                chunks.append(ChunkRunOut(**summary))
-            for point in timing.points_for_run(run):
-                points.append(TimingPointOut(**point))
+        truncated = False
+        for attempt in attempts:
+            if attempt["info"] is None or not timing.executed(attempt):
+                continue
+            for point in timing.points_for_run({**attempt, "stage": attempt["stage_id"]}):
                 if len(points) >= limit:
-                    return TimingPointsOut(
-                        job_ids=selected,
-                        date_from=start,
-                        date_to=end,
-                        points=points,
-                        chunks=chunks,
-                        truncated=True,
-                    )
-        return TimingPointsOut(
-            job_ids=selected,
-            date_from=start,
-            date_to=end,
+                    truncated = True
+                    break
+                points.append(TimingPointOut(**point))
+            if truncated:
+                break
+        now = datetime.now().astimezone()
+        by_job: dict[int, list[dict[str, Any]]] = {}
+        for attempt in attempts:
+            by_job.setdefault(attempt["job_id"], []).append(attempt)
+        return JobTimingsOut(
+            jobs=[
+                JobStageTimingsOut(
+                    **job,
+                    stages=[
+                        StageTimingOut(**row)
+                        for row in timing.stage_timings(by_job.get(job["job_id"], []), now=now)
+                    ],
+                )
+                for job in jobs
+            ],
             points=points,
-            chunks=chunks,
-            truncated=False,
+            truncated=truncated,
         )
 
     @app.get(

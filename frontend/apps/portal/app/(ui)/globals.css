@@ -174,6 +174,18 @@
   --chart-4: oklch(0.7288 0.1351 77.4);
   --chart-5: oklch(0.5217 0.1291 24.93);
 
+  /*
+   * 계열 구분 색(작업 비교 등). 인접 쌍의 색각 이상 ΔE ≥ 8, 정상 시력 ΔE ≥ 15 를 검증한 순서.
+   * 3·4·5 번은 밝은 면에서 3:1 미만이라 범례 · 표를 함께 제공. 다크는 같은 색상의 다크용 단계.
+   */
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  --series-4: #eda100;
+  --series-5: #e87ba4;
+  /* 꼬리 · 기준 초과(주의). 실패(destructive)보다 한 단계 낮은 상태라 양쪽 모드 공통. */
+  --status-attention: #ec835a;
+
   /* Sidebar is intentionally dark in both themes */
   --sidebar: oklch(0.2949 0.057 244.96); /* #102F47 */
   --sidebar-foreground: oklch(0.8268 0.0224 235.06); /* #B9C9D3 */
@@ -245,6 +257,11 @@
   --chart-3: oklch(0.7144 0.1162 253.99);
   --chart-4: oklch(0.8067 0.1241 82.66);
   --chart-5: oklch(0.7276 0.1123 24.23);
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+  --series-5: #d55181;
   /* sidebar 변수는 의도적으로 넣지 않는다 — 사이드바는 양쪽 모드 모두 다크(:root 값 유지) */
 }
 
