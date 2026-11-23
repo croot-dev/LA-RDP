@@ -1969,6 +1969,10 @@ class Transitions:
 
         `info`(계보 JSON)는 step 기록을 남기는 칸(`timing.STEP_STAGES`)의 성공 시도만 읽음.
         나머지 칸의 `status_msg` 는 시각 계산에 불필요하고 크기 때문.
+
+        `input_name` 은 문서의 뿌리 run(`run_id = doc_id`)의 원본 파일명. 뒤 단계 run 의 입력은
+        앞 단계 산출물(`document.json` 등)이라 자기 이름으로는 원본 문서를 알 수 없기 때문.
+        뿌리 run 이 없으면 그 run 자신의 이름.
         """
         return self._conn.execute(
             """
@@ -1978,7 +1982,8 @@ class Transitions:
                     %(run_types)s::text[], %(stage_ids)s::text[]
                 ) AS t(seq, component_nm, module_nm, run_type, stage_id)
             )
-            SELECT s.stage_id, r.job_id, r.run_id, r.attempt_seq, r.doc_id, r.input_name,
+            SELECT s.stage_id, r.job_id, r.run_id, r.attempt_seq, r.doc_id,
+                   coalesce(doc.name, r.input_name) AS input_name,
                    r.status, r.created_at, r.requested_at, r.completed_at,
                    CASE WHEN r.status = 'COMPLETED' AND s.stage_id = ANY(%(step_stages)s)
                              AND r.status_msg IS JSON OBJECT
@@ -1988,6 +1993,13 @@ class Transitions:
               JOIN ardp.orc_component c ON c.component_id = m.component_id
               JOIN stage_table s ON s.component_nm = c.component_nm
                                 AND s.module_nm = m.module_nm
+              LEFT JOIN LATERAL (
+                    SELECT coalesce(d.input_name, regexp_replace(d.input_uri, '^.*/', '')) AS name
+                      FROM ardp.orc_run d
+                     WHERE d.run_id = r.doc_id
+                     ORDER BY d.attempt_seq DESC
+                     LIMIT 1
+              ) doc ON true
              WHERE r.job_id = ANY(%(job_ids)s::bigint[])
              ORDER BY r.job_id, s.seq, r.created_at, r.run_id, r.attempt_seq
             """,
