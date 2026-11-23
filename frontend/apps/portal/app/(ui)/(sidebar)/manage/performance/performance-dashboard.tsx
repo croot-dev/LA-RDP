@@ -32,6 +32,8 @@ import {
   JobList,
   StageOverview,
   StepAnalysis,
+  type ExecutionView,
+  type StepSort,
 } from "./timing-views";
 
 const ALL_MODELS = "__all__";
@@ -74,7 +76,10 @@ function parseJobIds(value: string | null): number[] {
  * drill-down. 작업을 여러 개 고르면 단계 시간은 작업끼리 비교하고, 하위 단계는 실행 기록을 합쳐 봄.
  *
  * @remarks
- * 탐색 위치(기간 · 작업 · 단계 · step)는 URL 에 보관. 브라우저 뒤로 가기로 이전
+ * 탐색 위치(기간 · 작업 · 단계 · step)와 보기 설정(모델 · 정렬 · 차트 유형 · run)은
+ * URL 에 보관해 링크로 같은 화면 공유 가능. 탐색 위치는 기록을 남겨 뒤로 가기로 복귀하고, 보기
+ * 설정은 기록 없이 교체. 비교 중에 작업 하나로 들어가면
+ * 비교하던 작업 목록을 `compare` 로 남겨 경로에서 비교 화면으로 복귀 가능. 브라우저 뒤로 가기로 이전
  * 단계에 돌아가고, 정렬 · 모델 같은 화면 state 는 컴포넌트가 유지돼 그대로 남음.
  * 설계는 `docs/design/chart.md`.
  */
@@ -89,10 +94,14 @@ export function PerformanceDashboard() {
     to: params.get("to") ?? fallback.to,
   };
   const jobIds = useMemo(() => parseJobIds(params.get("jobs")), [params]);
+  const compareIds = useMemo(() => parseJobIds(params.get("compare")), [params]);
   const stageParam = params.get("stage");
   const stepParam = params.get("step");
+  const model = params.get("model") ?? ALL_MODELS;
+  const sort: StepSort = params.get("sort") === "p95" ? "p95" : "order";
+  const view: ExecutionView = params.get("view") === "start" ? "start" : "timeline";
+  const runChoice = params.get("run");
 
-  const [model, setModel] = useState(ALL_MODELS);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [jobSearch, setJobSearch] = useState("");
   const [jobPickerOpen, setJobPickerOpen] = useState(false);
@@ -100,31 +109,60 @@ export function PerformanceDashboard() {
   const [rangeOpen, setRangeOpen] = useState(false);
   const [draftRange, setDraftRange] = useState<DateRange | undefined>();
 
-  const navigate = (next: Record<string, string | null>) => {
+  const urlWith = (next: Record<string, string | null>) => {
     const query = new URLSearchParams(params);
     for (const [key, value] of Object.entries(next)) {
       if (value === null) query.delete(key);
       else query.set(key, value);
     }
     const text = query.toString();
-    router.push(text ? `${pathname}?${text}` : pathname, { scroll: false });
+    return text ? `${pathname}?${text}` : pathname;
   };
+  const navigate = (next: Record<string, string | null>) =>
+    router.push(urlWith(next), { scroll: false });
+  /** 보기 설정 변경. 뒤로 가기 기록을 남기지 않음. */
+  const setView = (next: Record<string, string | null>) =>
+    router.replace(urlWith(next), { scroll: false });
   const selectJobs = (ids: number[]) => {
     setSelectedKey(null);
     setJobPickerOpen(false);
     const sorted = [...new Set(ids)].sort((a, b) => a - b).slice(0, MAX_TIMING_JOBS);
-    navigate({ jobs: sorted.length ? sorted.join(",") : null, stage: null, step: null });
+    navigate({
+      jobs: sorted.length ? sorted.join(",") : null,
+      compare: null,
+      stage: null,
+      step: null,
+    });
+  };
+  /** 비교 중인 작업 하나로 진입. 비교 목록은 `compare` 로 보관. */
+  const openJob = (jobId: number, stageId: string | null) => {
+    setSelectedKey(null);
+    navigate({
+      jobs: String(jobId),
+      compare: activeJobs.length > 1 ? activeJobs.join(",") : null,
+      stage: stageId,
+      step: null,
+    });
+  };
+  /** 비교 화면으로 복귀. */
+  const backToCompare = () => {
+    setSelectedKey(null);
+    navigate({
+      jobs: compareIds.join(","),
+      compare: null,
+      stage: null,
+      step: null,
+    });
   };
   const selectStage = (stageId: string | null) => {
     setSelectedKey(null);
-    navigate({ stage: stageId, step: null });
+    navigate({ stage: stageId, step: null, run: null });
   };
   const selectStep = (step: string | null) => {
     setSelectedKey(null);
-    navigate({ step });
+    navigate({ step, run: null });
   };
   const reset = () => {
-    setModel(ALL_MODELS);
     setSelectedKey(null);
     setJobSearch("");
     router.push(pathname, { scroll: false });
@@ -140,6 +178,8 @@ export function PerformanceDashboard() {
       jobsQuery.isSuccess ? jobIds.filter((id) => jobs.some((job) => job.job_id === id)) : jobIds,
     [jobIds, jobs, jobsQuery.isSuccess],
   );
+  const returnable =
+    activeJobs.length === 1 && compareIds.length > 1 && compareIds.includes(activeJobs[0]);
   const dropped = jobIds.filter((id) => !activeJobs.includes(id));
   if (dropped.length) {
     notices.push(
@@ -377,7 +417,10 @@ export function PerformanceDashboard() {
           {activeStage && models.length > 0 && (
             <div className="space-y-1">
               <span className="block text-sm font-medium">모델</span>
-              <Select value={activeModel} onValueChange={setModel}>
+              <Select
+                value={activeModel}
+                onValueChange={(value) => setView({ model: value === ALL_MODELS ? null : value })}
+              >
                 <SelectTrigger aria-label="모델" className="max-w-80">
                   <SelectValue />
                 </SelectTrigger>
@@ -404,6 +447,14 @@ export function PerformanceDashboard() {
         <Button size="sm" variant="ghost" onClick={() => selectJobs([])}>
           전체 작업
         </Button>
+        {returnable && (
+          <>
+            <ChevronRight aria-hidden="true" className="text-muted-foreground size-4" />
+            <Button size="sm" variant="ghost" onClick={backToCompare}>
+              작업 {compareIds.length}개 비교
+            </Button>
+          </>
+        )}
         {activeJobs.length > 0 && (
           <>
             <ChevronRight aria-hidden="true" className="text-muted-foreground size-4" />
@@ -478,10 +529,17 @@ export function PerformanceDashboard() {
             jobs={timing.jobs}
             drillable={drillable}
             onSelectStage={selectStage}
-            onOpenJob={(id) => selectJobs([id])}
+            onOpenJob={openJob}
           />
         ) : !activeStep ? (
-          <StepAnalysis stageId={activeStage} points={stagePoints} onSelect={selectStep} />
+          <StepAnalysis
+            stageId={activeStage}
+            points={stagePoints}
+            onSelect={selectStep}
+            sort={sort}
+            onSortChange={(next) => setView({ sort: next === "order" ? null : next })}
+            truncated={timing.truncated}
+          />
         ) : (
           <div
             className={
@@ -495,6 +553,11 @@ export function PerformanceDashboard() {
               jobTitles={selectedTitles}
               selected={selectedPoint ? selectedKey : null}
               onSelect={(point) => setSelectedKey(executionKey(point))}
+              view={view}
+              onViewChange={(next) => setView({ view: next === "timeline" ? null : next })}
+              runChoice={runChoice}
+              onRunChange={(run) => setView({ run })}
+              truncated={timing.truncated}
             />
             {selectedPoint && (
               <ExecutionPanel
@@ -503,6 +566,7 @@ export function PerformanceDashboard() {
                 stepPoints={stepPoints}
                 allPoints={timing.points}
                 onClose={() => setSelectedKey(null)}
+                truncated={timing.truncated}
               />
             )}
           </div>

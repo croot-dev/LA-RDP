@@ -1,7 +1,7 @@
 import type { StageTiming, TimingPoint } from "@/lib/api/performance";
 
 /** 단계 식별자의 표시 이름. 모르는 식별자는 호출부가 `?? id` 로 그대로 표시. */
-export const STAGE_LABEL: Readonly<Record<string, string>> = {
+const STAGE_LABEL: Readonly<Record<string, string>> = {
   ingest: "수집",
   extract: "추출",
   semantic: "의미분석",
@@ -52,7 +52,7 @@ export function duration(ms: number): string {
  * @param sorted - 오름차순으로 정렬된 값
  * @param fraction - 0~1
  */
-export function quantile(sorted: number[], fraction: number): number {
+function quantile(sorted: number[], fraction: number): number {
   if (!sorted.length) return 0;
   const position = (sorted.length - 1) * fraction;
   const low = Math.floor(position);
@@ -102,6 +102,24 @@ export function summarize(points: TimingPoint[]): Omit<StepStats, "step" | "orde
     median: quantile(values, 0.5),
     p95: quantile(values, 0.95),
     max: values.at(-1) ?? 0,
+  };
+}
+
+/**
+ * 실행 한 건이 같은 step 실행들 사이에서 차지하는 위치.
+ *
+ * @returns `slowerThan` 은 이 실행보다 빠른 실행의 비율(%), `ratio` 는 중앙값 대비 배수.
+ *   중앙값이 0 이면 `ratio` 는 `null`
+ */
+export function standing(
+  point: TimingPoint,
+  points: TimingPoint[],
+): { slowerThan: number; ratio: number | null } {
+  const faster = points.filter((other) => other.duration_ms < point.duration_ms).length;
+  const median = summarize(points).median;
+  return {
+    slowerThan: points.length ? (faster / points.length) * 100 : 0,
+    ratio: median > 0 ? point.duration_ms / median : null,
   };
 }
 

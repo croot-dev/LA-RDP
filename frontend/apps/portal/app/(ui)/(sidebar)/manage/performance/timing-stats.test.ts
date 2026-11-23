@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { TimingPoint } from "@/lib/api/performance";
 
-import { executionKey, runStartsOf, stepStats, summarize, unitKey } from "./timing-stats";
+import { executionKey, runStartsOf, standing, stepStats, summarize, unitKey } from "./timing-stats";
 
 function point(overrides: Partial<TimingPoint>): TimingPoint {
   return {
@@ -66,6 +66,22 @@ describe("stepStats", () => {
       point({ step: "zeta", step_seq: 2 }),
     ]);
     expect(stats.map((item) => item.step)).toEqual(["analyze", "judge", "zeta"]);
+  });
+});
+
+describe("standing", () => {
+  it("places an execution against the same step by share of faster runs and median ratio", () => {
+    const points = [1000, 2000, 3000, 4000].map((ms, index) =>
+      point({ chunk_no: index + 1, duration_ms: ms }),
+    );
+    const result = standing(points[3], points);
+    expect(result.slowerThan).toBe(75);
+    expect(result.ratio).toBeCloseTo(4000 / 2500);
+  });
+
+  it("has no ratio when the median is zero", () => {
+    const zero = point({ duration_ms: 0 });
+    expect(standing(zero, [zero]).ratio).toBeNull();
   });
 });
 

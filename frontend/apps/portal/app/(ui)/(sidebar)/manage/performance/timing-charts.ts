@@ -13,16 +13,66 @@ import {
   type StepStats,
 } from "./timing-stats";
 
-/** 중앙값 · P95 계열 색. 상태 색(`destructive`)과 구분하려고 범주 색 사용. */
-const MEDIAN_COLOR = ECHARTS_THEME.categorical[0];
-const P95_COLOR = ECHARTS_THEME.categorical[2];
+/**
+ * 화면 공통 색 규칙.
+ *
+ * @remarks
+ * - 보통 값(단일 작업 · 중앙값 · P95 이내 실행 · 보고 있는 step): `primary`
+ * - 꼬리(P95 · P95 초과 실행): `attention`. 실패색(`destructive`)은 실패에만 사용
+ * - 맥락(다른 step · 미확정 값): `mutedForeground`
+ * - 작업 구분: `categorical`. 작업 비교에서만 사용
+ */
+const NORMAL_COLOR = ECHARTS_THEME.primary;
+const TAIL_COLOR = ECHARTS_THEME.attention;
+const CONTEXT_COLOR = ECHARTS_THEME.mutedForeground;
 
 /** 색과 범례를 주는 작업 수. 범주 색이 이 수뿐이라 그 뒤 작업은 회색 선으로 표시. */
 export const COLORED_JOBS = ECHARTS_THEME.categorical.length;
 
 /** 작업 순번의 계열 색. {@link COLORED_JOBS} 번째부터는 회색. */
 export function jobColor(index: number): string {
-  return ECHARTS_THEME.categorical[index] ?? ECHARTS_THEME.mutedForeground;
+  return ECHARTS_THEME.categorical[index] ?? CONTEXT_COLOR;
+}
+
+const resolvedVars = new Map<"light" | "dark", Map<string, string>>();
+
+/**
+ * 옵션 안의 CSS 변수 색을 현재 테마의 실제 값으로 치환한 사본.
+ *
+ * @remarks
+ * canvas renderer 는 `var(--x)` 를 해석하지 못해 색이 기본값으로 그려지기 때문. 해석한 값은
+ * 테마별로 캐시. `point` · `span` 은 화면 데이터라 그대로 유지.
+ *
+ * @param theme - 현재 테마. 캐시 구분 키라 테마 전환 시 새 값으로 다시 해석
+ */
+export function resolveCssVars<T>(option: T, theme: "light" | "dark"): T {
+  if (typeof window === "undefined") return option;
+  const style = getComputedStyle(document.documentElement);
+  const cache = resolvedVars.get(theme) ?? new Map<string, string>();
+  resolvedVars.set(theme, cache);
+  const walk = (value: unknown): unknown => {
+    if (typeof value === "string") {
+      const name = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
+      if (!name) return value;
+      const cached = cache.get(name);
+      if (cached) return cached;
+      const resolved = style.getPropertyValue(name).trim();
+      // 정의되지 않은 변수는 캐시하지 않고 원래 값 유지.
+      if (!resolved) return value;
+      cache.set(name, resolved);
+      return resolved;
+    }
+    if (Array.isArray(value)) return value.map(walk);
+    if (value && typeof value === "object") {
+      return Object.fromEntries(
+        Object.entries(value).map(([key, item]) =>
+          key === "point" || key === "span" ? [key, item] : [key, walk(item)],
+        ),
+      );
+    }
+    return value;
+  };
+  return walk(option) as T;
 }
 
 export function jobName(job: { job_id: number; title: string }): string {
@@ -70,28 +120,29 @@ function axisValueOf(params: unknown): string | undefined {
 }
 
 /** 툴팁에 한 번에 나열하는 작업 수. 넘으면 `외 n개` 로 줄임. */
-const TOOLTIP_ROWS = 10;
+const TOOLTIP_ROWS = 5;
 
 /** 한 칸에 여러 작업의 값을 나열하는 툴팁. 계열 색 점으로 범례와 연결. */
-function bandTooltip(title: string, rows: { index: number; name: string; value: string }[]) {
+function bandTooltip(title: string, rows: { color: string; name: string; value: string }[]) {
   const shown = rows
     .slice(0, TOOLTIP_ROWS)
     .map(
       (row) =>
-        `<div style="display:flex;justify-content:space-between;gap:16px"><span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:${jobColor(row.index)}"></span>${escapeHtml(row.name)}</span><span style="font-variant-numeric:tabular-nums">${escapeHtml(row.value)}</span></div>`,
+        `<div style="display:flex;justify-content:space-between;gap:16px"><span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:${row.color}"></span>${escapeHtml(row.name)}</span><span style="font-variant-numeric:tabular-nums">${escapeHtml(row.value)}</span></div>`,
     );
   const rest = rows.length - shown.length;
   return `<div style="max-width:420px;line-height:1.6"><b>${escapeHtml(title)}</b>${shown.join("")}${rest > 0 ? `<div style="opacity:.7">외 ${rest}개</div>` : ""}</div>`;
 }
 
-type StageDatum = { stage: StageTiming; job: JobStageTimings };
-
-function stageTooltip({ stage, job }: StageDatum, many: boolean): string {
+/** 단계 하나의 상세 툴팁. `job` 이 있으면 작업 이름과 계열 색을 머리에 표시. */
+function stageTooltip(stage: StageTiming, job?: { name: string; color: string }): string {
   const chunk =
     stage.stage_id === "semantic" ? (stage.chunk_count?.toLocaleString() ?? "미수집") : "해당 없음";
   const open = isOpen(stage) ? " (진행 중, 미확정)" : "";
-  return `<div style="line-height:1.6">${many ? `${escapeHtml(jobName(job))}<br/>` : ""}
-    <b>${escapeHtml(stageLabel(stage.stage_id))}</b> · ${STAGE_STATUS_LABEL[stage.status] ?? stage.status}<br/>
+  const head = job
+    ? `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:${job.color}"></span><b>${escapeHtml(job.name)}</b><br/>`
+    : "";
+  return `<div style="max-width:420px;line-height:1.6">${head}<b>${escapeHtml(stageLabel(stage.stage_id))}</b> · ${STAGE_STATUS_LABEL[stage.status] ?? stage.status}<br/>
     시작: ${time(stage.started_at)}<br/>종료: ${time(stage.ended_at)}<br/>
     처리 시간: ${stage.processing_ms === null ? missingNote(stage) : `${duration(stage.processing_ms)}${open}`}<br/>
     Chunk 수: ${chunk}<br/>run: ${stage.runs.toLocaleString()} · 시도 ${stage.attempts.toLocaleString()}</div>`;
@@ -101,12 +152,17 @@ function stageTooltip({ stage, job }: StageDatum, many: boolean): string {
  * 단계별 처리 시간 선 그래프. 작업마다 선 하나.
  *
  * @remarks
- * 선은 확정값(끝난 단계)만 잇고, 시간이 없는 단계에서는 끊김. 실행 중인 단계는 별도 계열의
- * 속이 빈 점으로만 표시해 확정값과 같은 선으로 비교하지 않음. 작업이 하나면 점마다 값을 표시하고
- * 가장 긴 단계를 강조. 여럿이면 값 표시 없이 앞 {@link COLORED_JOBS}개만 색과 범례를 줌.
+ * 선은 확정값(끝난 단계)만 잇고 시간이 없는 단계에서 끊김. 실행 중인 단계는 별도 계열의 속이 빈
+ * 점으로만 표시해 확정값과 같은 선으로 비교하지 않음. 작업이 하나면 점마다 값을 표시하고 가장 긴
+ * 단계를 강조. 여럿이면 값 표시 없이 앞 {@link COLORED_JOBS}개만 색과 범례를 줌.
  *
+ * @param hoveredJob - 마우스가 올라간 점의 작업 순번. 있으면 칸 목록 대신 그 작업의 툴팁 표시.
+ *   툴팁을 그릴 때마다 호출하므로 최신 값을 반환하는 함수로 전달
  */
-export function stageLineOption(jobs: JobStageTimings[]): EChartsOption {
+export function stageLineOption(
+  jobs: JobStageTimings[],
+  hoveredJob: () => number | null = () => null,
+): EChartsOption {
   const many = jobs.length > 1;
   const stageIds = jobs[0]?.stages.map((stage) => stage.stage_id) ?? [];
   const final = (stage: StageTiming) =>
@@ -115,27 +171,29 @@ export function stageLineOption(jobs: JobStageTimings[]): EChartsOption {
   const longest = single && !many ? Math.max(...single.stages.map((s) => final(s) ?? -1)) : -1;
 
   const lines = jobs.map((job, index) => {
-    const color = jobColor(index);
+    // 작업 하나면 구분할 대상이 없어 보통 값 색.
+    const color = many ? jobColor(index) : NORMAL_COLOR;
     const muted = index >= COLORED_JOBS;
     return {
       name: jobName(job),
       type: "line" as const,
       connectNulls: false,
-      symbolSize: many ? 6 : 9,
+      // 점이 클릭 대상이라 선보다 넉넉하게.
+      symbolSize: many ? 12 : 10,
       lineStyle: { width: muted ? 1 : 2, color, opacity: muted ? 0.5 : 1 },
-      itemStyle: { color: many ? color : ECHARTS_THEME.primary, opacity: muted ? 0.5 : 1 },
+      itemStyle: { color, opacity: muted ? 0.5 : 1 },
       z: muted ? 1 : 2,
+      // 선 위에 올리면 그 작업만 남기고 흐리게. 회색 선도 하나씩 구분 가능.
+      emphasis: { focus: "series" as const, scale: 1.4, lineStyle: { width: 2.5, opacity: 1 } },
       data: job.stages.map((stage) => {
         const value = final(stage);
         if (value === null) return null;
         return {
           value: value / 1000,
-          stage,
-          job,
           ...(many
             ? {}
             : {
-                symbolSize: value === longest ? 14 : 9,
+                symbolSize: value === longest ? 14 : 10,
                 label: {
                   show: true,
                   position: "top" as const,
@@ -155,8 +213,7 @@ export function stageLineOption(jobs: JobStageTimings[]): EChartsOption {
         ? [
             {
               value: [position, value / 1000],
-              stage,
-              job,
+              jobId: job.job_id,
               label: {
                 show: !many,
                 position: "top" as const,
@@ -173,11 +230,12 @@ export function stageLineOption(jobs: JobStageTimings[]): EChartsOption {
   return {
     animation: false,
     aria: { enabled: true },
-    grid: { left: 16, right: 24, top: 40, bottom: many ? 48 : 16, containLabel: true },
+    // containLabel 은 축 이름 자리를 잡지 않아 범례는 위, 아래 여백은 x 축 이름용.
+    grid: { left: 16, right: 24, top: 40, bottom: 32, containLabel: true },
     legend: {
       show: many || running.length > 0,
       type: "scroll",
-      bottom: 0,
+      top: 0,
       textStyle: AXIS_LABEL,
       data: [
         ...lines.slice(0, many ? COLORED_JOBS : 0).map((line) => line.name),
@@ -193,7 +251,13 @@ export function stageLineOption(jobs: JobStageTimings[]): EChartsOption {
         if (!stageId) return "";
         if (!many) {
           const stage = single?.stages.find((item) => item.stage_id === stageId);
-          return stage && single ? stageTooltip({ stage, job: single }, false) : "";
+          return stage && single ? stageTooltip(stage) : "";
+        }
+        const hovered = hoveredJob();
+        const job = hovered === null ? undefined : jobs[hovered];
+        const stage = job?.stages.find((item) => item.stage_id === stageId);
+        if (job && hovered !== null && stage) {
+          return stageTooltip(stage, { name: jobName(job), color: jobColor(hovered) });
         }
         const rows = jobs
           .map((job, index) => ({
@@ -208,7 +272,7 @@ export function stageLineOption(jobs: JobStageTimings[]): EChartsOption {
         return bandTooltip(
           `${stageLabel(stageId)} · 처리 시간`,
           rows.map(({ job, index, stage }) => ({
-            index,
+            color: jobColor(index),
             name: jobName(job),
             value:
               stage.processing_ms === null
@@ -248,7 +312,7 @@ export function stageLineOption(jobs: JobStageTimings[]): EChartsOption {
         type: "scatter",
         symbol: "emptyCircle",
         symbolSize: 11,
-        itemStyle: { color: ECHARTS_THEME.mutedForeground },
+        itemStyle: { color: CONTEXT_COLOR },
         data: running,
       },
     ],
@@ -297,7 +361,7 @@ export function stepComboOption(stats: StepStats[], unitLabel: string): EChartsO
         name: "중앙값",
         type: "bar",
         barMaxWidth: 32,
-        itemStyle: { color: MEDIAN_COLOR, borderRadius: [4, 4, 0, 0] },
+        itemStyle: { color: NORMAL_COLOR, borderRadius: [4, 4, 0, 0] },
         label: {
           show: stats.length <= 12,
           position: "inside",
@@ -314,8 +378,8 @@ export function stepComboOption(stats: StepStats[], unitLabel: string): EChartsO
         type: "line",
         symbolSize: 8,
         z: 3,
-        lineStyle: { width: 2, color: P95_COLOR },
-        itemStyle: { color: P95_COLOR, borderColor: ECHARTS_THEME.card, borderWidth: 2 },
+        lineStyle: { width: 2, color: TAIL_COLOR },
+        itemStyle: { color: TAIL_COLOR, borderColor: ECHARTS_THEME.card, borderWidth: 2 },
         label: {
           show: stats.length <= 12,
           position: "top",
@@ -366,7 +430,7 @@ export function startScatterOption(
   return {
     animation: false,
     aria: { enabled: true },
-    grid: { left: 16, right: 32, top: 40, bottom: 16, containLabel: true },
+    grid: { left: 16, right: 32, top: 40, bottom: 32, containLabel: true },
     legend: { top: 0, textStyle: AXIS_LABEL },
     tooltip: {
       ...TOOLTIP,
@@ -399,12 +463,12 @@ export function startScatterOption(
         name: "실행",
         type: "scatter",
         large: points.length > 5000,
-        itemStyle: { color: ECHARTS_THEME.primary, opacity: 0.75 },
+        itemStyle: { color: NORMAL_COLOR, opacity: 0.75 },
         data: normal,
         markLine: {
           silent: true,
           symbol: "none",
-          lineStyle: { color: P95_COLOR, type: "dashed", width: 2 },
+          lineStyle: { color: TAIL_COLOR, type: "dashed", width: 2 },
           label: { formatter: `P95 ${seconds(p95)}`, color: ECHARTS_THEME.foreground },
           data: [{ yAxis: p95 / 1000 }],
         },
@@ -412,7 +476,7 @@ export function startScatterOption(
       {
         name: "P95 초과",
         type: "scatter",
-        itemStyle: { color: ECHARTS_THEME.destructive },
+        itemStyle: { color: TAIL_COLOR },
         data: slow,
       },
     ],
@@ -429,28 +493,35 @@ export const TIMELINE_ROWS = 30;
  * run 하나의 타임라인. 행이 Chunk(또는 문서), 막대가 step 실행 한 건.
  *
  * @remarks
- * step 마다 계열 하나라 범례로 step 을 켜고 끌 수 있음. 앞 {@link COLORED_JOBS}개 step 만 범주
- * 색을 주고 나머지는 회색. 보고 있는 step 외의 막대는 흐리게 표시.
+ * 색은 보고 있는 step 기준. 그 step 의 실행은 보통 값 색, P95 초과는 꼬리 색, 다른 step 은
+ * 회색으로 배치해 순서 맥락만 표시. step 이름은 툴팁에 표시.
  *
  * @param rows - y 축 행 이름. 위에서부터
- * @param steps - 범례 순서(계보의 실행 순서)
  * @param activeStep - 강조할 step
+ * @param p95 - `activeStep` 의 P95(ms). 이를 넘는 실행을 꼬리 색으로 표시
  * @param selected - 테두리로 표시할 실행의 키
  */
 export function timelineOption(
   rows: string[],
   spans: TimelineSpan[],
-  steps: string[],
   activeStep: string,
+  p95: number,
   selected: string | null,
   keyOf: (point: TimingPoint) => string,
 ): EChartsOption {
   const scroll = rows.length > TIMELINE_ROWS;
+  const groups = [
+    { name: activeStep, color: NORMAL_COLOR, opacity: 1, z: 3 },
+    { name: "P95 초과", color: TAIL_COLOR, opacity: 1, z: 4 },
+    { name: "다른 step", color: CONTEXT_COLOR, opacity: 0.4, z: 2 },
+  ];
+  const groupOf = (span: TimelineSpan) =>
+    span.point.step !== activeStep ? 2 : span.point.duration_ms > p95 ? 1 : 0;
   return {
     animation: false,
     aria: { enabled: true },
-    grid: { left: 16, right: scroll ? 40 : 24, top: 40, bottom: 16, containLabel: true },
-    legend: { type: "scroll", top: 0, textStyle: AXIS_LABEL, data: steps },
+    grid: { left: 16, right: scroll ? 40 : 24, top: 40, bottom: 32, containLabel: true },
+    legend: { top: 0, textStyle: AXIS_LABEL, data: groups.map((group) => group.name) },
     tooltip: {
       ...TOOLTIP,
       trigger: "item",
@@ -493,14 +564,18 @@ export function timelineOption(
           { type: "inside", yAxisIndex: 0, zoomOnMouseWheel: false, moveOnMouseWheel: true },
         ]
       : [],
-    series: steps.map((step, index) => ({
-      name: step,
+    series: groups.map((group, index) => ({
+      name: group.name,
       type: "custom" as const,
       clip: true,
+      z: group.z,
       encode: { x: [1, 2], y: 0 },
+      // 같은 행에서 이어지는 step 막대의 경계를 면 색 테두리로 구분.
       itemStyle: {
-        color: index < COLORED_JOBS ? jobColor(index) : ECHARTS_THEME.mutedForeground,
-        opacity: step === activeStep ? 1 : 0.45,
+        color: group.color,
+        opacity: group.opacity,
+        borderColor: ECHARTS_THEME.card,
+        borderWidth: 1,
       },
       renderItem: (_params: unknown, api: unknown) => {
         const tools = api as {
@@ -520,7 +595,7 @@ export function timelineOption(
         };
       },
       data: spans
-        .filter((span) => span.point.step === step)
+        .filter((span) => groupOf(span) === index)
         .map((span) => ({
           value: [span.row, span.start, span.end],
           span,

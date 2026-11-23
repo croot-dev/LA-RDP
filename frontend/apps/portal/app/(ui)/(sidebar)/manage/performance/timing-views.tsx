@@ -5,7 +5,7 @@ import type { ECharts } from "echarts";
 import { CustomChart, LineChart, ScatterChart } from "echarts/charts";
 import { DataZoomComponent, MarkLineComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
-import { X } from "lucide-react";
+import { Info, X } from "lucide-react";
 import Link from "next/link";
 import {
   type KeyboardEvent,
@@ -39,6 +39,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useGraphPreferences } from "@/hooks/use-graph-preferences";
 import {
   type JobStageTimings,
   MAX_TIMING_JOBS,
@@ -47,13 +49,15 @@ import {
   type TimingPoint,
 } from "@/lib/api/performance";
 import { echarts } from "@/lib/charts/echarts";
+import { ECHARTS_THEME } from "@/lib/charts/theme";
 
 import {
   escapeHtml,
   jobColor,
   jobName,
-  COLORED_JOBS,
+  resolveCssVars,
   stageLineOption,
+  COLORED_JOBS,
   startScatterOption,
   stepComboOption,
   TIMELINE_ROWS,
@@ -67,6 +71,7 @@ import {
   isOpen,
   runKey,
   runStartsOf,
+  standing,
   seconds,
   STAGE_STATUS_LABEL,
   stageLabel,
@@ -97,6 +102,9 @@ const JOB_STATUS_LABEL: Readonly<Record<string, string>> = {
 /** 실행 목록을 한 번에 그리는 행 수. 수천 건을 한 번에 그리면 표가 멈춤. */
 const LIST_PAGE = 50;
 
+/** 실행 기록이 조회 한도에서 잘렸을 때 P95 옆 표기. */
+const REFERENCE_NOTE = "일부 데이터 기준 참고값";
+
 function onActivate(action: () => void) {
   return (event: KeyboardEvent) => {
     if (event.key === "Enter" || event.key === " ") {
@@ -115,22 +123,39 @@ const ROW_CLASS = "hover:bg-muted/50 focus-visible:bg-muted cursor-pointer outli
  * 점이나 막대에 정확히 닿지 않아도 그 칸(axis 포인터 음영) 안을 누르면 선택. 값이 없어 그려진
  * 점이 없는 칸도 선택 가능. 차트 인스턴스는 한 번만 준비되므로 최신 콜백은 ref 로 참조.
  *
+ * @remarks
+ * ECharts 의 계열 클릭이 같은 클릭의 zr 이벤트보다 먼저 전달됨. `onItem` 이 처리한 클릭은 칸
+ * 선택에서 제외.
+ *
  * @param resolve - 칸 번호를 받아 선택 대상을 반환. 선택할 수 없는 칸이면 `null`
  * @param onPick - 선택 대상을 받는 콜백
+ * @param onItem - 점 · 막대를 직접 누른 클릭. 처리했으면 `true`
  */
-function useBandClick<T>(resolve: (index: number) => T | null, onPick: (target: T) => void) {
-  const latest = useRef({ resolve, onPick });
+function useBandClick<T>(
+  resolve: (index: number) => T | null,
+  onPick: (target: T) => void,
+  onItem?: (params: Record<string, unknown>) => boolean,
+) {
+  const latest = useRef({ resolve, onPick, onItem });
   useEffect(() => {
-    latest.current = { resolve, onPick };
+    latest.current = { resolve, onPick, onItem };
   });
   return useCallback((chart: ECharts) => {
     const zr = chart.getZr();
+    let handled = false;
     const targetAt = (x: number, y: number) => {
       if (!chart.containPixel({ gridIndex: 0 }, [x, y])) return null;
       const [index] = chart.convertFromPixel({ gridIndex: 0 }, [x, y]) as number[];
       return Number.isFinite(index) ? latest.current.resolve(Math.round(index)) : null;
     };
+    chart.on("click", (params) => {
+      handled = latest.current.onItem?.(params as unknown as Record<string, unknown>) ?? false;
+    });
     zr.on("click", (event) => {
+      if (handled) {
+        handled = false;
+        return;
+      }
       const target = targetAt(event.offsetX, event.offsetY);
       if (target !== null) latest.current.onPick(target);
     });
@@ -165,8 +190,22 @@ function JobSwatch({ index }: { index: number }) {
   );
 }
 
+/** P95 초과 표시. 차트의 꼬리 색과 같은 색 점으로 연결하고, 실패 배지와 구분. */
+function TailBadge({ title }: { title?: string }) {
+  return (
+    <Badge variant="outline" title={title}>
+      <span
+        aria-hidden="true"
+        className="inline-block size-2 rounded-full"
+        style={{ background: ECHARTS_THEME.attention }}
+      />
+      P95 초과
+    </Badge>
+  );
+}
+
 /** 실행 한 건의 소속 표기. 문서 단위 step 이면 문서 이름만. */
-export function pointLabel(point: TimingPoint): string {
+function pointLabel(point: TimingPoint): string {
   const doc = point.doc_name || point.doc_id;
   if (point.chunk_no === null) return doc;
   const piece = (point.section_piece ?? 1) > 1 ? ` (분리 ${point.section_piece})` : "";
@@ -308,25 +347,79 @@ interface StageOverviewProps {
   jobs: JobStageTimings[];
   /** step 기록이 있는 단계. 이 단계만 하위 분석으로 진입 가능. */
   drillable: ReadonlySet<string>;
+  /** 단계 칸을 선택. 여러 작업이면 선택한 작업 전체의 실행 기록으로 분석. */
   onSelectStage: (stageId: string) => void;
-  /** 비교 표에서 작업 하나를 골라 그 작업만 분석. */
-  onOpenJob: (jobId: number) => void;
+  /** 작업 하나를 골라 그 작업만 분석. `stageId` 가 있으면 그 단계로 바로 진입. */
+  onOpenJob: (jobId: number, stageId: string | null) => void;
 }
 
 export function StageOverview({ jobs, drillable, onSelectStage, onOpenJob }: StageOverviewProps) {
   const many = jobs.length > 1;
   const stageIds = jobs[0]?.stages.map((stage) => stage.stage_id) ?? [];
-  const option = useMemo(() => stageLineOption(jobs), [jobs]);
-  const onStageChartReady = useBandClick((index) => {
-    const stageId = stageIds[index];
-    return stageId && drillable.has(stageId) ? stageId : null;
-  }, onSelectStage);
+  // 마우스가 올라간 점의 작업 순번. 툴팁이 그려질 때 읽으므로 state 가 아닌 ref.
+  const hovered = useRef<number | null>(null);
+  // 차트 이벤트는 준비 시 한 번만 등록되므로 최신 작업 목록은 ref 로 참조.
+  const jobsRef = useRef(jobs);
+  useEffect(() => {
+    jobsRef.current = jobs;
+  });
+  const option = useMemo(() => stageLineOption(jobs, () => hovered.current), [jobs]);
+  // 칸을 누르면 선택한 작업 전체(합산)로, 여러 작업일 때 점을 누르면 그 작업의 단계로 진입.
+  const onStageChartReady = useBandClick(
+    (index) => {
+      const stageId = stageIds[index];
+      return stageId && drillable.has(stageId) ? stageId : null;
+    },
+    onSelectStage,
+    (params) => {
+      if (!many) return false;
+      const data = params.data as { jobId?: number; value?: unknown } | null;
+      // 선 계열은 작업 순서와 같은 위치, 실행 중 점은 데이터에 작업 번호를 보관.
+      const line = params.seriesType === "line";
+      const jobId = line ? jobs[params.seriesIndex as number]?.job_id : data?.jobId;
+      const index = line
+        ? (params.dataIndex as number)
+        : Array.isArray(data?.value)
+          ? Number(data.value[0])
+          : -1;
+      const stageId = stageIds[index];
+      if (jobId === undefined || !stageId || !drillable.has(stageId)) return false;
+      onOpenJob(jobId, stageId);
+      return true;
+    },
+  );
+  // 점에 올리고 내릴 때 툴팁을 같은 위치에서 다시 그려 작업 툴팁과 칸 툴팁을 전환.
+  const onStageReady = useCallback(
+    (chart: ECharts) => {
+      onStageChartReady(chart);
+      const refresh = (params: unknown, next: number | null) => {
+        hovered.current = next;
+        const event = (params as { event?: { offsetX: number; offsetY: number } }).event;
+        if (event) chart.dispatchAction({ type: "showTip", x: event.offsetX, y: event.offsetY });
+      };
+      chart.on("mouseover", (params) => {
+        const { seriesType, seriesIndex, data } = params as {
+          seriesType?: string;
+          seriesIndex?: number;
+          data?: { jobId?: number };
+        };
+        const index =
+          seriesType === "line"
+            ? (seriesIndex ?? -1)
+            : jobsRef.current.findIndex((job) => job.job_id === data?.jobId);
+        if (index >= 0) refresh(params, index);
+      });
+      chart.on("mouseout", (params) => refresh(params, null));
+    },
+    [onStageChartReady],
+  );
 
   const longest = jobs
-    .flatMap((job) => job.stages.map((stage) => ({ job, stage, value: stage.processing_ms })))
-    .filter((item) => item.value !== null && !isOpen(item.stage))
-    .reduce<{ job: JobStageTimings; stage: StageTiming; value: number | null } | null>(
-      (best, item) => ((item.value ?? 0) > (best?.value ?? -1) ? item : best),
+    .flatMap((job) => job.stages.map((stage) => ({ job, stage })))
+    .filter(({ stage }) => stage.processing_ms !== null && !isOpen(stage))
+    .reduce<{ job: JobStageTimings; stage: StageTiming } | null>(
+      (best, item) =>
+        (item.stage.processing_ms ?? 0) > (best?.stage.processing_ms ?? -1) ? item : best,
       null,
     );
   const chunks = jobs
@@ -352,17 +445,36 @@ export function StageOverview({ jobs, drillable, onSelectStage, onOpenJob }: Sta
           label="가장 오래 걸린 단계"
           value={
             longest
-              ? `${many ? `#${longest.job.job_id} ` : ""}${stageLabel(longest.stage.stage_id)} · ${duration(longest.value ?? 0)}`
+              ? `${many ? `#${longest.job.job_id} ` : ""}${stageLabel(longest.stage.stage_id)} · ${duration(longest.stage.processing_ms ?? 0)}`
               : "—"
           }
         />
       </div>
       <Card>
-        <CardHeader className="space-y-1">
-          <CardTitle>단계별 처리 시간</CardTitle>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-1.5">
+            단계별 처리 시간
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="처리 시간 정의"
+                    className="text-muted-foreground hover:text-foreground"
+                  >
+                    <Info aria-hidden="true" className="size-4" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-72 leading-relaxed">
+                  컴포넌트가 실제로 처리한 시간입니다. 대기열 · 검수 대기 · 재시도 간격은 빼고,
+                  병렬로 겹친 구간은 한 번만 셉니다.
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          </CardTitle>
         </CardHeader>
         <CardContent>
-          <EChart option={option} height={many ? 380 : 340} onChartReady={onStageChartReady} />
+          <EChart option={option} height={many ? 380 : 340} onChartReady={onStageReady} />
         </CardContent>
       </Card>
       <Card>
@@ -396,8 +508,8 @@ export function StageOverview({ jobs, drillable, onSelectStage, onOpenJob }: Sta
                     key={job.job_id}
                     tabIndex={0}
                     className={ROW_CLASS}
-                    onClick={() => onOpenJob(job.job_id)}
-                    onKeyDown={onActivate(() => onOpenJob(job.job_id))}
+                    onClick={() => onOpenJob(job.job_id, null)}
+                    onKeyDown={onActivate(() => onOpenJob(job.job_id, null))}
                   >
                     <TableCell className="max-w-64 font-medium">
                       <span className="flex items-center gap-2">
@@ -410,6 +522,14 @@ export function StageOverview({ jobs, drillable, onSelectStage, onOpenJob }: Sta
                         key={stage.stage_id}
                         className="tabular-nums"
                         title={statusCell(stage)}
+                        onClick={
+                          drillable.has(stage.stage_id) && stage.processing_ms !== null
+                            ? (event) => {
+                                event.stopPropagation();
+                                onOpenJob(job.job_id, stage.stage_id);
+                              }
+                            : undefined
+                        }
                       >
                         {timeCell(stage, stage.processing_ms)}
                       </TableCell>
@@ -471,14 +591,27 @@ export function StageOverview({ jobs, drillable, onSelectStage, onOpenJob }: Sta
 
 /* ── 선택한 단계: step 별 처리 시간 ─────────────────────────────────── */
 
+/** step 정렬. URL `sort` 값. */
+export type StepSort = "order" | "p95";
+
 interface StepAnalysisProps {
   stageId: string;
   points: TimingPoint[];
   onSelect: (step: string) => void;
+  sort: StepSort;
+  onSortChange: (sort: StepSort) => void;
+  /** 실행 기록이 조회 한도에서 잘림. P95 를 참고값으로 표시. */
+  truncated: boolean;
 }
 
-export function StepAnalysis({ stageId, points, onSelect }: StepAnalysisProps) {
-  const [sort, setSort] = useState<"order" | "p95">("order");
+export function StepAnalysis({
+  stageId,
+  points,
+  onSelect,
+  sort,
+  onSortChange,
+  truncated,
+}: StepAnalysisProps) {
   const unit = unitOf(stageId) === "chunk" ? "Chunk" : "문서";
   const total = useMemo(() => summarize(points), [points]);
   const stats = useMemo(() => {
@@ -494,13 +627,17 @@ export function StepAnalysis({ stageId, points, onSelect }: StepAnalysisProps) {
         <Stat label={`고유 ${unit} 수`} value={total.units.toLocaleString()} />
         <Stat label="실행 수" value={total.executions.toLocaleString()} />
         <Stat label="처리 시간 중앙값" value={seconds(total.median)} />
-        <Stat label="P95" value={seconds(total.p95)} />
+        <Stat
+          label="P95"
+          value={seconds(total.p95)}
+          note={truncated ? REFERENCE_NOTE : undefined}
+        />
       </div>
       <Card>
         <CardHeader className="flex flex-wrap items-center justify-between gap-3">
           <CardTitle>step 별 {unit} 처리 시간</CardTitle>
           <div className="flex flex-wrap items-center gap-2">
-            <Select value={sort} onValueChange={(value) => setSort(value as "order" | "p95")}>
+            <Select value={sort} onValueChange={(value) => onSortChange(value as StepSort)}>
               <SelectTrigger aria-label="step 정렬" size="sm">
                 <SelectValue />
               </SelectTrigger>
@@ -564,7 +701,16 @@ interface ExecutionAnalysisProps {
   jobTitles: ReadonlyMap<number, string>;
   selected: string | null;
   onSelect: (point: TimingPoint) => void;
+  view: ExecutionView;
+  onViewChange: (view: ExecutionView) => void;
+  /** 타임라인에 고른 run 시도(`run_id:attempt_seq`). 없으면 선택한 실행 또는 가장 느린 run. */
+  runChoice: string | null;
+  onRunChange: (run: string) => void;
+  truncated: boolean;
 }
+
+/** 실행 화면의 차트 유형. URL `view` 값. */
+export type ExecutionView = "timeline" | "start";
 
 export function ExecutionAnalysis({
   stageId,
@@ -573,9 +719,12 @@ export function ExecutionAnalysis({
   jobTitles,
   selected,
   onSelect,
+  view,
+  onViewChange,
+  runChoice,
+  onRunChange,
+  truncated,
 }: ExecutionAnalysisProps) {
-  const [view, setView] = useState<"start" | "timeline">("timeline");
-  const [runChoice, setRunChoice] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(LIST_PAGE);
   const many = jobTitles.size > 1;
@@ -587,6 +736,8 @@ export function ExecutionAnalysis({
     [allPoints, stageId],
   );
   const runStarts = useMemo(() => runStartsOf(stagePoints), [stagePoints]);
+  const { dark } = useGraphPreferences();
+  const theme = dark ? "dark" : "light";
 
   const scatterOption = useMemo(() => {
     const describe = (point: TimingPoint) =>
@@ -598,8 +749,11 @@ export function ExecutionAnalysis({
       const origin = runStarts.get(runKey(point));
       return Number.isFinite(start) && origin !== undefined ? (start - origin) / 1000 : null;
     };
-    return startScatterOption(points, offsetOf, stats.p95, selected, executionKey, describe);
-  }, [points, runStarts, stats.p95, selected, many, jobTitles]);
+    return resolveCssVars(
+      startScatterOption(points, offsetOf, stats.p95, selected, executionKey, describe),
+      theme,
+    );
+  }, [points, runStarts, stats.p95, selected, many, jobTitles, theme]);
   const untimed = points.filter((point) => !Number.isFinite(epoch(point.started_at))).length;
 
   // 타임라인 대상 run: 이 step 의 실행이 있는 run 을 가장 오래 걸린 실행 순으로.
@@ -623,9 +777,19 @@ export function ExecutionAnalysis({
     const origin = runStarts.get(activeRun);
     if (origin === undefined) return null;
     const mine = stagePoints.filter((point) => runKey(point) === activeRun);
+    // 행 순서: 보고 있는 step 의 처리 시간이 긴 순. 꼬리 Chunk 가 위에 오도록. 그 step 이 없는
+    // 행은 아래, 같으면 Chunk 번호 순.
+    const longest = new Map<string, number>();
+    for (const point of mine) {
+      if (point.step !== step) continue;
+      const key = unitKey(point);
+      longest.set(key, Math.max(longest.get(key) ?? 0, point.duration_ms));
+    }
     const units = [...new Map(mine.map((point) => [unitKey(point), point])).values()].sort(
       (a, b) =>
-        (a.chunk_no ?? 0) - (b.chunk_no ?? 0) || (a.section_piece ?? 0) - (b.section_piece ?? 0),
+        (longest.get(unitKey(b)) ?? -1) - (longest.get(unitKey(a)) ?? -1) ||
+        (a.chunk_no ?? 0) - (b.chunk_no ?? 0) ||
+        (a.section_piece ?? 0) - (b.section_piece ?? 0),
     );
     const rowOf = new Map(units.map((point, index) => [unitKey(point), index]));
     const spans: TimelineSpan[] = mine.flatMap((point) => {
@@ -642,7 +806,6 @@ export function ExecutionAnalysis({
           ]
         : [];
     });
-    const steps = stepStats(mine).map((item) => item.step);
     const rows = units.map((point) =>
       point.chunk_no === null
         ? point.doc_name || point.doc_id
@@ -651,9 +814,12 @@ export function ExecutionAnalysis({
     return {
       rows,
       spans,
-      option: timelineOption(rows, spans, steps, step, selected, executionKey),
+      option: resolveCssVars(
+        timelineOption(rows, spans, step, stats.p95, selected, executionKey),
+        theme,
+      ),
     };
-  }, [activeRun, runStarts, stagePoints, step, selected]);
+  }, [activeRun, runStarts, stagePoints, step, stats.p95, selected, theme]);
 
   const slowest = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -694,14 +860,18 @@ export function ExecutionAnalysis({
           }
         />
         <Stat label="처리 시간 중앙값" value={seconds(stats.median)} />
-        <Stat label="P95" value={seconds(stats.p95)} />
+        <Stat
+          label="P95"
+          value={seconds(stats.p95)}
+          note={truncated ? REFERENCE_NOTE : undefined}
+        />
       </div>
       <Card>
         <CardHeader className="flex flex-wrap items-center justify-between gap-3">
           <CardTitle>{view === "start" ? "시작 시각 × 처리 시간" : "타임라인"}</CardTitle>
           <div className="flex flex-wrap items-center gap-2">
             {view === "timeline" && runs.length > 0 && (
-              <Select value={activeRun ?? undefined} onValueChange={setRunChoice}>
+              <Select value={activeRun ?? undefined} onValueChange={onRunChange}>
                 <SelectTrigger aria-label="타임라인 run" size="sm" className="max-w-80">
                   <SelectValue />
                 </SelectTrigger>
@@ -716,7 +886,7 @@ export function ExecutionAnalysis({
                 </SelectContent>
               </Select>
             )}
-            <Tabs value={view} onValueChange={(value) => setView(value as typeof view)}>
+            <Tabs value={view} onValueChange={(value) => onViewChange(value as ExecutionView)}>
               <TabsList aria-label="차트 유형">
                 <TabsTrigger value="timeline">타임라인</TabsTrigger>
                 <TabsTrigger value="start">시작 시각 × 처리 시간</TabsTrigger>
@@ -807,9 +977,7 @@ export function ExecutionAnalysis({
                     <TableCell>
                       {seconds(point.duration_ms)}{" "}
                       {point.duration_ms > stats.p95 && (
-                        <Badge variant="destructive" title={`P95 ${seconds(stats.p95)} 초과`}>
-                          P95 초과
-                        </Badge>
+                        <TailBadge title={`P95 ${seconds(stats.p95)} 초과`} />
                       )}
                     </TableCell>
                   </TableRow>
@@ -847,6 +1015,7 @@ interface ExecutionPanelProps {
   /** 모델 필터와 무관한 선택 작업의 전체 실행. 연결 기록 탐색용. */
   allPoints: TimingPoint[];
   onClose: () => void;
+  truncated: boolean;
 }
 
 export function ExecutionPanel({
@@ -855,8 +1024,10 @@ export function ExecutionPanel({
   stepPoints,
   allPoints,
   onClose,
+  truncated,
 }: ExecutionPanelProps) {
   const stats = summarize(stepPoints);
+  const place = standing(point, stepPoints);
   const unit = unitKey(point);
   const related = allPoints
     .filter(
@@ -906,11 +1077,15 @@ export function ExecutionPanel({
         <section className="space-y-1">
           <h3 className="text-muted-foreground text-xs font-medium">처리 시간</h3>
           <p className="text-lg font-semibold">
-            {seconds(point.duration_ms)}{" "}
-            {point.duration_ms > stats.p95 && <Badge variant="destructive">P95 초과</Badge>}
+            {seconds(point.duration_ms)} {point.duration_ms > stats.p95 && <TailBadge />}
+          </p>
+          <p>
+            {place.ratio === null ? "중앙값 대비 —" : `중앙값의 ${place.ratio.toFixed(1)}배`} · 같은
+            step 실행의 {place.slowerThan.toFixed(0)}%보다 느림
           </p>
           <p className="text-muted-foreground text-xs">
             같은 step 중앙값 {seconds(stats.median)} · P95 {seconds(stats.p95)}
+            {truncated ? ` (${REFERENCE_NOTE})` : ""}
           </p>
         </section>
         <section className="space-y-1">
