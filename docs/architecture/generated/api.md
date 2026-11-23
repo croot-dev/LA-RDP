@@ -14,6 +14,7 @@
 | `* /api/v1/packager/{rest}` | 중계 → `ardp-packager` (`ARDP_PACKAGER_URL`) |
 | `* /api/v1/extractor/{rest}` | 중계 → `ardp-extractor` (`ARDP_EXTRACTOR_URL`) |
 | `* /api/v1/domain-context/{rest}` | 중계 → `ardp-domain-context` (`ARDP_DCE_URL`) |
+| `* /api/v1/governance-builder/{rest}` | 중계 → `ardp-governance-builder` (`ARDP_GD_URL`) |
 | `* /api/v1/jobs/definitions/{rest}` | 중계 → `ardp-handler` (`ARDP_HANDLER_CALLBACK_URL`) |
 | `GET /docs` · `/docs/specs/{component}` | Swagger 취합 |
 

@@ -137,6 +137,19 @@ model {
         compose 'packager'
       }
     }
+    governanceBuilder = container 'ardp-governance-builder' {
+      #outsourced
+      technology ' · :8105'
+      description 'governance 용어 · 지식 생성 — 문서에서 뽑아 LanceDB 에 쓰고 domain-context 가 GOVERNANCE_PATH 로 읽는다.
+파이프라인 밖 (콜백 대신 status 조회). 외주 이미지만 받는다 (저장소에 폴더 없음)'
+      metadata {
+        source '(코드 없음)'
+        url_key 'ARDP_GD_URL'
+        port '8105'
+        routes '-'
+        compose 'governance-builder'
+      }
+    }
     postgres = datastore 'PostgreSQL' {
       technology 'postgres:16 · :5432'
       description '스키마 ardp 에 orc_ · con_ · gov_ / DB dagster — 런 이력'

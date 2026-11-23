@@ -281,8 +281,10 @@ def build(meaning: dict) -> dict:
         project = pyproject(component_dir)
         deps = " ".join(project.get("project", {}).get("dependencies", []))
         framework = "FastAPI" if "fastapi" in deps else info.get("framework", "")
-        upper = stems.get(component_nm) or (
-            component_nm.removeprefix("ardp-").replace("-", "_").upper()
+        upper = (
+            info.get("env_stem")
+            or stems.get(component_nm)
+            or (component_nm.removeprefix("ardp-").replace("-", "_").upper())
         )
         url_key = f"ARDP_{upper}_URL" if f"ARDP_{upper}_URL" in env else None
         svc = deployed_as(container)

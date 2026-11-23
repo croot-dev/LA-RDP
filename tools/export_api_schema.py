@@ -37,6 +37,8 @@ os.environ.update(
         "ARDP_EXTRACTOR_PREFIX": "/extractor",
         "ARDP_DCE_URL": "http://schema.invalid",
         "ARDP_DCE_PREFIX": "/domain-context",
+        "ARDP_GD_URL": "http://schema.invalid",
+        "ARDP_GD_PREFIX": "/governance-builder",
         "ARDP_HANDLER_CALLBACK_URL": "http://schema.invalid",
         "ARDP_HANDLER_PREFIX": "/jobs/definitions",
         "ARDP_CALLBACK_SECRET": "schema-extraction-only",

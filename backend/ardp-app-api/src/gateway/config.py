@@ -25,6 +25,9 @@ class GatewaySettings(BaseSettings):
     extractor_prefix: str
     dce_url: str
     dce_prefix: str
+    #: governance-builder — 파이프라인 밖. 화면이 빌드를 시작 · 조회 · 취소한다.
+    gd_url: str
+    gd_prefix: str
     handler_callback_url: str
     handler_prefix: str
     outsourced_timeout_s: float
@@ -48,6 +51,7 @@ _COMPONENT_FIELDS: tuple[tuple[str, str, str], ...] = (
     ("packager", "packager_url", "packager_prefix"),
     ("extractor", "extractor_url", "extractor_prefix"),
     ("domain-context", "dce_url", "dce_prefix"),
+    ("governance-builder", "gd_url", "gd_prefix"),
     ("handler", "handler_callback_url", "handler_prefix"),
 )
 

@@ -44,6 +44,8 @@ COMPONENT_NAMES: tuple[str, ...] = (
     "ardp-domain-context-relation",
     "ardp-governance",
     "ardp-packager",
+    #: 파이프라인 밖 — 모듈이 없다. 콜백이 아니라 status 조회로 일하는 외주 이미지 (ddl/024)
+    "ardp-governance-builder",
 )
 
 #: 카탈로그 이름과 다른 컨테이너 이름. 의미 분석 · 관계 분석은 카탈로그에 둘이지만
