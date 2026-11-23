@@ -85,6 +85,15 @@ id = "packager"
 owner = "ours"
 description = "팩 봉인(bundling) · 발행(publishing). 봉인은 오케스트레이터 계보 API 를 되짚어 모듈 산출물 단위로 — FastAPI :8104 (2026-09-15 서비스로)"
 
+[elements."ardp-governance-builder"]
+id = "governanceBuilder"
+owner = "outsourced"
+#: .env 키 어간 — 컴포넌트 이름에서 만들면 ARDP_GOVERNANCE_BUILDER_URL 이 되지만 키는 ARDP_GD_* 다.
+env_stem = "GD"
+description = """
+governance 용어 · 지식 생성 — 문서에서 뽑아 LanceDB 에 쓰고 domain-context 가 GOVERNANCE_PATH 로 읽는다.
+파이프라인 밖 (콜백 대신 status 조회). 외주 이미지만 받는다 (저장소에 폴더 없음)"""
+
 # ── 상태 있는 것 — 접속 정보는 .env 에서, 뜻은 여기 ────────────────────
 
 [datastores.postgres]

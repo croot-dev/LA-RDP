@@ -348,6 +348,8 @@ services:
       DATABASE_SECRET_KEY: ${ARDP_S3_SECRET_KEY}
       DATABASE_REGION: ${ARDP_S3_REGION}
       DOMAIN_EXPERT_PATH: ${ARDP_DCE_EXPERT_PATH}
+      # governance-builder 가 쓴 LanceDB(용어 · 지식). 비어 있거나 표가 없으면 governance 지식 없이 돈다.
+      GOVERNANCE_PATH: ${ARDP_DCE_GOVERNANCE_PATH}
       LLM_EMBEDDING_PROVIDER: ${ARDP_DCE_LLM_EMBEDDING_PROVIDER}
       LLM_EMBEDDING_BASE_URL: ${ARDP_DCE_LLM_EMBEDDING_URL}
       LLM_EMBEDDING_MODEL: ${ARDP_DCE_LLM_EMBEDDING_MODEL}
@@ -386,6 +388,57 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8102/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  # ═══ governance-builder (:8105) — governance 용어 · 지식 생성, 외주 이미지 ═══════
+  # 외부 모듈 — 이미지만 받는다. 저장소에 폴더 · 소스가 없다. 교체 자리는 .env 의 ARDP_GD_IMAGE.
+  # 문서(input_uri)에서 용어 · 지식을 뽑아 output_uri 의 LanceDB 에 쓴다. 모든 행을
+  # domain_axis=governance · domain_cd=000001 로 쓴다(이미지 고정값). domain-context 가 그 표를
+  # ARDP_DCE_GOVERNANCE_PATH 에서 읽으므로, 빌드 요청의 output_uri 는 그 경로여야 한다.
+  # 표의 임베딩은 2560 차원이고 domain-context 가 «자기» 임베딩 모델로 검색한다 — 그래서 임베딩은
+  # 따로 키를 두지 않고 domain-context 의 키를 그대로 쓴다. 둘이 갈리면 검색이 안 된다.
+  # 이미지의 provider 는 vllm 만 받고 base_url 은 /v1 까지 포함한다.
+  governance-builder:
+    image: ${ARDP_GD_IMAGE}
+    env_file: .env
+    environment:
+      ENVIRONMENT: prod
+      LOG_LEVEL: ${ARDP_LOG_LEVEL}
+      STORAGE_ENDPOINT_URL: ${ARDP_S3_ENDPOINT}
+      STORAGE_ACCESS_KEY: ${ARDP_S3_ACCESS_KEY}
+      STORAGE_SECRET_KEY: ${ARDP_S3_SECRET_KEY}
+      STORAGE_REGION: ${ARDP_S3_REGION}
+      DATABASE_PROVIDER: lancedb
+      DATABASE_ENDPOINT_URL: ${ARDP_S3_ENDPOINT}
+      DATABASE_ACCESS_KEY: ${ARDP_S3_ACCESS_KEY}
+      DATABASE_SECRET_KEY: ${ARDP_S3_SECRET_KEY}
+      DATABASE_REGION: ${ARDP_S3_REGION}
+      LLM_ANALYSIS_PROVIDER: vllm
+      LLM_ANALYSIS_BASE_URL: ${ARDP_GD_LLM_ANALYSIS_URL}
+      LLM_ANALYSIS_MODEL: ${ARDP_GD_LLM_ANALYSIS_MODEL}
+      LLM_ANALYSIS_TIMEOUT_SECONDS: 600
+      LLM_ANALYSIS_MAX_TOKENS: 16384
+      LLM_ANALYSIS_MAX_CONCURRENT_REQUESTS: 16
+      LLM_ANALYSIS_ENABLE_THINKING: false
+      LLM_ANALYSIS_VERIFY_TLS: false
+      LLM_EMBEDDING_PROVIDER: vllm
+      LLM_EMBEDDING_BASE_URL: ${ARDP_DCE_LLM_EMBEDDING_URL}/v1
+      LLM_EMBEDDING_MODEL: ${ARDP_DCE_LLM_EMBEDDING_MODEL}
+      LLM_EMBEDDING_TIMEOUT_SECONDS: 120
+      LLM_EMBEDDING_VERIFY_TLS: false
+    extra_hosts:
+      - vessl.ai:${ARDP_VESSL_IP}
+    ports:
+      - "${ARDP_GD_PORT}:8105"
+    restart: unless-stopped
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8105/health', timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 6

@@ -48,6 +48,7 @@ ardp-app-api  `ardp-app-api` :8000 ── FastAPI 리버스 프록시, gateway. 
    ├─▶ ardp-domain-context   :8102   의미 분석·관계 분석 (외주 컨테이너)
    ├─▶ ardp-governance       :8103   판정            (우리 컴포넌트)
    ├─▶ ardp-packager         :8104   팩 봉인         (우리 컴포넌트)
+   ├─▶ ardp-governance-builder :8105 governance 용어·지식 생성 (외주 컨테이너, 파이프라인 밖)
    └─▶ ardp-handler :3070   실행 상태 조회    (우리 컴포넌트)
 
 ardp-handler ──POST /execute (httpx)──▶ 담당 컴포넌트
@@ -88,6 +89,7 @@ connector · extractor · domain-context · packager  ──판정 요청──�
 | `ardp-packager` | 서비스(:8104) — 팩 봉인. **라이브러리에서 전환해야 한다** | `python -m src` |
 | `ardp-extractor` | 외주 이미지(:8101) — 문서 추출. **저장소에 폴더 없음** | compose `extractor` |
 | `ardp-domain-context` | 외주 이미지(:8102) — 의미 분석 · 관계 분석. **저장소에 폴더 없음** | compose `domain-context` |
+| `ardp-governance-builder` | 외주 이미지(:8105) — 문서에서 governance 용어 · 지식을 뽑아 LanceDB 에 쓴다. domain-context 가 `GOVERNANCE_PATH` 로 읽는다. 콜백이 아니라 status 조회라 **파이프라인 밖** — 카탈로그에 행만 있고 모듈은 없다 (`ddl/024`). **저장소에 폴더 없음** | compose `governance-builder` |
 
 > **[`contracts/interface.md`](contracts/interface.md) 는 컴포넌트 간 인터페이스 규격의 «정본»이다.**
 > 아직 못 정한 절은 「미정」으로 명시한다 — 빈 칸으로 두지 않는다.
@@ -302,7 +304,8 @@ Drizzle · `server/gateways` 를 제거했고, 되살리지 않는다.
 - 키를 추가하면 **`.env.example` 도 같이** 늘린다.
 - 접두사는 `ARDP_`, 프론트 공개 값은 `NEXT_PUBLIC_ARDP_`.
 - 컴포넌트 주소는 `ARDP_<이름>_URL` 이다 — `ARDP_CONNECTOR_URL` · `ARDP_EXTRACTOR_URL` ·
-  `ARDP_DCE_URL`(domain-context — 두 모듈이 같은 주소) · `ARDP_GOVERNANCE_URL` · `ARDP_PACKAGER_URL`.
+  `ARDP_DCE_URL`(domain-context — 두 모듈이 같은 주소) · `ARDP_GOVERNANCE_URL` · `ARDP_PACKAGER_URL` ·
+  `ARDP_GD_URL`(governance-builder — 어간이 이름과 다르다, `meaning.toml` 의 `env_stem`).
   **이 한 줄이 컴포넌트 교체 지점이다.**
   이름은 **컴포넌트 이름과 같다.** 단계 이름(`PARSER`·`CHUNKER`·`EMBEDDER`·`ANALYZER`)으로
   키를 만들면 컴포넌트 하나가 여러 단계를 맡을 때 주소가 여러 벌이 되고, 어느 것이 실제로
