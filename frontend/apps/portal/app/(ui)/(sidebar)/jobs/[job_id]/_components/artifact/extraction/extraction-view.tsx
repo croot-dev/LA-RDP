@@ -291,7 +291,7 @@ export function ExtractionView({
           label="추출 결과 표시 방식"
         />
       </div>
-      <div ref={documentRef} className="min-h-0 flex-1 overflow-auto">
+      <div ref={documentRef} data-lazy-render-root className="min-h-0 flex-1 overflow-auto">
         <Popover
           open={!!detailBlock}
           onOpenChange={(open) => {

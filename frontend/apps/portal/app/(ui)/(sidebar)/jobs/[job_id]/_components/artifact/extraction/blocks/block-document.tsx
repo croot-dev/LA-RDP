@@ -12,6 +12,7 @@ import {
   DocumentLabel,
   documentListClassName,
 } from "../../_components/document-item";
+import { estimateMarkdownHeight, LazyRender } from "../../_components/lazy-render";
 import { TableCellPeek } from "../../_components/table-cell-peek";
 import { MarkdownImage, markdownAssetUrlTransform } from "../markdown/markdown-assets";
 import type { BlockView } from "../model";
@@ -96,6 +97,7 @@ export function BlockDocument({
   const renderBlock = (block: BlockView) => {
     const selected = selectedBlockId === block.id;
     const editing = editingBlockId === block.id && !block.generated;
+    const markdown = blockMarkdown(block);
     const detailButton = (
       <Button
         type="button"
@@ -212,20 +214,25 @@ export function BlockDocument({
             </div>
           ) : (
             <div className="min-w-0 flex-1">
-              <DocumentBody
-                text={block.text}
-                markdown={blockMarkdown(block)}
-                mode={mode}
-                components={components}
-                urlTransform={markdownAssetUrlTransform}
-                className={
-                  ["caption", "footnote", "header", "footer", "page_number"].includes(
-                    block.type ?? "",
-                  )
-                    ? "text-muted-foreground text-xs"
-                    : undefined
-                }
-              />
+              <LazyRender
+                eager={selected || detailBlockId === block.id}
+                estimatedHeight={estimateMarkdownHeight(markdown)}
+              >
+                <DocumentBody
+                  text={block.text}
+                  markdown={markdown}
+                  mode={mode}
+                  components={components}
+                  urlTransform={markdownAssetUrlTransform}
+                  className={
+                    ["caption", "footnote", "header", "footer", "page_number"].includes(
+                      block.type ?? "",
+                    )
+                      ? "text-muted-foreground text-xs"
+                      : undefined
+                  }
+                />
+              </LazyRender>
             </div>
           )}
         </div>

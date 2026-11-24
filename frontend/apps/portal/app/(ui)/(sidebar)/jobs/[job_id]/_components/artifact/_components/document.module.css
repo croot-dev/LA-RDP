@@ -6,7 +6,7 @@
 
   .item {
     display: grid;
-    grid-template-columns: var(--document-gutter, 6rem) minmax(0, 1fr) clamp(1.75rem, 8%, 3.5rem);
+    grid-template-columns: var(--document-gutter, 6rem) minmax(0, 1fr) 1.75rem;
     align-items: stretch;
     border-left: 2px solid transparent;
     font-size: var(--text-sm, 0.875rem);
@@ -19,7 +19,7 @@
   }
 
   .item[data-has-header="false"] {
-    grid-template-columns: minmax(0, 1fr) clamp(1.75rem, 8%, 3.5rem);
+    grid-template-columns: minmax(0, 1fr) 1.75rem;
   }
 
   .item[data-selectable="true"] {
@@ -186,7 +186,6 @@
 
   /* 결과 표는 셀을 한 줄로 고정해 열 너비·행 높이를 일정하게 유지. 잘린 내용은 셀 클릭 시 TableCellPeek 상자로 확인 */
   .fixedTable table {
-    max-height: 28rem;
     overflow: auto;
     border-collapse: separate;
     border-spacing: 0;

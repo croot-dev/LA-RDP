@@ -8,6 +8,7 @@ import { useState } from "react";
 import { BrandLoading } from "@/components/ardp/brand-loading";
 import { ErrorRetry } from "@/components/ardp/error-retry";
 import { PageHeader } from "@/components/ardp/page-header";
+import { pageTabsListClassName, pageTabsTriggerClassName } from "@/components/ardp/page-tabs";
 import { StatusBadge } from "@/components/ardp/status-badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useConfirm } from "@/hooks/use-confirm";
@@ -135,15 +136,11 @@ export function JobDetailView({ jobId }: { jobId: string }) {
         className={analysisActive ? "min-w-0 gap-3" : "min-w-0 gap-5"}
       >
         <div className="overflow-x-auto border-b">
-          <TabsList
-            variant="line"
-            className="w-max min-w-full justify-start gap-2 p-0 group-data-[orientation=horizontal]/tabs:h-12"
-            aria-label="Job 상세 보기"
-          >
+          <TabsList variant="line" className={pageTabsListClassName} aria-label="Job 상세 보기">
             <TabsTrigger
               value="status"
               disabled={reviewState.busy}
-              className="text-muted-foreground after:bg-primary data-[state=active]:text-primary dark:data-[state=active]:text-primary h-12 flex-none gap-2 rounded-none border-0 px-4 group-data-[orientation=horizontal]/tabs:after:bottom-0"
+              className={pageTabsTriggerClassName}
             >
               <Activity className="size-4" />
               작업 현황
@@ -153,15 +150,12 @@ export function JobDetailView({ jobId }: { jobId: string }) {
                 <TabsTrigger
                   value="analyze"
                   disabled={reviewState.busy}
-                  className="text-muted-foreground after:bg-primary data-[state=active]:text-primary dark:data-[state=active]:text-primary h-12 flex-none gap-2 rounded-none border-0 px-4 group-data-[orientation=horizontal]/tabs:after:bottom-0"
+                  className={pageTabsTriggerClassName}
                 >
                   <ChartNoAxesCombined className="size-4" />
                   작업 분석
                 </TabsTrigger>
-                <TabsTrigger
-                  value="review"
-                  className="text-muted-foreground after:bg-primary data-[state=active]:text-primary dark:data-[state=active]:text-primary h-12 flex-none gap-2 rounded-none border-0 px-4 group-data-[orientation=horizontal]/tabs:after:bottom-0"
-                >
+                <TabsTrigger value="review" className={pageTabsTriggerClassName}>
                   <ClipboardCheck className="size-4" />
                   후보 검토
                 </TabsTrigger>
