@@ -6,7 +6,14 @@ export interface TextPreview {
   encoding: string;
 }
 
-/** UTF BOM과 응답 charset을 존중한다. charset이 없으면 UTF-8, 한국어 문서는 EUC-KR 순서. */
+/**
+ * 원본 바이트의 텍스트 디코딩. BOM 이 있으면 BOM, 없으면 응답 charset → UTF-8 → EUC-KR 순서.
+ *
+ * @remarks
+ * 응답 charset 은 우선 시도할 뿐 확정이 아님. 업로드 시 Content-Type 을 지정하지 않아 스토리지가
+ * 확장자로 `text/csv; charset=utf-8` 을 붙이므로, Excel 이 저장한 CP949 CSV 도 UTF-8 로 선언되기 때문.
+ * 브라우저의 `euc-kr` 디코더는 CP949 확장 문자까지 처리.
+ */
 export function decodeTextPreview(bytes: Uint8Array, contentType: string | null): TextPreview {
   const bom =
     bytes[0] === 0xff && bytes[1] === 0xfe
@@ -17,7 +24,9 @@ export function decodeTextPreview(bytes: Uint8Array, contentType: string | null)
           ? "utf-8"
           : null;
   const charset = contentType?.match(/charset\s*=\s*["']?([^\s;"']+)/i)?.[1];
-  const encodings = bom || charset ? [bom ?? charset!] : ["utf-8", "euc-kr"];
+  const encodings = bom
+    ? [bom]
+    : [...new Set([charset, "utf-8", "euc-kr"].filter((name): name is string => !!name))];
   for (const encoding of encodings) {
     try {
       const decoder = new TextDecoder(encoding, { fatal: true });
