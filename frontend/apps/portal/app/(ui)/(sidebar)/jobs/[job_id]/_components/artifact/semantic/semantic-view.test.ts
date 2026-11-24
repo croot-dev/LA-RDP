@@ -26,7 +26,9 @@ describe("semantic section groups", () => {
     const html = renderToStaticMarkup(
       createElement(TooltipProvider, null, createElement(SemanticView, { model })),
     );
-    expect(html).toContain("[sec-1] First");
+    expect(html).toContain("[sec-1]");
+    // 제목 필드가 없어 원문 첫 줄을 제목으로 쓰지 않음
+    expect(html).not.toContain("First");
     expect(html).not.toContain("Original content");
     expect(html).toContain("Enriched content");
     expect(html).toContain("Analysis failed");
