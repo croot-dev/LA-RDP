@@ -202,15 +202,15 @@ function sectionOfBlock(sections: readonly SemanticSection[], blockId: string | 
   );
 }
 
-/** `[섹션 ID] 제목` 형식의 섹션 제목. 제목은 본문 첫 줄, ID 가 없으면 줄 번호. */
+/**
+ * `[섹션 ID]` 형식의 섹션 제목. ID 가 없으면 줄 번호.
+ *
+ * @remarks
+ * enrichment.jsonl 에는 제목 필드가 없어 ID 만 표시. 본문 첫 줄로 대신하면 표로 시작하는 섹션은
+ * 표 헤더 줄이 제목이 되고, 추출 결과의 섹션 제목과도 달라 혼동되기 때문.
+ */
 function sectionTitle(section: SemanticSection) {
-  const heading = section.text
-    .split(/\r?\n/)
-    .map((text) => text.trim())
-    .find(Boolean)
-    ?.replace(/^#{1,6}\s+/, "")
-    .slice(0, 140);
-  return [`[${section.secId ?? `#${section.line}`}]`, heading].filter(Boolean).join(" ");
+  return `[${section.secId ?? `#${section.line}`}]`;
 }
 
 function SemanticSectionMetadata({ section }: { section: SemanticSection }) {
