@@ -26,7 +26,7 @@ describe("semantic section groups", () => {
     const html = renderToStaticMarkup(
       createElement(TooltipProvider, null, createElement(SemanticView, { model })),
     );
-    expect(html).toContain("First");
+    expect(html).toContain("[sec-1] First");
     expect(html).not.toContain("Original content");
     expect(html).toContain("Enriched content");
     expect(html).toContain("Analysis failed");

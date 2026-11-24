@@ -8,7 +8,8 @@ function sourceModel() {
     input_name: "sample.pdf",
     document: JSON.stringify({
       sections: [
-        { section_id: "sec-0001", title: "원래 제목", block_range: ["block-0001", "block-0002"] },
+        { sec_id: "sec-0001", title: "원래 제목", block_range: ["block-0001", "block-0001"] },
+        { sec_id: "sec-0002", title: null, block_range: ["block-0002", "block-0002"] },
       ],
     }),
     blocks: [

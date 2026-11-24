@@ -25,8 +25,7 @@ import { ArtifactPanelState, type ArtifactState } from "../_components/artifact-
 import type { ArtifactView, BlockLink } from "../_components/block-link";
 import { DocumentModeToggle, type DocumentMode } from "../_components/document-mode-toggle";
 import { scrollDocumentItem } from "../_components/document-scroll";
-import { SectionNavigation, SectionControls } from "../_components/section-navigation";
-import { useSectionDisclosure } from "../_components/use-section-disclosure";
+import { SectionNavigation } from "../_components/section-navigation";
 import { BlockDetail } from "./blocks/block-detail";
 import { BlockDocument } from "./blocks/block-document";
 import { applyBlockTextEdits, updateBlockTextEdit } from "./blocks/block-edits";
@@ -88,18 +87,17 @@ export function ExtractionView({
   const showSourcePdf = pdfSourceOf(model.fileType) !== null;
   const showSourceText = isTextSource(model.fileType);
   const showSource = showSourcePdf || showSourceText;
-  const allSections = model.sections;
   const sections = useMemo(
     () =>
       statusFilter === "all"
-        ? allSections
-        : allSections
+        ? model.sections
+        : model.sections
             .map((section) => ({
               ...section,
               blocks: section.blocks.filter((block) => block.auto.status === statusFilter),
             }))
             .filter((section) => section.blocks.length > 0),
-    [allSections, statusFilter],
+    [model.sections, statusFilter],
   );
   const visibleBlocks = useMemo(
     () =>
@@ -109,21 +107,7 @@ export function ExtractionView({
     [model.blocks, statusFilter],
   );
   const [sectionLayerContainer, setSectionLayerContainer] = useState<HTMLDivElement | null>(null);
-  const {
-    collapsed: collapsedSections,
-    reveal,
-    toggle,
-    expandAll,
-    collapseAll,
-  } = useSectionDisclosure<string>();
   const pendingScroll = useRef<string | null>(null);
-  const revealSection = useCallback(
-    (id: string) => {
-      const section = allSections.find((item) => item.blocks.some((block) => block.id === id));
-      if (section) reveal(section.id);
-    },
-    [allSections, reveal],
-  );
   const [{ blockId, selectionVersion }, setSelection] = useState({
     blockId: null as string | null,
     selectionVersion: 0,
@@ -149,11 +133,10 @@ export function ExtractionView({
       if (!block) return;
       if (statusFilter !== "all" && block.auto.status !== statusFilter) setStatusFilter("all");
       pendingScroll.current = id;
-      revealSection(id);
       selectBlock(id);
       setDetailBlockId(null);
     },
-    [model, selectBlock, revealSection, statusFilter],
+    [model, selectBlock, statusFilter],
   );
   useLayoutEffect(() => {
     const id = pendingScroll.current;
@@ -165,7 +148,7 @@ export function ExtractionView({
       "center",
       16,
     );
-  }, [selectionVersion, collapsedSections]);
+  }, [selectionVersion]);
   const onBlockDetail = useCallback(
     (id: string) => {
       if (!model.blockById.has(id)) return;
@@ -296,13 +279,6 @@ export function ExtractionView({
               if (block) onSourceBlock(block.id);
             }}
           />
-          <SectionControls
-            onExpandAll={expandAll}
-            onCollapseAll={() => {
-              collapseAll(sections.map((section) => section.id));
-              setDetailBlockId(null);
-            }}
-          />
         </div>
         {textEdits.size > 0 && (
           <span className="text-primary shrink-0 text-[11px]" role="status">
@@ -327,12 +303,7 @@ export function ExtractionView({
               jobId={jobId}
               runId={model.runId}
               blocks={visibleBlocks}
-              sections={model.sections.length ? sections : undefined}
-              collapsedSections={collapsedSections}
-              onToggleSection={(id) => {
-                setDetailBlockId(null);
-                toggle(id);
-              }}
+              sections={sections}
               mode={documentMode}
               selectedBlockId={blockId}
               detailBlockId={detailBlockId}
@@ -460,7 +431,6 @@ export function ExtractionView({
                 {sideMounted &&
                   renderSide({
                     blockId,
-                    sectionId: selectedBlock?.sectionId?.trim() || null,
                     version: selectionVersion,
                     active: semanticView && !animating,
                     onSelectBlock: selectLinkedBlock,

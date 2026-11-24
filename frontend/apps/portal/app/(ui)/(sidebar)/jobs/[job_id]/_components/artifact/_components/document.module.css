@@ -74,7 +74,7 @@
 
   @media (hover: hover) {
     .item:hover {
-      background-color: color-mix(in oklab, var(--muted) 40%, transparent);
+      background-color: color-mix(in oklab, var(--primary) 7%, transparent);
     }
 
     .item:hover .actions {
@@ -94,15 +94,10 @@
     }
   }
 
-  .text,
   .markdown {
     overflow-wrap: anywhere;
     font-size: var(--text-sm, 0.875rem);
     line-height: 1.5rem;
-  }
-
-  .text {
-    white-space: pre-wrap;
   }
 
   .markdown a {
@@ -187,5 +182,51 @@
   .markdown th {
     border: 1px solid var(--border);
     padding: 0.5rem;
+  }
+
+  /* 결과 표는 셀을 한 줄로 고정해 열 너비·행 높이를 일정하게 유지. 잘린 내용은 셀 클릭 시 TableCellPeek 상자로 확인 */
+  .fixedTable table {
+    max-height: 28rem;
+    overflow: auto;
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  .fixedTable td,
+  .fixedTable th {
+    max-width: 16rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border-width: 0 1px 1px 0;
+    padding: 0.25rem 0.5rem;
+    font-size: var(--text-xs, 0.75rem);
+    line-height: 1.25rem;
+  }
+
+  .fixedTable tr > :first-child {
+    border-left-width: 1px;
+  }
+
+  .fixedTable thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    border-top-width: 1px;
+    background-color: var(--muted);
+  }
+
+  .fixedTable [data-numeric] {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .fixedTable [data-truncated] {
+    cursor: pointer;
+  }
+
+  .fixedTable [data-peek-open] {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
   }
 }
