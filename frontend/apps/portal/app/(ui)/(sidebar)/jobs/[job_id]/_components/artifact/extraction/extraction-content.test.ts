@@ -50,18 +50,20 @@ function renderContent(inputName: string, inputUri?: string) {
     extractionTextQueryOptions(jobId, runId, "document.json").queryKey,
     JSON.stringify({
       sections: [
-        { section_id: "sec-0003", title: "기록된 제목", block_range: ["block-0001", "block-0001"] },
+        { sec_id: "sec-0003", title: "기록된 제목", block_range: ["block-0001", "block-0001"] },
+        { sec_id: "sec-0004", title: null, block_range: ["block-0002", "block-0002"] },
       ],
     }),
   );
   client.setQueryData(
     extractionBlocksQueryOptions(jobId, runId).queryKey,
     parseJsonLines(
-      JSON.stringify({
-        block_id: "block-0001",
-        type: "paragraph",
-        text: "Extracted issue description",
-      }),
+      [
+        { block_id: "block-0001", type: "paragraph", text: "Extracted issue description" },
+        { block_id: "block-0002", type: "paragraph", text: "Follow-up" },
+      ]
+        .map((block) => JSON.stringify(block))
+        .join("\n"),
     ),
   );
   if (inputUri) client.setQueryData(extractionInputQueryOptions(jobId, runId).queryKey, inputUri);
@@ -95,7 +97,7 @@ describe("extraction source panel selection", () => {
     expect(html).toContain(`data-run-id="${runId}"`);
     expect(html).toContain("Extracted issue description");
     expect(html).toContain('data-document-section="sec-0003"');
-    expect(html).toContain("sec-0003 · 기록된 제목");
+    expect(html).toContain("[sec-0003] 기록된 제목");
     expect(html).not.toContain('aria-label="pdf-original"');
     expect(fetchMock).not.toHaveBeenCalled();
   });

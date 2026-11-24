@@ -5,7 +5,7 @@ import { ButtonGroup } from "@/components/ui/button-group";
 
 export type DocumentMode = "rendered" | "text";
 
-/** 원본과 추출 결과에서 같은 표시 방식과 선택 상태를 사용한다. */
+/** 원본 · 추출 결과 · 의미분석 결과에서 같은 표시 방식과 선택 상태를 사용한다. */
 export function DocumentModeToggle({
   value,
   onChange,
