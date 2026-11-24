@@ -30,9 +30,21 @@ describe("original text decoding", () => {
     expect(decodeTextPreview(bytes, 'text/csv; charset="euc-kr"').text).toBe("가,나");
   });
 
-  it("rejects binary data and unsupported declared encodings", () => {
+  it("falls back to detection when the declared charset does not match", () => {
+    const bytes = new Uint8Array([0xb0, 0xa1, 0x2c, 0xb3, 0xaa]);
+    expect(decodeTextPreview(bytes, "text/csv; charset=utf-8")).toEqual({
+      text: "가,나",
+      encoding: "euc-kr",
+    });
+    expect(decodeTextPreview(new Uint8Array([65]), "text/plain; charset=unknown")).toEqual({
+      text: "A",
+      encoding: "utf-8",
+    });
+  });
+
+  it("rejects binary data", () => {
     expect(() => decodeTextPreview(new Uint8Array([0, 1, 2]), null)).toThrow("인코딩");
-    expect(() => decodeTextPreview(new Uint8Array([65]), "text/plain; charset=unknown")).toThrow(
+    expect(() => decodeTextPreview(new Uint8Array([0, 1, 2]), "text/csv; charset=utf-8")).toThrow(
       "인코딩",
     );
   });

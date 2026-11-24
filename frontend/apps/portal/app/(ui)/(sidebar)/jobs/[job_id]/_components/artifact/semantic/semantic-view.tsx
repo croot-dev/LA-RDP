@@ -12,6 +12,7 @@ import { DocumentItem, documentListClassName } from "../_components/document-ite
 import { DocumentModeToggle, type DocumentMode } from "../_components/document-mode-toggle";
 import { scrollDocumentItem } from "../_components/document-scroll";
 import { DocumentSection } from "../_components/document-section";
+import { estimateMarkdownHeight, LazyRender } from "../_components/lazy-render";
 import { PanelHeader } from "../_components/panel-header";
 import { SectionNavigation, SectionControls } from "../_components/section-navigation";
 import { TableCellPeek } from "../_components/table-cell-peek";
@@ -61,7 +62,8 @@ export function SemanticView({ model, link }: { model: SemanticModel; link?: Blo
   const enrichmentRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!active || !navigation) return;
-    scrollDocumentItem(enrichmentRef.current, `[data-semantic-section="${navigation.line}"]`);
+    // 본문 항목이 아닌 섹션 기준. 항목 기준이면 그 위의 섹션 제목이 잘림
+    scrollDocumentItem(enrichmentRef.current, `[data-document-section="${navigation.line}"]`);
   }, [navigation, active]);
 
   const picked = pick ? model.sections.find((section) => section.line === pick.line) : undefined;
@@ -115,7 +117,11 @@ export function SemanticView({ model, link }: { model: SemanticModel; link?: Blo
           ))}
         </ul>
       )}
-      <div ref={enrichmentRef} className={`min-h-0 flex-1 overflow-auto ${documentListClassName}`}>
+      <div
+        ref={enrichmentRef}
+        data-lazy-render-root
+        className={`min-h-0 flex-1 overflow-auto ${documentListClassName}`}
+      >
         {model.sections.length === 0 ? (
           <p className="text-muted-foreground p-1 text-sm">표시할 섹션이 없습니다.</p>
         ) : (
@@ -123,6 +129,7 @@ export function SemanticView({ model, link }: { model: SemanticModel; link?: Blo
             {model.sections.map((section) => (
               <DocumentSection
                 key={section.line}
+                sectionId={String(section.line)}
                 title={sectionTitle(section)}
                 className="mb-3"
                 metadata={<SemanticSectionMetadata section={section} />}
@@ -166,10 +173,15 @@ export function SemanticView({ model, link }: { model: SemanticModel; link?: Blo
                       의미 분석에 실패한 섹션입니다.{section.error ? ` ${section.error}` : ""}
                     </p>
                   )}
-                  <DocumentBody
-                    text={section.enrichment || "내용이 없습니다."}
-                    mode={documentMode}
-                  />
+                  <LazyRender
+                    eager={section === selected}
+                    estimatedHeight={estimateMarkdownHeight(section.enrichment)}
+                  >
+                    <DocumentBody
+                      text={section.enrichment || "내용이 없습니다."}
+                      mode={documentMode}
+                    />
+                  </LazyRender>
                 </DocumentItem>
               </DocumentSection>
             ))}
