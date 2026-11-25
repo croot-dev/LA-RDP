@@ -163,6 +163,42 @@ export function requestStorage(path: string, signal?: AbortSignal): Promise<Resp
   );
 }
 
+/** Governance 지식 화면에서 사용하는 컴포넌트 게이트웨이. */
+export function requestKnowledge(
+  component: "governance" | "governance-builder",
+  path: string,
+  options: { method?: "GET" | "POST"; body?: unknown; signal?: AbortSignal } = {},
+): Promise<Response> {
+  return routedFetch(
+    new Request(`${BASE_PLACEHOLDER}/api/v1/${component}/${path}`, {
+      method: options.method ?? "GET",
+      headers:
+        options.body === undefined
+          ? undefined
+          : {
+              "Content-Type":
+                options.body instanceof Blob ? "application/octet-stream" : "application/json",
+            },
+      body:
+        options.body === undefined
+          ? undefined
+          : options.body instanceof Blob
+            ? options.body
+            : JSON.stringify(options.body),
+      signal: options.signal,
+    }),
+  );
+}
+
+/** 지식 생성에 사용할 임베딩 모델 이름을 서버 환경에서 읽는다. */
+export function knowledgeEmbeddingModel(): string {
+  return process.env.ARDP_DCE_LLM_EMBEDDING_MODEL?.trim() ?? "";
+}
+
+export function knowledgeOutputUri(): string {
+  return process.env.ARDP_DCE_GOVERNANCE_PATH?.trim() ?? "";
+}
+
 /** 산출물 오류는 파일별 패널에서 표시한다. 선택 파일 누락을 전역 오류로 알리지 않는다. */
 export const artifactApiClient = createApiClient({
   baseUrl: BASE_PLACEHOLDER,

@@ -17,7 +17,17 @@ from fastapi import FastAPI
 
 from ..db import create_pool
 from ..settings import GovernanceSettings
-from . import candidates, health, problem, proposals_run, relations, rules, snapshot, terms
+from . import (
+    candidates,
+    health,
+    knowledge_lance,
+    problem,
+    proposals_run,
+    relations,
+    rules,
+    snapshot,
+    terms,
+)
 
 _DESCRIPTION = """
 표준용어와 변형표현을 관리하고, 판정과 근거를 함께 반환한다.
@@ -57,6 +67,7 @@ def create_app() -> FastAPI:
     app.include_router(rules.router)
     app.include_router(candidates.router)
     app.include_router(relations.router)
+    app.include_router(knowledge_lance.router)
     app.include_router(snapshot.router)
     app.include_router(proposals_run.router)
     return app

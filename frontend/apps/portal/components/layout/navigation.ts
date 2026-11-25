@@ -19,6 +19,7 @@ export const navigation: readonly NavItem[] = [
       { label: "용어 관리", href: "/governance/terms" },
       { label: "규칙 관리", href: "/governance/rules" },
       { label: "관계 탐색", href: "/governance/relations" },
+      { label: "지식 목록", href: "/governance/knowledge" },
       { label: "후보 관리", href: "/governance/candidates" },
     ],
   },

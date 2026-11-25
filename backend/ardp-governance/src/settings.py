@@ -33,6 +33,7 @@ class GovernanceSettings(BaseSettings):
     s3_region: str = "us-east-1"
     #: `doctor` 가 닿아 볼 버킷. 스냅샷은 요청의 output_uri 에 쓰므로 이 값을 쓰지 않는다.
     s3_bucket: str = "ardp"
+    dce_governance_path: str = ""
 
     #: 로그 레벨. 여기서 읽어 이 컴포넌트의 로거에 넘긴다 —
     #: core 는 `.env` 를 안 읽으므로(규칙 2) 넘겨 주는 쪽이 컴포넌트다.
