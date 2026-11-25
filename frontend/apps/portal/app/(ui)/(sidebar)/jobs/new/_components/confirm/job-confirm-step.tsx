@@ -54,15 +54,13 @@ export function JobConfirmStep({
       destination_connection_id: destination.connection_id,
       priority: 0,
       parameters: {
-        domain_expert: domainExpert,
-        governance,
+        domain_expert: enrichment && domainExpert,
+        governance: enrichment && governance,
         enrichment,
         thresholds: {
           green_min: analysisPreview.confidenceThresholds[1],
           yellow_min: analysisPreview.confidenceThresholds[0],
         },
-        generate_candidates: analysisPreview.generateCandidates,
-        analyze_relations: analysisPreview.analyzeRelations,
       },
     });
     setLeaving(true);

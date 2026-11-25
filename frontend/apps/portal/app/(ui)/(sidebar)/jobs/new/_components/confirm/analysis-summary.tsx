@@ -29,29 +29,13 @@ export function AnalysisSummary({
             },
             {
               label: "도메인 지식",
-              value: domainExpert ? "활용" : "활용 안 함",
-              enabled: domainExpert,
+              value: enrichment && domainExpert ? "활용" : "활용 안 함",
+              enabled: enrichment && domainExpert,
             },
             {
               label: "거버넌스",
-              value: governance ? "적용" : "적용 안 함",
-              enabled: governance,
-            },
-          ]}
-        />
-      </ConfirmationSummaryGroup>
-      <ConfirmationSummaryGroup title="추가 분석">
-        <ConfirmationSummaryValues
-          items={[
-            {
-              label: "거버넌스 후보 생성",
-              value: preview.generateCandidates ? "사용" : "사용 안 함",
-              enabled: preview.generateCandidates,
-            },
-            {
-              label: "관계 분석 수행",
-              value: preview.analyzeRelations ? "사용" : "사용 안 함",
-              enabled: preview.analyzeRelations,
+              value: enrichment && governance ? "적용" : "적용 안 함",
+              enabled: enrichment && governance,
             },
           ]}
         />
