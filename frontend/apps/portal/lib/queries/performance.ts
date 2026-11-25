@@ -4,11 +4,20 @@ import { getJobTimings, listTimingJobs } from "@/lib/api/performance";
 
 const PERFORMANCE = "performance";
 
-/** 진행 중인 단계가 있을 때의 갱신 주기. 끝난 작업만 있으면 다시 조회하지 않음. */
-const RUNNING_POLL_MS = 30_000;
+/** 성능 분석은 조회 시점의 기록을 유지한다. 무거운 전체 기록의 자동 재조회는 하지 않는다. */
+const snapshotOptions = {
+  staleTime: Infinity,
+  refetchInterval: false,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+  refetchOnMount: false,
+  retry: false,
+  retryOnMount: false,
+} as const;
 
 export const timingJobsQueryOptions = (dateFrom: string, dateTo: string) =>
   queryOptions({
+    ...snapshotOptions,
     queryKey: [PERFORMANCE, "jobs", dateFrom, dateTo],
     queryFn: ({ signal }) => listTimingJobs(dateFrom, dateTo, signal),
   });
@@ -18,15 +27,10 @@ export const timingJobsQueryOptions = (dateFrom: string, dateTo: string) =>
  *
  * @param jobIds - 정렬된 작업 번호. 비어 있으면 조회 보류
  */
-export const jobTimingsQueryOptions = (jobIds: number[]) =>
+export const jobTimingsQueryOptions = (jobIds: number[], includePoints = true) =>
   queryOptions({
-    queryKey: [PERFORMANCE, "timings", jobIds],
-    queryFn: ({ signal }) => getJobTimings(jobIds, signal),
+    ...snapshotOptions,
+    queryKey: [PERFORMANCE, "timings", jobIds, includePoints],
+    queryFn: ({ signal }) => getJobTimings(jobIds, signal, includePoints),
     enabled: jobIds.length > 0,
-    refetchInterval: (query) =>
-      query.state.data?.jobs.some((job) =>
-        job.stages.some((stage) => stage.status === "running" || stage.status === "standby"),
-      )
-        ? RUNNING_POLL_MS
-        : false,
   });

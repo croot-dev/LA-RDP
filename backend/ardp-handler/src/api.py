@@ -792,6 +792,12 @@ class JobKpisOut(BaseModel):
 
 
 class TimingJobOut(BaseModel):
+    started_at: datetime
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    file_count: int = 0
+    failed_file_count: int = 0
+    chunk_count: int | None = None
+    processing_ms: float | None = None
     job_id: int
     title: str
     status: str
@@ -803,6 +809,7 @@ class TimingJobsOut(BaseModel):
 
 
 class StageTimingOut(BaseModel):
+    file_count: int = 0
     stage_id: str
     run_type: str
     status: str = Field(
@@ -829,11 +836,24 @@ class StageTimingOut(BaseModel):
 
 
 class TimingPointOut(BaseModel):
-    stage: str = Field(description="`extract`(문서 단위) 또는 `semantic`(Chunk 단위)")
+    file_length: int | None = None
+    file_size: int | None = Field(
+        default=None,
+        description="원본 파일 바이트 수입니다. 수집 run 이 보고한 값이고 없으면 `null` 입니다",
+    )
+    chunk_length: int | None = None
+    chunk_retry_count: int | None = None
+    concurrent_count: int | None = None
+    stage: str = Field(
+        description="`ingest` · `extract`(문서 단위), `semantic`(Chunk 단위), "
+        "`relation`(Job 단위) 중 하나입니다"
+    )
     job_id: int
     run_id: str
     attempt_seq: int
-    doc_id: str
+    doc_id: str = Field(
+        description="문서의 수집 run 입니다. Job 단위인 `relation` 은 빈 문자열입니다"
+    )
     doc_name: str | None
     chunk_no: int | None
     section_id: str | None
@@ -854,6 +874,7 @@ class JobStageTimingsOut(BaseModel):
 
 
 class JobTimingsOut(BaseModel):
+    next_offset: int | None = None
     jobs: list[JobStageTimingsOut] = Field(
         description="요청한 Job 중 있는 것만, `job_id` 순서입니다"
     )
@@ -1903,19 +1924,40 @@ def create_app(
     )
     def read_timing_jobs(
         date_from: Annotated[date | None, Query(description="시작일(포함, 한국 시간)")] = None,
-        date_to: Annotated[date | None, Query(description="종료일(포함, 한국 시간)")] = None,
+        date_to: Annotated[date | None, Query(description="종료일(미포함, 한국 시간)")] = None,
     ) -> TimingJobsOut:
-        """기간 안에 파이프라인 단계 시도가 끝난 Job 을 조회합니다.
+        """기간 안에 시작한 DONE, FAILED, STANDBY, CANCELED Job 을 조회합니다.
 
-        미지정 시 오늘까지 14일입니다. 마지막으로 끝난 시도가 최근인 순서입니다.
+        미지정 시 오늘까지 14일입니다. 최초 Stage 시작 시각의 내림차순입니다.
         """
-        end = date_to or datetime.now(ZoneInfo("Asia/Seoul")).date()
-        start = date_from or end - timedelta(days=13)
-        if start > end:
+        end = date_to or (datetime.now(ZoneInfo("Asia/Seoul")).date() + timedelta(days=1))
+        start = date_from or end - timedelta(days=14)
+        if start >= end:
             raise HTTPException(status_code=422, detail="Invalid date range")
         with open_repo() as repo:
             jobs = repo.timing_jobs(date_from=start, date_to=end)
-        return TimingJobsOut(jobs=[TimingJobOut(**job) for job in jobs])
+            attempts = (
+                repo.timing_attempts([job["job_id"] for job in jobs], include_points=False)
+                if jobs
+                else []
+            )
+        grouped: dict[int, list[dict[str, Any]]] = {}
+        for attempt in attempts:
+            grouped.setdefault(attempt["job_id"], []).append(attempt)
+        now = datetime.now().astimezone()
+        return TimingJobsOut(
+            jobs=[
+                TimingJobOut(
+                    **job,
+                    **timing.job_summary(
+                        grouped.get(job["job_id"], []),
+                        status=job["status"],
+                        now=now,
+                    ),
+                )
+                for job in jobs
+            ]
+        )
 
     @app.get(
         "/kpis/step-timings",
@@ -1926,13 +1968,17 @@ def create_app(
     )
     def read_job_timings(
         job_ids: Annotated[list[int], Query(min_length=1, max_length=100)],
+        offset: int = Query(0, ge=0),
+        limit: int = Query(10000, ge=1, le=50000),
+        include_points: bool = Query(True),
     ) -> JobTimingsOut | JSONResponse:
         """Job 들의 단계 처리 시간과 step 실행 기록을 조회합니다.
 
         - 단계 시간은 Job 마다 실제 처리 시간(`processing_ms`)으로 잽니다. 대기열 · 검수 대기는
           빠지고, 병렬 run 은 한 번만 셉니다. step 시간의 합이 아닙니다
-        - `points` 는 컴포넌트에 실제로 보낸 성공 시도의 계보에서 꺼냅니다. 재시도는 별도
-          점입니다. 모든 Job 을 합쳐 50,000건에서 잘리면 `truncated` 가 참입니다
+        - 시간과 `points` 모두 run별 마지막 시도만 사용합니다. 성공한 실행의 계보를 읽습니다.
+        - `offset`과 `limit`으로 points를 분할 조회합니다. 후속 페이지는 `next_offset`입니다.
+          Stage 비교만 필요하면 `include_points=false`로 조회합니다.
         - 없는 `job_id` 는 `jobs` 에서 빠집니다. 1 미만의 번호가 있으면 422 를 반환합니다
         """
         if any(job_id < 1 for job_id in job_ids):
@@ -1940,21 +1986,25 @@ def create_app(
         selected = sorted(set(job_ids))
         with open_repo() as repo:
             jobs = repo.timing_jobs_by_id(selected)
-            attempts = repo.timing_attempts(selected)
+            attempts = repo.timing_attempts(selected, include_points=include_points)
 
         points: list[TimingPointOut] = []
-        limit = 50_000
         truncated = False
-        for attempt in attempts:
-            if attempt["info"] is None or not timing.executed(attempt):
-                continue
-            for point in timing.points_for_run({**attempt, "stage": attempt["stage_id"]}):
-                if len(points) >= limit:
-                    truncated = True
+        seen = 0
+        if include_points:
+            for attempt in timing.latest_attempts(attempts):
+                if attempt["info"] is None or not timing.executed(attempt):
+                    continue
+                file_size = size_of(attempt.get("doc_msg"))
+                for point in timing.iter_points_for_run({**attempt, "stage": attempt["stage_id"]}):
+                    if seen >= offset:
+                        if len(points) >= limit:
+                            truncated = True
+                            break
+                        points.append(TimingPointOut(**point, file_size=file_size))
+                    seen += 1
+                if truncated:
                     break
-                points.append(TimingPointOut(**point))
-            if truncated:
-                break
         now = datetime.now().astimezone()
         by_job: dict[int, list[dict[str, Any]]] = {}
         for attempt in attempts:
@@ -1972,6 +2022,7 @@ def create_app(
             ],
             points=points,
             truncated=truncated,
+            next_offset=offset + len(points) if truncated else None,
         )
 
     @app.get(

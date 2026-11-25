@@ -1931,29 +1931,35 @@ class Transitions:
         return row["info"] if row else None
 
     def timing_jobs(self, *, date_from: date, date_to: date) -> list[dict[str, Any]]:
-        """기간 안에 파이프라인 단계 시도가 끝난 Job. 기간은 한국 시간 달력의 날짜.
+        """기간 안에 최초 Stage가 시작한 Job. 한국 시간 기준 [date_from, date_to).
 
-        마지막으로 끝난 시도가 최근인 순서.
+        시작 시각 내림차순. 미시작 및 실행 중인 Job은 제외.
         """
+        first = first_stage()
         return self._conn.execute(
             """
-            WITH stage_table AS (
-                SELECT * FROM unnest(%(components)s::text[], %(modules)s::text[])
-                    AS t(component_nm, module_nm)
-            )
-            SELECT r.job_id, j.title, j.status, max(r.completed_at) AS completed_at
-              FROM ardp.orc_run r
-              JOIN ardp.orc_job j ON j.job_id = r.job_id
-              JOIN ardp.orc_component_module m ON m.module_id = r.module_id
-              JOIN ardp.orc_component c ON c.component_id = m.component_id
-              JOIN stage_table s ON s.component_nm = c.component_nm
-                                AND s.module_nm = m.module_nm
-             WHERE (r.completed_at AT TIME ZONE 'Asia/Seoul')::date
-                   BETWEEN %(date_from)s AND %(date_to)s
-             GROUP BY r.job_id, j.title, j.status
-             ORDER BY completed_at DESC, r.job_id DESC
+            SELECT j.job_id, j.title, j.status, j.parameters,
+                   started.at AS started_at, j.status_changed_at AS completed_at
+              FROM ardp.orc_job j
+              JOIN LATERAL (
+                  SELECT min(r.requested_at) AS at
+                    FROM ardp.orc_run r
+                    JOIN ardp.orc_component_module m ON m.module_id = r.module_id
+                    JOIN ardp.orc_component c ON c.component_id = m.component_id
+                   WHERE r.job_id = j.job_id AND c.component_nm = %(component)s
+                     AND m.module_nm = %(module)s
+              ) started ON true
+             WHERE j.status IN ('DONE', 'FAILED', 'STANDBY', 'CANCELED')
+               AND started.at >= (%(date_from)s::date::timestamp AT TIME ZONE 'Asia/Seoul')
+               AND started.at < (%(date_to)s::date::timestamp AT TIME ZONE 'Asia/Seoul')
+             ORDER BY started.at DESC, j.job_id DESC
             """,
-            {**as_arrays(), "date_from": date_from, "date_to": date_to},
+            {
+                "date_from": date_from,
+                "date_to": date_to,
+                "component": first.component_nm,
+                "module": first.module_nm,
+            },
         ).fetchall()
 
     def timing_jobs_by_id(self, job_ids: Sequence[int]) -> list[dict[str, Any]]:
@@ -1964,11 +1970,20 @@ class Transitions:
             (list(job_ids),),
         ).fetchall()
 
-    def timing_attempts(self, job_ids: Sequence[int]) -> list[dict[str, Any]]:
-        """Job 들의 파이프라인 단계 시도 전부. 단계 경과 시간과 step 기록의 재료.
+    def timing_attempts(
+        self, job_ids: Sequence[int], *, include_points: bool = True
+    ) -> list[dict[str, Any]]:
+        """Job의 run별 최신 시도와 전체 시도 수. 과거 계보는 읽지 않는다.
+
+        Stage 전용 조회는 계보 대신 청크 수만 반환하고 원본 문서 조인을 생략한다.
 
         `info`(계보 JSON)는 step 기록을 남기는 칸(`timing.STEP_STAGES`)의 성공 시도만 읽음.
         나머지 칸의 `status_msg` 는 시각 계산에 불필요하고 크기 때문.
+
+        `input_name` 은 문서의 뿌리 run(`run_id = doc_id`)의 원본 파일명. 뒤 단계 run 의 입력은
+        앞 단계 산출물(`document.json` 등)이라 자기 이름으로는 원본 문서를 알 수 없기 때문.
+        뿌리 run 이 없으면 그 run 자신의 이름. `doc_msg` 는 뿌리 run 의 `status_msg` 원문.
+        파일 크기(`size_bytes`)를 파이썬에서 읽음. JSON 보장이 없어 SQL 에서 캐스팅하지 않기 때문.
         """
         return self._conn.execute(
             """
@@ -1977,21 +1992,53 @@ class Transitions:
                     %(seqs)s::int[], %(components)s::text[], %(modules)s::text[],
                     %(run_types)s::text[], %(stage_ids)s::text[]
                 ) AS t(seq, component_nm, module_nm, run_type, stage_id)
+            ), ranked AS (
+                SELECT r.*, count(*) OVER w AS attempt_count,
+                       row_number() OVER (
+                           PARTITION BY job_id, module_id, run_id ORDER BY attempt_seq DESC
+                       ) AS rank
+                  FROM ardp.orc_run r
+                 WHERE r.job_id = ANY(%(job_ids)s::bigint[])
+                WINDOW w AS (PARTITION BY job_id, module_id, run_id)
             )
-            SELECT s.stage_id, r.job_id, r.run_id, r.attempt_seq, r.doc_id, r.input_name,
+            SELECT s.stage_id, r.job_id, r.run_id, r.attempt_seq, r.doc_id, r.attempt_count,
+                   coalesce(doc.name, r.input_name) AS input_name, doc.status_msg AS doc_msg,
                    r.status, r.created_at, r.requested_at, r.completed_at,
-                   CASE WHEN r.status = 'COMPLETED' AND s.stage_id = ANY(%(step_stages)s)
+                   CASE WHEN (%(include_points)s OR s.stage_id = 'semantic')
+                             AND r.status = 'COMPLETED' AND s.stage_id = ANY(%(step_stages)s)
                              AND r.status_msg IS JSON OBJECT
-                        THEN r.status_msg::jsonb END AS info
-              FROM ardp.orc_run r
+                        THEN CASE WHEN %(include_points)s THEN r.status_msg::jsonb
+                                  WHEN s.stage_id = 'semantic' THEN jsonb_build_object(
+                                      'chunk_count', (
+                                          SELECT CASE WHEN jsonb_typeof(chunks) = 'array'
+                                                      THEN jsonb_array_length(chunks) END
+                                            FROM (SELECT jsonb_path_query_first(r.status_msg::jsonb,
+                                                'strict $.steps[*] ? (@.name == "chunks").chunks',
+                                                '{}'::jsonb, true) AS chunks) chunk_info
+                                      ))
+                             END END AS info
+              FROM ranked r
               JOIN ardp.orc_component_module m ON m.module_id = r.module_id
               JOIN ardp.orc_component c ON c.component_id = m.component_id
               JOIN stage_table s ON s.component_nm = c.component_nm
                                 AND s.module_nm = m.module_nm
-             WHERE r.job_id = ANY(%(job_ids)s::bigint[])
+              LEFT JOIN LATERAL (
+                    SELECT coalesce(d.input_name, regexp_replace(d.input_uri, '^.*/', '')) AS name,
+                           d.status_msg
+                      FROM ardp.orc_run d
+                     WHERE %(include_points)s AND d.run_id = r.doc_id
+                     ORDER BY d.attempt_seq DESC
+                     LIMIT 1
+              ) doc ON true
+             WHERE r.rank = 1
              ORDER BY r.job_id, s.seq, r.created_at, r.run_id, r.attempt_seq
             """,
-            {**as_arrays(), "job_ids": list(job_ids), "step_stages": list(STEP_STAGES)},
+            {
+                **as_arrays(),
+                "job_ids": list(job_ids),
+                "step_stages": list(STEP_STAGES),
+                "include_points": include_points,
+            },
         ).fetchall()
 
     def job_throughput(self, *, since: date, tz: str) -> dict[date, dict[str, int]]:

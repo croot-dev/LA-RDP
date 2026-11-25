@@ -2,7 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import type { TimingPoint } from "@/lib/api/performance";
 
-import { executionKey, runStartsOf, standing, stepStats, summarize, unitKey } from "./timing-stats";
+import {
+  executionKey,
+  fileTimingPoints,
+  runStartsOf,
+  standing,
+  stepStats,
+  summarize,
+  unitKey,
+} from "./timing-stats";
 
 function point(overrides: Partial<TimingPoint>): TimingPoint {
   return {
@@ -24,6 +32,23 @@ function point(overrides: Partial<TimingPoint>): TimingPoint {
     ...overrides,
   };
 }
+
+describe("fileTimingPoints", () => {
+  it("sums chunks per job, file and step without changing source records", () => {
+    const source = [
+      point({}),
+      point({ chunk_no: 2, duration_ms: 2000 }),
+      point({ step: "judge" }),
+      point({ doc_id: "doc-b" }),
+      point({ job_id: 2 }),
+    ];
+    const result = fileTimingPoints(source);
+    expect(result).toHaveLength(4);
+    expect(result[0]).toMatchObject({ duration_ms: 3000, chunk_no: null, started_at: null });
+    expect(source[0].duration_ms).toBe(1000);
+    expect(fileTimingPoints([])).toEqual([]);
+  });
+});
 
 describe("unit and execution keys", () => {
   it("treat a retry as the same chunk but a different execution", () => {

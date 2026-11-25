@@ -1,4 +1,5 @@
 import type { paths } from "@ardp/api-client";
+import dayjs from "dayjs";
 
 import { apiClient, detailOf } from "@/lib/api/client";
 
@@ -38,7 +39,9 @@ export async function listTimingJobs(
   signal?: AbortSignal,
 ): Promise<TimingJobs> {
   const { data, error } = await apiClient.GET("/api/v1/jobs/definitions/kpis/step-timings/jobs", {
-    params: { query: { date_from: dateFrom, date_to: dateTo } },
+    params: {
+      query: { date_from: dateFrom, date_to: dayjs(dateTo).add(1, "day").format("YYYY-MM-DD") },
+    },
     signal,
   });
   if (error || !data) throw new Error(`작업 목록 조회 실패: ${detailOf(error)}`);
@@ -50,11 +53,29 @@ export async function listTimingJobs(
  *
  * @param jobIds - 1~{@link MAX_TIMING_JOBS}개
  */
-export async function getJobTimings(jobIds: number[], signal?: AbortSignal): Promise<JobTimings> {
-  const { data, error } = await apiClient.GET("/api/v1/jobs/definitions/kpis/step-timings", {
-    params: { query: { job_ids: jobIds } },
-    signal,
-  });
-  if (error || !data) throw new Error(`처리 시간 조회 실패: ${detailOf(error)}`);
-  return data;
+export async function getJobTimings(
+  jobIds: number[],
+  signal?: AbortSignal,
+  includePoints = true,
+): Promise<JobTimings> {
+  const result: JobTimings = { jobs: [], points: [], truncated: false, next_offset: null };
+  for (let start = 0; start < jobIds.length; start += MAX_TIMING_JOBS) {
+    const ids = jobIds.slice(start, start + MAX_TIMING_JOBS);
+    let offset = 0;
+    do {
+      const { data, error } = await apiClient.GET("/api/v1/jobs/definitions/kpis/step-timings", {
+        params: { query: { job_ids: ids, offset, limit: 10000, include_points: includePoints } },
+        signal,
+      });
+      if (error || !data) throw new Error(`처리 시간 조회 실패: ${detailOf(error)}`);
+      if (!offset) result.jobs.push(...data.jobs);
+      result.points.push(...data.points);
+      if (data.next_offset == null) break;
+      if (data.next_offset <= offset)
+        throw new Error("처리 시간 조회의 페이지 위치가 올바르지 않습니다.");
+      offset = data.next_offset;
+    } while (!signal?.aborted);
+    signal?.throwIfAborted();
+  }
+  return result;
 }

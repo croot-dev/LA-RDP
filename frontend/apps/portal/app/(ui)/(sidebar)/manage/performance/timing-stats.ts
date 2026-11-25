@@ -52,7 +52,7 @@ export function duration(ms: number): string {
  * @param sorted - 오름차순으로 정렬된 값
  * @param fraction - 0~1
  */
-function quantile(sorted: number[], fraction: number): number {
+export function quantile(sorted: number[], fraction: number): number {
   if (!sorted.length) return 0;
   const position = (sorted.length - 1) * fraction;
   const low = Math.floor(position);
@@ -66,6 +66,36 @@ export function unitKey(point: TimingPoint): string {
   return [point.job_id, point.doc_id, point.section_id, point.chunk_no, point.section_piece].join(
     ":",
   );
+}
+
+/** 의미분석 File 보기: 파일별 동일 Step의 Chunk 처리시간 합계(경과시간 아님). */
+export function fileTimingPoints(points: TimingPoint[]): TimingPoint[] {
+  const grouped = new Map<string, TimingPoint>();
+  for (const point of points) {
+    if (point.stage !== "semantic" || point.chunk_no === null) continue;
+    const key = JSON.stringify([point.job_id, point.doc_id, point.stage, point.step]);
+    const previous = grouped.get(key);
+    if (previous) {
+      previous.duration_ms += point.duration_ms;
+      previous.step_seq = Math.min(previous.step_seq, point.step_seq);
+    } else {
+      grouped.set(key, {
+        ...point,
+        chunk_no: null,
+        section_id: null,
+        section_piece: null,
+        started_at: null,
+        ended_at: null,
+        chunk_length: null,
+        chunk_retry_count: null,
+        concurrent_count: null,
+      });
+    }
+  }
+  return [
+    ...points.filter((point) => point.chunk_no === null && point.stage !== "semantic"),
+    ...grouped.values(),
+  ];
 }
 
 /** 실행 한 건의 키. 재시도는 `attempt_seq` 가 달라 다른 키. */

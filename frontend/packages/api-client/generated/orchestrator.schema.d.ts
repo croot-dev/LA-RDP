@@ -865,8 +865,9 @@ export interface paths {
          *
          *     - 단계 시간은 Job 마다 실제 처리 시간(`processing_ms`)으로 잽니다. 대기열 · 검수 대기는
          *       빠지고, 병렬 run 은 한 번만 셉니다. step 시간의 합이 아닙니다
-         *     - `points` 는 컴포넌트에 실제로 보낸 성공 시도의 계보에서 꺼냅니다. 재시도는 별도
-         *       점입니다. 모든 Job 을 합쳐 50,000건에서 잘리면 `truncated` 가 참입니다
+         *     - 시간과 `points` 모두 run별 마지막 시도만 사용합니다. 성공한 실행의 계보를 읽습니다.
+         *     - `offset`과 `limit`으로 points를 분할 조회합니다. 후속 페이지는 `next_offset`입니다.
+         *       Stage 비교만 필요하면 `include_points=false`로 조회합니다.
          *     - 없는 `job_id` 는 `jobs` 에서 빠집니다. 1 미만의 번호가 있으면 422 를 반환합니다
          */
         get: operations["read_job_timings_kpis_step_timings_get"];
@@ -887,9 +888,9 @@ export interface paths {
         };
         /**
          * 처리 시간 분석 대상 Job
-         * @description 기간 안에 파이프라인 단계 시도가 끝난 Job 을 조회합니다.
+         * @description 기간 안에 시작한 DONE, FAILED, STANDBY, CANCELED Job 을 조회합니다.
          *
-         *     미지정 시 오늘까지 14일입니다. 마지막으로 끝난 시도가 최근인 순서입니다.
+         *     미지정 시 오늘까지 14일입니다. 최초 Stage 시작 시각의 내림차순입니다.
          */
         get: operations["read_timing_jobs_kpis_step_timings_jobs_get"];
         put?: never;
@@ -2132,6 +2133,8 @@ export interface components {
              * @description 요청한 Job 중 있는 것만, `job_id` 순서입니다
              */
             jobs: components["schemas"]["JobStageTimingsOut"][];
+            /** Next Offset */
+            next_offset?: number | null;
             /**
              * Points
              * @description 성공한 시도의 step 실행 기록입니다. 한 점이 문서 또는 Chunk × step 실행 한 건입니다
@@ -2929,6 +2932,11 @@ export interface components {
             ended_at: string | null;
             /** Failed Runs */
             failed_runs: number;
+            /**
+             * File Count
+             * @default 0
+             */
+            file_count: number;
             /** Open Runs */
             open_runs: number;
             /**
@@ -3004,14 +3012,37 @@ export interface components {
         };
         /** TimingJobOut */
         TimingJobOut: {
+            /** Chunk Count */
+            chunk_count?: number | null;
             /**
              * Completed At
              * Format: date-time
              * @description 기간 안에서 마지막으로 끝난 단계 시도의 시각입니다
              */
             completed_at: string;
+            /**
+             * Failed File Count
+             * @default 0
+             */
+            failed_file_count: number;
+            /**
+             * File Count
+             * @default 0
+             */
+            file_count: number;
             /** Job Id */
             job_id: number;
+            /** Parameters */
+            parameters?: {
+                [key: string]: unknown;
+            };
+            /** Processing Ms */
+            processing_ms?: number | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
             /** Status */
             status: string;
             /** Title */
@@ -3026,9 +3057,18 @@ export interface components {
         TimingPointOut: {
             /** Attempt Seq */
             attempt_seq: number;
+            /** Chunk Length */
+            chunk_length?: number | null;
             /** Chunk No */
             chunk_no: number | null;
-            /** Doc Id */
+            /** Chunk Retry Count */
+            chunk_retry_count?: number | null;
+            /** Concurrent Count */
+            concurrent_count?: number | null;
+            /**
+             * Doc Id
+             * @description 문서의 수집 run 입니다. Job 단위인 `relation` 은 빈 문자열입니다
+             */
             doc_id: string;
             /** Doc Name */
             doc_name: string | null;
@@ -3039,6 +3079,13 @@ export interface components {
              * @description 계보의 step 종료 시각입니다. 없으면 `null` 입니다
              */
             ended_at: string | null;
+            /** File Length */
+            file_length?: number | null;
+            /**
+             * File Size
+             * @description 원본 파일 바이트 수입니다. 수집 run 이 보고한 값이고 없으면 `null` 입니다
+             */
+            file_size?: number | null;
             /** Job Id */
             job_id: number;
             /** Models */
@@ -3051,7 +3098,7 @@ export interface components {
             section_piece: number | null;
             /**
              * Stage
-             * @description `extract`(문서 단위) 또는 `semantic`(Chunk 단위)
+             * @description `ingest` · `extract`(문서 단위), `semantic`(Chunk 단위), `relation`(Job 단위) 중 하나입니다
              */
             stage: string;
             /**
@@ -4658,7 +4705,10 @@ export interface operations {
     read_job_timings_kpis_step_timings_get: {
         parameters: {
             query: {
+                include_points?: boolean;
                 job_ids: number[];
+                limit?: number;
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -4691,7 +4741,7 @@ export interface operations {
             query?: {
                 /** @description 시작일(포함, 한국 시간) */
                 date_from?: string | null;
-                /** @description 종료일(포함, 한국 시간) */
+                /** @description 종료일(미포함, 한국 시간) */
                 date_to?: string | null;
             };
             header?: never;

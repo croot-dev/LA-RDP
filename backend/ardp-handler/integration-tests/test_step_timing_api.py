@@ -60,7 +60,15 @@ def _semantic(*chunks: int) -> str:
 
 def test_stage_processing_and_points(db, postgres_dsn, make_job, make_runs) -> None:
     job_id = make_job("처리 시간")
-    make_runs(job_id, *CONNECTOR, status="COMPLETED", requested_at=_at(0), completed_at=_at(1))
+    db.execute("UPDATE ardp.orc_job SET status = 'DONE' WHERE job_id = %s", (job_id,))
+    root = make_runs(
+        job_id,
+        *CONNECTOR,
+        status="COMPLETED",
+        requested_at=_at(0),
+        completed_at=_at(1),
+        input_name="원본.pdf",
+    )
     for start, end in ((1, 5), (2, 6)):
         make_runs(
             job_id,
@@ -72,7 +80,7 @@ def test_stage_processing_and_points(db, postgres_dsn, make_job, make_runs) -> N
             status_msg=json.dumps({"steps": [{"name": "parse", "duration_ms": 500}]}),
             input_name="a.pdf",
         )
-    make_runs(
+    semantic = make_runs(
         job_id,
         *SEMANTIC,
         status="COMPLETED",
@@ -80,7 +88,10 @@ def test_stage_processing_and_points(db, postgres_dsn, make_job, make_runs) -> N
         requested_at=_at(6),
         completed_at=_at(9),
         status_msg=_semantic(1, 2),
+        input_name="document.json",
     )
+    # 뒤 단계 run 은 문서의 뿌리 run 을 doc_id 로 가리킨다.
+    db.execute("UPDATE ardp.orc_run SET doc_id = %s WHERE run_id = %s", (root, semantic))
     db.commit()
     client = _client(postgres_dsn)
 
@@ -106,6 +117,30 @@ def test_stage_processing_and_points(db, postgres_dsn, make_job, make_runs) -> N
         ("semantic", "analyze"),
         ("semantic", "analyze"),
     ]
+    names = {p["doc_name"] for p in body["points"] if p["stage"] == "semantic"}
+    assert names == {"원본.pdf"}, "뒤 단계 run 의 입력 파일명을 문서 이름으로 썼다"
+    paged = []
+    offset = 0
+    while True:
+        page = client.get(
+            "/kpis/step-timings", params={"job_ids": [job_id], "offset": offset, "limit": 1}
+        ).json()
+        paged.extend(page["points"])
+        if page["next_offset"] is None:
+            break
+        assert page["next_offset"] > offset
+        offset = page["next_offset"]
+    assert paged == [p for p in body["points"] if p["job_id"] == job_id]
+    summary = client.get(
+        "/kpis/step-timings", params={"job_ids": [job_id], "include_points": False}
+    ).json()
+    assert summary["jobs"] == [mine]
+    assert (
+        client.get(
+            "/kpis/step-timings", params={"job_ids": [job_id], "include_points": False}
+        ).json()["points"]
+        == []
+    )
     assert client.get("/kpis/step-timings").status_code == 422
     assert client.get("/kpis/step-timings", params={"job_ids": [0]}).status_code == 422
 
@@ -130,3 +165,34 @@ def test_adopted_attempt_has_no_time(db, postgres_dsn, make_job, make_runs) -> N
     assert stages["extract"]["processing_ms"] is None
     assert stages["semantic"]["status"] == "running"
     assert body["points"] == [], "패스한 시도의 계보를 처리 시간으로 셌다"
+
+
+def test_list_status_and_half_open_start_period(db, postgres_dsn, make_job, make_runs) -> None:
+    ids = {}
+    for status in ("DONE", "FAILED", "STANDBY", "CANCELED", "RUNNING"):
+        job_id = make_job(status)
+        ids[status] = job_id
+        db.execute("UPDATE ardp.orc_job SET status = %s WHERE job_id = %s", (status, job_id))
+        make_runs(
+            job_id,
+            *CONNECTOR,
+            status="COMPLETED",
+            requested_at="2026-11-20T00:00:00+09:00",
+            completed_at="2026-11-20T00:01:00+09:00",
+        )
+    unstarted = make_job("unstarted")
+    db.execute("UPDATE ardp.orc_job SET status = 'STANDBY' WHERE job_id = %s", (unstarted,))
+    db.commit()
+    client = _client(postgres_dsn)
+
+    def listed(start, end):
+        response = client.get(
+            "/kpis/step-timings/jobs", params={"date_from": start, "date_to": end}
+        )
+        assert response.status_code == 200, response.text
+        return {job["job_id"] for job in response.json()["jobs"]}
+
+    assert listed("2026-11-20", "2026-11-21") == {
+        ids[s] for s in ("DONE", "FAILED", "STANDBY", "CANCELED")
+    }
+    assert not listed("2026-11-19", "2026-11-20")
