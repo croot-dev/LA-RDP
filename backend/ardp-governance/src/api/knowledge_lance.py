@@ -1,11 +1,8 @@
-"""Knowledge uploads, persisted build history and paginated Lance previews."""
+"""Knowledge uploads and paginated Lance previews."""
 
 from __future__ import annotations
 
-import json
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from starlette.concurrency import run_in_threadpool
@@ -50,38 +47,18 @@ async def upload(
     return {"input_uri": f"s3://ardp/component/governance-builder/upload/{batch}"}
 
 
-@router.get("/jobs")
-def jobs():
-    """Read persisted build reports, excluding extracted document payloads."""
-    settings = GovernanceSettings()
-    location = urlparse(settings.dce_governance_path)
-    if location.scheme != "s3" or not location.netloc:
-        raise HTTPException(503, "ARDP_DCE_GOVERNANCE_PATH must be an S3 path")
-    client = create_s3_client(settings)
-    prefix = location.path.strip("/") + "/_knowledge_build/"
-    try:
-        keys = [
-            item["Key"]
-            for page in client.get_paginator("list_objects_v2").paginate(
-                Bucket=location.netloc, Prefix=prefix
-            )
-            for item in page.get("Contents", [])
-            if item["Key"][len(prefix) :].count("/") == 1 and item["Key"].endswith("/report.json")
-        ]
+def _vector_or_binary(field_type) -> bool:
+    """표 미리보기에 부적합한 타입 여부.
 
-        def read(key):
-            response = client.get_object(Bucket=location.netloc, Key=key)
-            with response["Body"] as body:
-                job = json.load(body)["job"]
-            # The report's rows/sections can be large; only job metadata is returned.
-            return job
-
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            items = list(pool.map(read, keys))
-        items.sort(key=lambda job: job.get("started_at") or "", reverse=True)
-        return {"items": items, "total": len(items)}
-    except Exception as exc:
-        raise HTTPException(502, "지식 생성 작업 기록을 읽을 수 없습니다") from exc
+    숫자 list(임베딩)와 binary 만 해당하고 문자열 list 는 제외.
+    """
+    name = str(field_type)
+    if name.startswith(("binary", "large_binary")):
+        return True
+    if name.startswith(("fixed_size_list", "list", "large_list")):
+        value_type = str(getattr(field_type, "value_type", ""))
+        return value_type.startswith(("float", "double", "halffloat", "int", "uint"))
+    return False
 
 
 def _database():
@@ -130,7 +107,7 @@ def rows(
             field.name
             for field in table.schema
             if field.name.lower() not in {"vector", "embedding", "embeddings"}
-            and not str(field.type).startswith(("fixed_size_list", "list", "binary"))
+            and not _vector_or_binary(field.type)
         ]
         id_column = {
             "domain_knowledge": "knowledge_id",

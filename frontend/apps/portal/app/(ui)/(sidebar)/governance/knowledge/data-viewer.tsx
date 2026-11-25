@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { Search, X } from "lucide-react";
 import { useState } from "react";
 
 import { DataTable } from "@/components/ardp/data-table";
@@ -15,6 +16,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { TableCell, TableHead } from "@/components/ui/table";
 import { detailOf, requestKnowledge } from "@/lib/api/client";
 
@@ -32,20 +40,23 @@ type ViewColumn = { key: string; long?: boolean };
 
 const VIEW_COLUMNS: Record<string, ViewColumn[]> = {
   domain_knowledge: [
+    { key: "knowledge_id" },
     { key: "content", long: true },
-    { key: "domain_cd" },
     { key: "embedding_model" },
   ],
   domain_term: [
+    { key: "term_id" },
     { key: "term" },
     { key: "definition", long: true },
     { key: "unit" },
-    { key: "domain_cd" },
+    { key: "embedding_model" },
   ],
   knowledge_source: [
+    { key: "knowledge_id" },
     { key: "document", long: true },
     { key: "section_id" },
     { key: "quote", long: true },
+    { key: "embedding_model" },
   ],
 };
 
@@ -61,6 +72,7 @@ export function LanceViewer() {
   const [search, setSearch] = useState("");
   const [idDraft, setIdDraft] = useState("");
   const [idFilter, setIdFilter] = useState("");
+  const [searchBy, setSearchBy] = useState<"id" | "content">("id");
   const [detail, setDetail] = useState<DisplayRow | null>(null);
   const tables = useQuery({
     queryKey: ["knowledge-lance-tables"],
@@ -106,7 +118,7 @@ export function LanceViewer() {
         </p>
       )}
       {names.length > 0 && (
-        <div className="flex items-center pb-1">
+        <div className="flex flex-wrap items-center gap-3 pb-1">
           <ButtonGroup aria-label="Lance 테이블 필터">
             {names.map((name) => (
               <Button
@@ -129,7 +141,10 @@ export function LanceViewer() {
               </Button>
             ))}
           </ButtonGroup>
-          <p className="text-muted-foreground ml-auto text-xs">
+          <p
+            className="text-muted-foreground ml-auto max-w-full truncate text-xs"
+            title={tables.data?.path}
+          >
             {tables.data?.path ?? "테이블을 불러오는 중입니다."}
           </p>
         </div>
@@ -144,60 +159,79 @@ export function LanceViewer() {
       )}
       {table && (
         <>
-          <div className="bg-muted/20 space-y-3 rounded-lg border p-3">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
-              <form
-                className="flex min-w-0 flex-1 items-end gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault();
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="text-muted-foreground text-sm" aria-live="polite">
+              {search
+                ? `현재 페이지 ${rows.length}건 중 ${visibleRows.length}건`
+                : `${(listing.data?.total ?? 0).toLocaleString()}건`}
+            </div>
+            <form
+              className="flex w-full flex-wrap items-center gap-2 sm:w-auto"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (searchBy === "id") {
                   setIdFilter(idDraft.trim());
                   setPage(1);
+                } else setSearch(idDraft.trim());
+                setDetail(null);
+              }}
+            >
+              <Select
+                value={searchBy}
+                onValueChange={(value) => {
+                  setSearchBy(value as "id" | "content");
+                  setIdDraft("");
+                  setSearch("");
+                  if (idFilter) setPage(1);
+                  setIdFilter("");
                   setDetail(null);
                 }}
               >
-                <label className="min-w-0 flex-1 space-y-1.5 text-xs font-medium">
-                  <span>전체 테이블 ID 검색</span>
-                  <Input
-                    className="h-9"
-                    aria-label="전체 테이블 ID 검색"
-                    placeholder="ID 앞부분 또는 전체 입력"
-                    value={idDraft}
-                    maxLength={128}
-                    pattern="[A-Za-z0-9_-]+"
-                    onChange={(event) => setIdDraft(event.target.value)}
-                  />
-                </label>
-                <Button type="submit" size="sm" className="h-9 shrink-0">
-                  ID 검색
-                </Button>
-                {idFilter && (
-                  <Button
+                <SelectTrigger className="h-9 w-24" aria-label="검색 기준">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="id">ID</SelectItem>
+                  <SelectItem value="content">내용</SelectItem>
+                </SelectContent>
+              </Select>
+              <div className="relative min-w-40 flex-1 sm:w-72">
+                <Search
+                  aria-hidden="true"
+                  className="text-muted-foreground pointer-events-none absolute left-3 top-2.5 size-4"
+                />
+                <Input
+                  className="h-9 pl-9 pr-9"
+                  aria-label={searchBy === "id" ? "ID 검색" : "현재 페이지 내용 검색"}
+                  placeholder={
+                    searchBy === "id" ? "ID 전체 또는 앞부분 입력" : "현재 페이지에서 내용 찾기"
+                  }
+                  value={idDraft}
+                  maxLength={searchBy === "id" ? 128 : undefined}
+                  pattern={searchBy === "id" ? "[A-Za-z0-9_-]+" : undefined}
+                  onChange={(event) => setIdDraft(event.target.value)}
+                />
+                {(idDraft || idFilter || search) && (
+                  <button
                     type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-9 shrink-0"
+                    aria-label="검색 초기화"
+                    className="text-muted-foreground hover:text-foreground absolute right-2 top-1.5 rounded p-1"
                     onClick={() => {
                       setIdDraft("");
+                      setSearch("");
+                      if (idFilter) setPage(1);
                       setIdFilter("");
-                      setPage(1);
                       setDetail(null);
                     }}
                   >
-                    초기화
-                  </Button>
+                    <X className="size-4" />
+                  </button>
                 )}
-              </form>
-              <label className="space-y-1.5 text-xs font-medium lg:w-64">
-                <span>현재 페이지 검색</span>
-                <Input
-                  className="h-9 w-full"
-                  aria-label="현재 페이지 검색"
-                  placeholder="검색어 입력"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-              </label>
-            </div>
+              </div>
+              <Button type="submit" size="sm" className="h-9">
+                검색
+              </Button>
+            </form>
           </div>
           <DataTable
             rows={visibleRows}

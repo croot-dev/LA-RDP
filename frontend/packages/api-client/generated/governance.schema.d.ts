@@ -517,26 +517,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/governance/v1/knowledge_lance/jobs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Jobs
-         * @description Read persisted build reports, excluding extracted document payloads.
-         */
-        get: operations["jobs_v1_knowledge_lance_jobs_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/governance/v1/knowledge_lance/tables": {
         parameters: {
             query?: never;
@@ -2457,26 +2437,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    jobs_v1_knowledge_lance_jobs_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
         };

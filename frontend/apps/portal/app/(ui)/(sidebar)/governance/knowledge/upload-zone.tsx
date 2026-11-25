@@ -57,6 +57,8 @@ export function KnowledgeUploadZone({
   const { toast } = useToast();
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
+  const modalDragDepth = useRef(0);
+  const [modalDragging, setModalDragging] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   // drag & drop 으로 열면 upsert 기본값, 버튼으로 열면 미선택 상태에서 직접 선택 필요
   const [mode, setMode] = useState<KnowledgeBuildMode | null>(null);
@@ -65,6 +67,10 @@ export function KnowledgeUploadZone({
   const [error, setError] = useState("");
 
   const close = () => {
+    dragDepth.current = 0;
+    modalDragDepth.current = 0;
+    setDragging(false);
+    setModalDragging(false);
     setFiles([]);
     setMode(null);
     setError("");
@@ -138,6 +144,7 @@ export function KnowledgeUploadZone({
     <div
       className="relative"
       onDragEnter={(event) => {
+        if (open) return;
         if (!event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
         dragDepth.current += 1;
@@ -172,7 +179,7 @@ export function KnowledgeUploadZone({
       }}
     >
       {children}
-      {dragging && (
+      {dragging && !open && (
         <div className="bg-background/90 border-primary pointer-events-none absolute inset-0 z-50 flex items-center justify-center rounded-xl border-2 border-dashed">
           <p className="font-medium">
             {pending
@@ -193,6 +200,35 @@ export function KnowledgeUploadZone({
       >
         <DialogContent
           showCloseButton={!pending}
+          onDragEnter={(event) => {
+            event.stopPropagation();
+            if (!event.dataTransfer.types.includes("Files")) return;
+            event.preventDefault();
+            if (busy.current) return;
+            modalDragDepth.current += 1;
+            setModalDragging(true);
+          }}
+          onDragLeave={(event) => {
+            event.stopPropagation();
+            modalDragDepth.current = Math.max(0, modalDragDepth.current - 1);
+            if (!modalDragDepth.current) setModalDragging(false);
+          }}
+          onDragOver={(event) => {
+            event.stopPropagation();
+            if (!event.dataTransfer.types.includes("Files")) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = busy.current ? "none" : "copy";
+          }}
+          onDrop={(event) => {
+            event.stopPropagation();
+            if (!event.dataTransfer.types.includes("Files")) return;
+            event.preventDefault();
+            modalDragDepth.current = 0;
+            setModalDragging(false);
+            if (busy.current) return;
+            const dropped = droppedFiles(event);
+            if (dropped) addFiles(dropped);
+          }}
           onEscapeKeyDown={(event) => {
             if (busy.current) event.preventDefault();
           }}
@@ -203,8 +239,11 @@ export function KnowledgeUploadZone({
           <DialogHeader>
             <DialogTitle>지식 생성</DialogTitle>
             <DialogDescription>
-              선택한 파일을 업로드하고 선택한 방식으로 지식을 생성합니다. 작업 생성 후 Job List로
-              이동합니다.
+              <>
+                선택한 파일을 업로드하고 선택한 방식으로 지식을 생성합니다.
+                <br />
+                생성 진행 상태는 지식 목록에서 확인할 수 있습니다.
+              </>
             </DialogDescription>
           </DialogHeader>
           <input
@@ -224,21 +263,17 @@ export function KnowledgeUploadZone({
               type="button"
               disabled={pending}
               onClick={() => fileInput.current?.click()}
-              onDragOver={(event) => {
-                if (event.dataTransfer.types.includes("Files")) event.preventDefault();
-              }}
-              onDrop={(event) => {
-                event.preventDefault();
-                if (busy.current) return;
-                const dropped = droppedFiles(event);
-                if (dropped) addFiles(dropped);
-              }}
-              className="border-border hover:border-primary/60 hover:bg-primary/5 focus-visible:ring-ring/50 flex w-full flex-col items-center gap-1.5 rounded-lg border border-dashed px-4 py-5 text-center transition-colors focus-visible:outline-none focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50"
+              className={cn(
+                "border-border hover:border-primary/60 hover:bg-primary/5 focus-visible:ring-ring/50 flex w-full flex-col items-center gap-1.5 rounded-lg border border-dashed px-4 py-5 text-center transition-colors focus-visible:outline-none focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50",
+                modalDragging && "border-primary bg-primary/10 ring-primary/20 ring-2",
+              )}
             >
               <span className="bg-primary/10 text-primary flex size-9 items-center justify-center rounded-full">
                 <Upload aria-hidden="true" className="size-4" />
               </span>
-              <span className="text-sm font-medium">클릭하거나 파일을 끌어 놓으세요</span>
+              <span className="text-sm font-medium">
+                {modalDragging ? "파일을 놓으면 추가됩니다" : "클릭하거나 파일을 끌어 놓으세요"}
+              </span>
               <span className="text-muted-foreground text-xs">
                 MD · TXT · DOCX · PPTX · 파일당 최대 100 MB · 여러 개 가능
               </span>
@@ -356,7 +391,7 @@ export function KnowledgeUploadZone({
           <dl className="bg-muted/40 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-lg px-3 py-2.5 text-xs">
             <dt className="text-muted-foreground">임베딩 모델</dt>
             <dd className="break-all font-mono">{embeddingModel || "설정되지 않음"}</dd>
-            <dt className="text-muted-foreground">Lance 출력 경로</dt>
+            <dt className="text-muted-foreground">출력 경로</dt>
             <dd className="break-all font-mono">{outputUri || "설정되지 않음"}</dd>
           </dl>
           {pending && (
@@ -380,7 +415,7 @@ export function KnowledgeUploadZone({
               disabled={pending || !files.length || !mode}
               onClick={() => void upload(files)}
             >
-              {pending ? "처리 중…" : "지식 생성 시작"}
+              {pending ? "처리 중…" : "지식 생성"}
             </Button>
           </DialogFooter>
         </DialogContent>
