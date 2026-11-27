@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -19,8 +20,9 @@ from ..db import create_pool
 from ..settings import GovernanceSettings
 from . import (
     candidates,
+    gd_groups,
+    gd_tables,
     health,
-    knowledge_lance,
     problem,
     proposals_run,
     relations,
@@ -50,9 +52,15 @@ def create_app() -> FastAPI:
     async def lifespan(started: FastAPI) -> AsyncIterator[None]:
         pool = create_pool(settings.pg_dsn)
         started.state.pool = pool
+        monitor_task = asyncio.create_task(gd_groups.monitor(started))
         try:
             yield
         finally:
+            monitor_task.cancel()
+            try:
+                await monitor_task
+            except asyncio.CancelledError:
+                pass
             pool.close()
 
     app = FastAPI(
@@ -67,7 +75,8 @@ def create_app() -> FastAPI:
     app.include_router(rules.router)
     app.include_router(candidates.router)
     app.include_router(relations.router)
-    app.include_router(knowledge_lance.router)
+    app.include_router(gd_groups.router)
+    app.include_router(gd_tables.router)
     app.include_router(snapshot.router)
     app.include_router(proposals_run.router)
     return app
