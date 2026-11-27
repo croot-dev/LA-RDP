@@ -167,7 +167,7 @@ export function requestStorage(path: string, signal?: AbortSignal): Promise<Resp
 export function requestKnowledge(
   component: "governance" | "governance-builder",
   path: string,
-  options: { method?: "GET" | "POST"; body?: unknown; signal?: AbortSignal } = {},
+  options: { method?: "GET" | "POST" | "DELETE"; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<Response> {
   return routedFetch(
     new Request(`${BASE_PLACEHOLDER}/api/v1/${component}/${path}`, {

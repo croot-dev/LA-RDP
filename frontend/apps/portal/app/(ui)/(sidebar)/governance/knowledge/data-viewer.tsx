@@ -65,7 +65,19 @@ function display(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
-export function LanceViewer() {
+/**
+ * GD LanceDB 표 미리보기.
+ *
+ * @param groupId - 지정 시 그 지식 그룹이 만든 행만 조회. 서버가 그룹의 `job_id` 로 거른다
+ * @param embedded - 대화상자 안에 둘 때 카드 테두리 생략
+ */
+export function LanceViewer({
+  groupId,
+  embedded = false,
+}: {
+  groupId?: number;
+  embedded?: boolean;
+}) {
   const [selected, setSelected] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -77,19 +89,19 @@ export function LanceViewer() {
   const tables = useQuery({
     queryKey: ["knowledge-lance-tables"],
     queryFn: ({ signal }) =>
-      readJson<TableList>(requestKnowledge("governance", "v1/knowledge_lance/tables", { signal })),
+      readJson<TableList>(requestKnowledge("governance", "gd_tables", { signal })),
     retry: false,
   });
   const names = tables.data?.tables ?? [];
   const table = names.includes(selected) ? selected : (names[0] ?? "");
   const listing = useQuery({
-    queryKey: ["knowledge-lance-rows", table, page, pageSize, idFilter],
+    queryKey: ["knowledge-lance-rows", table, page, pageSize, idFilter, groupId ?? "all"],
     enabled: Boolean(table),
     queryFn: ({ signal }) =>
       readJson<TableRows>(
         requestKnowledge(
           "governance",
-          `v1/knowledge_lance/tables/${encodeURIComponent(table)}?offset=${(page - 1) * pageSize}&limit=${pageSize}${idFilter ? `&id=${encodeURIComponent(idFilter)}` : ""}`,
+          `${groupId === undefined ? "gd_tables" : `gd_groups/${groupId}/tables`}/${encodeURIComponent(table)}?offset=${(page - 1) * pageSize}&limit=${pageSize}${idFilter ? `&id=${encodeURIComponent(idFilter)}` : ""}`,
           { signal },
         ),
       ),
@@ -111,7 +123,7 @@ export function LanceViewer() {
     : rows;
 
   return (
-    <section className="bg-card space-y-4 rounded-xl border p-5">
+    <section className={embedded ? "min-w-0 space-y-4" : "bg-card space-y-4 rounded-xl border p-5"}>
       {tables.error && (
         <p role="alert" className="text-destructive text-sm">
           {detailOf(tables.error)}

@@ -1,8 +1,15 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { BookOpen, GitBranch, ListPlus, ShieldCheck, Sparkles } from "lucide-react";
 
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { gdGroupsQueryOptions } from "@/lib/queries/gd-groups";
+
 import type { AnalysisPreviewOptions } from "../../_lib/analysis-options";
+import { gdScopeComplete, type GdScope } from "../../_lib/gd-scope";
 import { WizardFooter, WizardPanel, WizardSection } from "../wizard-section";
 import { AnalysisToggle } from "./analysis-toggle";
 import { ConfidenceThresholds } from "./confidence-thresholds";
@@ -17,6 +24,8 @@ export function AnalysisStep({
   onDomainExpertChange,
   preview,
   onPreviewChange,
+  gdScope,
+  onGdScopeChange,
   onBack,
   onNext,
 }: {
@@ -28,9 +37,21 @@ export function AnalysisStep({
   onDomainExpertChange: (enabled: boolean) => void;
   preview: AnalysisPreviewOptions;
   onPreviewChange: (options: AnalysisPreviewOptions) => void;
+  gdScope: GdScope;
+  onGdScopeChange: (scope: GdScope) => void;
   onBack: () => void;
   onNext: () => void;
 }) {
+  const gdGroups = useQuery(gdGroupsQueryOptions("READY"));
+  const readyGroups = (gdGroups.data ?? []).flatMap((group) =>
+    group.gdb_job_id ? [{ id: group.gdb_job_id, name: group.name }] : [],
+  );
+  const selected = gdScope.kind === "some" ? gdScope.ids : [];
+  const toggleGroup = (id: string, checked: boolean) =>
+    onGdScopeChange({
+      kind: "some",
+      ids: checked ? [...selected, id] : selected.filter((value) => value !== id),
+    });
   const updatePreview = (patch: Partial<AnalysisPreviewOptions>) =>
     onPreviewChange({ ...preview, ...patch });
 
@@ -40,7 +61,7 @@ export function AnalysisStep({
       aria-label="분석 옵션 설정"
       onSubmit={(event) => {
         event.preventDefault();
-        onNext();
+        if (gdScopeComplete(gdScope)) onNext();
       }}
     >
       <WizardPanel>
@@ -76,6 +97,52 @@ export function AnalysisStep({
             />
           </div>
         </WizardSection>
+        <WizardSection title="지식 그룹">
+          <div className="space-y-3 py-2 text-sm">
+            <RadioGroup
+              value={gdScope.kind}
+              onValueChange={(kind) =>
+                onGdScopeChange(
+                  kind === "some" ? { kind, ids: selected } : { kind: kind as "none" | "all" },
+                )
+              }
+            >
+              <Label className="font-normal">
+                <RadioGroupItem value="none" />
+                사용 안 함
+              </Label>
+              <Label className="font-normal">
+                <RadioGroupItem value="all" />
+                전체 사용 — 실행 시점의 사용 가능한 지식 그룹 전체
+              </Label>
+              <Label className="font-normal">
+                <RadioGroupItem value="some" disabled={!readyGroups.length} />
+                선택한 그룹만 사용
+              </Label>
+            </RadioGroup>
+            {gdGroups.isError && (
+              <p role="alert" className="text-destructive">
+                지식 그룹 목록을 불러오지 못했습니다.
+              </p>
+            )}
+            {gdScope.kind === "some" && (
+              <div className="max-h-40 space-y-2 overflow-auto rounded-md border p-3">
+                {readyGroups.map((group) => (
+                  <Label key={group.id} className="font-normal">
+                    <Checkbox
+                      checked={selected.includes(group.id)}
+                      onCheckedChange={(checked) => toggleGroup(group.id, checked === true)}
+                    />
+                    {group.name}
+                  </Label>
+                ))}
+                {!selected.length && (
+                  <p className="text-destructive text-xs">지식 그룹을 하나 이상 선택해 주세요.</p>
+                )}
+              </div>
+            )}
+          </div>
+        </WizardSection>
         <WizardSection title="추가 분석">
           <div className="@min-[48rem]:grid-cols-2 @min-[48rem]:divide-x @min-[48rem]:divide-y-0 -mx-3 grid divide-y">
             <AnalysisToggle
@@ -97,7 +164,7 @@ export function AnalysisStep({
           </div>
         </WizardSection>
       </WizardPanel>
-      <WizardFooter onBack={onBack} />
+      <WizardFooter onBack={onBack} submitDisabled={!gdScopeComplete(gdScope)} />
     </form>
   );
 }

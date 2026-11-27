@@ -1,17 +1,9 @@
 "use client";
 
-import {
-  CircleAlert,
-  FileText,
-  Loader2,
-  Plus,
-  RefreshCw,
-  TriangleAlert,
-  Upload,
-  X,
-} from "lucide-react";
-import { useRef, useState, type DragEvent, type ReactNode } from "react";
+import { CircleAlert, FileText, Loader2, Upload, X } from "lucide-react";
+import { useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 
+import { Field } from "@/components/ardp/field";
 import { useToast } from "@/components/ardp/toast-provider";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,37 +14,28 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { detailOf } from "@/lib/api/client";
 import { formatBytes } from "@/lib/format";
+import { useCreateGdGroup } from "@/lib/queries/gd-groups";
 import { cn } from "@/lib/utils";
 
-import { uploadAndStartKnowledge } from "./knowledge-api";
-import {
-  KNOWLEDGE_BUILD_MODES,
-  KNOWLEDGE_FILE_ACCEPT,
-  KNOWLEDGE_JOB_STORAGE_KEY,
-  validateKnowledgeFiles,
-  type KnowledgeBuildMode,
-} from "./knowledge-model";
+import { KNOWLEDGE_FILE_ACCEPT, validateKnowledgeFiles } from "./knowledge-model";
 
 export function KnowledgeUploadZone({
   children,
   embeddingModel,
   outputUri,
-  activeJobId,
   open,
   onOpenChange,
-  onStarted,
 }: {
   children: ReactNode;
   embeddingModel: string;
   outputUri: string;
-  activeJobId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onStarted: (jobId: string) => void;
 }) {
-  const busy = useRef(false);
+  const nameId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
   const dragDepth = useRef(0);
@@ -60,11 +43,15 @@ export function KnowledgeUploadZone({
   const modalDragDepth = useRef(0);
   const [modalDragging, setModalDragging] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
-  // drag & drop 으로 열면 upsert 기본값, 버튼으로 열면 미선택 상태에서 직접 선택 필요
-  const [mode, setMode] = useState<KnowledgeBuildMode | null>(null);
-  const [pending, setPending] = useState(false);
+  const [name, setName] = useState("");
   const [progress, setProgress] = useState("");
+  /** 파일 검증 실패 문구. 요청 실패는 `create.error` 로 받는다. */
   const [error, setError] = useState("");
+  /** 앞선 시도에서 만든 그룹. 실패 후 다시 누르면 같은 그룹에 이어서 올린다. */
+  const [groupId, setGroupId] = useState<number>();
+  const create = useCreateGdGroup();
+  const pending = create.isPending;
+  const failure = error || (create.error ? detailOf(create.error) : "");
 
   const close = () => {
     dragDepth.current = 0;
@@ -72,8 +59,10 @@ export function KnowledgeUploadZone({
     setDragging(false);
     setModalDragging(false);
     setFiles([]);
-    setMode(null);
+    setName("");
     setError("");
+    setGroupId(undefined);
+    create.reset();
     onOpenChange(false);
   };
   /** 끌어 놓은 파일 목록. 폴더가 섞여 있으면 안내 후 `null`. */
@@ -97,47 +86,15 @@ export function KnowledgeUploadZone({
     setFiles(nextFiles);
   };
 
-  async function upload(files: File[]) {
-    if (busy.current || !files.length) return;
-    setError("");
-    if (!mode) {
-      setError("생성 방식을 선택해 주세요.");
-      return;
-    }
-    if (!outputUri) {
-      setError("ARDP_DCE_GOVERNANCE_PATH is not configured.");
-      return;
-    }
-    if (!embeddingModel) {
-      setError("ARDP_DCE_LLM_EMBEDDING_MODEL 환경변수를 설정해 주세요.");
-      return;
-    }
+  function upload() {
+    if (pending || !files.length || !name.trim()) return;
     const validationError = validateKnowledgeFiles(files);
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
-    busy.current = true;
-    setPending(true);
-
-    try {
-      const jobId = await uploadAndStartKnowledge({
-        files,
-        outputUri,
-        embeddingModel,
-        mode,
-        trackedJobId: activeJobId || window.localStorage.getItem(KNOWLEDGE_JOB_STORAGE_KEY) || "",
-        onProgress: setProgress,
-      });
-      onStarted(jobId);
-      close();
-    } catch (cause) {
-      setError(detailOf(cause));
-    } finally {
-      busy.current = false;
-      setPending(false);
-      setProgress("");
-    }
+    setError(validationError ?? "");
+    if (validationError) return;
+    create.mutate(
+      { name: name.trim(), files, groupId, onCreated: setGroupId, onProgress: setProgress },
+      { onSuccess: close, onSettled: () => setProgress("") },
+    );
   }
 
   return (
@@ -164,7 +121,7 @@ export function KnowledgeUploadZone({
         dragDepth.current = 0;
         setDragging(false);
         // 모달은 포털이지만 React 이벤트는 여기까지 전파. 열린 모달 안의 드롭은 모달이 처리
-        if (busy.current || open) return;
+        if (pending || open) return;
         const dropped = droppedFiles(event);
         if (!dropped) return;
         const validationError = validateKnowledgeFiles(dropped);
@@ -174,7 +131,6 @@ export function KnowledgeUploadZone({
         }
         setError("");
         setFiles(dropped);
-        setMode("upsert");
         onOpenChange(true);
       }}
     >
@@ -193,7 +149,7 @@ export function KnowledgeUploadZone({
       <Dialog
         open={open}
         onOpenChange={(open) => {
-          if (busy.current) return;
+          if (pending) return;
           if (open) onOpenChange(true);
           else close();
         }}
@@ -204,7 +160,7 @@ export function KnowledgeUploadZone({
             event.stopPropagation();
             if (!event.dataTransfer.types.includes("Files")) return;
             event.preventDefault();
-            if (busy.current) return;
+            if (pending) return;
             modalDragDepth.current += 1;
             setModalDragging(true);
           }}
@@ -217,7 +173,7 @@ export function KnowledgeUploadZone({
             event.stopPropagation();
             if (!event.dataTransfer.types.includes("Files")) return;
             event.preventDefault();
-            event.dataTransfer.dropEffect = busy.current ? "none" : "copy";
+            event.dataTransfer.dropEffect = pending ? "none" : "copy";
           }}
           onDrop={(event) => {
             event.stopPropagation();
@@ -225,27 +181,36 @@ export function KnowledgeUploadZone({
             event.preventDefault();
             modalDragDepth.current = 0;
             setModalDragging(false);
-            if (busy.current) return;
+            if (pending) return;
             const dropped = droppedFiles(event);
             if (dropped) addFiles(dropped);
           }}
           onEscapeKeyDown={(event) => {
-            if (busy.current) event.preventDefault();
+            if (pending) event.preventDefault();
           }}
           onInteractOutside={(event) => {
-            if (busy.current) event.preventDefault();
+            if (pending) event.preventDefault();
           }}
         >
           <DialogHeader>
             <DialogTitle>지식 생성</DialogTitle>
             <DialogDescription>
               <>
-                선택한 파일을 업로드하고 선택한 방식으로 지식을 생성합니다.
+                선택한 파일을 업로드하고 지식 그룹을 생성합니다.
                 <br />
                 생성 진행 상태는 지식 목록에서 확인할 수 있습니다.
               </>
             </DialogDescription>
           </DialogHeader>
+          <Field id={nameId} label="지식 그룹 이름" required>
+            <Input
+              id={nameId}
+              value={name}
+              maxLength={200}
+              disabled={pending || groupId !== undefined}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </Field>
           <input
             ref={fileInput}
             type="file"
@@ -259,13 +224,15 @@ export function KnowledgeUploadZone({
             }}
           />
           <section aria-label="업로드 파일" className="min-w-0 space-y-2">
-            <button
+            <Button
               type="button"
+              variant="outline"
               disabled={pending}
               onClick={() => fileInput.current?.click()}
               className={cn(
-                "border-border hover:border-primary/60 hover:bg-primary/5 focus-visible:ring-ring/50 flex w-full flex-col items-center gap-1.5 rounded-lg border border-dashed px-4 py-5 text-center transition-colors focus-visible:outline-none focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50",
-                modalDragging && "border-primary bg-primary/10 ring-primary/20 ring-2",
+                "hover:border-primary/60 hover:bg-primary/5 hover:text-foreground h-auto w-full flex-col gap-1.5 whitespace-normal rounded-lg border-dashed px-4 py-5 text-center shadow-none",
+                modalDragging &&
+                  "border-primary dark:border-primary bg-primary/10 ring-primary/20 ring-2",
               )}
             >
               <span className="bg-primary/10 text-primary flex size-9 items-center justify-center rounded-full">
@@ -277,7 +244,7 @@ export function KnowledgeUploadZone({
               <span className="text-muted-foreground text-xs">
                 MD · TXT · DOCX · PPTX · 파일당 최대 100 MB · 여러 개 가능
               </span>
-            </button>
+            </Button>
             {files.length > 0 && (
               <div className="rounded-lg border">
                 <p className="text-muted-foreground flex justify-between border-b px-3 py-2 text-xs">
@@ -325,69 +292,6 @@ export function KnowledgeUploadZone({
               </div>
             )}
           </section>
-          <fieldset disabled={pending} className="min-w-0 space-y-2">
-            <legend className="mb-2 text-sm font-medium">생성 방식</legend>
-            <div className="grid grid-cols-2 gap-2">
-              {KNOWLEDGE_BUILD_MODES.map((option) => {
-                const checked = mode === option.value;
-                const Icon = option.value === "replace" ? RefreshCw : Plus;
-                return (
-                  <label
-                    key={option.value}
-                    className={cn(
-                      "has-[:focus-visible]:ring-ring/50 relative flex cursor-pointer gap-2.5 rounded-lg border p-3 transition-colors has-[:focus-visible]:ring-[3px]",
-                      checked
-                        ? option.value === "replace"
-                          ? "border-destructive bg-destructive/5"
-                          : "border-primary bg-primary/5"
-                        : "hover:bg-muted/50",
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name="knowledge-build-mode"
-                      value={option.value}
-                      checked={checked}
-                      onChange={() => setMode(option.value)}
-                      className="sr-only"
-                    />
-                    <span
-                      className={cn(
-                        "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md",
-                        checked
-                          ? option.value === "replace"
-                            ? "bg-destructive text-white"
-                            : "bg-primary text-primary-foreground"
-                          : "bg-muted text-muted-foreground",
-                      )}
-                    >
-                      <Icon aria-hidden="true" className="size-3.5" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="flex items-baseline gap-1.5 text-sm font-medium">
-                        {option.title}
-                        <span className="text-muted-foreground font-mono text-[11px] font-normal">
-                          {option.value}
-                        </span>
-                      </span>
-                      <span className="text-muted-foreground mt-0.5 block text-xs leading-relaxed">
-                        {option.description}
-                      </span>
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-            {mode === "replace" && (
-              <p
-                role="alert"
-                className="border-destructive/30 bg-destructive/5 text-destructive flex items-start gap-2 rounded-md border px-3 py-2 text-xs"
-              >
-                <TriangleAlert aria-hidden="true" className="mt-px size-3.5 shrink-0" />
-                기존 지식이 삭제되며 되돌릴 수 없습니다.
-              </p>
-            )}
-          </fieldset>
           <dl className="bg-muted/40 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-lg px-3 py-2.5 text-xs">
             <dt className="text-muted-foreground">임베딩 모델</dt>
             <dd className="break-all font-mono">{embeddingModel || "설정되지 않음"}</dd>
@@ -400,10 +304,10 @@ export function KnowledgeUploadZone({
               <span className="min-w-0 break-all">{progress}</span>
             </p>
           )}
-          {error && (
+          {failure && (
             <p role="alert" className="text-destructive flex items-start gap-2 text-sm">
               <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              <span className="min-w-0">{error}</span>
+              <span className="min-w-0">{failure}</span>
             </p>
           )}
           <DialogFooter>
@@ -411,9 +315,9 @@ export function KnowledgeUploadZone({
               취소
             </Button>
             <Button
-              variant={mode === "replace" ? "destructive" : "default"}
-              disabled={pending || !files.length || !mode}
-              onClick={() => void upload(files)}
+              variant="default"
+              disabled={pending || !files.length || !name.trim()}
+              onClick={upload}
             >
               {pending ? "처리 중…" : "지식 생성"}
             </Button>

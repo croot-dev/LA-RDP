@@ -1,21 +1,34 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 
+import { DataTable } from "@/components/ardp/data-table";
+import { pageTabsListClassName, pageTabsTriggerClassName } from "@/components/ardp/page-tabs";
+import { StatusBadge } from "@/components/ardp/status-badge";
+import { useToast } from "@/components/ardp/toast-provider";
+import { Button } from "@/components/ui/button";
+import { TableCell, TableHead } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useConfirm } from "@/hooks/use-confirm";
 import { detailOf } from "@/lib/api/client";
+import { GdGroupError, type GdGroup } from "@/lib/api/gd-groups";
+import { formatWhen } from "@/lib/format";
+import {
+  gdGroupsQueryOptions,
+  useCancelGdGroup,
+  useDeleteGdGroup,
+  useRebuildGdGroup,
+} from "@/lib/queries/gd-groups";
 
 import { useKnowledgeCreate } from "./create-controls";
 import { LanceViewer } from "./data-viewer";
-
-import { loadKnowledgeJob } from "./knowledge-api";
-import {
-  KNOWLEDGE_JOB_STORAGE_KEY as JOB_KEY,
-  TERMINAL_JOB_STATUSES as TERMINAL,
-  type BuildJob as Job,
-} from "./knowledge-model";
+import { GD_STATUS } from "./gd-status";
+import { GdGroupDetailDialog } from "./group-detail-dialog";
+import { GdReportDialog } from "./report-dialog";
 import { KnowledgeUploadZone } from "./upload-zone";
+
+type View = "groups" | "all";
 
 export function KnowledgeWorkspace({
   embeddingModel,
@@ -24,95 +37,193 @@ export function KnowledgeWorkspace({
   embeddingModel: string;
   outputUri: string;
 }) {
-  const { open: createOpen, setOpen: setCreateOpen } = useKnowledgeCreate();
-  const [jobId, setJobId] = useState("");
-  const queryClient = useQueryClient();
-  const refreshedJob = useRef("");
+  const { open, setOpen } = useKnowledgeCreate();
+  const { toast } = useToast();
+  const confirm = useConfirm();
+  const groups = useQuery(gdGroupsQueryOptions());
+  const cancel = useCancelGdGroup();
+  const rebuild = useRebuildGdGroup();
+  const remove = useDeleteGdGroup();
+  const [view, setView] = useState<View>("groups");
+  const [reportOf, setReportOf] = useState<GdGroup | null>(null);
+  /** 상세를 연 그룹. 목록 폴링으로 바뀐 상태가 상세에도 보이도록 id 만 보관. */
+  const [detailId, setDetailId] = useState<number | null>(null);
+  const detail = groups.data?.find((group) => group.id === detailId) ?? null;
 
-  useEffect(() => {
-    const cachedJob = queryClient
-      .getQueryCache()
-      .findAll({ queryKey: ["knowledge-build-status"] })
-      .filter((query) => {
-        const data = query.state.data as Job | undefined;
-        return data && !TERMINAL.has(data.status);
-      })
-      .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)[0]?.state.data as
-      Job | undefined;
-    const saved =
-      window.localStorage.getItem(JOB_KEY) ??
-      window.sessionStorage.getItem(JOB_KEY) ??
-      cachedJob?.job_id ??
-      "";
-    if (saved) window.localStorage.setItem(JOB_KEY, saved);
-    setJobId(saved);
-  }, [queryClient]);
+  const busy = (group: GdGroup) =>
+    [cancel, rebuild, remove].some(
+      (mutation) => mutation.isPending && mutation.variables === group.id,
+    );
 
-  const status = useQuery({
-    queryKey: ["knowledge-build-status", jobId],
-    enabled: Boolean(jobId),
-    queryFn: ({ signal }) => loadKnowledgeJob(jobId, signal),
-    refetchInterval: (query) =>
-      query.state.data && TERMINAL.has(query.state.data.status) ? false : 3000,
-    retry: false,
-  });
+  const fail = (title: string) => (cause: unknown) => {
+    const jobs = cause instanceof GdGroupError ? cause.jobs : [];
+    toast({
+      type: "error",
+      title,
+      description: jobs.length
+        ? `${detailOf(cause)} — 작업 ${jobs.map((job) => `#${job.job_id}`).join(", ")}`
+        : detailOf(cause),
+    });
+  };
 
-  useEffect(() => {
-    if (jobId && status.data?.status === "completed" && refreshedJob.current !== jobId) {
-      refreshedJob.current = jobId;
-      void queryClient.invalidateQueries({ queryKey: ["knowledge-lance-tables"] });
-      void queryClient.invalidateQueries({ queryKey: ["knowledge-lance-rows"] });
-    }
-  }, [jobId, queryClient, status.data?.status]);
-
-  function started(nextJobId: string) {
-    window.localStorage.setItem(JOB_KEY, nextJobId);
-    setJobId(nextJobId);
+  async function cancelGroup(group: GdGroup) {
+    const ok = await confirm({
+      title: "지식 생성을 취소할까요?",
+      description: `${group.name} · 취소가 끝나면 실패 상태가 되며 재생성할 수 있습니다.`,
+      confirmLabel: "생성 취소",
+    });
+    if (ok) cancel.mutate(group.id, { onError: fail("생성을 취소하지 못했습니다") });
   }
 
-  const job = status.data;
-  const live = Boolean(job && !TERMINAL.has(job.status));
+  async function deleteGroup(group: GdGroup) {
+    const ok = await confirm({
+      title: "지식 그룹을 삭제할까요?",
+      description: `${group.name} 그룹의 지식 데이터가 삭제되고 새 작업에서 선택할 수 없습니다. 이 그룹을 쓰는 작업이 있으면 삭제되지 않습니다.`,
+      confirmLabel: "삭제",
+      tone: "destructive",
+    });
+    if (!ok) return;
+    remove.mutate(group.id, {
+      onSuccess: () =>
+        toast({ type: "success", title: "지식 그룹을 삭제했습니다.", description: group.name }),
+      onError: fail("지식 그룹을 삭제하지 못했습니다"),
+    });
+  }
 
   return (
-    <KnowledgeUploadZone
-      open={createOpen}
-      onOpenChange={setCreateOpen}
-      activeJobId={jobId}
-      outputUri={outputUri}
-      embeddingModel={embeddingModel}
-      onStarted={started}
-    >
-      <div className="min-w-0 space-y-4">
-        {jobId && (!job || !TERMINAL.has(job.status)) && (
-          <section className="bg-card space-y-2 rounded-xl border p-4 text-sm" aria-live="polite">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="flex items-center gap-2 font-semibold">
-                {live && <Loader2 className="size-4 animate-spin" />}
-                지식 생성 · {job ? job.status : "상태 조회 중"}
-              </h2>
-            </div>
-            {job && (
-              <p className="text-muted-foreground">
-                {job.step ? job.step : "작업 준비 중"}
-                {job.progress &&
-                  ` · 문서 ${job.progress.documents_done}/${job.progress.documents_total} · 구간 ${job.progress.sections_done}/${job.progress.sections_total}`}
+    <>
+      <KnowledgeUploadZone
+        embeddingModel={embeddingModel}
+        outputUri={outputUri}
+        open={open}
+        onOpenChange={setOpen}
+      >
+        <Tabs
+          value={view}
+          onValueChange={(value) => setView(value as View)}
+          className="min-w-0 gap-5"
+        >
+          <div className="overflow-x-auto border-b">
+            <TabsList variant="line" className={pageTabsListClassName} aria-label="지식 보기">
+              <TabsTrigger value="groups" className={pageTabsTriggerClassName}>
+                지식 그룹 <span className="text-xs tabular-nums">{groups.data?.length ?? "?"}</span>
+              </TabsTrigger>
+              <TabsTrigger value="all" className={pageTabsTriggerClassName}>
+                전체 지식
+              </TabsTrigger>
+            </TabsList>
+          </div>
+          <TabsContent value="groups" className="min-w-0 space-y-2">
+            {groups.isError && (
+              <p role="alert" className="text-destructive text-sm">
+                {detailOf(groups.error)}
               </p>
             )}
-            {status.error && (
-              <p role="alert" className="text-destructive">
-                상태 조회 실패: {detailOf(status.error)}
-              </p>
-            )}
-            {job?.error?.message && (
-              <p role="alert" className="text-destructive">
-                {job.error.message}
-              </p>
-            )}
-            <p className="text-muted-foreground text-xs">작업 ID: {jobId}</p>
-          </section>
-        )}
-        <LanceViewer />
-      </div>
-    </KnowledgeUploadZone>
+            <DataTable
+              rows={groups.data ?? []}
+              rowKey={(group) => group.id}
+              columnCount={4}
+              isPending={groups.isPending}
+              empty="등록된 지식 그룹이 없습니다."
+              rowProps={(group) => ({
+                className: "cursor-pointer",
+                onClick: () => setDetailId(group.id),
+              })}
+              head={
+                <>
+                  <TableHead>이름</TableHead>
+                  <TableHead>상태</TableHead>
+                  <TableHead>생성</TableHead>
+                  <TableHead className="text-right">동작</TableHead>
+                </>
+              }
+              renderRow={(group) => {
+                const status = GD_STATUS[group.status];
+                const disabled = busy(group);
+                return (
+                  <>
+                    <TableCell className="max-w-96 whitespace-normal">
+                      <button
+                        type="button"
+                        className="text-left font-medium underline-offset-4 hover:underline focus-visible:underline"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setDetailId(group.id);
+                        }}
+                      >
+                        {group.name}
+                      </button>
+                      <p className="text-muted-foreground break-all font-mono text-xs">
+                        {group.gdb_job_id ?? "job_id 없음"}
+                      </p>
+                      {group.status_msg && (
+                        <p className="text-destructive text-xs">{group.status_msg}</p>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground tabular-nums">
+                      {formatWhen(group.created_at, { precision: "minute" })}
+                    </TableCell>
+                    <TableCell>
+                      {/* 행 클릭은 상세를 연다. 동작 버튼은 그 클릭과 분리. */}
+                      <div
+                        className="flex justify-end gap-2"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        {group.report_uri && (
+                          <Button size="sm" variant="outline" onClick={() => setReportOf(group)}>
+                            결과
+                          </Button>
+                        )}
+                        {group.status === "CREATING" && group.gdb_job_id && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={disabled}
+                            onClick={() => void cancelGroup(group)}
+                          >
+                            취소
+                          </Button>
+                        )}
+                        {group.status === "FAILED" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={disabled}
+                            onClick={() =>
+                              rebuild.mutate(group.id, { onError: fail("재생성하지 못했습니다") })
+                            }
+                          >
+                            재생성
+                          </Button>
+                        )}
+                        {["READY", "FAILED", "DELETING"].includes(group.status) && (
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            disabled={disabled}
+                            onClick={() => void deleteGroup(group)}
+                          >
+                            삭제
+                          </Button>
+                        )}
+                      </div>
+                    </TableCell>
+                  </>
+                );
+              }}
+            />
+          </TabsContent>
+          <TabsContent value="all" className="min-w-0">
+            <LanceViewer />
+          </TabsContent>
+        </Tabs>
+      </KnowledgeUploadZone>
+      {/* 드롭 영역 밖에 둔다. 포털이어도 React 이벤트는 감싼 요소로 전파되어 업로드 창이 열림. */}
+      <GdReportDialog group={reportOf} onClose={() => setReportOf(null)} />
+      <GdGroupDetailDialog group={detail} onClose={() => setDetailId(null)} />
+    </>
   );
 }
