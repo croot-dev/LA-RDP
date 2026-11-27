@@ -1,13 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { MAX_KNOWLEDGE_FILE_BYTES, validateKnowledgeFiles } from "./knowledge-model";
+import { validateKnowledgeFiles } from "./knowledge-model";
+
+const MAX_KNOWLEDGE_FILE_BYTES = 100 * 1024 * 1024;
+const RULES = {
+  suffixes: [".md", ".txt", ".docx", ".pptx"],
+  max_file_bytes: MAX_KNOWLEDGE_FILE_BYTES,
+};
 
 describe("knowledge file policy", () => {
   it("accepts small markdown and the maximum supported size", () => {
     expect(
-      validateKnowledgeFiles([
-        { name: "small.MD", size: 1 },
-        { name: "large.docx", size: MAX_KNOWLEDGE_FILE_BYTES },
-      ]),
+      validateKnowledgeFiles(
+        [
+          { name: "small.MD", size: 1 },
+          { name: "large.docx", size: MAX_KNOWLEDGE_FILE_BYTES },
+        ],
+        RULES,
+      ),
     ).toBeNull();
   });
   it("rejects an entire mixed batch, empty files, oversized files and duplicate names", () => {
@@ -24,7 +33,7 @@ describe("knowledge file policy", () => {
         { name: "a.md", size: 2 },
       ],
     ]) {
-      expect(validateKnowledgeFiles(files)).not.toBeNull();
+      expect(validateKnowledgeFiles(files, RULES)).not.toBeNull();
     }
   });
 });

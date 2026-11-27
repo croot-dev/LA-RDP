@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { CircleAlert, FileText, Loader2, Upload, X } from "lucide-react";
 import { useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 
@@ -17,10 +18,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { detailOf } from "@/lib/api/client";
 import { formatBytes } from "@/lib/format";
-import { useCreateGdGroup } from "@/lib/queries/gd-groups";
+import { gdUploadRulesQueryOptions, useCreateGdGroup } from "@/lib/queries/gd-groups";
 import { cn } from "@/lib/utils";
 
-import { KNOWLEDGE_FILE_ACCEPT, validateKnowledgeFiles } from "./knowledge-model";
+import { maxSizeLabel, suffixLabel, validateKnowledgeFiles } from "./knowledge-model";
 
 export function KnowledgeUploadZone({
   children,
@@ -50,6 +51,8 @@ export function KnowledgeUploadZone({
   /** 앞선 시도에서 만든 그룹. 실패 후 다시 누르면 같은 그룹에 이어서 올린다. */
   const [groupId, setGroupId] = useState<number>();
   const create = useCreateGdGroup();
+  const { data: rules } = useQuery(gdUploadRulesQueryOptions());
+  const validate = (selected: File[]) => validateKnowledgeFiles(selected, rules);
   const pending = create.isPending;
   const failure = error || (create.error ? detailOf(create.error) : "");
 
@@ -77,7 +80,7 @@ export function KnowledgeUploadZone({
   const addFiles = (selected: File[]) => {
     if (!selected.length) return;
     const nextFiles = [...files, ...selected];
-    const validationError = validateKnowledgeFiles(nextFiles);
+    const validationError = validate(nextFiles);
     if (validationError) {
       setError(validationError);
       return;
@@ -88,7 +91,7 @@ export function KnowledgeUploadZone({
 
   function upload() {
     if (pending || !files.length || !name.trim()) return;
-    const validationError = validateKnowledgeFiles(files);
+    const validationError = validate(files);
     setError(validationError ?? "");
     if (validationError) return;
     create.mutate(
@@ -124,7 +127,7 @@ export function KnowledgeUploadZone({
         if (pending || open) return;
         const dropped = droppedFiles(event);
         if (!dropped) return;
-        const validationError = validateKnowledgeFiles(dropped);
+        const validationError = validate(dropped);
         if (validationError) {
           toast({ type: "error", title: validationError });
           return;
@@ -215,7 +218,7 @@ export function KnowledgeUploadZone({
             ref={fileInput}
             type="file"
             multiple
-            accept={KNOWLEDGE_FILE_ACCEPT}
+            accept={rules?.suffixes.join(",")}
             className="hidden"
             onChange={(event) => {
               const selected = Array.from(event.target.files ?? []);
@@ -242,7 +245,9 @@ export function KnowledgeUploadZone({
                 {modalDragging ? "파일을 놓으면 추가됩니다" : "클릭하거나 파일을 끌어 놓으세요"}
               </span>
               <span className="text-muted-foreground text-xs">
-                MD · TXT · DOCX · PPTX · 파일당 최대 100 MB · 여러 개 가능
+                {rules
+                  ? `${suffixLabel(rules)} · 파일당 최대 ${maxSizeLabel(rules)} · 여러 개 가능`
+                  : "여러 개 가능"}
               </span>
             </Button>
             {files.length > 0 && (

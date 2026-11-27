@@ -163,11 +163,22 @@ export function requestStorage(path: string, signal?: AbortSignal): Promise<Resp
   );
 }
 
-/** Governance 지식 화면에서 사용하는 컴포넌트 게이트웨이. */
+/**
+ * Governance 지식 화면에서 사용하는 컴포넌트 게이트웨이.
+ *
+ * @remarks
+ * `notify: false` 는 실패를 화면이 직접 알리는 호출에 쓴다. 전역 오류 이벤트까지 나가면
+ * 같은 실패가 토스트 두 개로 보인다.
+ */
 export function requestKnowledge(
   component: "governance" | "governance-builder",
   path: string,
-  options: { method?: "GET" | "POST" | "DELETE"; body?: unknown; signal?: AbortSignal } = {},
+  options: {
+    method?: "GET" | "POST" | "DELETE";
+    body?: unknown;
+    signal?: AbortSignal;
+    notify?: boolean;
+  } = {},
 ): Promise<Response> {
   return routedFetch(
     new Request(`${BASE_PLACEHOLDER}/api/v1/${component}/${path}`, {
@@ -187,6 +198,7 @@ export function requestKnowledge(
             : JSON.stringify(options.body),
       signal: options.signal,
     }),
+    options.notify ?? true,
   );
 }
 

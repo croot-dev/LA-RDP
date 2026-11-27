@@ -69,7 +69,7 @@ export function KnowledgeWorkspace({
   async function cancelGroup(group: GdGroup) {
     const ok = await confirm({
       title: "지식 생성을 취소할까요?",
-      description: `${group.name} · 취소가 끝나면 실패 상태가 되며 재생성할 수 있습니다.`,
+      description: `${group.name} · 진행 중인 단계가 끝날 때까지 취소 중으로 표시되고, 취소가 끝나면 실패 상태가 되어 재생성할 수 있습니다.`,
       confirmLabel: "생성 취소",
     });
     if (ok) cancel.mutate(group.id, { onError: fail("생성을 취소하지 못했습니다") });
@@ -113,7 +113,8 @@ export function KnowledgeWorkspace({
               </TabsTrigger>
             </TabsList>
           </div>
-          <TabsContent value="groups" className="min-w-0 space-y-2">
+          {/* 다른 목록 화면 · `전체 지식` 탭과 같은 카드. 회색 페이지 바탕에 표가 바로 놓이지 않게 */}
+          <TabsContent value="groups" className="bg-card min-w-0 space-y-2 rounded-xl border p-5">
             {groups.isError && (
               <p role="alert" className="text-destructive text-sm">
                 {detailOf(groups.error)}

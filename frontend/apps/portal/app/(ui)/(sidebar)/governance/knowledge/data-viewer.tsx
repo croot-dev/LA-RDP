@@ -1,20 +1,13 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Search, X } from "lucide-react";
+import { ChevronRight, Search, X } from "lucide-react";
 import { useState } from "react";
 
 import { DataTable } from "@/components/ardp/data-table";
 import { Pagination } from "@/components/ardp/pagination";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -25,6 +18,7 @@ import {
 } from "@/components/ui/select";
 import { TableCell, TableHead } from "@/components/ui/table";
 import { detailOf, requestKnowledge } from "@/lib/api/client";
+import { cn } from "@/lib/utils";
 
 import { readKnowledgeJson as readJson } from "./knowledge-api";
 
@@ -42,21 +36,17 @@ const VIEW_COLUMNS: Record<string, ViewColumn[]> = {
   domain_knowledge: [
     { key: "knowledge_id" },
     { key: "content", long: true },
-    { key: "embedding_model" },
   ],
   domain_term: [
     { key: "term_id" },
     { key: "term" },
     { key: "definition", long: true },
     { key: "unit" },
-    { key: "embedding_model" },
   ],
   knowledge_source: [
     { key: "knowledge_id" },
     { key: "document", long: true },
-    { key: "section_id" },
     { key: "quote", long: true },
-    { key: "embedding_model" },
   ],
 };
 
@@ -80,7 +70,7 @@ export function LanceViewer({
 }) {
   const [selected, setSelected] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(10);
   const [search, setSearch] = useState("");
   const [idDraft, setIdDraft] = useState("");
   const [idFilter, setIdFilter] = useState("");
@@ -251,7 +241,27 @@ export function LanceViewer({
             columnCount={Math.max(1, visibleColumns.length)}
             isPending={listing.isPending}
             empty={search ? "현재 페이지에서 일치하는 행이 없습니다." : "표시할 행이 없습니다."}
-            rowProps={(row) => ({ className: "cursor-pointer", onClick: () => setDetail(row) })}
+            rowProps={(row) => ({
+              className: "cursor-pointer",
+              selected: row.number === detail?.number,
+              onClick: () => setDetail((current) => (current?.number === row.number ? null : row)),
+            })}
+            renderExpanded={(row) =>
+              row.number === detail?.number ? (
+                <dl className="bg-card mx-4 my-3 divide-y rounded-lg border text-sm">
+                  {columns.map((column) => (
+                    <div key={column} className="grid gap-1 p-3 sm:grid-cols-[11rem_1fr] sm:gap-4">
+                      <dt className="text-muted-foreground break-all font-medium">{column}</dt>
+                      <dd className="min-w-0 whitespace-pre-wrap break-words">
+                        {display(row.values[column])}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null
+            }
+            // 대화상자 안에 둘 때는 높이를 묶는다. 쪽 이동은 스크롤 밖에 둔다.
+            className={embedded ? "max-h-[28rem] overflow-auto" : undefined}
             head={
               <>
                 {visibleColumns.map((column) => (
@@ -263,19 +273,30 @@ export function LanceViewer({
             }
             renderRow={(row) => (
               <>
-                {visibleColumns.map((column) => (
+                {visibleColumns.map((column, index) => (
                   <TableCell
                     key={column.key}
                     className={column.long ? "min-w-80 max-w-xl whitespace-normal" : undefined}
                   >
-                    <span
-                      className={
-                        column.long
-                          ? "line-clamp-2 whitespace-pre-line break-words"
-                          : "block max-w-72 truncate"
-                      }
-                    >
-                      {display(row.values[column.key])}
+                    <span className="flex min-w-0 items-start gap-1.5">
+                      {index === 0 && (
+                        <ChevronRight
+                          aria-hidden="true"
+                          className={cn(
+                            "text-muted-foreground mt-0.5 size-4 shrink-0 transition-transform",
+                            row.number === detail?.number && "rotate-90",
+                          )}
+                        />
+                      )}
+                      <span
+                        className={
+                          column.long
+                            ? "line-clamp-2 whitespace-pre-line break-words"
+                            : "block max-w-72 truncate"
+                        }
+                      >
+                        {display(row.values[column.key])}
+                      </span>
                     </span>
                   </TableCell>
                 ))}
@@ -300,32 +321,6 @@ export function LanceViewer({
           />
         </>
       )}
-      <Dialog
-        open={detail !== null}
-        onOpenChange={(open) => {
-          if (!open) setDetail(null);
-        }}
-      >
-        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>
-              {table} · #{detail?.number}
-            </DialogTitle>
-            <DialogDescription>선택한 행의 전체 값입니다.</DialogDescription>
-          </DialogHeader>
-          <dl className="divide-y rounded-lg border text-sm">
-            {detail &&
-              columns.map((column) => (
-                <div key={column} className="grid gap-1 p-3 sm:grid-cols-[11rem_1fr] sm:gap-4">
-                  <dt className="text-muted-foreground break-all font-medium">{column}</dt>
-                  <dd className="min-w-0 whitespace-pre-wrap break-words">
-                    {display(detail.values[column])}
-                  </dd>
-                </div>
-              ))}
-          </dl>
-        </DialogContent>
-      </Dialog>
     </section>
   );
 }

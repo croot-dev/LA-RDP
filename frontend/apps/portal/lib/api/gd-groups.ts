@@ -10,7 +10,8 @@ import { detailOf, requestKnowledge } from "@/lib/api/client";
  * @packageDocumentation
  */
 
-export type GdGroupStatus = "CREATING" | "READY" | "FAILED" | "DELETING" | "DELETED";
+/** `CANCELLING` 은 취소 요청 후 GDB 가 멈추기 전까지. 이때도 GDB 가 Lance 에 쓸 수 있다. */
+export type GdGroupStatus = "CREATING" | "CANCELLING" | "READY" | "FAILED" | "DELETING" | "DELETED";
 
 export type GdGroup = {
   id: number;
@@ -53,6 +54,13 @@ export type GdReport = {
       rejected?: number;
     } | null;
   };
+};
+
+/** 업로드 허용 확장자와 파일당 최대 크기. 정본은 governance 설정(`ARDP_GD_UPLOAD_*`). */
+export type GdUploadRules = {
+  /** `.md` 형식, 소문자 */
+  suffixes: string[];
+  max_file_bytes: number;
 };
 
 /** 삭제를 막은 작업. handler 응답을 그대로 전달하므로 `job_id` 외 필드는 보장 불가. */
@@ -99,6 +107,25 @@ export async function listGdGroups(status?: GdGroupStatus, signal?: AbortSignal)
   return result.groups;
 }
 
+/** 그룹에 올린 문서 하나. */
+export type GdFile = {
+  /** `input_uri` 기준 상대 키. {@link GdDocumentResult} 의 `name` 과 같다 */
+  name: string;
+  size: number;
+  uploaded_at: string;
+};
+
+export async function listGdFiles(id: number, signal?: AbortSignal): Promise<GdFile[]> {
+  const result = await read<{ files: GdFile[] }>(
+    await requestKnowledge("governance", `gd_groups/${id}/files`, { signal }),
+  );
+  return result.files;
+}
+
+export async function getGdUploadRules(signal?: AbortSignal): Promise<GdUploadRules> {
+  return read(await requestKnowledge("governance", "gd_groups/upload_rules", { signal }));
+}
+
 /** {@link createGdGroup} 의 입력. */
 export type CreateGdGroupInput = {
   name: string;
@@ -130,7 +157,11 @@ export async function createGdGroup({
   if (id === undefined) {
     onProgress("지식 그룹 만드는 중…");
     const group = await read<GdGroup>(
-      await requestKnowledge("governance", "gd_groups", { method: "POST", body: { name } }),
+      await requestKnowledge("governance", "gd_groups", {
+        method: "POST",
+        body: { name },
+        notify: false,
+      }),
     );
     id = group.id;
     onCreated(id);
@@ -140,27 +171,44 @@ export async function createGdGroup({
     const response = await requestKnowledge(
       "governance",
       `gd_groups/${id}/files?filename=${encodeURIComponent(file.name)}`,
-      { method: "POST", body: file },
+      { method: "POST", body: file, notify: false },
     );
     if (resuming && response.status === 409) continue;
     await read(response);
   }
   onProgress("지식 생성 요청 중…");
   return read<GdGroup>(
-    await requestKnowledge("governance", `gd_groups/${id}/start`, { method: "POST" }),
+    await requestKnowledge("governance", `gd_groups/${id}/start`, {
+      method: "POST",
+      notify: false,
+    }),
   );
 }
 
+// 변경 요청의 실패는 화면이 토스트로 알리므로 전역 오류 이벤트를 끈다.
+
 export async function cancelGdGroup(id: number): Promise<GdGroup> {
-  return read(await requestKnowledge("governance", `gd_groups/${id}/cancel`, { method: "POST" }));
+  return read(
+    await requestKnowledge("governance", `gd_groups/${id}/cancel`, {
+      method: "POST",
+      notify: false,
+    }),
+  );
 }
 
 export async function rebuildGdGroup(id: number): Promise<GdGroup> {
-  return read(await requestKnowledge("governance", `gd_groups/${id}/rebuild`, { method: "POST" }));
+  return read(
+    await requestKnowledge("governance", `gd_groups/${id}/rebuild`, {
+      method: "POST",
+      notify: false,
+    }),
+  );
 }
 
 export async function deleteGdGroup(id: number): Promise<GdGroup> {
-  return read(await requestKnowledge("governance", `gd_groups/${id}`, { method: "DELETE" }));
+  return read(
+    await requestKnowledge("governance", `gd_groups/${id}`, { method: "DELETE", notify: false }),
+  );
 }
 
 export async function getGdReport(id: number, signal?: AbortSignal): Promise<GdReport> {
