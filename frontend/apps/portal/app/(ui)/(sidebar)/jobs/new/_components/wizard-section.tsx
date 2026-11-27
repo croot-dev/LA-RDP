@@ -11,12 +11,14 @@ export function WizardSection({
   title,
   description,
   action,
+  actionPlacement = "end",
   required,
   children,
 }: {
   title: string;
   description?: string;
   action?: ReactNode;
+  actionPlacement?: "end" | "title";
   required?: boolean;
   children: ReactNode;
 }) {
@@ -24,13 +26,16 @@ export function WizardSection({
     <section aria-label={title} className="space-y-4 px-5 py-5 sm:px-6">
       <header className="flex min-h-8 items-center justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <h2 className="text-sm font-semibold">
-            {required ? <span className="text-status-error">* </span> : null}
-            {title}
-          </h2>
+          <div className="flex items-center gap-3">
+            <h2 className="text-sm font-semibold">
+              {required ? <span className="text-status-error">* </span> : null}
+              {title}
+            </h2>
+            {actionPlacement === "title" && action}
+          </div>
           {description ? <p className="text-muted-foreground text-xs">{description}</p> : null}
         </div>
-        {action ? <div className="shrink-0">{action}</div> : null}
+        {actionPlacement === "end" && action ? <div className="shrink-0">{action}</div> : null}
       </header>
       <div className="min-w-0">{children}</div>
     </section>

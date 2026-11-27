@@ -49,7 +49,8 @@ export function JobConfirmStep({
   const create = useCreateJob();
   const createdId = useRef<number | null>(null);
   const [leaving, setLeaving] = useState(false);
-  const gdJobIds = gdJobIdsOf(gdScope);
+  const effectiveScope: GdScope = enrichment && governance ? gdScope : { kind: "none" };
+  const gdJobIds = gdJobIdsOf(effectiveScope);
   const { submitting, error, handleSubmit } = useFormSubmit(async () => {
     if (leaving || createdId.current !== null) return;
     createdId.current = await create.mutateAsync({
@@ -58,8 +59,8 @@ export function JobConfirmStep({
       destination_connection_id: destination.connection_id,
       priority: 0,
       parameters: {
-        domain_expert: domainExpert,
-        governance,
+        domain_expert: enrichment && domainExpert,
+        governance: enrichment && governance,
         enrichment,
         thresholds: {
           green_min: analysisPreview.confidenceThresholds[1],
@@ -128,7 +129,7 @@ export function JobConfirmStep({
             preview={analysisPreview}
           />
           <p className="text-muted-foreground mt-2 text-sm">
-            지식 그룹: {describeGdScope(gdScope)}
+            지식 그룹: {describeGdScope(effectiveScope)}
           </p>
         </WizardSection>
         <WizardSection

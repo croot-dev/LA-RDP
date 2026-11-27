@@ -13,6 +13,8 @@ export function AnalysisToggle({
   description,
   checked,
   onCheckedChange,
+  disabled = false,
+  compact = false,
 }: {
   id: string;
   icon: LucideIcon;
@@ -20,15 +22,24 @@ export function AnalysisToggle({
   description: string;
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
+  disabled?: boolean;
+  compact?: boolean;
 }) {
   return (
     <Label
       htmlFor={id}
-      className="hover:bg-accent/50 has-focus-visible:bg-accent/50 flex cursor-pointer items-start gap-3 rounded-md px-3 py-4 leading-normal transition-colors"
+      data-disabled={disabled || undefined}
+      className={`hover:bg-accent/50 has-focus-visible:bg-accent/50 flex cursor-pointer items-start gap-3 rounded-md px-3 ${compact ? "py-3" : "py-4"} leading-normal transition-colors data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50`}
     >
       <Icon aria-hidden="true" className="text-primary mt-0.5 size-4 shrink-0" />
-      <span className="min-w-0 flex-1 space-y-1">
-        <span id={`${id}-label`} className="block text-sm font-medium">
+      <span
+        className={
+          compact
+            ? "min-w-0 flex-1 space-y-1 sm:flex sm:items-baseline sm:gap-4 sm:space-y-0"
+            : "min-w-0 flex-1 space-y-1"
+        }
+      >
+        <span id={`${id}-label`} className="block shrink-0 text-sm font-medium">
           {label}
         </span>
         <span
@@ -43,6 +54,7 @@ export function AnalysisToggle({
         aria-labelledby={`${id}-label`}
         aria-describedby={`${id}-description`}
         checked={checked}
+        disabled={disabled}
         onCheckedChange={onCheckedChange}
         className="mt-0.5"
       />

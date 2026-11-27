@@ -8,7 +8,7 @@
  */
 export type GdScope = { kind: "none" } | { kind: "all" } | { kind: "some"; ids: string[] };
 
-export const DEFAULT_GD_SCOPE: GdScope = { kind: "none" };
+export const DEFAULT_GD_SCOPE: GdScope = { kind: "all" };
 
 /**
  * `parameters.gd_job_ids` 값. 설계 `governance-data-structure.md` §2.2.
