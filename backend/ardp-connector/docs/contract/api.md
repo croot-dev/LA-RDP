@@ -1349,7 +1349,7 @@ Content-Type: application/json
 ```json
 {
   "status": "COMPLETED",
-  "status_msg": "{\"outputs\": [{\"uri\": \"s3://ardp/job/42/3/8ba298ae-…/SFTP-SFTP.jpg\", \"name\": \"SFTP-SFTP.jpg\", \"bytes\": 284719, \"sha256\": \"sha256:…\", \"role\": \"primary\"}], \"inputs\": [{\"uri\": \"/incoming/SFTP-SFTP.jpg\"}], \"steps\": [{\"name\": \"collect\", \"tool\": \"ardp-connector/0.1.0\", \"started_at\": \"2026-09-21T10:00:00+00:00\", \"ended_at\": \"2026-09-21T10:00:05+00:00\", \"inputs\": [\"/incoming/SFTP-SFTP.jpg\"], \"outputs\": [\"SFTP-SFTP.jpg\"]}], \"source_hash\": \"sha256:…\", \"size_bytes\": 284719}",
+  "status_msg": "{\"outputs\": [{\"uri\": \"s3://ardp/job/42/3/8ba298ae-…/SFTP-SFTP.jpg\", \"name\": \"SFTP-SFTP.jpg\", \"bytes\": 284719, \"sha256\": \"sha256:…\", \"role\": \"primary\"}], \"inputs\": [{\"uri\": \"/incoming/SFTP-SFTP.jpg\"}], \"steps\": [{\"name\": \"collect\", \"tool\": \"ardp-connector/0.1.0\", \"started_at\": \"2026-09-21T10:00:00+00:00\", \"ended_at\": \"2026-09-21T10:00:05+00:00\", \"inputs\": [\"/incoming/SFTP-SFTP.jpg\"], \"outputs\": [\"SFTP-SFTP.jpg\"]}], \"source_hash\": \"sha256:…\", \"size_bytes\": 284719, \"source\": {\"type\": \"ftp\", \"display\": \"ftp.company.internal:21\", \"path\": \"/incoming/SFTP-SFTP.jpg\"}}",
   "output_uri": "s3://ardp/job/42/3/8ba298ae-…/SFTP-SFTP.jpg",
   "component_version": "0.1.0"
 }
@@ -1360,6 +1360,12 @@ Content-Type: application/json
 이 목록이 여러 줄입니다. `output_uri` 와 최상위 `size_bytes`·`source_hash` 는
 `outputs` 중 `role` 이 `primary` 인 항목의 값입니다. 오케스트레이터가 `output_uri` 가
 접수할 때 준 프리픽스 아래인지 확인합니다.
+
+`source` 는 원천의 유형과 상관없이 항상 같은 3개 칸으로 나갑니다. `type` 은 커넥션 유형
+(`ftp` · `postgres` · `jira`), `display` 는 커넥션 목록의 첫 줄(호스트와 포트이며 자격증명은
+들어가지 않음), `path` 는 `inputs[0].uri` 와
+같은 원천 안의 경로입니다. 유형마다 있거나 없는 값(수정 시각, MIME 등)은 여기 넣지 않습니다.
+이 칸이 생기기 전에 끝난 run 의 콜백에는 `source` 가 없습니다.
 
 **실패**
 
