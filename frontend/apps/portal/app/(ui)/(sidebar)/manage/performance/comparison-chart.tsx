@@ -25,7 +25,7 @@ import { formatBytes, formatElapsed } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { escapeHtml, resolveCssVars } from "./timing-charts";
-import { fileTimingPoints, quantile, stageLabel, unitKey } from "./timing-stats";
+import { concurrencyLabel, fileTimingPoints, quantile, stageLabel, unitKey } from "./timing-stats";
 
 // Stage 그룹 배경(markArea)은 등록하지 않으면 오류 없이 무시되므로 함께 등록.
 echarts.use([DataZoomComponent, MarkAreaComponent, BoxplotChart, ScatterChart]);
@@ -347,7 +347,7 @@ export function ComparisonChart({
                     ["청크 문자 수", point.chunk_length],
                     ["청크 재시도 수", point.chunk_retry_count],
                   );
-                if (fileId) pairs.push(["동시 실행 수", point.concurrent_count]);
+                pairs.push([concurrencyLabel(point), point.concurrent_count]);
                 pairs.push(
                   ["문서 크기", point.file_size == null ? null : formatBytes(point.file_size)],
                   ["작업 ID", point.job_id],
@@ -554,21 +554,21 @@ export function ComparisonChart({
             ["최대", formatElapsed(values[values.length - 1])],
           ]),
         });
-        // 점은 이상치와 P95 초과 Chunk. P95 초과는 수염 안이어도 점으로 표시하고 빨강으로 구분.
-        const dots = members.filter(({ value }) => value < low || value > high || value > p95);
+        // 박스 수염 밖의 이상치만 표시.
+        const dots = members.filter(({ value }) => value < low || value > high);
         for (const { row, value } of dots)
           outliers.push({
             value: [index, value],
             rowId: row.id,
-            itemStyle: { color: value > p95 ? ECHARTS_THEME.destructive : color },
-            symbolSize: value > p95 ? 8 : 6,
+            itemStyle: { color: ECHARTS_THEME.destructive },
+            symbolSize: 8,
             tip: tooltip([
               ["Chunk", row.chunk ?? row.name],
               ["처리시간", formatElapsed(value)],
               ["문서", row.detail ?? row.file ?? ""],
               ["Step", stepName],
               ["중앙값 대비", median > 0 ? `${(value / median).toFixed(1)}배` : "—"],
-              ["P95 대비", value > p95 ? "초과" : "이내"],
+              ["이상치 기준", "Q1 − 1.5×IQR 미만 / Q3 + 1.5×IQR 초과"],
               ["", "클릭하면 아래 표의 행으로 이동"],
             ]),
           });
@@ -637,18 +637,34 @@ export function ComparisonChart({
             { ...ZOOM_SLIDER, xAxisIndex: [0, 1], filterMode: "none" },
             { type: "inside", xAxisIndex: [0, 1], filterMode: "none" },
           ],
-          tooltip: { padding: 8, trigger: "item", confine: true },
+          tooltip: {
+            padding: 8,
+            trigger: "axis",
+            confine: true,
+            axisPointer: { type: "line", snap: true },
+            formatter: (raw: unknown) => {
+              const entries = (Array.isArray(raw) ? raw : [raw]) as {
+                seriesType?: string;
+                data?: { tip?: string };
+              }[];
+              return (
+                entries.find((entry) => entry.seriesType === "boxplot")?.data?.tip ??
+                entries.find((entry) => entry.data?.tip)?.data?.tip ??
+                "기록없음"
+              );
+            },
+          },
           series: [
             {
               type: "boxplot",
               boxWidth: [8, 36],
-              tooltip: { formatter: itemTip },
+              tooltip: { trigger: "item", formatter: itemTip },
               data: boxes,
             },
             {
               type: "scatter",
               z: 4,
-              tooltip: { formatter: itemTip },
+              tooltip: { trigger: "item", formatter: itemTip },
               data: outliers,
             },
             // 표에서 고른 Chunk 의 step 별 위치. 상자 안 어디쯤인지 표시.
@@ -657,7 +673,7 @@ export function ComparisonChart({
               z: 6,
               symbol: "diamond",
               symbolSize: 12,
-              tooltip: { formatter: itemTip },
+              tooltip: { trigger: "item", formatter: itemTip },
               itemStyle: {
                 color: ECHARTS_THEME.foreground,
                 borderColor: ECHARTS_THEME.card,
@@ -817,7 +833,7 @@ export function ComparisonChart({
             padding: 8,
             // 막대가 낮거나 없는 칸도 칸 전체 hover 로 툴팁 표시. 칸은 음영으로 강조.
             trigger: "axis",
-            axisPointer: { type: "shadow" },
+            axisPointer: { type: "line", snap: true },
             confine: true,
             formatter: (params: unknown) => {
               if (Array.isArray(params)) {
@@ -923,8 +939,8 @@ export function ComparisonChart({
             ...(!multiple && {
               axisPointer: {
                 show: true,
-                type: "shadow",
-                triggerTooltip: false,
+                type: "line",
+                triggerTooltip: true,
                 label: { show: false },
               },
             }),
@@ -950,9 +966,41 @@ export function ComparisonChart({
         ],
         tooltip: {
           padding: 8,
-          trigger: "item",
+          trigger: "axis",
+          axisPointer: { type: "line", snap: true, lineStyle: { type: "dashed", width: 1 } },
           confine: true,
           formatter: (params: unknown) => {
+            if (Array.isArray(params)) {
+              const entries = (
+                params as {
+                  seriesName?: string;
+                  axisValue?: string;
+                  value?: unknown;
+                  data?: { value?: unknown };
+                }[]
+              )
+                .map((entry) => ({
+                  name: entry.seriesName ?? "",
+                  key: entry.axisValue ?? "",
+                  value: entry.data?.value ?? entry.value,
+                }))
+                .filter(
+                  (entry): entry is { name: string; key: string; value: number } =>
+                    typeof entry.value === "number" && Number.isFinite(entry.value),
+                )
+                .sort((a, b) => b.value - a.value);
+              if (!entries.length) return "기록없음";
+              const key = entries[0].key;
+              return `<div style="max-height:320px;overflow:auto;min-width:220px"><strong>${escapeHtml(`${stageLabel(key.split(":")[0])} / ${key.slice(key.indexOf(":") + 1)}`)}</strong>${entries
+                .slice(0, 5)
+                .map(
+                  (entry) =>
+                    `<div style="display:flex;justify-content:space-between;gap:20px"><span>${escapeHtml(entry.name)}</span><b>${escapeHtml(formatElapsed(entry.value))}</b></div>`,
+                )
+                .join(
+                  "",
+                )}${entries.length > 5 ? `<div style="margin-top:6px;opacity:.65">외 ${entries.length - 5}건</div>` : ""}</div>`;
+            }
             const { componentType, value, data } = params as {
               componentType?: string;
               value?: string;
@@ -977,6 +1025,7 @@ export function ComparisonChart({
                     const color = dim ? ECHARTS_THEME.mutedForeground : rows[index].color;
                     return {
                       ...item,
+                      tooltip: { trigger: "axis" as const },
                       z: picked === rows[index].id ? 5 : dim ? 1 : 2,
                       itemStyle: { color, opacity: dim ? 0.35 : 1 },
                       lineStyle: {
@@ -992,6 +1041,29 @@ export function ComparisonChart({
                 ],
           ),
           // Stage 그룹 배경과 이름. 클릭을 막지 않도록 silent.
+          ...series.flatMap((item, index) =>
+            hidden.has(rows[index].id)
+              ? []
+              : [
+                  {
+                    type: "scatter" as const,
+                    name: item.name,
+                    symbolSize: 7,
+                    z: 7,
+                    // 원래 line 심볼을 유지하고 이 시리즈는 상세 tooltip의 hit 영역만 담당.
+                    itemStyle: { opacity: 0 },
+                    emphasis: { disabled: true, itemStyle: { opacity: 0 } },
+                    tooltip: {
+                      trigger: "item" as const,
+                      formatter: (raw: unknown) =>
+                        (raw as { data?: { tip?: string } }).data?.tip ?? "",
+                    },
+                    data: item.data.flatMap((point, column) =>
+                      point.value == null ? [] : [{ ...point, value: [column, point.value] }],
+                    ),
+                  },
+                ],
+          ),
           ...(multiple && groups.length
             ? [
                 {
@@ -1036,13 +1108,13 @@ export function ComparisonChart({
     dark,
   ]);
   /**
-   * 박스플롯과 같은 기준의 P95. 키는 `작업:열 위치`. 박스플롯 보기에서만 계산.
+   * 박스플롯과 같은 1.5×IQR 경계. 키는 `작업:열 위치`.
    *
    * @remarks
    * 차트처럼 체크를 끈 행은 분포에서 제외. 표의 빨간 값과 차트의 빨간 점을 일치시키기 위함.
    */
   const tailCut = useMemo(() => {
-    const cut = new Map<string, number>();
+    const cut = new Map<string, { low: number; high: number }>();
     if (!boxView) return cut;
     const shownRows = rows.filter((row) => !hidden.has(row.id));
     for (const jobId of new Set(shownRows.map((row) => row.jobId)))
@@ -1052,14 +1124,19 @@ export function ComparisonChart({
           .map((row) => row.values[column].value)
           .filter((value): value is number => value != null)
           .sort((a, b) => a - b);
-        if (values.length) cut.set(`${jobId}:${column}`, quantile(values, 0.95));
+        if (values.length) {
+          const q1 = quantile(values, 0.25),
+            q3 = quantile(values, 0.75);
+          const fence = 1.5 * (q3 - q1);
+          cut.set(`${jobId}:${column}`, { low: q1 - fence, high: q3 + fence });
+        }
       });
     return cut;
   }, [boxView, rows, hidden, columns]);
   const overTail = (row: (typeof rows)[number], column: number) => {
     const value = row.values[column].value;
     const cut = tailCut.get(`${row.jobId}:${column}`);
-    return value != null && cut != null && value > cut;
+    return value != null && cut != null && (value < cut.low || value > cut.high);
   };
   const tailRow = (row: (typeof rows)[number]) =>
     !hidden.has(row.id) && row.values.some((_, column) => overTail(row, column));
@@ -1101,8 +1178,8 @@ export function ComparisonChart({
       )}
       {boxView && (
         <p className="text-muted-foreground text-right text-xs">
-          <span className="text-destructive font-medium">빨간 점</span>은 P95 초과 Chunk입니다. 점을
-          누르면 아래 표의 행으로 이동합니다.
+          <span className="text-destructive font-medium">빨간 점</span>은 수염 밖
+          이상치(1.5×IQR)입니다. 점을 누르면 아래 표의 행으로 이동합니다.
         </p>
       )}
       <EChart
@@ -1123,6 +1200,7 @@ export function ComparisonChart({
             const rowId = (event.data as { rowId?: string } | undefined)?.rowId;
             if (rowId) {
               setFocused(rowId);
+              setPicked(rowId);
               document
                 .getElementById(rowDomId(rowId))
                 ?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1133,6 +1211,63 @@ export function ComparisonChart({
           },
         }}
       />
+      {picked &&
+        !stageView &&
+        (() => {
+          const selected = rows.find((row) => row.id === picked);
+          if (!selected) return null;
+          return (
+            <section
+              className="bg-muted/20 space-y-3 rounded-lg border p-4"
+              aria-label="선택 기록 비교"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="font-medium">
+                  {selected.chunk || selected.name} · {selected.detail}
+                </h3>
+                <button type="button" className="text-sm underline" onClick={() => setPicked(null)}>
+                  선택 해제
+                </button>
+              </div>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Step</TableHead>
+                    <TableHead>선택 기록</TableHead>
+                    <TableHead>현재 목록 중앙값</TableHead>
+                    <TableHead>p95</TableHead>
+                    <TableHead>표본 수</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {columns.map((column, index) => {
+                    const values = rows
+                      .map((row) => row.values[index]?.value)
+                      .filter((value): value is number => value != null)
+                      .sort((a, b) => a - b);
+                    return (
+                      <TableRow key={columnKeys[index]}>
+                        <TableCell>{column}</TableCell>
+                        <TableCell>
+                          {selected.values[index]?.value == null
+                            ? "미기록"
+                            : formatElapsed(selected.values[index].value!)}
+                        </TableCell>
+                        <TableCell>
+                          {values.length ? formatElapsed(quantile(values, 0.5)) : "미기록"}
+                        </TableCell>
+                        <TableCell>
+                          {values.length >= 5 ? formatElapsed(quantile(values, 0.95)) : "표본 부족"}
+                        </TableCell>
+                        <TableCell>{values.length}</TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </section>
+          );
+        })()}
       <div className="space-y-2">
         <div className="flex items-center justify-between text-sm">
           <h3 className="font-medium">
@@ -1148,7 +1283,7 @@ export function ComparisonChart({
                   checked={tailOnly}
                   onCheckedChange={(checked) => setTailOnly(checked === true)}
                 />
-                <span className="text-destructive font-medium">P95 초과</span>만 보기 ·{" "}
+                <span className="text-destructive font-medium">이상치</span>만 보기 ·{" "}
                 {rows.filter(tailRow).length}개
               </label>
             )}
@@ -1273,7 +1408,7 @@ export function ComparisonChart({
                                 "inline-block size-2 shrink-0 rounded-full",
                                 hidden.has(row.id) && "opacity-30",
                               )}
-                              // 차트의 빨간 점과 같은 기준. step 하나라도 P95 초과면 빨강.
+                              // 차트와 같은 기준. Step 하나라도 수염 밖이면 빨강.
                               style={{
                                 backgroundColor: tailRow(row) ? "var(--destructive)" : row.color,
                               }}

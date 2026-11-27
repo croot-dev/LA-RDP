@@ -27,6 +27,19 @@ export function stageLabel(stageId: string): string {
   return STAGE_LABEL[stageId] ?? stageId;
 }
 
+/**
+ * 동시 처리 수의 표시 이름. 서버가 계보 step 시각으로 센 값이라 단위가 단계마다 다르다.
+ *
+ * @remarks
+ * 의미 분석은 컴포넌트가 청크를 한꺼번에 열고 안에서 차례를 기다리므로, 실제 처리가 아니라
+ * 대기를 포함해 진행 중이던 청크 수다.
+ */
+export function concurrencyLabel(point: Pick<TimingPoint, "stage">): string {
+  if (point.stage === "semantic") return "동시 진행 청크 수(대기 포함)";
+  if (point.stage === "relation") return "동시 처리 작업 수";
+  return "동시 처리 문서 수";
+}
+
 /** 단계의 기록 단위. 의미 분석만 Chunk 단위이고 그 앞 단계는 문서 단위. */
 export function unitOf(stageId: string): "chunk" | "document" {
   return stageId === "semantic" ? "chunk" : "document";
@@ -78,6 +91,12 @@ export function fileTimingPoints(points: TimingPoint[]): TimingPoint[] {
     if (previous) {
       previous.duration_ms += point.duration_ms;
       previous.step_seq = Math.min(previous.step_seq, point.step_seq);
+      // 문서의 청크 중 가장 붐빌 때. 청크마다 값이 달라 합계나 평균은 뜻이 없음.
+      if (point.concurrent_count != null)
+        previous.concurrent_count = Math.max(
+          previous.concurrent_count ?? 0,
+          point.concurrent_count,
+        );
     } else {
       grouped.set(key, {
         ...point,
@@ -88,7 +107,6 @@ export function fileTimingPoints(points: TimingPoint[]): TimingPoint[] {
         ended_at: null,
         chunk_length: null,
         chunk_retry_count: null,
-        concurrent_count: null,
       });
     }
   }

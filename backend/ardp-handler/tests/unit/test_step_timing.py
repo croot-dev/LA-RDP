@@ -287,3 +287,11 @@ def test_job_total_and_counts_use_latest_attempts() -> None:
 def test_missing_time_is_not_zero() -> None:
     rows = [attempt("extract", "e", 1, "FAILED", requested=0)]
     assert job_summary(rows, status="FAILED", now=at(10))["processing_ms"] is None
+
+
+@pytest.mark.parametrize("length, expected", [(1234, 1234), (0, 0), (None, None), (-1, None), (True, None), ("1234", None)])
+def test_chunk_length_is_forwarded_without_guessing(length, expected):
+    run = {"stage": "semantic", "job_id": 1, "run_id": "r", "attempt_seq": 1, "doc_id": "d",
+           "info": {"steps": [{"name": "chunks", "chunks": [{"chunk": 1, "chunk_length": length,
+                    "steps": [{"name": "analyze", "duration_ms": 1}]}]}]}}
+    assert points_for_run(run)[0]["chunk_length"] == expected

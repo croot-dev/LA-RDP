@@ -2041,6 +2041,83 @@ class Transitions:
             },
         ).fetchall()
 
+    def processing_intervals(
+        self, spans: dict[str, tuple[datetime, datetime]]
+    ) -> list[dict[str, Any]]:
+        """단계별 시간대와 겹치는 처리 구간. 모든 Job 의 성공 시도에서 계보 step 시각으로 만듦.
+
+        처리 단위는 의미 분석이 Chunk, 나머지가 run. 구간은 그 단위 step 들의
+        [가장 이른 `started_at`, 가장 늦은 `ended_at`]. 시각 형식이 틀린 step 은 무시.
+        시간대 필터는 `requested_at` · `completed_at` 으로 걸러 계보 JSON 을 펼칠 행을 줄임 —
+        계보 시각은 늘 그 둘 사이라 빠지는 구간이 없음.
+
+        Args:
+            spans: `stage_id` 별 [시작, 끝]. `concurrency.span_of` 의 결과.
+        """
+        if not spans:
+            return []
+        stamp = (
+            "CASE WHEN {v} ~ '^\\d{{4}}-\\d{{2}}-\\d{{2}}[T ]\\d{{2}}:\\d{{2}}'"
+            " THEN ({v})::timestamptz END"
+        )
+        started = stamp.format(v="step->>'started_at'")
+        ended = stamp.format(v="step->>'ended_at'")
+        return self._conn.execute(
+            f"""
+            WITH stage_table AS (
+                SELECT * FROM unnest(
+                    %(seqs)s::int[], %(components)s::text[], %(modules)s::text[],
+                    %(run_types)s::text[], %(stage_ids)s::text[]
+                ) AS t(seq, component_nm, module_nm, run_type, stage_id)
+            ), windows AS (
+                SELECT * FROM unnest(
+                    %(window_stages)s::text[], %(window_starts)s::timestamptz[],
+                    %(window_ends)s::timestamptz[]
+                ) AS w(stage_id, from_at, to_at)
+            ), runs AS (
+                SELECT s.stage_id, r.run_id, r.attempt_seq, r.status_msg::jsonb AS info
+                  FROM ardp.orc_run r
+                  JOIN ardp.orc_component_module m ON m.module_id = r.module_id
+                  JOIN ardp.orc_component c ON c.component_id = m.component_id
+                  JOIN stage_table s
+                    ON s.component_nm = c.component_nm AND s.module_nm = m.module_nm
+                  JOIN windows w ON w.stage_id = s.stage_id
+                 WHERE r.status = 'COMPLETED' AND r.status_msg IS JSON OBJECT
+                   AND r.requested_at < w.to_at AND r.completed_at > w.from_at
+            ), top AS (
+                SELECT runs.stage_id, runs.run_id, runs.attempt_seq, top.step
+                  FROM runs
+                 CROSS JOIN LATERAL jsonb_array_elements(
+                       CASE WHEN jsonb_typeof(runs.info->'steps') = 'array'
+                            THEN runs.info->'steps' ELSE '[]'::jsonb END) AS top(step)
+            ), steps AS (
+                SELECT stage_id, run_id, attempt_seq, NULL::bigint AS chunk, step
+                  FROM top WHERE stage_id <> 'semantic'
+                UNION ALL
+                SELECT top.stage_id, top.run_id, top.attempt_seq, chunk.n, nested.step
+                  FROM top
+                 CROSS JOIN LATERAL jsonb_array_elements(
+                       CASE WHEN jsonb_typeof(top.step->'chunks') = 'array'
+                            THEN top.step->'chunks' ELSE '[]'::jsonb END
+                   ) WITH ORDINALITY AS chunk(item, n)
+                 CROSS JOIN LATERAL jsonb_array_elements(
+                       CASE WHEN jsonb_typeof(chunk.item->'steps') = 'array'
+                            THEN chunk.item->'steps' ELSE '[]'::jsonb END) AS nested(step)
+                 WHERE top.stage_id = 'semantic' AND top.step->>'name' = 'chunks'
+            )
+            SELECT stage_id, min({started}) AS started_at, max({ended}) AS ended_at
+              FROM steps
+             GROUP BY stage_id, run_id, attempt_seq, chunk
+            HAVING min({started}) IS NOT NULL AND max({ended}) IS NOT NULL
+            """,
+            {
+                **as_arrays(),
+                "window_stages": list(spans),
+                "window_starts": [start for start, _ in spans.values()],
+                "window_ends": [end for _, end in spans.values()],
+            },
+        ).fetchall()
+
     def job_throughput(self, *, since: date, tz: str) -> dict[date, dict[str, int]]:
         """날짜별로 닫힌 Job 수 — `{날짜: {"done": n, "failed": n}}`. 닫힌 Job 이 없는 날은 없다.
 

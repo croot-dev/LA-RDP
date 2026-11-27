@@ -174,6 +174,11 @@ def iter_points_for_run(run: dict[str, Any]) -> Iterator[dict[str, Any]]:
                 {
                     **base,
                     "chunk_no": chunk.get("chunk"),
+                    "chunk_length": (
+                        chunk["chunk_length"]
+                        if type(chunk.get("chunk_length")) is int and chunk["chunk_length"] >= 0
+                        else None
+                    ),
                     "section_id": section_id,
                     "section_piece": pieces[section_id],
                     "step": step["name"],

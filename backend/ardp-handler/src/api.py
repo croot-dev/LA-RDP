@@ -41,7 +41,7 @@ from .adapters.protocol import (
 )
 from .adapters.transitions import JobProgress, Transitions, connect, elapsed_seconds
 from .settings import OrchestratorSettings
-from .stages import external, kpi, timing
+from .stages import concurrency, external, kpi, timing
 from .stages.table import (
     PIPELINE,
     POLICY,
@@ -843,7 +843,12 @@ class TimingPointOut(BaseModel):
     )
     chunk_length: int | None = None
     chunk_retry_count: int | None = None
-    concurrent_count: int | None = None
+    concurrent_count: int | None = Field(
+        default=None,
+        description="이 step 이 실행되는 동안 같은 단계에서 동시에 처리 중이던 단위의 최대 수"
+        "(자신 포함)입니다. 단위는 의미 분석이 Chunk, 나머지가 문서(run)이고 다른 Job 도 셉니다. "
+        "계보에 시각이 없으면 `null` 입니다",
+    )
     stage: str = Field(
         description="`ingest` · `extract`(문서 단위), `semantic`(Chunk 단위), "
         "`relation`(Job 단위) 중 하나입니다"
@@ -1980,6 +1985,7 @@ def create_app(
         - `offset`과 `limit`으로 points를 분할 조회합니다. 후속 페이지는 `next_offset`입니다.
           Stage 비교만 필요하면 `include_points=false`로 조회합니다.
         - 없는 `job_id` 는 `jobs` 에서 빠집니다. 1 미만의 번호가 있으면 422 를 반환합니다
+        - points 의 `concurrent_count` 는 계보 step 시각으로 셉니다. 다른 Job 의 run 도 포함합니다
         """
         if any(job_id < 1 for job_id in job_ids):
             return _refuse(422, "Job 번호는 1 이상")
@@ -1989,6 +1995,7 @@ def create_app(
             attempts = repo.timing_attempts(selected, include_points=include_points)
 
         points: list[TimingPointOut] = []
+        raw: list[dict[str, Any]] = []
         truncated = False
         seen = 0
         if include_points:
@@ -1998,13 +2005,19 @@ def create_app(
                 file_size = size_of(attempt.get("doc_msg"))
                 for point in timing.iter_points_for_run({**attempt, "stage": attempt["stage_id"]}):
                     if seen >= offset:
-                        if len(points) >= limit:
+                        if len(raw) >= limit:
                             truncated = True
                             break
-                        points.append(TimingPointOut(**point, file_size=file_size))
+                        raw.append({**point, "file_size": file_size})
                     seen += 1
                 if truncated:
                     break
+            # 다른 Job 도 같은 컨테이너를 쓰므로 이 쪽 기록의 시간대에 처리 중이던 모든 run 으로 셈.
+            spans = concurrency.span_of(raw)
+            if spans:
+                with open_repo() as repo:
+                    concurrency.attach(raw, repo.processing_intervals(spans))
+            points = [TimingPointOut(**point) for point in raw]
         now = datetime.now().astimezone()
         by_job: dict[int, list[dict[str, Any]]] = {}
         for attempt in attempts:

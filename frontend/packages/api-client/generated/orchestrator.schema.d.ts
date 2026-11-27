@@ -869,6 +869,7 @@ export interface paths {
          *     - `offset`과 `limit`으로 points를 분할 조회합니다. 후속 페이지는 `next_offset`입니다.
          *       Stage 비교만 필요하면 `include_points=false`로 조회합니다.
          *     - 없는 `job_id` 는 `jobs` 에서 빠집니다. 1 미만의 번호가 있으면 422 를 반환합니다
+         *     - points 의 `concurrent_count` 는 계보 step 시각으로 셉니다. 다른 Job 의 run 도 포함합니다
          */
         get: operations["read_job_timings_kpis_step_timings_get"];
         put?: never;
@@ -3063,7 +3064,10 @@ export interface components {
             chunk_no: number | null;
             /** Chunk Retry Count */
             chunk_retry_count?: number | null;
-            /** Concurrent Count */
+            /**
+             * Concurrent Count
+             * @description 이 step 이 실행되는 동안 같은 단계에서 동시에 처리 중이던 단위의 최대 수(자신 포함)입니다. 단위는 의미 분석이 Chunk, 나머지가 문서(run)이고 다른 Job 도 셉니다. 계보에 시각이 없으면 `null` 입니다
+             */
             concurrent_count?: number | null;
             /**
              * Doc Id
