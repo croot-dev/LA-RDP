@@ -114,6 +114,6 @@ class RunReport:
     finished_at: datetime | None = None
     #: run 이 놓은 파일 목록이다. `None` 은 008 이전에 끝난 run 이다 (schema/008).
     outputs: list[dict[str, object]] | None = None
-    #: 드라이버가 copy_all() 에서 돌려준 부가 정보다. FTP·PostgreSQL 은 `None`
+    #: 드라이버 부가 정보와 공통 `source` 칸이다. 이 칸 이전에 끝난 run 은 `None` 일 수 있다
     #: (schema/009).
     extra: dict[str, object] | None = None

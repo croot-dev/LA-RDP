@@ -31,7 +31,7 @@ import asyncpg
 import httpx
 from botocore.exceptions import ConnectionError as BotoConnectionError
 from botocore.exceptions import ReadTimeoutError
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from src.config import Settings
 from src.domain import CollectRun, RunReport
@@ -150,6 +150,17 @@ def callback_payload(report: RunReport, component_version: str) -> dict[str, obj
         "status_msg": json.dumps({"error_code": report.error_code, "error": report.error}),
         "output_uri": None,
         "component_version": component_version,
+    }
+
+
+def _source_of(driver: Driver, config: BaseModel) -> dict[str, object]:
+    """LINEAGE_INFO 의 `source` 공통 칸이다.
+
+    `display` 는 커넥션 목록의 첫 줄이라 자격증명이 없다.
+    """
+    return {
+        "type": driver.connection_type,
+        "display": driver.summarize(config).primary,
     }
 
 
@@ -495,6 +506,7 @@ class CollectRunner:
         try:
             driver = get_driver(connection_type)
             parsed = driver.config_model.model_validate(config)
+            source = _source_of(driver, parsed)
         except (ConnectorError, ValidationError) as exc:
             # 사본은 있는데 그 값으로 원천에 접속할 수가 없다. 다시 해도 같다.
             await self._settle_all_waiting(
@@ -506,7 +518,7 @@ class CollectRunner:
             async with driver.open_session(
                 parsed, secret, timeout_seconds=self._settings.source_timeout_seconds
             ) as session:
-                await self._drain(session, driver, job_connection_id, worker_id)
+                await self._drain(session, driver, job_connection_id, worker_id, source)
         except CollectFailure as failure:
             # 접속을 못 열었다. `_drain` 은 run 마다 다 잡으므로 여기로 올라오는 것은
             # `open_session` 뿐이다. 이 커넥션의 대기 run 전부가 같은 이유로 못 간다.
@@ -515,7 +527,12 @@ class CollectRunner:
             )
 
     async def _drain(
-        self, session: Session, driver: Driver, job_connection_id: int, worker_id: str
+        self,
+        session: Session,
+        driver: Driver,
+        job_connection_id: int,
+        worker_id: str,
+        source: dict[str, object],
     ) -> None:
         """접속 하나로 계속 선점해서 옮긴다. 선점할 것이 없으면 끝낸다."""
         while not self._stopping.is_set():
@@ -554,7 +571,7 @@ class CollectRunner:
                     size_bytes=sum(o.bytes for o in outputs),
                     source_hash=source_hash,
                     outputs=[o._asdict() for o in outputs],
-                    extra=extra or None,
+                    extra={**(extra or {}), "source": {**source, "path": run.source_path}},
                 )
             finally:
                 self._progress.pop(run.run_id, None)
