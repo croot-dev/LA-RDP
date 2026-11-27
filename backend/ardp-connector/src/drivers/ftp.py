@@ -123,6 +123,10 @@ class FtpDriver:
         """경로의 마지막 세그먼트다. 원본 파일 이름을 그대로 남긴다."""
         return source_path.rstrip("/").rsplit("/", 1)[-1]
 
+    def lineage_path(self, config: BaseModel, source_path: str) -> str:
+        """전체 경로가 곧 원천 안의 이름이다."""
+        return source_path
+
     def resolve_path(self, config: BaseModel, path: str | None) -> str:
         """`path` 를 `base_path` 아래에 이어 붙인다. 대체하는 것이 아니다.
 

@@ -158,6 +158,10 @@ class Driver(Protocol):
         """
         ...
 
+    def lineage_path(self, config: BaseModel, source_path: str) -> str:
+        """계보 `source.path` 에 적을 이름이다. 원천 안에서 그 항목을 가리키는 전체 이름이다."""
+        ...
+
     def resolve_path(self, config: BaseModel, path: str | None) -> str:
         """요청 경로를 실제로 어디로 볼지 답한다.
 

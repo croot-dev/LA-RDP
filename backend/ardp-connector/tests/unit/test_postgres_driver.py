@@ -104,3 +104,12 @@ def test_list_columns_use_the_table_vocabulary_and_drop_modified_at():
     assert [c.field for c in columns] == ["name", "source_path", "item_type", "size_bytes"]
     assert [c.label for c in columns] == ["테이블명", "스키마.테이블", "종류", "크기"]
     assert "modified_at" not in [c.field for c in columns]
+
+
+def test_lineage_path_prefixes_the_database_name():
+    """계보의 `source.path` 에는 DB 이름이 붙는다. 같은 호스트의 다른 DB 와 구분해야 한다."""
+    config = PostgresConfig(
+        host="db.company.internal", database="customer_db", username="readonly_user"
+    )
+
+    assert PostgresDriver().lineage_path(config, "sales.orders") == "customer_db.sales.orders"

@@ -270,6 +270,10 @@ class JiraDriver:
         """대표 산출물이다. 실제 이름은 `JiraSession.copy_all` 이 정한다."""
         return "issue.md"
 
+    def lineage_path(self, config: BaseModel, source_path: str) -> str:
+        """이슈 키가 곧 원천 안의 이름이다."""
+        return source_path
+
     async def options(
         self,
         config: dict[str, Any],
