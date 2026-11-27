@@ -2,11 +2,11 @@
 
 ## 1. 범위와 식별자
 
-| 항목           | 기준                                                                          |
-| -------------- | ----------------------------------------------------------------------------- |
-| GD 그룹        | GDB 빌드 `job_id`로 식별. 생성 완료 후 데이터 변경 없음                     |
-| 작업           | `ardp-handler`의 `ardp.orc_job`                                           |
-| `id`         | `gov_gd_group`의 `BIGINT` sequence ID. 생성 요청과 화면 상태 추적 |
+| 항목           | 기준                                                                                      |
+| -------------- | ----------------------------------------------------------------------------------------- |
+| GD 그룹        | GDB 빌드 `job_id`로 식별. 생성 완료 후 데이터 변경 없음                                 |
+| 작업           | `ardp-handler`의 `ardp.orc_job`                                                       |
+| `id`         | `gov_gd_group`의 `BIGINT` sequence ID. 생성 요청과 화면 상태 추적                     |
 | `gdb_job_id` | GDB `job_id` UUID. 작업 쪽에서는 `orc_job.parameters.gd_job_ids`에 UUID 문자열로 저장 |
 
 - 화면 경로: UI → `ardp-app-api` → `ardp-governance` → GDB. GDB 주소: `ARDP_GD_URL`.
@@ -17,15 +17,15 @@
 
 **S3 경로** (`s3://ardp/component/governance-builder/`)
 
-| 경로                                        | 내용                                                                                                                                                  |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 경로                                        | 내용                                                                                                                                                                              |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `upload/{yyyyMMddHHmmss}_{id}/{filename}` | 업로드 원본. 접두 경로가 `input_uri`. `id`는 `gov_gd_group.id`, 시각은 그룹 생성 시각(UTC). `filename`은 원래 파일명(GDB가 확장자로 형식 판단, 상대 키를 문서명으로 사용) |
-| `db/governance/`                          | GDB `output_uri` = `ARDP_DCE_GOVERNANCE_PATH`. 모든 GD 그룹의 Lance 테이블 공용, `job_id`로 구분                                                |
+| `db/governance/`                          | GDB `output_uri` = `ARDP_DCE_GOVERNANCE_PATH`. 모든 GD 그룹의 Lance 테이블 공용, `job_id`로 구분                                                                            |
 
 - `input_uri`는 그룹 생성 시 서버가 확정. 그룹이 먼저 있어야 하므로 순서는 생성 → 업로드 → 빌드 시작.
 - 같은 그룹에 같은 `filename` 재업로드 거부(409).
 - `output_uri`에 기본 경로 루트 금지: GDB는 `input_uri`를 포함하는 `output_uri`를 거부.
-    
+
 ## 2. 데이터 구조
 
 ### 2.1 `gov_gd_group`
@@ -34,11 +34,11 @@ GD 목록·생성 상태·삭제 상태 관리. 생성 결과는 GDB `report.jso
 
 | 컬럼                       | 타입         | 필수 | 용도                                                           |
 | -------------------------- | ------------ | ---- | -------------------------------------------------------------- |
-| `id`                     | BIGINT       | O    | sequence로 발급하는 내부 ID, PK |
-| `gdb_job_id`             | UUID         | —   | GDB `job_id`, 유니크. 상태 조회·GD 그룹 식별 |
+| `id`                     | BIGINT       | O    | sequence로 발급하는 내부 ID, PK                                |
+| `gdb_job_id`             | UUID         | —   | GDB `job_id`, 유니크. 상태 조회·GD 그룹 식별                |
 | `name`                   | VARCHAR(200) | O    | 화면 표시 이름                                                 |
 | `status`                 | VARCHAR(20)  | O    | `CREATING`, `READY`, `FAILED`, `DELETING`, `DELETED` |
-| `input_uri`              | TEXT         | O    | 업로드 파일 S3 위치. 유니크. 재생성 입력 |
+| `input_uri`              | TEXT         | O    | 업로드 파일 S3 위치. 유니크. 재생성 입력                       |
 | `report_uri`             | TEXT         | —   | GDB 상태 응답의 `report_uri`                                 |
 | `status_msg`             | TEXT         | —   | 마지막 요청·조회·생성·삭제 오류                             |
 | `created_at`             | TIMESTAMPTZ  | O    | 최초 등록 시각                                                 |
@@ -46,15 +46,20 @@ GD 목록·생성 상태·삭제 상태 관리. 생성 결과는 GDB `report.jso
 | `deleted_at`             | TIMESTAMPTZ  | —   | 삭제 완료 시각                                                 |
 | `last_status_checked_at` | TIMESTAMPTZ  | —   | 마지막 GDB 상태 조회 시각                                      |
 
-- 동시 생성·재생성 최대 1건: `status = 'CREATING'` 부분 유니크 인덱스.
+- 동시 생성·재생성 최대 1건: `status IN ('CREATING', 'CANCELLING')` 부분 유니크 인덱스(`014`). 취소 중에도 GDB가 Lance에 쓸 수 있어 슬롯 유지.
+- 다른 그룹이 `CREATING`·`CANCELLING`이면 Lance를 건드리는 삭제·재생성 거절(409). 삭제는 지운 뒤 이전 버전을 남기지 않고 정리(`optimize(cleanup_older_than=0)`)하므로 GDB 쓰기와 겹치면 안 됨.
 - `READY` 조건: `gdb_job_id` 존재. 새 작업에는 `READY` 그룹만 선택 허용.
 - 조회 인덱스: `status`, `created_at`. 상태 변경 시 `updated_at` 갱신.
 
 ```mermaid
 stateDiagram-v2
+	direction LR
     [*] --> CREATING: 최초 생성
     CREATING --> READY: GDB completed
     CREATING --> FAILED: GDB failed 또는 cancelled
+    CREATING --> CANCELLING: 취소 요청 접수
+    CANCELLING --> FAILED: GDB cancelled 또는 failed
+    CANCELLING --> READY: 취소 전에 GDB completed
     FAILED --> CREATING: 재생성
     READY --> DELETING: 삭제 요청
     FAILED --> DELETING: 삭제 요청
@@ -90,7 +95,7 @@ stateDiagram-v2
 3. 파일 업로드: 파일마다 `id`의 `input_uri` 밑에 저장. 업로드마다 `updated_at` 갱신.
 4. 빌드 시작: GDB 생성 요청 → 반환 `job_id`를 `gdb_job_id`에 저장.
 5. 재시도: 업로드 중 실패하면 화면이 같은 `id`로 이어서 업로드(이미 있는 파일의 409는 건너뜀).
-6. 서버 상태 확인: GDB `accepted`·`running`·`cancelling` → `CREATING`; `completed` → `READY`; `failed`·`cancelled`·`job_not_found` → `FAILED`.
+6. 서버 상태 확인: GDB `accepted`·`running` → 현재 상태 유지(`CREATING` 또는 `CANCELLING`); `cancelling` → `CANCELLING`; `completed` → `READY`; `failed`·`cancelled`·`job_not_found` → `FAILED`.
 7. 화면 상태 표시: `ardp-governance` GD 상태 주기 조회. 화면 종료 후에도 서버 확인 지속.
 8. 상세 Dialog: `report_uri`의 `report.json`과 GDB 상세 조회 경로 사용.
 
@@ -147,7 +152,7 @@ sequenceDiagram
 
 - 취소 가능: `CREATING` + `gdb_job_id` 존재. UI → `ardp-governance` → GDB 취소 API.
 - GDB 계약: `POST /v1/knowledge_build/cancel`, `{"job_id":"…"}`. `cancelling` → `cancelled` 비동기 완료.
-- 취소 요청 직후 `CREATING` 유지. GDB `cancelled` 확인 후 `FAILED`; 먼저 `completed`면 `READY`.
+- GDB가 취소를 접수하면 `CANCELLING`. GDB `cancelled` 확인 후 `FAILED`; 먼저 `completed`면 `READY`. `CANCELLING`에서는 취소·삭제 불가.
 - `gdb_job_id` 없음: 취소 비활성화, 식별자 복구 전 생성 슬롯 유지.
 - 취소 빌드의 잔여 Lance 행: 재생성·삭제 시 이전 `gdb_job_id`로 제거.
 
@@ -165,7 +170,8 @@ sequenceDiagram
     alt gdb_job_id 있음
         Gov->>GDB: job_id 취소 요청
         GDB-->>Gov: 취소 접수
-        Gov-->>UI: 취소 요청됨
+        Gov->>GovDB: gov_gd_group에 CANCELLING 기록
+        Gov-->>UI: 취소 중
         Monitor->>GDB: job_id 상태 조회
         GDB-->>Monitor: cancelled 또는 completed
         Monitor->>GovDB: gov_gd_group에 FAILED 또는 READY 반영
@@ -270,20 +276,20 @@ sequenceDiagram
 
 ### 7.1 `ardp-governance` — 신규
 
-| 메서드·경로                        | 용도                                                                           | 호출자                     | 비고                                                                                                                 |
-| ----------------------------------- | ------------------------------------------------------------------------------ | -------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `POST /gd_groups`              | GD 생성. `{name}` → sequence ID로 `CREATING`, `input_uri` 확정 | UI                         | 201. `CREATING` 존재 시 409 |
-| `POST /gd_groups/{id}/files?filename=` | 파일 1개 업로드. 본문이 파일 | UI | `gdb_job_id` 없는 `CREATING`만. 같은 이름 409, 형식·빈 파일 400, 100 MB 초과 413 |
-| `POST /gd_groups/{id}/start`   | GDB 빌드 요청 | UI | 업로드 파일 없음·이미 시작 시 409. GDB 실패 시 `FAILED`·502 |
-| `GET /gd_groups`               | GD 목록. `status` 필터                                                       | UI(지식 관리·작업 옵션)   | 기본: `DELETED` 제외. 작업 옵션은 `status=READY`                                                                 |
-| `GET /gd_groups/{id}`          | GD 상세·상태                                                                  | UI(상태 폴링·상세 Dialog) | DB 저장값 반환. GDB 직접 조회 없음                                                                                   |
-| `GET /gd_groups/{id}/report`   | `report.json` 내용                                                           | UI(상세 Dialog)            | 화면은 S3를 모름. `report_uri` 없으면 404                                                                          |
-| `POST /gd_groups/{id}/cancel`  | 생성 취소                                                                      | UI                         | `CREATING` + `gdb_job_id` 존재 시만. 202, 상태 `CREATING` 유지                                                 |
-| `POST /gd_groups/{id}/rebuild` | 재생성                                                                         | UI                         | `FAILED`만. 이전 Lance 행 삭제 후 GDB 재요청. `CREATING` 존재 시 409                                             |
-| `DELETE /gd_groups/{id}`       | GD 삭제                                                                        | UI                         | 동기. 완료 200 / 참조 작업 있음 409(작업 목록) / Lance 실패 5xx(`DELETING` 유지)                                   |
-| `GET /gd_groups/{id}/tables/{name}` | 이 그룹이 만든 Lance 행. 서버가 `gdb_job_id`로 거름 | UI(상세 Dialog) | `gdb_job_id` 없음·표에 `job_id` 컬럼 없음 409 |
-| `GET /gd_tables`               | Lance 표 이름·저장 경로 | UI(전체 지식) | |
-| `GET /gd_tables/{name}`        | 모든 그룹을 합친 Lance 행 | UI(전체 지식) | `offset`·`limit`·`id`(ID 앞부분) |
+| 메서드·경로                             | 용도                                                                  | 호출자                     | 비고                                                                                     |
+| ---------------------------------------- | --------------------------------------------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------- |
+| `POST /gd_groups`                      | GD 생성. `{name}` → sequence ID로 `CREATING`, `input_uri` 확정 | UI                         | 201. `CREATING`·`CANCELLING` 존재 시 409                                            |
+| `POST /gd_groups/{id}/files?filename=` | 파일 1개 업로드. 본문이 파일                                          | UI                         | `gdb_job_id` 없는 `CREATING`만. 같은 이름 409, 형식·빈 파일 400, 100 MB 초과 413    |
+| `POST /gd_groups/{id}/start`           | GDB 빌드 요청                                                         | UI                         | 업로드 파일 없음·이미 시작 시 409. GDB 실패 시 `FAILED`·502                          |
+| `GET /gd_groups`                       | GD 목록. `status` 필터                                              | UI(지식 관리·작업 옵션)   | 기본: `DELETED` 제외. 작업 옵션은 `status=READY`                                     |
+| `GET /gd_groups/{id}`                  | GD 상세·상태                                                         | UI(상태 폴링·상세 Dialog) | DB 저장값 반환. GDB 직접 조회 없음                                                       |
+| `GET /gd_groups/{id}/report`           | `report.json` 내용                                                  | UI(상세 Dialog)            | 화면은 S3를 모름. `report_uri` 없으면 404                                              |
+| `POST /gd_groups/{id}/cancel`          | 생성 취소                                                             | UI                         | `CREATING` + `gdb_job_id` 존재 시만. 202, 상태 `CANCELLING`                        |
+| `POST /gd_groups/{id}/rebuild`         | 재생성                                                                | UI                         | `FAILED`만. 이전 Lance 행 삭제 후 GDB 재요청. `CREATING`·`CANCELLING` 존재 시 409 |
+| `DELETE /gd_groups/{id}`               | GD 삭제                                                               | UI                         | 동기. 완료 200 / 참조 작업 있음 409(작업 목록) / Lance 실패 5xx(`DELETING` 유지)       |
+| `GET /gd_groups/{id}/tables/{name}`    | 이 그룹이 만든 Lance 행. 서버가 `gdb_job_id`로 거름                 | UI(상세 Dialog)            | `gdb_job_id` 없음·표에 `job_id` 컬럼 없음 409                                       |
+| `GET /gd_tables`                       | Lance 표 이름·저장 경로                                              | UI(전체 지식)              |                                                                                          |
+| `GET /gd_tables/{name}`                | 모든 그룹을 합친 Lance 행                                             | UI(전체 지식)              | `offset`·`limit`·`id`(ID 앞부분)                                                 |
 
 - 경로 규칙: 화면용 API라 다른 governance 리소스(`/terms`·`/rules`)처럼 `/v1` 없이 리소스 이름만. `/v1/{module_id}/execute`는 파이프라인 모듈 자리.
 - 옮김: `/v1/knowledge_lance/tables…` → `/gd_tables…`. 저장 기술 이름(`lance`)을 URL에서 뺌.

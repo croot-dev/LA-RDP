@@ -12,7 +12,8 @@ import json
 import logging
 import re
 import tempfile
-from datetime import UTC
+import warnings
+from datetime import UTC, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -24,34 +25,40 @@ from starlette.concurrency import run_in_threadpool
 
 from ..db import reading, writing
 from ..settings import GovernanceSettings
-from ..storage import create_s3_client
+from ..storage import create_s3_client, split
 from .gd_tables import ID_PATTERN, database, lance_tables, table_rows
 from .health import COMPONENT
 
 router = APIRouter(prefix="/gd_groups", tags=["gd_groups"])
 log = logging.getLogger(COMPONENT)
 
-#: 업로드 원본 위치. 그룹마다 `{yyyyMMddHHmmss}_{id}/` 폴더 하나가 `input_uri`.
-_UPLOAD_ROOT = "component/governance-builder/upload"
-_BUCKET = "ardp"
-_MAX_FILE_BYTES = 100 * 1024 * 1024
-#: GDB 가 확장자로 형식을 판단하므로 화면의 허용 목록과 같아야 함.
-_SUFFIXES = (".md", ".txt", ".docx", ".pptx")
 _FIELDS = (
     "id, gdb_job_id, name, status, input_uri, report_uri, status_msg,"
     " created_at, updated_at, deleted_at, last_status_checked_at"
 )
-_STATUSES = {"CREATING", "READY", "FAILED", "DELETING", "DELETED"}
+_STATUSES = {"CREATING", "CANCELLING", "READY", "FAILED", "DELETING", "DELETED"}
 
-#: GDB 상태 → GD 그룹 상태. 목록에 없는 값(`accepted` · `running` · `cancelling`)은 `CREATING`.
-_GDB_STATUS = {"completed": "READY", "failed": "FAILED", "cancelled": "FAILED"}
+#: GDB 가 아직 빌드 중인 상태. 생성 슬롯을 점유하고 Lance 에 쓸 수 있음.
+_BUILDING = ("CREATING", "CANCELLING")
 
-#: 상태 확인 주기(초). GDB 권장값이 없어 설계의 1~5분 중 하한.
-POLL_SECONDS = 60
+#: GDB 상태 → GD 그룹 상태. 목록에 없는 값(`accepted` · `running`)은 현재 상태 유지.
+#: 취소 요청 직후 GDB 가 잠시 `running` 으로 답해도 `CANCELLING` 이 `CREATING` 으로 돌아가지 않음.
+_GDB_STATUS = {
+    "completed": "READY",
+    "failed": "FAILED",
+    "cancelling": "CANCELLING",
+    "cancelled": "FAILED",
+}
 
-#: `gdb_job_id` 없이 `CREATING` 으로 남아도 되는 시간. 업로드마다 `updated_at` 을 갱신하므로
-#: 마지막 업로드 · 빌드 요청 이후의 시간. 파일 하나(최대 100 MB) 업로드보다 길어야 함.
-_ORPHAN_AFTER = "10 minutes"
+
+def upload_rules(settings: GovernanceSettings) -> dict:
+    """업로드 허용 확장자와 파일당 최대 크기. 화면도 `GET /gd_groups/upload_rules` 로 받음."""
+    suffixes = [
+        s if s.startswith(".") else f".{s}"
+        for s in (part.strip().lower() for part in settings.gd_upload_suffixes.split(","))
+        if s
+    ]
+    return {"suffixes": suffixes, "max_file_bytes": settings.gd_upload_max_mb * 1024 * 1024}
 
 
 class CreateGroup(BaseModel):
@@ -94,14 +101,19 @@ def _set_status(pool, group_id: int, status: str, message: str | None) -> None:
         )
 
 
-def _prefix(input_uri: str) -> str:
-    """`input_uri` 의 버킷 안 키 접두사. 끝은 `/`."""
-    return input_uri.removeprefix(f"s3://{_BUCKET}/").rstrip("/") + "/"
+def _location(input_uri: str) -> tuple[str, str]:
+    """`input_uri` → `(버킷, 키 접두사)`. 접두사 끝은 `/`.
+
+    버킷은 설정이 아니라 URI 에서 읽음. `ARDP_S3_BUCKET` 을 바꿔도 이미 만든 그룹은
+    만들 때의 버킷을 계속 가리키기 때문.
+    """
+    return split(input_uri.rstrip("/") + "/")
 
 
 def _input_exists(input_uri: str) -> bool:
+    bucket, prefix = _location(input_uri)
     client = create_s3_client(GovernanceSettings())
-    listed = client.list_objects_v2(Bucket=_BUCKET, Prefix=_prefix(input_uri), MaxKeys=1)
+    listed = client.list_objects_v2(Bucket=bucket, Prefix=prefix, MaxKeys=1)
     return bool(listed.get("Contents"))
 
 
@@ -204,6 +216,38 @@ def _delete_lance_rows(job_id: UUID) -> None:
         )
     for table in tables:
         table.delete(f"job_id = '{job_id.hex}'")
+    for table in tables:
+        _purge(table)
+
+
+def _refuse_while_building(pool) -> None:
+    """생성 · 취소 중인 그룹이 있으면 거절. Lance 정리가 GDB 빌드의 쓰기를 깨기 때문.
+
+    Raises:
+        HTTPException: 생성 · 취소 중인 그룹이 있음(409).
+    """
+    with reading(pool) as conn:
+        building = conn.execute(
+            "SELECT 1 FROM ardp.gov_gd_group WHERE status = ANY(%s) LIMIT 1", (list(_BUILDING),)
+        ).fetchone()
+    if building:
+        raise HTTPException(409, "생성 중인 지식 그룹이 있어 끝난 뒤에 다시 시도해 주세요")
+
+
+def _purge(table) -> None:
+    """compaction 후 최신 버전만 남기고 이전 버전의 파일 삭제.
+
+    `delete` 는 삭제 표시만 남기고 이전 버전이 파일을 계속 참조하므로, 이 단계를 거쳐야
+    용량이 줄어듦. 이전 버전을 보존하지 않으므로 그 시점에 이전 버전을 읽는 중인 의미 분석이나
+    쓰는 중인 GDB 빌드는 실패할 수 있음. 삭제는 이미 커밋됐으므로 실패해도 로그만 남김.
+    """
+    try:
+        with warnings.catch_warnings():
+            # cleanup_older_than=0 경고. 보존하지 않는 것이 의도.
+            warnings.simplefilter("ignore", UserWarning)
+            table.optimize(cleanup_older_than=timedelta(0))
+    except Exception:
+        log.exception("GD Lance 표 %s 정리 실패 — 삭제는 반영됨, 용량은 회수되지 않음", table.name)
 
 
 async def _referencing_jobs(job_id: UUID) -> list:
@@ -226,13 +270,15 @@ async def _referencing_jobs(job_id: UUID) -> list:
 def create_group(body: CreateGroup, request: Request):
     """GD 그룹을 만들고 업로드 위치를 정합니다.
 
-    `input_uri` 는 `s3://ardp/component/governance-builder/upload/{yyyyMMddHHmmss}_{id}`
+    `input_uri` 는 `s3://{ARDP_S3_BUCKET}/{ARDP_GD_UPLOAD_ROOT}/{yyyyMMddHHmmss}_{id}`
     입니다. 이어서 `POST /gd_groups/{id}/files` 로 파일을 올리고 `POST /gd_groups/{id}/start`
     로 빌드를 시작합니다. 생성 중인 그룹이 있으면 409 입니다.
     """
     name = body.name.strip()
     if not name:
         raise HTTPException(400, "지식 그룹 이름을 입력해 주세요")
+    settings = GovernanceSettings()
+    root = f"s3://{settings.s3_bucket}/{settings.gd_upload_root.strip('/')}"
     try:
         with writing(request.app.state.pool) as conn:
             # input_uri 는 id 를 받아야 정해지므로 같은 트랜잭션에서 임시값을 바꾼다.
@@ -244,11 +290,17 @@ def create_group(body: CreateGroup, request: Request):
             stamp = row["created_at"].astimezone(UTC).strftime("%Y%m%d%H%M%S")
             conn.execute(
                 "UPDATE ardp.gov_gd_group SET input_uri = %s WHERE id = %s",
-                (f"s3://{_BUCKET}/{_UPLOAD_ROOT}/{stamp}_{row['id']}", row["id"]),
+                (f"{root}/{stamp}_{row['id']}", row["id"]),
             )
     except UniqueViolation as exc:
         raise HTTPException(409, "생성 중인 지식 그룹이 있습니다") from exc
     return _out(_row(request, row["id"]))
+
+
+@router.get("/upload_rules")
+def get_upload_rules():
+    """업로드 허용 확장자(`.md` 형식)와 파일당 최대 크기(바이트)를 반환합니다."""
+    return upload_rules(GovernanceSettings())
 
 
 @router.post("/{group_id}/files")
@@ -260,33 +312,38 @@ async def upload_file(
     """요청 본문을 파일 하나로 그룹의 `input_uri` 밑에 저장합니다.
 
     빌드를 시작하기 전의 `CREATING` 그룹만 받습니다. 같은 이름이 이미 있으면 409,
-    MD · TXT · DOCX · PPTX 가 아니거나 비어 있으면 400, 100 MB 를 넘으면 413 입니다.
+    허용 확장자가 아니거나 비어 있으면 400, 최대 크기를 넘으면 413 입니다. 허용 확장자와
+    최대 크기는 `GET /gd_groups/upload_rules` 로 조회합니다.
     """
+    settings = GovernanceSettings()
+    rules = upload_rules(settings)
     if "/" in filename or "\\" in filename or filename in {".", ".."}:
         raise HTTPException(400, "잘못된 파일 이름입니다")
-    if not filename.lower().endswith(_SUFFIXES):
-        raise HTTPException(400, "MD · TXT · DOCX · PPTX 파일만 올릴 수 있습니다")
+    if not filename.lower().endswith(tuple(rules["suffixes"])):
+        names = " · ".join(s.lstrip(".").upper() for s in rules["suffixes"])
+        raise HTTPException(400, f"{names} 파일만 올릴 수 있습니다")
     pool = request.app.state.pool
     row = _uploading(request, group_id)
     _touch(pool, group_id)
-    key = _prefix(row["input_uri"]) + filename
+    bucket, prefix = _location(row["input_uri"])
+    key = prefix + filename
     with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024) as file:
         size = 0
         async for chunk in request.stream():
             size += len(chunk)
-            if size > _MAX_FILE_BYTES:
-                raise HTTPException(413, "파일당 최대 100 MB 입니다")
+            if size > rules["max_file_bytes"]:
+                raise HTTPException(413, f"파일당 최대 {settings.gd_upload_max_mb} MB 입니다")
             file.write(chunk)
         if not size:
             raise HTTPException(400, "빈 파일은 올릴 수 없습니다")
         file.seek(0)
 
         def store() -> None:
-            client = create_s3_client(GovernanceSettings())
-            listed = client.list_objects_v2(Bucket=_BUCKET, Prefix=key, MaxKeys=10)
+            client = create_s3_client(settings)
+            listed = client.list_objects_v2(Bucket=bucket, Prefix=key, MaxKeys=10)
             if any(item["Key"] == key for item in listed.get("Contents", [])):
                 raise FileExistsError(filename)
-            client.upload_fileobj(file, _BUCKET, key)
+            client.upload_fileobj(file, bucket, key)
 
         try:
             await run_in_threadpool(store)
@@ -296,6 +353,37 @@ async def upload_file(
             raise HTTPException(502, "S3 업로드에 실패했습니다") from exc
     _touch(pool, group_id)
     return {"filename": filename, "size": size}
+
+
+def _list_files(input_uri: str) -> list[dict]:
+    bucket, prefix = _location(input_uri)
+    client = create_s3_client(GovernanceSettings())
+    files = []
+    for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
+        for item in page.get("Contents", []):
+            files.append(
+                {
+                    "name": item["Key"].removeprefix(prefix),
+                    "size": item["Size"],
+                    "uploaded_at": item["LastModified"],
+                }
+            )
+    return sorted(files, key=lambda file: file["name"])
+
+
+@router.get("/{group_id}/files")
+async def list_group_files(group_id: int, request: Request):
+    """그룹의 `input_uri` 밑에 올린 문서 목록을 이름 순으로 반환합니다.
+
+    `name` 은 `input_uri` 기준 상대 키로, `report.json` 의 문서 `name` 과 같습니다.
+    S3 를 읽지 못하면 502 입니다.
+    """
+    row = _row(request, group_id)
+    try:
+        files = await run_in_threadpool(_list_files, row["input_uri"])
+    except Exception as exc:
+        raise HTTPException(502, "업로드 문서 목록을 읽을 수 없습니다") from exc
+    return {"files": files}
 
 
 @router.post("/{group_id}/start")
@@ -378,8 +466,9 @@ def get_report(group_id: int, request: Request):
 async def cancel_group(group_id: int, request: Request):
     """생성 중인 GD 그룹의 GDB 빌드 취소를 요청합니다.
 
-    `CREATING` 이고 `gdb_job_id` 가 있을 때만 가능하며, 아니면 409 입니다. 상태는
-    `CREATING` 으로 남고 GDB 가 `cancelled` 를 알리면 `FAILED` 가 됩니다.
+    `CREATING` 이고 `gdb_job_id` 가 있을 때만 가능하며, 아니면 409 입니다. GDB 가 요청을
+    받으면 `CANCELLING` 이 되고, GDB 가 `cancelled` 를 알리면 `FAILED` 가 됩니다. 그 사이
+    빌드가 먼저 끝나면 `READY` 입니다. `CANCELLING` 동안에도 생성 슬롯은 점유합니다.
     """
     row = _row(request, group_id)
     if row["status"] != "CREATING" or not row["gdb_job_id"]:
@@ -387,7 +476,14 @@ async def cancel_group(group_id: int, request: Request):
     _gdb_data(
         await _gdb("POST", "v1/knowledge_build/cancel", json={"job_id": row["gdb_job_id"].hex})
     )
-    return _out(row)
+    with writing(request.app.state.pool) as conn:
+        # 그 사이 상태 확인이 READY · FAILED 로 바꿨으면 그대로 둔다.
+        conn.execute(
+            "UPDATE ardp.gov_gd_group SET status = 'CANCELLING', updated_at = now()"
+            " WHERE id = %s AND gdb_job_id = %s AND status = 'CREATING'",
+            (group_id, row["gdb_job_id"]),
+        )
+    return _out(_row(request, group_id))
 
 
 @router.post("/{group_id}/rebuild")
@@ -401,6 +497,7 @@ async def rebuild_group(group_id: int, request: Request):
     row = _row(request, group_id)
     if row["status"] != "FAILED":
         raise HTTPException(409, "FAILED 그룹만 재생성할 수 있습니다")
+    _refuse_while_building(pool)
     if not await run_in_threadpool(_input_exists, row["input_uri"]):
         raise HTTPException(409, "업로드 파일이 없어 재생성할 수 없습니다")
     if row["gdb_job_id"]:
@@ -430,16 +527,18 @@ async def rebuild_group(group_id: int, request: Request):
 async def delete_group(group_id: int, request: Request):
     """GD 그룹의 데이터를 삭제합니다.
 
-    `READY` · `FAILED` · `DELETING` 만 가능합니다. 이 그룹을 쓰는 작업이 있으면
-    409 와 함께 `detail.jobs` 로 작업 목록을 반환하고 원래 상태로 복원합니다. 참조 조회나
-    Lance 삭제가 실패하면 502 입니다. Lance 삭제 실패 시 `DELETING` 으로 남으며 다시
-    요청하면 남은 행을 지웁니다.
+    `READY` · `FAILED` · `DELETING` 만 가능합니다. 다른 그룹이 생성 중이면 409 입니다.
+    이 그룹을 쓰는 작업이 있으면 409 와 함께 `detail.jobs` 로 작업 목록을 반환하고 원래
+    상태로 복원합니다. 참조 조회나 Lance 삭제가 실패하면 502 입니다. Lance 삭제 실패 시
+    `DELETING` 으로 남으며 다시 요청하면 남은 행을 지웁니다.
     """
     pool = request.app.state.pool
     row = _row(request, group_id)
     previous = row["status"]
     if previous not in {"READY", "FAILED", "DELETING"}:
         raise HTTPException(409, "삭제 가능한 상태가 아닙니다")
+    if row["gdb_job_id"]:
+        _refuse_while_building(pool)
     with writing(pool) as conn:
         changed = conn.execute(
             "UPDATE ardp.gov_gd_group SET status = 'DELETING', updated_at = now()"
@@ -481,10 +580,10 @@ async def delete_group(group_id: int, request: Request):
     return _out(_row(request, group_id))
 
 
-async def poll_once(pool) -> None:
-    """`CREATING` 행의 GDB 상태를 한 번 확인해 반영.
+async def poll_once(pool, orphan_minutes: int) -> None:
+    """`CREATING` · `CANCELLING` 행의 GDB 상태를 한 번 확인해 반영.
 
-    업로드가 멈췄거나 GDB 응답이 유실되어 `gdb_job_id` 없이 `_ORPHAN_AFTER` 가 지난 행은
+    업로드가 멈췄거나 GDB 응답이 유실되어 `gdb_job_id` 없이 `orphan_minutes` 가 지난 행은
     `FAILED` 처리. GDB 에 작업 목록 조회가 없어 `input_uri` 로 복구 불가.
     `job_not_found` 는 GDB 재시작으로 작업이 사라진 것이므로 `FAILED`. 그 밖의 조회 오류는
     다음 주기에 재시도.
@@ -493,16 +592,17 @@ async def poll_once(pool) -> None:
         orphans = conn.execute(
             "UPDATE ardp.gov_gd_group SET status = 'FAILED', status_msg = %s, updated_at = now()"
             " WHERE status = 'CREATING' AND gdb_job_id IS NULL"
-            " AND updated_at < now() - %s::interval RETURNING id",
-            ("업로드나 빌드 요청이 끝나지 않았습니다. 재생성하거나 삭제해 주세요", _ORPHAN_AFTER),
+            " AND updated_at < now() - make_interval(mins => %s::int) RETURNING id",
+            ("업로드나 빌드 요청이 끝나지 않았습니다. 재생성하거나 삭제해 주세요", orphan_minutes),
         ).fetchall()
     for orphan in orphans:
         log.warning("GD 그룹 %s: 업로드 · 빌드 요청 미완료로 FAILED 처리", orphan["id"])
 
     with reading(pool) as conn:
         rows = conn.execute(
-            "SELECT id, gdb_job_id FROM ardp.gov_gd_group"
-            " WHERE status = 'CREATING' AND gdb_job_id IS NOT NULL"
+            "SELECT id, gdb_job_id, status FROM ardp.gov_gd_group"
+            " WHERE status = ANY(%s) AND gdb_job_id IS NOT NULL",
+            (list(_BUILDING),),
         ).fetchall()
     for row in rows:
         try:
@@ -521,7 +621,7 @@ async def poll_once(pool) -> None:
             continue
         else:
             data = body.get("data") or {}
-            status = _GDB_STATUS.get(data.get("status"), "CREATING")
+            status = _GDB_STATUS.get(data.get("status"), row["status"])
             report_uri = data.get("report_uri")
             error = data.get("error")
             message = error.get("message") if isinstance(error, dict) else None
@@ -532,16 +632,25 @@ async def poll_once(pool) -> None:
                 " updated_at = CASE WHEN status <> %s THEN now() ELSE updated_at END,"
                 " status = %s, report_uri = COALESCE(%s, report_uri), status_msg = %s,"
                 " last_status_checked_at = now()"
-                " WHERE id = %s AND gdb_job_id = %s AND status = 'CREATING'",
-                (status, status, report_uri, message, row["id"], row["gdb_job_id"]),
+                " WHERE id = %s AND gdb_job_id = %s AND status = ANY(%s)",
+                (
+                    status,
+                    status,
+                    report_uri,
+                    message,
+                    row["id"],
+                    row["gdb_job_id"],
+                    list(_BUILDING),
+                ),
             )
 
 
 async def monitor(app) -> None:
-    """서버가 떠 있는 동안 `POLL_SECONDS` 마다 `poll_once` 실행. 화면 종료와 무관."""
+    """서버가 떠 있는 동안 `ARDP_GD_POLL_SECONDS` 마다 `poll_once` 실행. 화면 종료와 무관."""
+    settings = GovernanceSettings()
     while True:
-        await asyncio.sleep(POLL_SECONDS)
+        await asyncio.sleep(settings.gd_poll_seconds)
         try:
-            await poll_once(app.state.pool)
+            await poll_once(app.state.pool, settings.gd_orphan_minutes)
         except Exception:
             log.exception("GD 상태 확인 실패 — 다음 주기에 재시도")

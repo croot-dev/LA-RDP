@@ -151,7 +151,7 @@ export interface paths {
          * Create Group
          * @description GD 그룹을 만들고 업로드 위치를 정합니다.
          *
-         *     `input_uri` 는 `s3://ardp/component/governance-builder/upload/{yyyyMMddHHmmss}_{id}`
+         *     `input_uri` 는 `s3://{ARDP_S3_BUCKET}/{ARDP_GD_UPLOAD_ROOT}/{yyyyMMddHHmmss}_{id}`
          *     입니다. 이어서 `POST /gd_groups/{id}/files` 로 파일을 올리고 `POST /gd_groups/{id}/start`
          *     로 빌드를 시작합니다. 생성 중인 그룹이 있으면 409 입니다.
          */
@@ -180,10 +180,10 @@ export interface paths {
          * Delete Group
          * @description GD 그룹의 데이터를 삭제합니다.
          *
-         *     `READY` · `FAILED` · `DELETING` 만 가능합니다. 이 그룹을 쓰는 작업이 있으면
-         *     409 와 함께 `detail.jobs` 로 작업 목록을 반환하고 원래 상태로 복원합니다. 참조 조회나
-         *     Lance 삭제가 실패하면 502 입니다. Lance 삭제 실패 시 `DELETING` 으로 남으며 다시
-         *     요청하면 남은 행을 지웁니다.
+         *     `READY` · `FAILED` · `DELETING` 만 가능합니다. 다른 그룹이 생성 중이면 409 입니다.
+         *     이 그룹을 쓰는 작업이 있으면 409 와 함께 `detail.jobs` 로 작업 목록을 반환하고 원래
+         *     상태로 복원합니다. 참조 조회나 Lance 삭제가 실패하면 502 입니다. Lance 삭제 실패 시
+         *     `DELETING` 으로 남으며 다시 요청하면 남은 행을 지웁니다.
          */
         delete: operations["delete_group_gd_groups__group_id__delete"];
         options?: never;
@@ -204,8 +204,9 @@ export interface paths {
          * Cancel Group
          * @description 생성 중인 GD 그룹의 GDB 빌드 취소를 요청합니다.
          *
-         *     `CREATING` 이고 `gdb_job_id` 가 있을 때만 가능하며, 아니면 409 입니다. 상태는
-         *     `CREATING` 으로 남고 GDB 가 `cancelled` 를 알리면 `FAILED` 가 됩니다.
+         *     `CREATING` 이고 `gdb_job_id` 가 있을 때만 가능하며, 아니면 409 입니다. GDB 가 요청을
+         *     받으면 `CANCELLING` 이 되고, GDB 가 `cancelled` 를 알리면 `FAILED` 가 됩니다. 그 사이
+         *     빌드가 먼저 끝나면 `READY` 입니다. `CANCELLING` 동안에도 생성 슬롯은 점유합니다.
          */
         post: operations["cancel_group_gd_groups__group_id__cancel_post"];
         delete?: never;
@@ -221,14 +222,22 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Group Files
+         * @description 그룹의 `input_uri` 밑에 올린 문서 목록을 이름 순으로 반환합니다.
+         *
+         *     `name` 은 `input_uri` 기준 상대 키로, `report.json` 의 문서 `name` 과 같습니다.
+         *     S3 를 읽지 못하면 502 입니다.
+         */
+        get: operations["list_group_files_gd_groups__group_id__files_get"];
         put?: never;
         /**
          * Upload File
          * @description 요청 본문을 파일 하나로 그룹의 `input_uri` 밑에 저장합니다.
          *
          *     빌드를 시작하기 전의 `CREATING` 그룹만 받습니다. 같은 이름이 이미 있으면 409,
-         *     MD · TXT · DOCX · PPTX 가 아니거나 비어 있으면 400, 100 MB 를 넘으면 413 입니다.
+         *     허용 확장자가 아니거나 비어 있으면 400, 최대 크기를 넘으면 413 입니다. 허용 확장자와
+         *     최대 크기는 `GET /gd_groups/upload_rules` 로 조회합니다.
          */
         post: operations["upload_file_gd_groups__group_id__files_post"];
         delete?: never;
@@ -320,6 +329,26 @@ export interface paths {
          *     표 이름은 `GET /gd_tables` 로 조회합니다.
          */
         get: operations["group_rows_gd_groups__group_id__tables__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/gd_groups/upload_rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Upload Rules
+         * @description 업로드 허용 확장자(`.md` 형식)와 파일당 최대 크기(바이트)를 반환합니다.
+         */
+        get: operations["get_upload_rules_gd_groups_upload_rules_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2207,6 +2236,37 @@ export interface operations {
             };
         };
     };
+    list_group_files_gd_groups__group_id__files_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     upload_file_gd_groups__group_id__files_post: {
         parameters: {
             query: {
@@ -2365,6 +2425,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_upload_rules_gd_groups_upload_rules_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

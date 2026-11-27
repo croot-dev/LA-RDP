@@ -23,8 +23,9 @@ class FakeConn:
 
 
 @pytest.fixture
-def conn(monkeypatch):
-    fake = FakeConn([{"id": 1, "gdb_job_id": JOB}])
+def conn(monkeypatch, request):
+    current = getattr(request, "param", "CREATING")
+    fake = FakeConn([{"id": 1, "gdb_job_id": JOB, "status": current}])
 
     @contextmanager
     def use(_pool):
@@ -42,7 +43,8 @@ def conn(monkeypatch):
             {"code": "success", "data": {"status": "completed", "report_uri": "s3://a/r.json"}},
             "READY",
         ),
-        ({"code": "success", "data": {"status": "cancelling"}}, "CREATING"),
+        ({"code": "success", "data": {"status": "running"}}, "CREATING"),
+        ({"code": "success", "data": {"status": "cancelling"}}, "CANCELLING"),
         ({"code": "job_not_found", "data": None}, "FAILED"),
     ],
 )
@@ -54,9 +56,19 @@ def test_poll_maps_gdb_status(monkeypatch, conn, body, status):
         return body
 
     monkeypatch.setattr(gd_groups, "_gdb", gdb)
-    asyncio.run(gd_groups.poll_once(None))
+    asyncio.run(gd_groups.poll_once(None, 10))
     assert sent == [JOB.hex]
     assert conn.updates[0][1] == status
+
+
+@pytest.mark.parametrize("conn", ["CANCELLING"], indirect=True)
+def test_cancelling_does_not_fall_back_while_gdb_still_runs(monkeypatch, conn):
+    async def gdb(method, path, **kwargs):
+        return {"code": "success", "data": {"status": "running"}}
+
+    monkeypatch.setattr(gd_groups, "_gdb", gdb)
+    asyncio.run(gd_groups.poll_once(None, 10))
+    assert conn.updates[0][1] == "CANCELLING"
 
 
 def test_poll_keeps_creating_on_lookup_error(monkeypatch, conn):
@@ -64,5 +76,5 @@ def test_poll_keeps_creating_on_lookup_error(monkeypatch, conn):
         return {"code": "internal_error", "message": "boom"}
 
     monkeypatch.setattr(gd_groups, "_gdb", gdb)
-    asyncio.run(gd_groups.poll_once(None))
+    asyncio.run(gd_groups.poll_once(None, 10))
     assert conn.updates == []

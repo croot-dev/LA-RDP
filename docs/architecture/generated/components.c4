@@ -36,7 +36,7 @@ model {
         source 'backend/ardp-handler'
         url_key 'ARDP_HANDLER_URL'
         port '3070'
-        routes '41'
+        routes '42'
         compose '-'
       }
       api = component 'handler-api' {
@@ -47,7 +47,7 @@ model {
           source 'backend/ardp-handler'
           url_key 'ARDP_HANDLER_CALLBACK_URL'
           port '3071'
-          routes '41'
+          routes '42'
           compose 'handler-api'
         }
       }
@@ -121,7 +121,7 @@ model {
         source 'backend/ardp-governance'
         url_key 'ARDP_GOVERNANCE_URL'
         port '8103'
-        routes '38'
+        routes '40'
         compose 'governance'
       }
     }
