@@ -226,6 +226,9 @@ class _ScriptedDriver:
     def summarize(self, config: BaseModel) -> ConnectionInfo:
         return ConnectionInfo(primary="fake.test:21", secondary="")
 
+    def lineage_path(self, config: BaseModel, source_path: str) -> str:
+        return source_path
+
     def output_name(self, source_path: str) -> str:
         return source_path.rsplit("/", 1)[-1]
 
@@ -266,6 +269,9 @@ class _MultiOutputDriver:
 
     def summarize(self, config: BaseModel) -> ConnectionInfo:
         return ConnectionInfo(primary="fake.test:21", secondary="")
+
+    def lineage_path(self, config: BaseModel, source_path: str) -> str:
+        return source_path
 
     @contextlib.asynccontextmanager
     async def open_session(
@@ -464,7 +470,7 @@ async def test_drain_picks_the_primary_output_and_sums_every_outputs_size(
         assert [o["role"] for o in outputs] == ["artifact", "artifact", "primary"]
         assert row["extra"]["source"] == {
             "type": "ftp",
-            "display": "fake.test:21",
+            "connection_info": "fake.test:21",
             "path": "/issue.json",
         }, "유형과 무관한 공통 칸이 extra 에 남지 않았다"
 

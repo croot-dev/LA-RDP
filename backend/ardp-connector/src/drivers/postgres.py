@@ -183,6 +183,11 @@ class PostgresDriver:
         """
         return f"{source_path}.csv"
 
+    def lineage_path(self, config: BaseModel, source_path: str) -> str:
+        """`database.schema.table` 이다. 같은 호스트의 다른 DB 와 구분하려고 DB 이름을 붙인다."""
+        assert isinstance(config, PostgresConfig)
+        return f"{config.database}.{source_path}"
+
     def resolve_path(self, config: BaseModel, path: str | None) -> str:
         assert isinstance(config, PostgresConfig)
         return path or config.schema_name
