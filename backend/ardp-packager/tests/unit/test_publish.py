@@ -72,7 +72,11 @@ def test_callback_status_follows_lineage_info() -> None:
     assert body["inputs"] == [
         {"uri": PACK, "bytes": len(DATA), "sha256": published.record["sha256"]}
     ]
-    assert [s["name"] for s in body["steps"]] == ["connect", "upload"]
+    assert [s["name"] for s in body["steps"]] == ["connect_destination", "upload_bundle"]
+    assert {s["tool"] for s in body["steps"]} == {"ardp-packager/unknown"}
+    assert body["destination"]["type"] == "ftp"
+    assert body["destination"]["path"].endswith("/" + PACK.rsplit("/", 1)[-1])
+    assert "password" not in json.dumps(body["destination"])
 
 
 def test_input_that_is_not_a_pack_is_refused() -> None:

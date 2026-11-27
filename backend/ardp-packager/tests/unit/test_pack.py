@@ -221,12 +221,14 @@ def test_lineage_lists_every_run_and_marks_what_was_packaged() -> None:
     }
 
 
-def test_sidecars_match_the_tar_copies() -> None:
+def test_metadata_lives_only_inside_the_tar() -> None:
+    """메타 파일은 tar 안에만 있다. run 폴더에 남는 것은 tar.gz 하나다."""
     store, sealed = _seal(chain(1))
     members = _members(store, sealed)
 
     for name in ("manifest.json", "checksums.txt", "metadata/lineage.jsonl", "metadata/job.json"):
-        assert store.objects[TARGET.prefix + name] == members[ROOT + name]
+        assert ROOT + name in members
+    assert [k for k in store.objects if k.startswith(TARGET.prefix)] == [sealed.tar_uri]
 
 
 def test_callback_status_follows_lineage_info() -> None:
@@ -237,14 +239,28 @@ def test_callback_status_follows_lineage_info() -> None:
     assert primary["role"] == "primary" and primary["uri"] == sealed.tar_uri
     assert primary["sha256"] == digest_of(store.objects[sealed.tar_uri])
     assert primary["bytes"] == len(store.objects[sealed.tar_uri])
-    assert [o["name"] for o in body["outputs"][1:]] == [
-        "manifest.json",
-        "checksums.txt",
-        "metadata/lineage.jsonl",
-        "metadata/job.json",
+    assert len(body["outputs"]) == 1, "tar.gz 하나만 나간다"
+    assert body["inputs"] == [
+        {"uri": "s3://ardp/job/81/", "documents": 1, "documents_excluded": 0, "runs": 3}
     ]
-    assert body["inputs"] == [{"uri": "s3://ardp/job/81/", "documents": 1, "runs": 3}]
-    assert [s["name"] for s in body["steps"]] == ["query", "archive", "seal"]
+    assert [s["name"] for s in body["steps"]] == ["select_documents", "build_bundle"]
+    assert body["relation"] == "not_run"
+
+
+def test_callback_counts_the_documents_left_out() -> None:
+    """수집은 됐지만 의미 분석에서 실패한 문서는 `documents_excluded` 로 센다."""
+    rows = chain(1) + chain(2, semantic_status="FAILED")
+    _, sealed = _seal(rows)
+
+    body = json.loads(callback_status(sealed, TARGET))
+    assert body["inputs"][0]["documents"] == 1
+    assert body["inputs"][0]["documents_excluded"] == 1
+
+
+def test_callback_says_whether_relation_was_included() -> None:
+    _, sealed = _seal(chain(1) + _relation())
+
+    assert json.loads(callback_status(sealed, TARGET))["relation"] == "included"
 
 
 def test_nothing_to_pack_starts_no_upload() -> None:
@@ -341,20 +357,3 @@ def test_a_failing_abort_does_not_hide_the_original_error() -> None:
 
     with pytest.raises(MissingOutput):
         _seal(rows, store)
-
-
-def test_a_failed_sidecar_write_removes_the_tarball() -> None:
-    rows = chain(1)
-    store = store_for(rows)
-    original_put = store.put
-
-    def put(uri, data):
-        if uri.endswith("checksums.txt"):
-            raise OSError("쓰기 실패")
-        original_put(uri, data)
-
-    store.put = put
-
-    with pytest.raises(OSError):
-        _seal(rows, store)
-    assert PACK not in store.objects

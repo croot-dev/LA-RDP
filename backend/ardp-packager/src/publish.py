@@ -27,7 +27,11 @@ class ConnectionSource(Protocol):
 
 
 class PublishFailed(RuntimeError):
-    """발행 실패. 메시지를 그대로 콜백 사유로 쓴다."""
+    """발행 실패. `code` 가 콜백의 `error_code`, 메시지가 `error` 다."""
+
+    def __init__(self, message: str, code: str = "publish_failed") -> None:
+        super().__init__(message)
+        self.code = code
 
 
 @dataclass(frozen=True)
@@ -36,6 +40,8 @@ class Published:
     record: dict[str, Any]
     record_bytes: bytes
     steps: list[dict[str, Any]]
+    #: 콜백 `destination`. 유형 · 접속 정보 · 경로이고 자격증명은 없다.
+    destination: dict[str, str]
 
 
 class _HashingSource:
@@ -71,6 +77,7 @@ def publish(
     *,
     clock: Callable[[], datetime] = _now,
     connect: Callable[..., Any] = FtpUploader,
+    version: str = "unknown",
 ) -> Published:
     """입력 tar.gz 와 `.sha256` 을 목적지에 올리고 `published.json` 을 남긴다.
 
@@ -79,24 +86,28 @@ def publish(
     """
     match = _PACK.match(input_uri)
     if not match:
-        raise PublishFailed(f"입력 팩 없음: tar.gz 가 아니다: {input_uri}")
+        raise PublishFailed(f"입력 팩 없음: tar.gz 가 아니다: {input_uri}", "pack_not_found")
     name = match["name"]
     try:
         size = storage.size(input_uri)
     except Exception as exc:  # noqa: BLE001
-        raise PublishFailed(f"입력 팩 없음: {input_uri}: {type(exc).__name__}") from exc
+        raise PublishFailed(
+            f"입력 팩 없음: {input_uri}: {type(exc).__name__}", "pack_not_found"
+        ) from exc
 
     connection_id = parameters.get("job_connection_id")
     if not isinstance(connection_id, int) or isinstance(connection_id, bool):
-        raise PublishFailed("목적지 접속 정보 없음: parameters.job_connection_id 가 없다")
+        raise PublishFailed(
+            "목적지 접속 정보 없음: parameters.job_connection_id 가 없다", "connection_not_found"
+        )
     try:
         connection_type, config, secret = source.job_connection(connection_id)
     except ConnectionNotFound as exc:
-        raise PublishFailed(f"목적지 접속 정보 없음: {exc}") from exc
+        raise PublishFailed(f"목적지 접속 정보 없음: {exc}", "connection_not_found") from exc
     try:
         target = ftp_target(connection_type, config, secret)
     except UnsupportedDestination as exc:
-        raise PublishFailed(f"지원하지 않는 목적지: {exc}") from exc
+        raise PublishFailed(f"지원하지 않는 목적지: {exc}", "unsupported_destination") from exc
 
     connect_started = clock()
     try:
@@ -111,7 +122,7 @@ def publish(
             uploader.put(f"{name}.sha256", io.BytesIO(line), len(line))
             done = clock()
     except DeliveryError as exc:
-        raise PublishFailed(str(exc)) from exc
+        raise PublishFailed(str(exc), "delivery_failed") from exc
 
     record = {
         "pack_uri": input_uri,
@@ -124,11 +135,17 @@ def publish(
     record_bytes = json.dumps(record, ensure_ascii=False, indent=2).encode("utf-8")
     record_uri = output_uri + _RECORD
     storage.put(record_uri, record_bytes)
+    tool = f"ardp-packager/{version}"
     steps = [
-        _step("connect", connect_started, upload_started),
-        _step("upload", upload_started, done),
+        _step("connect_destination", tool, connect_started, upload_started),
+        _step("upload_bundle", tool, upload_started, done),
     ]
-    return Published(record_uri, record, record_bytes, steps)
+    destination = {
+        "type": connection_type,
+        "connection_info": target.connection_info,
+        "path": target.path_of(name),
+    }
+    return Published(record_uri, record, record_bytes, steps, destination)
 
 
 def publish_status(published: Published) -> str:
@@ -149,15 +166,16 @@ def publish_status(published: Published) -> str:
                 {"uri": record["pack_uri"], "bytes": record["bytes"], "sha256": record["sha256"]}
             ],
             "steps": published.steps,
+            "destination": published.destination,
         },
         ensure_ascii=False,
     )
 
 
-def _step(name: str, started: datetime, ended: datetime) -> dict[str, Any]:
+def _step(name: str, tool: str, started: datetime, ended: datetime) -> dict[str, Any]:
     return {
         "name": name,
-        "tool": "ftplib",
+        "tool": tool,
         "started_at": started.isoformat(timespec="seconds"),
         "ended_at": ended.isoformat(timespec="seconds"),
     }

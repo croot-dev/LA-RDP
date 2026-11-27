@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import json
+import tarfile
 
 import httpx
 from ardp_packager import service
@@ -75,7 +77,10 @@ def test_bundling_includes_raw_only_when_the_job_asks(monkeypatch) -> None:
         store = store_for(rows)
         _execute(_client(store, FakeSource(rows)), "/bundling/execute", **extra)
         assert sent.pop()[1]["status"] == "COMPLETED"
-        return json.loads(store.objects[OUTPUT + "manifest.json"])["components"]["raw"]
+        pack = io.BytesIO(store.objects[OUTPUT + "81_20261013100000.tar.gz"])
+        with tarfile.open(fileobj=pack, mode="r:gz") as tar:
+            member = next(m for m in tar.getmembers() if m.name.endswith("/manifest.json"))
+            return json.load(tar.extractfile(member))["components"]["raw"]
 
     assert raw_component() == "not_included"
     assert raw_component(parameters={"include_raw": "true"}) == "not_included"  # 불리언만 켠다
@@ -90,7 +95,9 @@ def test_bundling_failure_is_reported(monkeypatch) -> None:
 
     ((_, body),) = sent
     assert body["status"] == "FAILED" and body["output_uri"] is None
-    assert "봉인 대상 문서 없음" in body["status_msg"]
+    failure = json.loads(body["status_msg"])
+    assert failure["error_code"] == "nothing_to_pack"
+    assert "봉인 대상 문서 없음" in failure["error"]
 
 
 def test_callback_retries_5xx_then_stops_on_success(monkeypatch) -> None:
@@ -245,7 +252,10 @@ def test_publishing_failure_is_reported(monkeypatch) -> None:
 
     ((_, body),) = sent
     assert body["status"] == "FAILED" and body["output_uri"] is None
-    assert body["status_msg"] == "목적지 접속 실패: ftp://h:21/in"
+    assert json.loads(body["status_msg"]) == {
+        "error_code": "delivery_failed",
+        "error": "목적지 접속 실패: ftp://h:21/in",
+    }
 
 
 def test_failure_callback_never_carries_the_secret(monkeypatch) -> None:

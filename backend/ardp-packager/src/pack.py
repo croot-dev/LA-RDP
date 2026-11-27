@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from typing import IO, Any, Protocol
 
-from .archive import PART_SIZE, MultipartUpload, TarWriter, digest_of
+from .archive import PART_SIZE, MultipartUpload, TarWriter
 from .contents import (
     COMPLETED,
     EXTRACT,
@@ -109,6 +109,10 @@ class Sealed:
     documents: int
     runs: int
     steps: list[dict[str, Any]]
+    #: 수집은 됐지만 팩에 들어가지 못한 문서 수다. 뒤 단계가 실패했거나 정지된 문서다.
+    documents_excluded: int = 0
+    #: 관계 분석을 넣었는가. `included` · `failed` · `not_run` 중 하나다.
+    relation: str = "not_run"
 
 
 def _now() -> datetime:
@@ -155,7 +159,7 @@ def seal(
                 continue  # 봉인 중인 자기 run 은 기록하지 않는다
             entries.append(index_entry(run))
             pending.write(_line(lineage_record(run, target.job_id)))
-        steps = [_step("query", tool, query_started, clock())]
+        steps = [_step("select_documents", tool, query_started, clock())]
 
         documents = select_documents(entries)
         if not documents:
@@ -226,56 +230,21 @@ def seal(
             except Exception:  # noqa: BLE001  원래 실패 원인을 가리지 않는다
                 log.exception("업로드 취소 실패 %s", tar_uri)
             raise
-        steps.append(_step("archive", tool, archive_started, clock()))
+        steps.append(_step("build_bundle", tool, archive_started, clock()))
 
-        seal_started = clock()
-        try:
-            lineage.seek(0)
-            storage.upload(target.prefix + "metadata/lineage.jsonl", lineage)
-            storage.put(target.prefix + "metadata/job.json", job_json)
-            storage.put(target.prefix + "manifest.json", manifest)
-            storage.put(target.prefix + "checksums.txt", checksums)
-        except BaseException:
-            # 메타 파일 없이 완료된 tar 만 남으면 정상 팩처럼 보이므로 함께 지운다.
-            try:
-                storage.delete(tar_uri)
-            except Exception:  # noqa: BLE001
-                log.exception("tar 삭제 실패 %s", tar_uri)
-            raise
-        steps.append(_step("seal", tool, seal_started, clock()))
-
-    outputs = [
-        _output(tar_uri, f"{name}.tar.gz", upload.bytes, tar_sha, "primary"),
-        _output(
-            target.prefix + "manifest.json",
-            "manifest.json",
-            len(manifest),
-            manifest_sha,
-            "artifact",
-        ),
-        _output(
-            target.prefix + "checksums.txt",
-            "checksums.txt",
-            len(checksums),
-            digest_of(checksums),
-            "artifact",
-        ),
-        _output(
-            target.prefix + "metadata/lineage.jsonl",
-            "metadata/lineage.jsonl",
-            lineage_size,
-            lineage_sha,
-            "artifact",
-        ),
-        _output(
-            target.prefix + "metadata/job.json",
-            "metadata/job.json",
-            len(job_json),
-            job_sha,
-            "artifact",
-        ),
-    ]
-    return Sealed(tar_uri, name, outputs, len(documents), len(entries), steps)
+    # 메타 파일은 tar 안에만 둔다. S3 에 같은 내용의 사본을 따로 올리지 않는다.
+    outputs = [_output(tar_uri, f"{name}.tar.gz", upload.bytes, tar_sha, "primary")]
+    collected = len({e.run_id for e in entries if e.folder == RAW})
+    return Sealed(
+        tar_uri,
+        name,
+        outputs,
+        len(documents),
+        len(entries),
+        steps,
+        documents_excluded=collected - len(documents),
+        relation="included" if relation_status is None else relation_status,
+    )
 
 
 def build_job(target: Target, job: JobRow, completed_at: datetime) -> dict[str, Any]:
@@ -336,9 +305,15 @@ def callback_status(sealed: Sealed, target: Target) -> str:
         {
             "outputs": sealed.outputs,
             "inputs": [
-                {"uri": target.job_prefix, "documents": sealed.documents, "runs": sealed.runs}
+                {
+                    "uri": target.job_prefix,
+                    "documents": sealed.documents,
+                    "documents_excluded": sealed.documents_excluded,
+                    "runs": sealed.runs,
+                }
             ],
             "steps": sealed.steps,
+            "relation": sealed.relation,
         },
         ensure_ascii=False,
     )

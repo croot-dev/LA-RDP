@@ -81,12 +81,11 @@ sequenceDiagram
         P->>S: 64MB 단위 멀티파트 업로드 · sha256 계산
     end
     P->>S: lineage.jsonl → job.json → manifest.json → checksums.txt 추가 · 업로드 완료
-    P->>S: 동일 경로에 manifest.json · checksums.txt · metadata/lineage.jsonl · metadata/job.json 저장
     P->>O: 콜백 COMPLETED {output_uri: …/{job}_{run}.tar.gz}
 ```
 
 - 동일 run_id 의 요청이 재수신되면 진행 중인 봉인을 중단하고, 새 요청의 결과만 저장한다.
-- 메타 파일 저장에 실패하면 tar.gz 도 삭제한다. 메타 파일 없는 tar.gz 가 정상 팩으로 오인되는 것을 방지하기 위함이다.
+- 메타 파일은 tar 안에만 둔다. run 경로에 같은 내용의 사본을 따로 저장하지 않는다 (2026-11-27).
 - 콜백은 연결 오류와 5xx 응답에 한해 최대 3회 재전송한다.
 
 ### 3.1 문서 선택 규칙
@@ -156,7 +155,6 @@ sequenceDiagram
     M->>SO: UploadPart (남은 버퍼 = 마지막 조각)
     M->>SO: CompleteMultipartUpload (UploadId · ETag 목록)
     Note over SO: 이 시점에 tar.gz 오브젝트가 생성됨
-    P->>SO: manifest.json · checksums.txt · metadata/lineage.jsonl · metadata/job.json 별도 저장
 ```
 
 | 영역 | 머무는 데이터 | 크기 | 수명 |
@@ -211,10 +209,6 @@ sequenceDiagram
 flowchart LR
     subgraph RUN["bundling run 경로"]
         T["{job_id}_{yyyymmddhhmmss}.tar.gz"]
-        M1["manifest.json"]
-        C1["checksums.txt"]
-        L1["metadata/lineage.jsonl"]
-        J1["metadata/job.json"]
     end
     subgraph TAR["tar.gz 내부 · {job_id}_{yyyymmddhhmmss}/"]
         D1["data/raw/{doc_id}/… · include_raw 일 때만"]

@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
@@ -19,9 +20,20 @@ from fastapi import BackgroundTasks, FastAPI
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .db import Database
+from .archive import SizeMismatch
+from .db import Database, JobNotFound
 from .ftp import FtpUploader
-from .pack import Source, Superseded, Target, callback_status, seal
+from .pack import (
+    MissingDocId,
+    MissingOutput,
+    NothingToPack,
+    Source,
+    Superseded,
+    Target,
+    UnknownRun,
+    callback_status,
+    seal,
+)
 from .publish import PublishFailed, publish, publish_status
 from .settings import PackagerSettings
 from .storage import S3Storage, Storage
@@ -39,6 +51,15 @@ _running: dict[str, threading.Event] = {}
 _running_lock = threading.Lock()
 #: 목적지 전송 구현. 테스트에서 Fake 로 교체한다.
 _connect = FtpUploader
+#: 봉인 실패 콜백의 `error_code`. 여기 없는 예외는 `seal_failed` 다.
+_SEAL_ERROR_CODES: dict[type[Exception], str] = {
+    NothingToPack: "nothing_to_pack",
+    MissingOutput: "missing_output",
+    MissingDocId: "missing_doc_id",
+    UnknownRun: "unknown_run",
+    SizeMismatch: "size_mismatch",
+    JobNotFound: "job_not_found",
+}
 
 
 class ExecuteIn(BaseModel):
@@ -142,7 +163,8 @@ def _seal_and_call_back(
             log.info("봉인 중단 %s: 같은 run 의 새 시도가 들어왔다", target.prefix)
             return
         log.exception("봉인 실패 %s", target.prefix)
-        _callback(request.callback_url, _failed(f"봉인 실패: {type(exc).__name__}: {exc}"))
+        code = _SEAL_ERROR_CODES.get(type(exc), "seal_failed")
+        _callback(request.callback_url, _failed(code, f"봉인 실패: {type(exc).__name__}: {exc}"))
         return
     log.info("봉인 %s 문서 %d건 → %s", target.prefix, sealed.documents, sealed.tar_uri)
     _callback(
@@ -166,14 +188,16 @@ def _publish(store: Storage, source: Any, request: ExecuteIn) -> None:
             source,
             store,
             connect=_connect,
+            version=VERSION,
         )
     except PublishFailed as exc:
         log.warning("발행 실패 %s: %s", request.input_uri, exc)
-        _callback(request.callback_url, _failed(str(exc)))
+        _callback(request.callback_url, _failed(exc.code, str(exc)))
         return
     except Exception as exc:  # noqa: BLE001  어떤 오류든 실패 콜백으로 알린다
         log.exception("발행 실패 %s", request.input_uri)
-        _callback(request.callback_url, _failed(f"발행 실패: {type(exc).__name__}: {exc}"))
+        message = f"발행 실패: {type(exc).__name__}: {exc}"
+        _callback(request.callback_url, _failed("publish_failed", message))
         return
     log.info("발행 %s → %s", request.input_uri, published.record["destination"])
     _callback(
@@ -187,10 +211,11 @@ def _publish(store: Storage, source: Any, request: ExecuteIn) -> None:
     )
 
 
-def _failed(message: str) -> dict[str, Any]:
+def _failed(code: str, message: str) -> dict[str, Any]:
+    """실패 콜백. `status_msg` 는 커넥터 · governance 와 같은 `{error_code, error}` JSON 이다."""
     return {
         "status": "FAILED",
-        "status_msg": message,
+        "status_msg": json.dumps({"error_code": code, "error": message}, ensure_ascii=False),
         "output_uri": None,
         "component_version": VERSION,
     }
