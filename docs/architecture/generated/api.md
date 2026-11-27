@@ -97,6 +97,15 @@
 | `DELETE` | `/expressions/{expression_id}` |
 | `PATCH` | `/expressions/{expression_id}` |
 | `POST` | `/expressions/{expression_id}/status` |
+| `DELETE` | `/gd_groups/{group_id}` |
+| `GET` | `/gd_groups/{group_id}` |
+| `POST` | `/gd_groups/{group_id}/cancel` |
+| `POST` | `/gd_groups/{group_id}/files` |
+| `POST` | `/gd_groups/{group_id}/rebuild` |
+| `GET` | `/gd_groups/{group_id}/report` |
+| `POST` | `/gd_groups/{group_id}/start` |
+| `GET` | `/gd_groups/{group_id}/tables/{name}` |
+| `GET` | `/gd_tables/{name}` |
 | `GET` | `/health` |
 | `GET` | `/origins` |
 | `GET` | `/relations` |
