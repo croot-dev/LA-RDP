@@ -187,6 +187,12 @@
   --series-3: #14b8a6;
   --series-4: #7c5ce0;
   --series-5: #6aa318;
+  /* 6~10 은 작업 비교처럼 계열이 다섯을 넘는 차트용. 1~5 뒤에 이어 인접 쌍 구분을 검증한 순서. */
+  --series-6: #d9487a;
+  --series-7: #a16207;
+  --series-8: #1d4ed8;
+  --series-9: #84cc16;
+  --series-10: #c026d3;
   /* 꼬리 · 기준 초과(주의). 실패(destructive)보다 한 단계 낮은 상태라 양쪽 모드 공통. */
   --status-attention: #ec835a;
 
@@ -266,6 +272,11 @@
   --series-3: #2fc4b2;
   --series-4: #d6b8ff;
   --series-5: #7fa020;
+  --series-6: #ec6f97;
+  --series-7: #d4a040;
+  --series-8: #6b8cff;
+  --series-9: #9ad94a;
+  --series-10: #e07be8;
   /* sidebar 변수는 의도적으로 넣지 않는다 — 사이드바는 양쪽 모드 모두 다크(:root 값 유지) */
 }
 

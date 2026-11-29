@@ -13,6 +13,11 @@ export const ECHARTS_THEME = {
     "var(--series-3)",
     "var(--series-4)",
     "var(--series-5)",
+    "var(--series-6)",
+    "var(--series-7)",
+    "var(--series-8)",
+    "var(--series-9)",
+    "var(--series-10)",
   ],
   /** 꼬리 · 기준 초과 표시 색. 실패(`destructive`)와 구분되는 주의 수준. */
   attention: "var(--status-attention)",

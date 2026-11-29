@@ -1,10 +1,17 @@
 import { queryOptions } from "@tanstack/react-query";
 
-import { getJobTimings, listTimingJobs } from "@/lib/api/performance";
+import {
+  getDocumentPoints,
+  getDocumentTimeline,
+  getJobTimeline,
+  getStageComparison,
+  listTimingDocuments,
+  listTimingJobs,
+} from "@/lib/api/performance";
 
 const PERFORMANCE = "performance";
 
-/** 성능 분석은 조회 시점의 기록을 유지한다. 무거운 전체 기록의 자동 재조회는 하지 않는다. */
+/** 성능 분석은 조회 시점의 기록을 유지. 무거운 기록의 자동 재조회는 하지 않음. */
 const snapshotOptions = {
   staleTime: Infinity,
   refetchInterval: false,
@@ -23,14 +30,47 @@ export const timingJobsQueryOptions = (dateFrom: string, dateTo: string) =>
   });
 
 /**
- * 작업들의 단계별 처리 시간.
+ * 작업들의 단계 처리시간(실행 기록 없이).
  *
- * @param jobIds - 정렬된 작업 번호. 비어 있으면 조회 보류
+ * @param jobIds - 정렬된 작업 번호. 2개 미만이면 조회 보류
  */
-export const jobTimingsQueryOptions = (jobIds: number[], includePoints = true) =>
+export const stageComparisonQueryOptions = (jobIds: number[]) =>
   queryOptions({
     ...snapshotOptions,
-    queryKey: [PERFORMANCE, "timings", jobIds, includePoints],
-    queryFn: ({ signal }) => getJobTimings(jobIds, signal, includePoints),
-    enabled: jobIds.length > 0,
+    queryKey: [PERFORMANCE, "stage-comparison", jobIds],
+    queryFn: ({ signal }) => getStageComparison(jobIds, signal),
+    enabled: jobIds.length >= 2,
+  });
+
+export const timingDocumentsQueryOptions = (dateFrom: string, dateTo: string) =>
+  queryOptions({
+    ...snapshotOptions,
+    queryKey: [PERFORMANCE, "documents", dateFrom, dateTo],
+    queryFn: ({ signal }) => listTimingDocuments(dateFrom, dateTo, signal),
+  });
+
+export const jobTimelineQueryOptions = (jobId: number) =>
+  queryOptions({
+    ...snapshotOptions,
+    queryKey: [PERFORMANCE, "job", jobId],
+    queryFn: ({ signal }) => getJobTimeline(jobId, signal),
+    enabled: jobId > 0,
+  });
+
+/** @param docId - 문서(수집 run). `null` 이면 조회 보류 */
+export const documentTimelineQueryOptions = (jobId: number, docId: string | null) =>
+  queryOptions({
+    ...snapshotOptions,
+    queryKey: [PERFORMANCE, "job", jobId, "document", docId],
+    queryFn: ({ signal }) => getDocumentTimeline(jobId, docId!, signal),
+    enabled: jobId > 0 && docId !== null,
+  });
+
+/** @param docId - 문서(수집 run). `null` 이면 조회 보류 */
+export const documentPointsQueryOptions = (jobId: number, docId: string | null) =>
+  queryOptions({
+    ...snapshotOptions,
+    queryKey: [PERFORMANCE, "job", jobId, "document", docId, "points"],
+    queryFn: ({ signal }) => getDocumentPoints(jobId, docId!, signal),
+    enabled: jobId > 0 && docId !== null,
   });

@@ -41,7 +41,7 @@ from .adapters.protocol import (
 )
 from .adapters.transitions import JobProgress, Transitions, connect, elapsed_seconds
 from .settings import OrchestratorSettings
-from .stages import concurrency, external, kpi, timing
+from .stages import concurrency, external, kpi, timeline, timing
 from .stages.table import (
     PIPELINE,
     POLICY,
@@ -835,6 +835,139 @@ class StageTimingOut(BaseModel):
     )
 
 
+class TimelineSegmentsOut(BaseModel):
+    """시도의 구간 길이(ms). 해당 없는 구간은 `null` 입니다 (`stages/timeline.py`)."""
+
+    queue_ms: float | None = Field(
+        description="보내기 전 대기입니다. 대기열 · 판 스냅샷 대기 · 재시도 백오프와, "
+        "`reviewable` run 이면 검수 대기도 포함됩니다"
+    )
+    inner_ms: float | None = Field(description="컴포넌트가 받은 뒤 첫 step 까지의 대기입니다")
+    steps_ms: float | None = Field(description="계보의 첫 step 시작 ~ 마지막 step 끝입니다")
+    tail_ms: float | None = Field(
+        description="마지막 step 뒤 콜백까지, 또는 step 시각이 없는 시도의 전체입니다"
+    )
+    failed_ms: float | None = Field(description="실패 · 취소 시도가 컴포넌트에 가 있던 시간입니다")
+
+
+class TimelineAttemptOut(BaseModel):
+    attempt_seq: int
+    status: str
+    reason: str | None = Field(description="성공이 아닌 시도의 사유(앞 500자)입니다")
+    ready_at: datetime | None = Field(
+        description="보낼 수 있게 된 시각입니다. 첫 칸은 Job 의 첫 전송보다 이르지 않습니다"
+    )
+    sent_at: datetime | None
+    first_step_at: datetime | None
+    last_step_at: datetime | None
+    completed_at: datetime | None
+    component_version: str | None
+    segments: TimelineSegmentsOut
+
+
+class TimelineRunOut(BaseModel):
+    run_id: str
+    lane: str = Field(
+        description="사슬의 칸이면 `stage_id`, 사슬 밖이면 모듈 이름(`policy_snapshot` 등)입니다"
+    )
+    component_nm: str
+    module_nm: str
+    reviewable: bool = Field(
+        description="STANDBY(검수 대기)로 열렸을 수 있는 run 입니다. 승인 시각이 기록되지 않아 "
+        "`queue_ms` 에 검수 대기가 섞였을 수 있습니다"
+    )
+    attempts: list[TimelineAttemptOut]
+
+
+class TimelineDocumentOut(TimelineSegmentsOut):
+    """문서 하나의 전 단계. 구간은 그 문서의 모든 시도에 대한 합입니다."""
+
+    doc_id: str
+    doc_name: str | None
+    file_size: int | None
+    chunk_count: int | None
+    elapsed_ms: float | None = Field(description="첫 준비 ~ 마지막 끝입니다")
+    failed_attempts: int
+    runs: list[TimelineRunOut]
+
+
+class JobTimelineOut(BaseModel):
+    job_id: int
+    title: str
+    status: str
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    documents: list[TimelineDocumentOut] = Field(description="경과가 긴 순서입니다")
+    job_runs: list[TimelineRunOut] = Field(
+        description="문서 없는 Job 단위 run 입니다 (판 스냅샷 · 제안 가져오기 · 관계 분석 · 패키지)"
+    )
+
+
+class TimelineStepOut(BaseModel):
+    run_id: str
+    attempt_seq: int
+    lane: str
+    step: str
+    count: int
+    sum_ms: float
+    wall_ms: float | None = Field(
+        description="같은 step 실행 구간의 합집합입니다. `sum_ms / wall_ms` 가 평균 동시 수입니다"
+    )
+    started_at: datetime | None
+    ended_at: datetime | None
+    models: list[str] = Field(description="계보에 적힌 모델 이름입니다. 미기록이면 빈 목록입니다")
+
+
+class TimingDocumentOut(BaseModel):
+    job_id: int
+    title: str
+    status: str
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    doc_id: str = Field(description="문서(수집 run) 번호입니다")
+    doc_name: str | None
+    file_size: int | None
+    started_at: datetime | None = Field(description="그 문서 run 들의 첫 전송입니다")
+    ended_at: datetime | None = Field(description="그 문서 run 들의 마지막 끝입니다")
+    failed_attempts: int
+
+
+class TimingDocumentsOut(BaseModel):
+    documents: list[TimingDocumentOut] = Field(description="문서 이름 · 작업 번호 역순입니다")
+    truncated: bool = Field(description="한도에서 잘렸으면 참입니다. 검색어로 좁힙니다")
+
+
+class TimelineOverlapOut(BaseModel):
+    """그 시도가 컴포넌트에 가 있던 동안 같은 모듈에 보내져 있던 다른 시도입니다."""
+
+    run_id: str
+    attempt_seq: int
+    job_id: int
+    doc_name: str | None
+    status: str
+    sent_at: datetime | None
+    first_step_at: datetime | None
+    last_step_at: datetime | None
+    completed_at: datetime | None
+
+
+class TimelineContentionOut(BaseModel):
+    run_id: str
+    attempt_seq: int
+    total: int = Field(description="겹친 시도 수입니다. `overlaps` 는 앞 30건만입니다")
+    overlaps: list[TimelineOverlapOut]
+
+
+class DocumentTimelineOut(BaseModel):
+    job_id: int
+    title: str
+    status: str
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    document: TimelineDocumentOut
+    job_runs: list[TimelineRunOut]
+    block_count: int | None = Field(description="추출 결과의 block 수입니다. 없으면 `null`")
+    steps: list[TimelineStepOut] = Field(description="성공 시도의 step 요약입니다")
+    contention: list[TimelineContentionOut]
+
+
 class TimingPointOut(BaseModel):
     file_length: int | None = None
     file_size: int | None = Field(
@@ -872,6 +1005,7 @@ class TimingPointOut(BaseModel):
 
 
 class JobStageTimingsOut(BaseModel):
+    parameters: dict[str, Any] = Field(default_factory=dict)
     job_id: int
     title: str
     status: str
@@ -1965,6 +2099,40 @@ def create_app(
         )
 
     @app.get(
+        "/kpis/step-timings/documents",
+        tags=["kpi"],
+        summary="처리 시간 분석 대상 문서",
+        response_model=TimingDocumentsOut,
+        responses=_errors((422, "잘못된 기간")),
+    )
+    def read_timing_documents(
+        date_from: Annotated[date | None, Query(description="시작일(포함, 한국 시간)")] = None,
+        date_to: Annotated[date | None, Query(description="종료일(미포함, 한국 시간)")] = None,
+        q: Annotated[str | None, Query(description="문서 이름 부분 일치")] = None,
+        limit: Annotated[int, Query(ge=1, le=5000)] = 2000,
+    ) -> TimingDocumentsOut:
+        """`/kpis/step-timings/jobs` 와 같은 기간 · 상태의 Job 이 처리한 문서를 조회합니다.
+
+        같은 문서를 설정을 바꿔 여러 Job 으로 돌린 결과를 비교할 때 고르는 목록입니다.
+        같은 문서인지는 사용자가 판단합니다. 미지정 시 기간은 오늘까지 14일입니다.
+        """
+        end = date_to or (datetime.now(ZoneInfo("Asia/Seoul")).date() + timedelta(days=1))
+        start = date_from or end - timedelta(days=14)
+        if start >= end:
+            raise HTTPException(status_code=422, detail="Invalid date range")
+        with open_repo() as repo:
+            jobs = repo.timing_jobs(date_from=start, date_to=end)
+            rows = repo.timing_documents(
+                [job["job_id"] for job in jobs], query=(q or "").strip(), limit=limit + 1
+            )
+        return TimingDocumentsOut(
+            documents=[
+                TimingDocumentOut(**row, file_size=size_of(row["doc_msg"])) for row in rows[:limit]
+            ],
+            truncated=len(rows) > limit,
+        )
+
+    @app.get(
         "/kpis/step-timings",
         tags=["kpi"],
         summary="Job 들의 단계별 처리 시간",
@@ -1976,6 +2144,9 @@ def create_app(
         offset: int = Query(0, ge=0),
         limit: int = Query(10000, ge=1, le=50000),
         include_points: bool = Query(True),
+        doc_id: str | None = Query(
+            None, description="이 문서(수집 run)의 `points` 만 냅니다. 단계 시간은 그대로입니다"
+        ),
     ) -> JobTimingsOut | JSONResponse:
         """Job 들의 단계 처리 시간과 step 실행 기록을 조회합니다.
 
@@ -2001,6 +2172,8 @@ def create_app(
         if include_points:
             for attempt in timing.latest_attempts(attempts):
                 if attempt["info"] is None or not timing.executed(attempt):
+                    continue
+                if doc_id is not None and str(attempt["doc_id"] or "") != doc_id:
                     continue
                 file_size = size_of(attempt.get("doc_msg"))
                 for point in timing.iter_points_for_run({**attempt, "stage": attempt["stage_id"]}):
@@ -2036,6 +2209,228 @@ def create_app(
             points=points,
             truncated=truncated,
             next_offset=offset + len(points) if truncated else None,
+        )
+
+    def _timeline_runs(
+        rows: list[dict[str, Any]], job: dict[str, Any], *, now: datetime
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """시도 행을 run 으로 묶고 구간을 붙인다. `(문서 단위 run, Job 단위 run)`."""
+        first = PIPELINE[0]
+        sent = [
+            row["requested_at"]
+            for row in rows
+            if (row["component_nm"], row["module_nm"]) == (first.component_nm, first.module_nm)
+            and row["requested_at"] is not None
+            and row["status"] != RunStatus.REQUESTED.value
+        ]
+        origin = min(sent) if sent else None
+        runs: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            is_first = (row["component_nm"], row["module_nm"]) == (
+                first.component_nm,
+                first.module_nm,
+            )
+            run = runs.setdefault(
+                row["run_id"],
+                {
+                    "run_id": row["run_id"],
+                    "doc_id": row["doc_id"],
+                    "lane": timeline.lane_of(row["component_nm"], row["module_nm"]),
+                    "component_nm": row["component_nm"],
+                    "module_nm": row["module_nm"],
+                    "module_id": row["module_id"],
+                    "reviewable": timeline.reviewable(
+                        row["component_nm"],
+                        row["module_nm"],
+                        job.get("review_stages") or (),
+                        job.get("standby_stages") or (),
+                    ),
+                    "attempts": [],
+                },
+            )
+            ready = row["created_at"]
+            if is_first and origin is not None and ready is not None and ready < origin:
+                ready = origin
+            run["attempts"].append(
+                {
+                    **row,
+                    "ready_at": ready,
+                    "sent_at": row["requested_at"]
+                    if row["status"] != RunStatus.REQUESTED.value
+                    else None,
+                    "segments": timeline.segments(
+                        row, origin=origin if is_first else None, now=now
+                    ),
+                }
+            )
+        documents = [run for run in runs.values() if run["doc_id"]]
+        return documents, [run for run in runs.values() if not run["doc_id"]]
+
+    def _timeline_documents(
+        rows: list[dict[str, Any]], runs: list[dict[str, Any]], *, now: datetime
+    ) -> list[TimelineDocumentOut]:
+        by_doc: dict[str, list[dict[str, Any]]] = {}
+        for run in runs:
+            by_doc.setdefault(run["doc_id"], []).append(run)
+        names = {row["doc_id"]: row for row in rows if row["doc_id"]}
+        documents = []
+        for doc_id, mine in by_doc.items():
+            attempts = [a for run in mine for a in run["attempts"]]
+            chunks = [a["chunk_count"] for a in attempts if a["chunk_count"] is not None]
+            documents.append(
+                TimelineDocumentOut(
+                    doc_id=doc_id,
+                    doc_name=names[doc_id]["doc_name"],
+                    file_size=size_of(names[doc_id]["doc_msg"]),
+                    chunk_count=chunks[-1] if chunks else None,
+                    runs=[TimelineRunOut(**run) for run in mine],
+                    **timeline.summarize(attempts, now=now),
+                )
+            )
+        return sorted(documents, key=lambda d: -(d.elapsed_ms or 0))
+
+    @app.get(
+        "/kpis/jobs/{job_id}/timeline",
+        tags=["kpi"],
+        summary="Job 의 문서별 대기 · 처리 구간",
+        response_model=JobTimelineOut,
+        responses=_errors((404, "모르는 job")),
+    )
+    def read_job_timeline(
+        job_id: int = Path(description="Job 번호"),
+    ) -> JobTimelineOut | JSONResponse:
+        """Job 의 모든 run 시도(재시도 포함)를 대기 · 처리 구간으로 나눠 조회합니다.
+
+        - 구간은 `queue_ms`(보내기 전) · `inner_ms`(컴포넌트 안, 첫 step 전) · `steps_ms` ·
+          `tail_ms`(기록 없음) · `failed_ms`(실패 시도) 입니다
+        - 문서는 경과가 긴 순서입니다. 문서 없는 run 은 `job_runs` 입니다
+        """
+        with open_repo() as repo:
+            jobs = repo.timing_jobs_by_id([job_id])
+            if not jobs:
+                return _refuse(404, "모르는 job")
+            rows = repo.timeline_runs(job_id)
+        now = datetime.now().astimezone()
+        runs, job_runs = _timeline_runs(rows, jobs[0], now=now)
+        return JobTimelineOut(
+            **jobs[0],
+            documents=_timeline_documents(rows, runs, now=now),
+            job_runs=[TimelineRunOut(**run) for run in job_runs],
+        )
+
+    @app.get(
+        "/kpis/jobs/{job_id}/documents/{doc_id}/timeline",
+        tags=["kpi"],
+        summary="문서 하나의 대기 · 처리 구간과 경합",
+        response_model=DocumentTimelineOut,
+        responses=_errors((404, "모르는 job 또는 문서")),
+    )
+    def read_document_timeline(
+        job_id: int = Path(description="Job 번호"),
+        doc_id: str = Path(description="문서(수집 run) 번호"),
+    ) -> DocumentTimelineOut | JSONResponse:
+        """문서 하나의 시도별 구간, step 요약, 같은 컴포넌트를 함께 쓴 다른 시도를 조회합니다.
+
+        - `contention` 은 시도가 컴포넌트에 가 있던 동안 같은 모듈에 보내져 있던 다른
+          시도입니다. 다른 Job 도 셉니다. 그들의 step 구간이 이 시도의 첫 step 전에 있으면
+          차례를 기다린 것입니다
+        - `steps` 의 `sum_ms / wall_ms` 가 평균 동시 수입니다
+        """
+        try:
+            doc_id = str(UUID(doc_id))
+        except ValueError:
+            return _refuse(404, "모르는 문서")
+        with open_repo() as repo:
+            jobs = repo.timing_jobs_by_id([job_id])
+            if not jobs:
+                return _refuse(404, "모르는 job")
+            rows = repo.timeline_runs(job_id, doc_id=doc_id)
+        now = datetime.now().astimezone()
+        runs, job_runs = _timeline_runs(rows, jobs[0], now=now)
+        if not runs:
+            return _refuse(404, "모르는 문서")
+        (document,) = _timeline_documents(rows, runs, now=now)
+
+        windows: list[tuple[int, datetime, datetime]] = []
+        owners: list[tuple[str, int]] = []
+        steps: list[TimelineStepOut] = []
+        block_count = None
+        for run in runs:
+            for attempt in run["attempts"]:
+                if attempt["sent_at"] is not None:
+                    windows.append(
+                        (run["module_id"], attempt["sent_at"], attempt["completed_at"] or now)
+                    )
+                    owners.append((run["run_id"], attempt["attempt_seq"]))
+        with open_repo() as repo:
+            overlaps = repo.overlapping_runs(windows)
+            for run in runs:
+                done = [a for a in run["attempts"] if a["status"] == RunStatus.COMPLETED.value]
+                if not done:
+                    continue
+                head = repo.run(run["run_id"])
+                if head is None or not isinstance(head.status_msg, str):
+                    continue
+                try:
+                    info = json.loads(head.status_msg)
+                except ValueError:
+                    continue
+                points = timing.points_for_run(
+                    {
+                        "stage": run["lane"],
+                        "job_id": job_id,
+                        "run_id": run["run_id"],
+                        "attempt_seq": head.attempt_seq,
+                        "doc_id": run["doc_id"],
+                        "info": info,
+                    }
+                )
+                steps += [
+                    TimelineStepOut(
+                        run_id=run["run_id"], attempt_seq=head.attempt_seq, lane=run["lane"], **row
+                    )
+                    for row in timeline.step_summary(points)
+                ]
+                if run["lane"] == "extract":
+                    prefix = uri.parse(
+                        uri.run_prefix(config.s3_bucket, job_id, head.component_id, run["run_id"])
+                    )
+                    try:
+                        block_count = store.block_count(
+                            prefix.bucket, prefix.key + "validation_report.json"
+                        )
+                    except Exception:
+                        # 없는 부가 정보가 타임라인을 가리지 않게.
+                        block_count = None
+
+        grouped: dict[int, list[dict[str, Any]]] = {}
+        for row in overlaps:
+            grouped.setdefault(row["window"], []).append(row)
+        contention = []
+        for index, (run_id, attempt_seq) in enumerate(owners):
+            others = [
+                row
+                for row in grouped.get(index, [])
+                if (row["run_id"], row["attempt_seq"]) != (run_id, attempt_seq)
+            ]
+            contention.append(
+                TimelineContentionOut(
+                    run_id=run_id,
+                    attempt_seq=attempt_seq,
+                    total=len(others),
+                    overlaps=[
+                        TimelineOverlapOut(**row, sent_at=row["requested_at"])
+                        for row in others[:30]
+                    ],
+                )
+            )
+        return DocumentTimelineOut(
+            **jobs[0],
+            document=document,
+            job_runs=[TimelineRunOut(**run) for run in job_runs],
+            block_count=block_count,
+            steps=steps,
+            contention=contention,
         )
 
     @app.get(

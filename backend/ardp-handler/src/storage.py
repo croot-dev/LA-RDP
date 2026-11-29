@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -17,12 +18,31 @@ from .settings import OrchestratorSettings
 
 
 class Store(Protocol):
+    def block_count(self, bucket: str, key: str) -> int | None: ...
+
     def exists(self, bucket: str, key: str) -> bool: ...
 
     def download_url(self, bucket: str, key: str, expires_in: int) -> str: ...
 
 
 class ObjectStore:
+    def block_count(self, bucket: str, key: str) -> int | None:
+        """추출 검증 보고서의 `totals.blocks`. 보고서가 없거나 값이 이상하면 `None`."""
+        try:
+            response = self._client(self._config.s3_endpoint).get_object(Bucket=bucket, Key=key)
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
+                return None
+            raise
+        body = response["Body"]
+        try:
+            report = json.loads(body.read())
+        finally:
+            body.close()
+        totals = report.get("totals") if isinstance(report, dict) else None
+        count = totals.get("blocks") if isinstance(totals, dict) else None
+        return count if type(count) is int and count >= 0 else None
+
     def __init__(self, config: OrchestratorSettings) -> None:
         self._config = config
 
