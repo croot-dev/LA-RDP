@@ -29,23 +29,28 @@ def split(uri: str) -> tuple[str, str]:
     return bucket, key
 
 
+def create_s3_client(settings: GovernanceSettings) -> Any:
+    """Shared S3 connection settings for snapshots and knowledge build artifacts."""
+    import boto3
+    from botocore.config import Config
+
+    return boto3.client(
+        "s3",
+        endpoint_url=settings.s3_endpoint or None,
+        aws_access_key_id=settings.s3_access_key,
+        aws_secret_access_key=settings.s3_secret_key,
+        region_name=settings.s3_region,
+        config=Config(s3={"addressing_style": "path"}),
+    )
+
+
 class S3Storage:
     """S3 게이트웨이에 직접 쓴다. SeaweedFS 는 버킷을 경로로 받는다."""
 
     def __init__(self, settings: GovernanceSettings) -> None:
         if not settings.s3_endpoint:
             raise ValueError("ARDP_S3_ENDPOINT 가 비어 있다 — 스냅샷을 쓸 곳이 없다")
-        import boto3
-        from botocore.config import Config
-
-        self._client: Any = boto3.client(
-            "s3",
-            endpoint_url=settings.s3_endpoint,
-            aws_access_key_id=settings.s3_access_key,
-            aws_secret_access_key=settings.s3_secret_key,
-            region_name=settings.s3_region,
-            config=Config(s3={"addressing_style": "path"}),
-        )
+        self._client = create_s3_client(settings)
 
     def put(self, uri: str, data: bytes, content_type: str) -> None:
         bucket, key = split(uri)

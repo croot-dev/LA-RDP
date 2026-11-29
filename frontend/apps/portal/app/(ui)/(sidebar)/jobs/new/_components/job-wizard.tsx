@@ -8,6 +8,7 @@ import type { ConnectionRow } from "@/lib/api/connections";
 import { cn } from "@/lib/utils";
 
 import { DEFAULT_ANALYSIS_PREVIEW } from "../_lib/analysis-options";
+import type { GdScope } from "../_lib/gd-scope";
 import type { JobSourceSelection } from "../_lib/job-source-selection";
 import { AnalysisStep } from "./analysis/analysis-step";
 import { JobConfirmStep } from "./confirm/job-confirm-step";
@@ -30,6 +31,18 @@ export function JobWizard() {
   const [governance, setGovernance] = useState(true);
   const [domainExpert, setDomainExpert] = useState(true);
   const [analysisPreview, setAnalysisPreview] = useState(DEFAULT_ANALYSIS_PREVIEW);
+  const [gdScope, setGdScope] = useState<GdScope>({ kind: "all" });
+  const changeGovernance = (enabled: boolean) => {
+    setGovernance(enabled);
+    setGdScope({ kind: enabled ? "all" : "none" });
+  };
+  const changeEnrichment = (enabled: boolean) => {
+    setEnrichment(enabled);
+    if (!enabled) {
+      setDomainExpert(false);
+      changeGovernance(false);
+    }
+  };
   /** 지킬 내용이 있는가. 등록을 마치면 해제되어 이동을 막지 않는다. */
   const [dirty, setDirty] = useState(false);
 
@@ -74,11 +87,13 @@ export function JobWizard() {
             enrichment={enrichment}
             governance={governance}
             domainExpert={domainExpert}
-            onEnrichmentChange={setEnrichment}
-            onGovernanceChange={setGovernance}
+            onEnrichmentChange={changeEnrichment}
+            onGovernanceChange={changeGovernance}
             onDomainExpertChange={setDomainExpert}
             preview={analysisPreview}
             onPreviewChange={setAnalysisPreview}
+            gdScope={gdScope}
+            onGdScopeChange={setGdScope}
             onBack={() => go("source")}
             onNext={() => go("destination")}
           />
@@ -102,6 +117,7 @@ export function JobWizard() {
           governance={governance}
           domainExpert={domainExpert}
           analysisPreview={analysisPreview}
+          gdScope={gdScope}
           onBack={() => go("destination")}
           onEditSource={() => go("source")}
           onEditAnalysis={() => go("analysis")}

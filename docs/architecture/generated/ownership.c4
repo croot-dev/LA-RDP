@@ -4,5 +4,5 @@
 model {
   ardp.orchestrator -[owns]-> ardp.postgres 'orc_* 8표'
   ardp.connector -[owns]-> ardp.postgres 'con_* 4표'
-  ardp.governance -[owns]-> ardp.postgres 'gov_* 16표 (표만 있다)'
+  ardp.governance -[owns]-> ardp.postgres 'gov_* 17표 (표만 있다)'
 }

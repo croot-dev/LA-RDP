@@ -132,6 +132,273 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/governance/gd_groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Groups
+         * @description GD 그룹 목록을 최근 생성 순으로 반환합니다.
+         *
+         *     `status` 미지정 시 `DELETED` 를 제외합니다. 작업 옵션은 `status=READY` 로 조회합니다.
+         */
+        get: operations["list_groups_gd_groups_get"];
+        put?: never;
+        /**
+         * Create Group
+         * @description GD 그룹을 만들고 업로드 위치를 정합니다.
+         *
+         *     `input_uri` 는 `s3://{ARDP_S3_BUCKET}/{ARDP_GD_UPLOAD_ROOT}/{yyyyMMddHHmmss}_{id}`
+         *     입니다. 이어서 `POST /gd_groups/{id}/files` 로 파일을 올리고 `POST /gd_groups/{id}/start`
+         *     로 빌드를 시작합니다. 생성 중인 그룹이 있으면 409 입니다.
+         */
+        post: operations["create_group_gd_groups_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/gd_groups/{group_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Group
+         * @description GD 그룹의 저장된 상태를 반환합니다. GDB 를 직접 조회하지 않습니다.
+         */
+        get: operations["get_group_gd_groups__group_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Group
+         * @description GD 그룹의 데이터를 삭제합니다.
+         *
+         *     `READY` · `FAILED` · `DELETING` 만 가능합니다. 다른 그룹이 생성 중이면 409 입니다.
+         *     이 그룹을 쓰는 작업이 있으면 409 와 함께 `detail.jobs` 로 작업 목록을 반환하고 원래
+         *     상태로 복원합니다. 참조 조회나 Lance 삭제가 실패하면 502 입니다. Lance 삭제 실패 시
+         *     `DELETING` 으로 남으며 다시 요청하면 남은 행을 지웁니다.
+         */
+        delete: operations["delete_group_gd_groups__group_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/gd_groups/{group_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Group
+         * @description 생성 중인 GD 그룹의 GDB 빌드 취소를 요청합니다.
+         *
+         *     `CREATING` 이고 `gdb_job_id` 가 있을 때만 가능하며, 아니면 409 입니다. GDB 가 요청을
+         *     받으면 `CANCELLING` 이 되고, GDB 가 `cancelled` 를 알리면 `FAILED` 가 됩니다. 그 사이
+         *     빌드가 먼저 끝나면 `READY` 입니다. `CANCELLING` 동안에도 생성 슬롯은 점유합니다.
+         */
+        post: operations["cancel_group_gd_groups__group_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/gd_groups/{group_id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Group Files
+         * @description 그룹의 `input_uri` 밑에 올린 문서 목록을 이름 순으로 반환합니다.
+         *
+         *     `name` 은 `input_uri` 기준 상대 키로, `report.json` 의 문서 `name` 과 같습니다.
+         *     S3 를 읽지 못하면 502 입니다.
+         */
+        get: operations["list_group_files_gd_groups__group_id__files_get"];
+        put?: never;
+        /**
+         * Upload File
+         * @description 요청 본문을 파일 하나로 그룹의 `input_uri` 밑에 저장합니다.
+         *
+         *     빌드를 시작하기 전의 `CREATING` 그룹만 받습니다. 같은 이름이 이미 있으면 409,
+         *     허용 확장자가 아니거나 비어 있으면 400, 최대 크기를 넘으면 413 입니다. 허용 확장자와
+         *     최대 크기는 `GET /gd_groups/upload_rules` 로 조회합니다.
+         */
+        post: operations["upload_file_gd_groups__group_id__files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/gd_groups/{group_id}/rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rebuild Group
+         * @description `FAILED` 그룹을 기존 업로드 파일로 다시 생성합니다.
+         *
+         *     이전 빌드의 Lance 행을 먼저 지웁니다. 지우지 못하면 `FAILED` 로 남고 502 입니다.
+         *     다른 그룹이 생성 중이면 409 입니다.
+         */
+        post: operations["rebuild_group_gd_groups__group_id__rebuild_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/gd_groups/{group_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Report
+         * @description GDB 가 남긴 `report.json` 내용을 반환합니다.
+         *
+         *     `report_uri` 가 아직 없으면 404 입니다. 경로는 GDB 상태 응답의 값을 그대로 씁니다.
+         */
+        get: operations["get_report_gd_groups__group_id__report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/gd_groups/{group_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Group
+         * @description 올린 파일로 GDB 빌드를 요청합니다.
+         *
+         *     파일이 없거나 이미 빌드를 요청했으면 409 입니다. GDB 요청이 실패하면 그룹은
+         *     `FAILED` 로 남고 502 를 반환합니다.
+         */
+        post: operations["start_group_gd_groups__group_id__start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/gd_groups/{group_id}/tables/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Group Rows
+         * @description 이 GD 그룹(GDB 빌드 `job_id`)이 만든 Lance 표의 행을 쪽 단위로 반환합니다.
+         *
+         *     빌드를 시작하지 않아 `job_id` 가 없거나, 표에 `job_id` 컬럼이 없으면 409 입니다.
+         *     표 이름은 `GET /gd_tables` 로 조회합니다.
+         */
+        get: operations["group_rows_gd_groups__group_id__tables__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/gd_groups/upload_rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Upload Rules
+         * @description 업로드 허용 확장자(`.md` 형식)와 파일당 최대 크기(바이트)를 반환합니다.
+         */
+        get: operations["get_upload_rules_gd_groups_upload_rules_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/gd_tables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tables
+         * @description GD LanceDB 의 표 이름과 저장 경로를 반환합니다.
+         */
+        get: operations["list_tables_gd_tables_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/gd_tables/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Rows
+         * @description 모든 GD 그룹을 합친 Lance 표의 행을 쪽 단위로 반환합니다.
+         *
+         *     그룹 하나의 행은 `GET /gd_groups/{id}/tables/{name}` 으로 조회합니다.
+         */
+        get: operations["rows_gd_tables__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/governance/health": {
         parameters: {
             query?: never;
@@ -761,6 +1028,14 @@ export interface components {
             code: string;
             /** Description */
             description: string;
+        };
+        /**
+         * CreateGroup
+         * @description GD 그룹 생성 요청.
+         */
+        CreateGroup: {
+            /** Name */
+            name: string;
         };
         /**
          * DomainOut
@@ -1791,6 +2066,431 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExpressionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_groups_gd_groups_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_group_gd_groups_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateGroup"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_group_gd_groups__group_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_group_gd_groups__group_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_group_gd_groups__group_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_group_files_gd_groups__group_id__files_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_file_gd_groups__group_id__files_post: {
+        parameters: {
+            query: {
+                filename: string;
+            };
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rebuild_group_gd_groups__group_id__rebuild_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_report_gd_groups__group_id__report_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_group_gd_groups__group_id__start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    group_rows_gd_groups__group_id__tables__name__get: {
+        parameters: {
+            query?: {
+                id?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                group_id: number;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_upload_rules_gd_groups_upload_rules_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    list_tables_gd_tables_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    rows_gd_tables__name__get: {
+        parameters: {
+            query?: {
+                id?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

@@ -2882,6 +2882,18 @@ class Transitions:
         ).fetchall()
         return [to_hold(r) for r in rows]
 
+    def jobs_using_gd_group(self, gdb_job_id: str) -> list[dict]:
+        """`parameters.gd_job_ids` 에 이 GD 그룹을 가진 Job. 상태 무관, `CANCELED` 포함.
+
+        `parameters` 를 해석하지 않는 원칙의 유일한 예외. 읽기만 함
+        (`docs/design/governance-data-structure.md` §2.2).
+        """
+        return self._conn.execute(
+            "SELECT job_id, title, status FROM ardp.orc_job"
+            " WHERE parameters -> 'gd_job_ids' ? %s ORDER BY job_id DESC",
+            (gdb_job_id,),
+        ).fetchall()
+
     def held_job_ids(self, job_ids: Sequence[int]) -> set[int]:
         """이 Job 들 중 보류 행이 하나라도 있는 것 — 목록 화면의 `held` 배지."""
         if not job_ids:

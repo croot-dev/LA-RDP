@@ -104,7 +104,7 @@ describe("Job registration confirmation", () => {
       priority: 0,
       parameters: {
         domain_expert: false,
-        governance: true,
+        governance: false,
         enrichment: false,
         thresholds: { green_min: 0.9, yellow_min: 0.6 },
         generate_candidates: false,
@@ -123,16 +123,17 @@ describe("Job registration confirmation", () => {
     [false, false, true],
     [false, false, false],
   ])(
-    "preserves enrichment=%s, governance=%s and domain_expert=%s independently",
+    "enforces enrichment=%s, governance=%s and domain_expert=%s dependencies",
     async (enrichment, governance, domainExpert) => {
       render(vi.fn(), enrichment, governance, domainExpert);
       await mocks.submit!();
       expect(mocks.create).toHaveBeenCalledWith(
         expect.objectContaining({
           parameters: {
-            domain_expert: domainExpert,
-            governance,
+            domain_expert: enrichment && domainExpert,
+            governance: enrichment && governance,
             enrichment,
+            ...(enrichment && governance ? { gd_job_ids: [] } : {}),
             thresholds: { green_min: 0.85, yellow_min: 0.5 },
             generate_candidates: true,
             analyze_relations: true,

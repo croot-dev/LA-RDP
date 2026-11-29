@@ -18,6 +18,7 @@ dependencies = [
     "uvicorn",
     "boto3",
     "httpx",
+    "lancedb",
 ]
 
 [project.scripts]

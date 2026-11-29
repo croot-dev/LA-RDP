@@ -23,6 +23,7 @@
 | 메서드 | 경로 |
 |---|---|
 | `POST` | `/callback/{run_id}` |
+| `GET` | `/gd_groups/{gdb_job_id}/jobs` |
 | `GET` | `/health` |
 | `GET` | `/jobs` |
 | `POST` | `/jobs` |
@@ -97,6 +98,17 @@
 | `DELETE` | `/expressions/{expression_id}` |
 | `PATCH` | `/expressions/{expression_id}` |
 | `POST` | `/expressions/{expression_id}/status` |
+| `GET` | `/gd_groups/upload_rules` |
+| `DELETE` | `/gd_groups/{group_id}` |
+| `GET` | `/gd_groups/{group_id}` |
+| `POST` | `/gd_groups/{group_id}/cancel` |
+| `GET` | `/gd_groups/{group_id}/files` |
+| `POST` | `/gd_groups/{group_id}/files` |
+| `POST` | `/gd_groups/{group_id}/rebuild` |
+| `GET` | `/gd_groups/{group_id}/report` |
+| `POST` | `/gd_groups/{group_id}/start` |
+| `GET` | `/gd_groups/{group_id}/tables/{name}` |
+| `GET` | `/gd_tables/{name}` |
 | `GET` | `/health` |
 | `GET` | `/origins` |
 | `GET` | `/relations` |
