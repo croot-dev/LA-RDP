@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 from .bundling.workflow import Source, Superseded, Target, callback_status, error_code_of, seal
 from .callbacks import send_callback
 from .db import Database
+from .logs import configure, fields, run_context
 from .publishing.ftp import FtpUploader
 from .publishing.workflow import PublishFailed, publish, publish_status
 from .settings import PackagerSettings
@@ -118,7 +119,8 @@ def _run_bundling(store: Storage, source: Source, target: Target, request: Execu
             previous.set()
         _running[target.run_id] = cancel
     try:
-        _seal_and_report(store, source, target, request, cancel)
+        with run_context(job_id=target.job_id, run_id=target.run_id):
+            _seal_and_report(store, source, target, request, cancel)
     finally:
         with _running_lock:
             # 자기 신호일 때만 지운다. 그사이 새 시도가 등록했다면 그 신호를 지우는 순간
@@ -141,23 +143,41 @@ def _seal_and_report(
             include_raw=request.parameters.get("include_raw") is True,
         )
     except Superseded:
-        log.info("봉인 중단 %s: 같은 run 의 새 시도가 들어왔다", target.prefix)
+        log.info("봉인 중단: 같은 run의 새 시도가 들어왔다")
         return
     except Exception as exc:  # noqa: BLE001  어떤 오류든 실패 콜백으로 알린다
         if cancel.is_set():
             # 새 시도가 이 업로드를 정리하면서 난 오류다. 결과는 새 시도가 보낸다.
-            log.info("봉인 중단 %s: 같은 run 의 새 시도가 들어왔다", target.prefix)
+            log.info("봉인 중단: 같은 run의 새 시도가 들어왔다")
             return
-        log.exception("봉인 실패 %s", target.prefix)
+        code = error_code_of(exc)
+        log.exception("봉인 실패", extra=fields(error_code=code))
         message = f"봉인 실패: {type(exc).__name__}: {exc}"
-        send_callback(request.callback_url, _failed(error_code_of(exc), message))
+        send_callback(request.callback_url, _failed(code, message))
         return
-    log.info("봉인 %s 문서 %d건 → %s", target.prefix, sealed.documents, sealed.tar_uri)
+    log.info("봉인 완료", extra=fields(documents=sealed.documents))
     send_callback(request.callback_url, _completed(callback_status(sealed, target), sealed.tar_uri))
 
 
 def _publish_and_report(store: Storage, source: Any, request: ExecuteIn) -> None:
-    """tar.gz와 `.sha256`을 목적지로 보내고 결과를 콜백으로 보낸다."""
+    """tar.gz와 `.sha256`을 목적지로 보내고 결과를 콜백으로 보낸다.
+
+    로그의 `job_id` · `run_id`는 발행 run의 `output_uri`에서 읽는다. `input_uri`의 경로에는
+    이전 봉인 run의 ID가 들어 있기 때문이다. 읽을 수 없으면 식별자 없이 진행한다.
+    """
+    with run_context(**_run_ids(request.output_uri)):
+        _publish(store, source, request)
+
+
+def _run_ids(output_uri: str) -> dict[str, Any]:
+    try:
+        target = Target.of(output_uri)
+    except ValueError:
+        return {}
+    return {"job_id": target.job_id, "run_id": target.run_id}
+
+
+def _publish(store: Storage, source: Any, request: ExecuteIn) -> None:
     try:
         published = publish(
             request.input_uri,
@@ -169,15 +189,15 @@ def _publish_and_report(store: Storage, source: Any, request: ExecuteIn) -> None
             version=VERSION,
         )
     except PublishFailed as exc:
-        log.warning("발행 실패 %s: %s", request.input_uri, exc)
+        log.error("발행 실패", extra=fields(error_code=exc.code, error=str(exc)))
         send_callback(request.callback_url, _failed(exc.code, str(exc)))
         return
     except Exception as exc:  # noqa: BLE001  어떤 오류든 실패 콜백으로 알린다
-        log.exception("발행 실패 %s", request.input_uri)
+        log.exception("발행 실패", extra=fields(error_code="publish_failed"))
         message = f"발행 실패: {type(exc).__name__}: {exc}"
         send_callback(request.callback_url, _failed("publish_failed", message))
         return
-    log.info("발행 %s → %s", request.input_uri, published.record["destination"])
+    log.info("발행 완료", extra=fields(destination=published.record["destination"]))
     send_callback(request.callback_url, _completed(publish_status(published), published.record_uri))
 
 
@@ -202,15 +222,20 @@ def _failed(code: str, message: str) -> dict[str, Any]:
 
 
 def main() -> None:
-    """`ardp-packager` 명령. 포트는 `.env`에서 읽는다."""
+    """`ardp-packager` 명령. 포트와 로그 레벨은 `.env`에서 읽는다.
+
+    로그 설정은 앱을 만들기 전에 한 번만 적용하고 Uvicorn에는 `log_config=None`을 넘긴다.
+    Uvicorn이 자기 설정을 다시 적용하면 접근 로그의 형식이 기본값으로 돌아가기 때문이다.
+    """
     import uvicorn
 
     settings = PackagerSettings()
-    logging.basicConfig(level=settings.log_level.upper())
+    configure(settings.log_level)
     uvicorn.run(
         create_app(settings),
         host="0.0.0.0",  # noqa: S104
         port=settings.packager_port,
+        log_config=None,
         log_level=settings.log_level.lower(),
     )
 

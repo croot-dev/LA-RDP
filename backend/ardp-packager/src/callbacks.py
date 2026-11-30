@@ -12,6 +12,8 @@ from typing import Any
 
 import httpx
 
+from .logs import fields
+
 #: 콜백 전송 시도 횟수. 첫 시도를 포함한다.
 CALLBACK_ATTEMPTS = 3
 #: 시도 한 번의 HTTP 타임아웃(초).
@@ -26,23 +28,37 @@ def send_callback(url: str, body: dict[str, Any]) -> None:
 
     시도 사이에 2초, 4초를 기다린다. 주소가 잘못되었으면 다시 보내지 않는다.
     마지막 시도까지 실패하면 오류를 기록하고 전송을 종료한다.
+
+    로그에는 URL과 예외 메시지를 남기지 않는다. URL의 쿼리에 콜백 토큰이 있고, httpx의
+    예외 메시지에도 URL이 들어갈 수 있기 때문이다. 실행은 `run_context`의 식별자로 찾는다.
     """
     for attempt in range(1, CALLBACK_ATTEMPTS + 1):
         try:
             response = httpx.post(url, json=body, timeout=CALLBACK_TIMEOUT)
         except httpx.InvalidURL as exc:
-            log.error("콜백 주소가 잘못되었다 %s: %s", url, exc)
+            log.error("콜백 주소 오류", extra=fields(attempt=attempt, error=type(exc).__name__))
             return
         except httpx.HTTPError as exc:
-            log.warning("콜백 연결 실패 %s (%d/%d): %s", url, attempt, CALLBACK_ATTEMPTS, exc)
+            status_code, error = None, type(exc).__name__
         else:
             if response.status_code < 500:
-                log.info("콜백 %s %s", response.status_code, url)
+                _log_final_response(response.status_code, attempt)
                 return
-            log.warning("콜백 %s (%d/%d) %s", response.status_code, attempt, CALLBACK_ATTEMPTS, url)
+            status_code, error = response.status_code, None
+        detail = fields(status_code=status_code, attempt=attempt, error=error)
         if attempt < CALLBACK_ATTEMPTS:
+            log.warning("콜백 재시도", extra=detail)
             _sleep(2**attempt)
-    log.error("콜백 전송을 포기했다 %s", url)
+        else:
+            log.error("콜백 전송 포기", extra=detail)
+
+
+def _log_final_response(status_code: int, attempt: int) -> None:
+    # 5xx 미만은 다시 보내지 않는다. 2xx만 수신 성공이고 나머지는 수신 측이 받지 않은 것이다
+    if 200 <= status_code < 300:
+        log.info("콜백 전송 완료", extra=fields(status_code=status_code, attempt=attempt))
+    else:
+        log.error("콜백 거절", extra=fields(status_code=status_code, attempt=attempt))
 
 
 __all__ = ["CALLBACK_ATTEMPTS", "CALLBACK_TIMEOUT", "send_callback"]
