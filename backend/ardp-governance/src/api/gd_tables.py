@@ -12,13 +12,14 @@ router = APIRouter(prefix="/gd_tables", tags=["gd_tables"])
 
 #: GDB 가 쓰는 Lance 표. S3 경로에 따라 `list_tables()` 가 빈 목록을 돌려주므로
 #: 이름으로 직접 열어 확인 필요.
-GD_TABLES = ("domain_knowledge", "domain_term", "knowledge_source")
+GD_TABLES = ("domain_knowledge", "domain_term", "knowledge_source", "term_source")
 
 #: 표마다 ID 검색에 쓰는 컬럼.
 _ID_COLUMN = {
     "domain_knowledge": "knowledge_id",
     "domain_term": "term_id",
     "knowledge_source": "knowledge_id",
+    "term_source": "term_id",
 }
 
 #: ID 검색어 형식. 조건식에 그대로 이어 붙이므로 영숫자 · `_` · `-` 만 허용.
