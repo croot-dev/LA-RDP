@@ -343,7 +343,7 @@ publishing 의 `input_uri` 가 된다. 메타 파일은 tar 안에만 있고 run
 
 | 모듈 | 성공 `status_msg` 에서 패키저만 싣는 칸 |
 |---|---|
-| bundling | `inputs[0]` 의 `documents`(팩에 넣은 문서 수) · `documents_excluded`(수집됐지만 넣지 못한 문서 수) · `runs`, 최상위 `relation`(`included` · `failed` · `not_run`). `steps` 는 `select_documents` · `build_bundle` |
+| bundling | `inputs[0]` 의 `documents`(팩에 넣은 문서 수) · `documents_excluded`(수집됐지만 넣지 못한 문서 수) · `runs`, 최상위 `relation`(`included` · `failed` · `not_run`), 최상위 `integrity`(무결성 검사 건수 `status` · `verified` · `unchecked` · `mismatched` · `missing` · `unlisted`, 상세는 팩 안 `metadata/quality.json`. 이상이 있어도 `COMPLETED` 다). `steps` 는 `select_documents` · `build_bundle` |
 | publishing | `destination`(`type` · `connection_info` · `path`, 자격증명 없음). `steps` 는 `connect_destination` · `upload_bundle` |
 
 | 모듈 | 실패 `error_code` |
