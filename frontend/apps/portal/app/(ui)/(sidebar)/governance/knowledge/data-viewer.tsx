@@ -48,6 +48,11 @@ const VIEW_COLUMNS: Record<string, ViewColumn[]> = {
     { key: "document", long: true },
     { key: "quote", long: true },
   ],
+  term_source: [
+    { key: "term_id" },
+    { key: "document", long: true },
+    { key: "record", long: true },
+  ],
 };
 
 function display(value: unknown): string {
