@@ -75,6 +75,15 @@ def test_any_bucket_is_allowed() -> None:
     )
 
 
+@pytest.mark.parametrize("key", ["job/1/3/r/# 네트워크 연결 관리 가이드.md", "job/1/3/r/a?b#c.md"])
+def test_hash_and_question_mark_in_a_key_are_kept(key: str) -> None:
+    store = _Store({("ardp", key)})
+
+    response = _get(_client(store), f"s3://ardp/{key}")
+
+    assert response.status_code == 200
+
+
 @pytest.mark.parametrize(
     "value",
     [

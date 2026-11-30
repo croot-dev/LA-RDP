@@ -1,5 +1,5 @@
 /** 원본 미리보기는 전체 파일을 보존하며, 큰 파일은 잘라서 보여주지 않는다. */
-export const TEXT_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
+export const TEXT_PREVIEW_MAX_BYTES = 20 * 1024 * 1024;
 
 export interface TextPreview {
   text: string;
@@ -47,7 +47,10 @@ export async function readTextPreview(
   signal?: AbortSignal,
 ): Promise<TextPreview> {
   signal?.throwIfAborted();
-  const tooLarge = () => new Error("원본이 2 MiB를 초과하여 텍스트 미리보기를 표시할 수 없습니다.");
+  const tooLarge = () =>
+    new Error(
+      `원본이 ${TEXT_PREVIEW_MAX_BYTES / 1024 / 1024} MiB를 초과하여 텍스트 미리보기를 표시할 수 없습니다.`,
+    );
   if (Number(response.headers.get("content-length")) > TEXT_PREVIEW_MAX_BYTES) {
     await response.body?.cancel();
     throw tooLarge();

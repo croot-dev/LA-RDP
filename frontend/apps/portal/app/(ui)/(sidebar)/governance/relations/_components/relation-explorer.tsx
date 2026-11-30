@@ -2,7 +2,6 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Loader2, Network, RotateCcw, Search } from "lucide-react";
-import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
@@ -25,7 +24,6 @@ import type { Domain } from "@/lib/api/terms";
 import { availableDomains } from "@/lib/domains";
 import { domainsQueryOptions } from "@/lib/queries/domains";
 import { relationsQueryOptions } from "@/lib/queries/governance-relations";
-import { cn } from "@/lib/utils";
 
 import { RuleDetail } from "../../rules/_components/rule-detail";
 import { TermDetailSheet } from "../../terms/_components/detail/term-detail-sheet";
@@ -37,11 +35,6 @@ import {
   STATUS_OPTIONS,
   visibleRelations,
 } from "./relation-selection";
-
-const RelationGraph3D = dynamic(() => import("./relation-graph-3d"), {
-  ssr: false,
-  loading: () => <Skeleton className="h-[720px] w-full" aria-label="3D 보기 준비 중" />,
-});
 
 function RelationSearch({ keyword, onSearch }: { keyword: string; onSearch: (q: string) => void }) {
   const [draft, setDraft] = useState(keyword);
@@ -78,9 +71,7 @@ function RelationResults({
   onVisibleKindsChange,
   onExplore,
   onRefresh,
-  view,
 }: {
-  view: "2d" | "3d";
   data: RelationResult;
   domains: readonly Domain[];
   visibleKinds: readonly RelationNode["kind"][];
@@ -108,13 +99,12 @@ function RelationResults({
     onRefresh();
   };
   const explore = (id: string) => (id === data.focus_id ? setSelection(id) : onExplore(id));
-  const Graph = view === "3d" ? RelationGraph3D : RelationGraph;
 
   return (
     <>
       <div className="bg-card grid min-w-0 overflow-hidden rounded-lg border lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0">
-          <Graph
+          <RelationGraph
             nodes={data.nodes}
             edges={data.edges}
             visibleKinds={visibleKinds}
@@ -157,7 +147,6 @@ function RelationResults({
 }
 
 export function RelationExplorer() {
-  const [view, setView] = useState<"2d" | "3d">("2d");
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -288,32 +277,6 @@ export function RelationExplorer() {
             />
           )}
         </div>
-        <div className="flex items-center gap-2">
-          <div
-            role="group"
-            aria-label="관계 보기 방식"
-            className="bg-muted inline-flex h-8 items-center rounded-md p-0.5"
-          >
-            {(["2d", "3d"] as const).map((mode) => (
-              <Button
-                key={mode}
-                size="sm"
-                variant="ghost"
-                aria-pressed={view === mode}
-                title={`${mode.toUpperCase()} 보기`}
-                className={cn(
-                  "h-full px-3",
-                  view === mode
-                    ? "bg-background hover:bg-background shadow-xs"
-                    : "text-muted-foreground",
-                )}
-                onClick={() => setView(mode)}
-              >
-                {mode.toUpperCase()}
-              </Button>
-            ))}
-          </div>
-        </div>
       </div>
       {relations.isError ? (
         <ErrorRetry message={relations.error.message} onRetry={() => void relations.refetch()} />
@@ -336,7 +299,6 @@ export function RelationExplorer() {
         </div>
       ) : (
         <RelationResults
-          view={view}
           key={searchParams.toString()}
           data={relations.data}
           domains={domains.data ?? []}

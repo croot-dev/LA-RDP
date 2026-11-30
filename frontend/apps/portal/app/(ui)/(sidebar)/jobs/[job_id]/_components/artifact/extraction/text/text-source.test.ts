@@ -3,7 +3,11 @@ import { buildExtractionModel } from "../model";
 import { isTextSource, mapSourceText, sourceTextLines, sourceTextSegments } from "./text-source";
 
 function blocks(
-  ...values: { text: string; location?: { anchor: string }; epistemic_status?: string }[]
+  ...values: {
+    text: string;
+    location?: { anchor?: string; cell_range?: string };
+    epistemic_status?: string;
+  }[]
 ) {
   return buildExtractionModel({
     run_id: "extract-run",
@@ -87,6 +91,21 @@ describe("block to original mapping", () => {
         [...mapped.byBlockId.values()].map(({ start, end }) => source.slice(start, end)),
       ).toEqual(["alpha", "42"]);
     }
+  });
+  it("maps CSV table blocks by cell_range rows only when the first cells match", () => {
+    const source = 'ts,level\n2026-01,INFO\n"2026-02",WARN\n2026-03,ERROR\n';
+    const table = ([head, ...rest]: string[]) =>
+      [`| ${head} | x |`, "|---|---|", ...rest.map((row) => `| ${row} | x |`)].join("\n");
+    const mapped = mapSourceText(
+      source,
+      blocks(
+        { text: table(["2026-01", "2026-02"]), location: { cell_range: "A2:B3" } },
+        // 행 번호가 내용과 어긋나면 연결하지 않는다.
+        { text: table(["2026-01", "2026-03"]), location: { cell_range: "A3:B4" } },
+      ),
+    );
+    expect(mapped.byBlockId.get("block-1")).toMatchObject({ startLine: 1, endLine: 2 });
+    expect(mapped.byBlockId.has("block-2")).toBe(false);
   });
   it("does not map substrings inside other words or overlapping blocks", () => {
     const mapped = mapSourceText(
