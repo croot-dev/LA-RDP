@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from urllib.parse import urlsplit
 
 #: connection 이 다룰 수 있는 종류. `source_uri` 의 scheme 이 된다.
 #: **방향과 무관하다** — 같은 드라이버가 읽고 쓴다.
@@ -53,12 +52,19 @@ class Uri:
 
 
 def parse(value: str) -> Uri:
-    parts = urlsplit(value)
-    if not parts.scheme:
+    """`scheme://authority/path` 를 나눈다. path 는 글자 그대로다.
+
+    `urlsplit` 을 쓰지 않는다 — 웹 URL 규칙으로 `#` 뒤를 fragment, `?` 뒤를 query 로
+    잘라 내기 때문이다. S3 키에서 둘은 그냥 글자다(`# 가이드.md`). 퍼센트 인코딩도
+    풀지 않는다 — 인코딩은 HTTP 를 지나는 구간(query · Presigned URL)의 일이다.
+    """
+    scheme, separator, rest = value.partition("://")
+    if not separator or not scheme:
         raise MalformedUri(f"스킴이 없다 — 위치는 완전한 URI 여야 한다: {value!r}")
-    if not parts.netloc:
+    authority, slash, path = rest.partition("/")
+    if not authority:
         raise MalformedUri(f"authority 가 없다 — 버킷/커넥션이 빠졌다: {value!r}")
-    return Uri(scheme=parts.scheme, authority=parts.netloc, path=parts.path)
+    return Uri(scheme=scheme.lower(), authority=authority, path=slash + path)
 
 
 def build(scheme: str, authority: str, path: str) -> str:
