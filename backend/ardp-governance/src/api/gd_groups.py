@@ -430,6 +430,7 @@ def group_rows(
     offset: int = Query(0, ge=0),
     limit: int = Query(25, ge=1, le=100),
     id: str | None = Query(None, min_length=1, max_length=128, pattern=ID_PATTERN),
+    q: str | None = Query(None, min_length=1, max_length=200),
 ):
     """이 GD 그룹(GDB 빌드 `job_id`)이 만든 Lance 표의 행을 쪽 단위로 반환합니다.
 
@@ -439,7 +440,7 @@ def group_rows(
     job_id = _row(request, group_id)["gdb_job_id"]
     if not job_id:
         raise HTTPException(409, "빌드가 시작되지 않아 이 그룹에 속한 행이 없습니다")
-    return table_rows(name, offset, limit, id, job_id)
+    return table_rows(name, offset, limit, id, job_id, q)
 
 
 @router.get("/{group_id}/report")

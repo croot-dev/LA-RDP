@@ -76,9 +76,8 @@ export function LanceViewer({
   const [selected, setSelected] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [search, setSearch] = useState("");
-  const [idDraft, setIdDraft] = useState("");
-  const [idFilter, setIdFilter] = useState("");
+  const [draft, setDraft] = useState("");
+  const [filter, setFilter] = useState("");
   const [searchBy, setSearchBy] = useState<"id" | "content">("id");
   const [detail, setDetail] = useState<DisplayRow | null>(null);
   const tables = useQuery({
@@ -90,13 +89,13 @@ export function LanceViewer({
   const names = tables.data?.tables ?? [];
   const table = names.includes(selected) ? selected : (names[0] ?? "");
   const listing = useQuery({
-    queryKey: ["knowledge-lance-rows", table, page, pageSize, idFilter, groupId ?? "all"],
+    queryKey: ["knowledge-lance-rows", table, page, pageSize, searchBy, filter, groupId ?? "all"],
     enabled: Boolean(table),
     queryFn: ({ signal }) =>
       readJson<TableRows>(
         requestKnowledge(
           "governance",
-          `${groupId === undefined ? "gd_tables" : `gd_groups/${groupId}/tables`}/${encodeURIComponent(table)}?offset=${(page - 1) * pageSize}&limit=${pageSize}${idFilter ? `&id=${encodeURIComponent(idFilter)}` : ""}`,
+          `${groupId === undefined ? "gd_tables" : `gd_groups/${groupId}/tables`}/${encodeURIComponent(table)}?offset=${(page - 1) * pageSize}&limit=${pageSize}${filter ? `&${searchBy === "id" ? "id" : "q"}=${encodeURIComponent(filter)}` : ""}`,
           { signal },
         ),
       ),
@@ -110,12 +109,12 @@ export function LanceViewer({
     number: (page - 1) * pageSize + index + 1,
     values,
   }));
-  const keyword = search.trim().toLocaleLowerCase();
-  const visibleRows = keyword
-    ? rows.filter((row) =>
-        columns.some((column) => display(row.values[column]).toLocaleLowerCase().includes(keyword)),
-      )
-    : rows;
+  const resetSearch = () => {
+    setDraft("");
+    if (filter) setPage(1);
+    setFilter("");
+    setDetail(null);
+  };
 
   return (
     <section className={embedded ? "min-w-0 space-y-4" : "bg-card space-y-4 rounded-xl border p-5"}>
@@ -138,9 +137,8 @@ export function LanceViewer({
                 onClick={() => {
                   setSelected(name);
                   setPage(1);
-                  setSearch("");
-                  setIdDraft("");
-                  setIdFilter("");
+                  setDraft("");
+                  setFilter("");
                   setDetail(null);
                 }}
               >
@@ -168,18 +166,14 @@ export function LanceViewer({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="text-muted-foreground text-sm" aria-live="polite">
-              {search
-                ? `현재 페이지 ${rows.length}건 중 ${visibleRows.length}건`
-                : `${(listing.data?.total ?? 0).toLocaleString()}건`}
+              {`${(listing.data?.total ?? 0).toLocaleString()}건`}
             </div>
             <form
               className="flex w-full flex-wrap items-center gap-2 sm:w-auto"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (searchBy === "id") {
-                  setIdFilter(idDraft.trim());
-                  setPage(1);
-                } else setSearch(idDraft.trim());
+                setFilter(draft.trim());
+                setPage(1);
                 setDetail(null);
               }}
             >
@@ -187,11 +181,7 @@ export function LanceViewer({
                 value={searchBy}
                 onValueChange={(value) => {
                   setSearchBy(value as "id" | "content");
-                  setIdDraft("");
-                  setSearch("");
-                  if (idFilter) setPage(1);
-                  setIdFilter("");
-                  setDetail(null);
+                  resetSearch();
                 }}
               >
                 <SelectTrigger className="h-9 w-24" aria-label="검색 기준">
@@ -209,27 +199,19 @@ export function LanceViewer({
                 />
                 <Input
                   className="h-9 pl-9 pr-9"
-                  aria-label={searchBy === "id" ? "ID 검색" : "현재 페이지 내용 검색"}
-                  placeholder={
-                    searchBy === "id" ? "ID 전체 또는 앞부분 입력" : "현재 페이지에서 내용 찾기"
-                  }
-                  value={idDraft}
-                  maxLength={searchBy === "id" ? 128 : undefined}
+                  aria-label={searchBy === "id" ? "ID 검색" : "내용 검색"}
+                  placeholder={searchBy === "id" ? "ID 전체 또는 앞부분 입력" : "테이블 전체에서 내용 찾기"}
+                  value={draft}
+                  maxLength={searchBy === "id" ? 128 : 200}
                   pattern={searchBy === "id" ? "[A-Za-z0-9_-]+" : undefined}
-                  onChange={(event) => setIdDraft(event.target.value)}
+                  onChange={(event) => setDraft(event.target.value)}
                 />
-                {(idDraft || idFilter || search) && (
+                {(draft || filter) && (
                   <button
                     type="button"
                     aria-label="검색 초기화"
                     className="text-muted-foreground hover:text-foreground absolute right-2 top-1.5 rounded p-1"
-                    onClick={() => {
-                      setIdDraft("");
-                      setSearch("");
-                      if (idFilter) setPage(1);
-                      setIdFilter("");
-                      setDetail(null);
-                    }}
+                    onClick={resetSearch}
                   >
                     <X className="size-4" />
                   </button>
@@ -241,11 +223,11 @@ export function LanceViewer({
             </form>
           </div>
           <DataTable
-            rows={visibleRows}
+            rows={rows}
             rowKey={(row) => row.number}
             columnCount={Math.max(1, visibleColumns.length)}
             isPending={listing.isPending}
-            empty={search ? "현재 페이지에서 일치하는 행이 없습니다." : "표시할 행이 없습니다."}
+            empty={filter ? "일치하는 행이 없습니다." : "표시할 행이 없습니다."}
             rowProps={(row) => ({
               className: "cursor-pointer",
               selected: row.number === detail?.number,
