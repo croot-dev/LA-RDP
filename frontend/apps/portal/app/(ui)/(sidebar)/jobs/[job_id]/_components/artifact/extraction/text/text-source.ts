@@ -104,6 +104,50 @@ function lineAt(lines: SourceTextLine[], offset: number) {
   return Math.max(0, low - 1);
 }
 
+/** Markdown 표 한 행의 첫 칸. 구분선 행은 null. */
+function firstTableCell(row: string): string | null {
+  const cells = row
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/(?<!\\)\|$/, "")
+    .split(/(?<!\\)\|/);
+  if (cells.every((cell) => /^\s*:?-+:?\s*$/.test(cell))) return null;
+  return cells[0].trim().replaceAll("\\|", "|");
+}
+
+/** CSV·TSV 한 줄이 `cell` 로 시작하는지. 따옴표로 감싼 칸도 같은 값으로 본다. */
+function startsWithCell(line: string, cell: string) {
+  const quoted = `"${cell.replaceAll('"', '""')}"`;
+  return [cell, quoted].some(
+    (head) => line === head || line.startsWith(`${head},`) || line.startsWith(`${head}\t`),
+  );
+}
+
+/**
+ * 표 블록의 `cell_range` 행 번호로 찾은 원문 줄 범위. A열부터 시작하는 범위만 해당.
+ *
+ * @remarks
+ * 블록 텍스트는 Markdown 표라 CSV 원문과 글자가 다르다. 행 번호를 그대로 믿지 않고,
+ * 첫 행과 마지막 행의 첫 칸이 그 줄의 시작과 같을 때만 연결한다.
+ * 따옴표 안 줄바꿈으로 행과 줄이 어긋난 CSV 는 이 확인에서 걸러진다.
+ */
+function findCellRange(lines: SourceTextLine[], block: BlockView) {
+  const range = block.location.find((entry) => entry.label === "셀 범위")?.value;
+  const match = range?.match(/^A(\d+)(?::[A-Z]+(\d+))?$/i);
+  if (!match) return null;
+  const first = Number(match[1]) - 1;
+  const last = Number(match[2] ?? match[1]) - 1;
+  if (first < 0 || last < first || last >= lines.length) return null;
+  const cells = block.text
+    .split(/\r?\n/)
+    .map(firstTableCell)
+    .filter((cell): cell is string => cell !== null);
+  if (cells.length !== last - first + 1) return null;
+  if (!startsWithCell(lines[first].text, cells[0])) return null;
+  if (!startsWithCell(lines[last].text, cells.at(-1)!)) return null;
+  return { start: lines[first].start, end: lines[last].start + lines[last].text.length };
+}
+
 /**
  * 원문에서 확인되는 블록만 연결한다. Lx-Ly 앵커도 내용이 일치해야 신뢰한다.
  * 변환 문서의 앵커일 수 있으므로 줄 번호만으로 연결하지 않는다.
@@ -141,8 +185,8 @@ export function mapSourceText(text: string, blocks: readonly BlockView[]): Sourc
     if (block.generated || !needle) continue;
     const anchor = block.location.find((entry) => entry.label === "앵커")?.value;
     const match = anchor?.match(/^L(\d+)(?:-L?(\d+))?$/i);
-    let found: { start: number; end: number } | null = null;
-    if (match) {
+    let found: { start: number; end: number } | null = findCellRange(lines, block);
+    if (!found && match) {
       const first = Number(match[1]) - 1;
       const last = Number(match[2] ?? match[1]) - 1;
       if (first >= 0 && last >= first && last < lines.length) {

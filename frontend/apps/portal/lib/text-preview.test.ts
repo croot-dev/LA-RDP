@@ -61,7 +61,7 @@ describe("original text decoding", () => {
         },
       }),
     );
-    await expect(readTextPreview(response)).rejects.toThrow("2 MiB");
+    await expect(readTextPreview(response)).rejects.toThrow("20 MiB");
     expect(cancelled).toBe(true);
   });
 
@@ -77,7 +77,7 @@ describe("original text decoding", () => {
         headers: { "content-length": String(TEXT_PREVIEW_MAX_BYTES + 1) },
       },
     );
-    await expect(readTextPreview(response)).rejects.toThrow("2 MiB");
+    await expect(readTextPreview(response)).rejects.toThrow("20 MiB");
     expect(cancelled).toBe(true);
   });
 
