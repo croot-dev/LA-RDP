@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from ardp_packager.contents import index_entry, lineage_record, select_documents
+from ardp_packager.bundling.contents import index_entry, lineage_record, select_documents
 from packager_rows import T0, chain, row
 
 

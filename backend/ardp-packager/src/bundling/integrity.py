@@ -1,7 +1,7 @@
-"""봉인 중 파일 무결성 검사. 컴포넌트가 신고한 해시와 봉인하며 읽은 해시를 대조한다.
+"""컴포넌트가 기록한 해시와 봉인 중 계산한 해시를 대조해 파일 무결성을 검사한다.
 
-결과는 `metadata/quality.json` 과 콜백 요약에 남기고 봉인을 막지 않는다 (architecture.md §4.1).
-DB 와 S3 를 모르는 순수 로직이다.
+결과는 `metadata/quality.json`과 콜백 요약에 남기고 봉인을 막지 않는다.
+DB나 S3에 접근하지 않는다.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-#: `quality.json` 형식. 규격은 최상위 필드 4개만 정해서 내부 구조는 packager 가 정한다.
+#: `quality.json` 형식. 규격은 최상위 필드 4개만 정해서 내부 구조는 packager가 정한다.
 FORMAT = "ardp.packager.quality/0.1"
 
 VERIFIED, UNCHECKED = "verified", "unchecked"
@@ -20,7 +20,7 @@ _KINDS = (VERIFIED, UNCHECKED, MISMATCHED, MISSING, UNLISTED)
 
 
 def hex_of(value: Any) -> str | None:
-    """해시 표기를 접두사 없는 소문자 hex 로 맞춘다. 계보는 `sha256:` 을 붙이기 때문이다."""
+    """해시 표기를 접두사 없는 소문자 hex로 맞춘다. 계보는 `sha256:`을 붙이기 때문이다."""
     if not isinstance(value, str) or not value:
         return None
     return value.removeprefix("sha256:").lower()
@@ -28,7 +28,7 @@ def hex_of(value: Any) -> str | None:
 
 @dataclass(frozen=True)
 class Expected:
-    """컴포넌트가 신고한 파일 하나. `basis` 는 그 값을 읽은 곳이다."""
+    """컴포넌트가 신고한 파일 하나. `basis`는 그 값을 읽은 곳이다."""
 
     sha256: str | None
     size: int | None
@@ -40,7 +40,7 @@ def _size(value: Any) -> int | None:
 
 
 def from_manifest(data: bytes, basis: str) -> dict[str, Expected] | None:
-    """컴포넌트 manifest 의 `files[]`. JSON 이 아니거나 `files` 가 없으면 None 이다."""
+    """컴포넌트 manifest의 `files[]`. JSON이 아니거나 `files`가 없으면 None 이다."""
     try:
         value = json.loads(data)
     except ValueError:
@@ -89,7 +89,7 @@ class Checker:
         size: int,
         expected: Expected | None,
     ) -> None:
-        """읽은 파일 하나를 기대값과 대조한다. `sha256` 은 접두사 없는 hex 다."""
+        """읽은 파일 하나를 기대값과 대조한다. `sha256`은 접두사 없는 hex 다."""
         if expected is None:
             self._count(folder, UNLISTED)
             self.issues.append({"kind": UNLISTED, "path": path})
@@ -115,7 +115,7 @@ class Checker:
         self.issues.append({"kind": MISSING, "path": path, "basis": expected.basis})
 
     def unreadable(self, folder: str, path: str) -> None:
-        """manifest 를 읽지 못했다. 그 폴더의 나머지 파일은 기대값 없이 `unlisted` 가 된다."""
+        """manifest를 읽지 못했다. 그 폴더의 나머지 파일은 기대값 없이 `unlisted`가 된다."""
         self._unchecked(folder, path, "unreadable_manifest")
         self.issues.append({"kind": "unreadable_manifest", "path": path})
 
@@ -135,7 +135,10 @@ class Checker:
         return {"status": self.status, **{k: total[k] for k in _KINDS}}
 
     def quality(self, report_refs: list[dict[str, Any]]) -> dict[str, Any]:
-        """`metadata/quality.json`. 최상위 필드 이름은 규격 §7.6 을 따른다."""
+        """`metadata/quality.json`의 내용을 만든다.
+
+        최상위 필드 이름은 LA-RDP 규격 v0.96을 따른다.
+        """
         return {
             "format": FORMAT,
             "package_checks": [

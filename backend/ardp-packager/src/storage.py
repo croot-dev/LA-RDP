@@ -1,7 +1,7 @@
-"""오브젝트 스토리지. `s3://bucket/key` 를 읽고 쓰고 멀티파트로 업로드한다.
+"""오브젝트 스토리지의 `s3://bucket/key`를 읽고 쓰고 멀티파트로 업로드한다.
 
-boto3 는 이 파일에서만 부른다. 봉인 로직은 `Storage` 프로토콜만 알고,
-테스트와 `demo` 는 `MemoryStorage` 를 쓴다.
+boto3는 이 파일에서만 부른다. 봉인 로직은 `Storage` 프로토콜만 알고,
+테스트와 `demo`는 `MemoryStorage`를 쓴다.
 """
 
 from __future__ import annotations
@@ -130,7 +130,7 @@ class S3Storage:
 
 
 class MemoryStorage:
-    """메모리 안의 저장소. 테스트와 `demo` 가 S3 없이 봉인을 실행할 때 쓴다."""
+    """메모리 안의 저장소. 테스트와 `demo`가 S3 없이 봉인을 실행할 때 쓴다."""
 
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}

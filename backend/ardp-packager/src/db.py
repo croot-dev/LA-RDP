@@ -1,6 +1,6 @@
-"""오케스트레이터 DB 읽기. 봉인 대상 run 을 서버 측 커서로 한 줄씩 조회한다.
+"""서버 측 커서로 오케스트레이터 DB에서 봉인 대상 run을 한 행씩 조회한다.
 
-읽기만 한다. 읽는 테이블과 컬럼은 설계서 §3.3 이고 `REQUIRED_COLUMNS` 와 같아야 한다.
+조회에 필요한 테이블과 열은 `REQUIRED_COLUMNS`에 정의한다.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
-from .contents import JobRow, RunRow
+from .bundling.contents import JobRow, RunRow
 
 JOB_SQL = "SELECT title, parameters, created_at FROM ardp.orc_job WHERE job_id = %(job_id)s"
 
@@ -50,7 +50,7 @@ SELECT l.run_id, c.component_nm, m.module_nm, l.status, l.attempt_seq,
 #: 봉인 run 첫 시도의 요청 시각. 팩 파일 이름에 쓴다.
 FIRST_REQUESTED_SQL = "SELECT min(requested_at) FROM ardp.orc_run WHERE run_id = %(run_id)s"
 
-#: 패키저가 읽는 테이블과 컬럼. 오케스트레이터가 이름을 바꾸면 `doctor` 가 여기서 찾아낸다.
+#: 패키저가 읽는 테이블과 컬럼. 오케스트레이터가 이름을 바꾸면 `doctor`가 여기서 찾아낸다.
 REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
     "orc_job": ("job_id", "title", "parameters", "created_at"),
     "orc_run": (
@@ -84,11 +84,11 @@ FETCH_SIZE = 2000
 
 
 class JobNotFound(LookupError):
-    """`orc_job` 에 없는 job_id 다."""
+    """`orc_job`에 없는 job_id 다."""
 
 
 class ConnectionNotFound(LookupError):
-    """`orc_job_connection` 에 없는 job_connection_id 다."""
+    """`orc_job_connection`에 없는 job_connection_id 다."""
 
 
 class Database:

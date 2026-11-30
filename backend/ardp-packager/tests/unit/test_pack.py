@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import gzip
 import hashlib
 import io
 import json
@@ -10,7 +11,7 @@ import tarfile
 
 import pytest
 from ardp_packager.archive import digest_of
-from ardp_packager.pack import (
+from ardp_packager.bundling.workflow import (
     MissingDocId,
     MissingOutput,
     NothingToPack,
@@ -338,7 +339,7 @@ def test_target_refuses_an_output_uri_that_is_not_a_run_prefix() -> None:
 
 
 def test_a_superseded_seal_stops_and_aborts() -> None:
-    from ardp_packager.pack import Superseded
+    from ardp_packager.bundling.workflow import Superseded
 
     rows = chain(1) + chain(2)
     store = store_for(rows)
@@ -374,3 +375,31 @@ def test_a_failing_abort_does_not_hide_the_original_error() -> None:
 
     with pytest.raises(MissingOutput):
         _seal(rows, store)
+
+
+def test_pack_contents_and_callback_are_byte_identical_to_the_recorded_seal() -> None:
+    """리팩터링 전 봉인 결과를 고정한다. 값이 바뀌면 팩 형식이 바뀐 것이다.
+
+    gzip 머리에는 압축한 시각이 들어가 압축 바이트와 그 해시는 매번 다르다. 그래서 푼 tar 바이트와,
+    팩 해시를 뺀 콜백 본문을 비교한다.
+    """
+    relation = row(
+        "rel-1",
+        "ardp-domain-context-relation",
+        "relation_analysis",
+        parents=("sem-1",),
+        output_uri="s3://ardp/job/81/6/rel-1/relations.jsonl",
+    )
+    rows = chain(1) + chain(2) + chain(3, semantic_status="FAILED") + [relation]
+    store, sealed = _seal(rows, include_raw=True)
+
+    tar = gzip.decompress(store.objects[sealed.tar_uri])
+    status = json.loads(callback_status(sealed, TARGET))
+    status["outputs"][0].pop("sha256")
+
+    assert hashlib.sha256(tar).hexdigest() == (
+        "551bf07c9314e7ab940676ad1ed57db64f05a7bfc15c1b3ebae8756a6bc5a46e"
+    )
+    assert hashlib.sha256(json.dumps(status, sort_keys=True).encode()).hexdigest() == (
+        "4a98f51941939851f8b1bfe9dee88ca236742b29be5a13cac9690cee1d11de3a"
+    )

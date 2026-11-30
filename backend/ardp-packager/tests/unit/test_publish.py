@@ -6,8 +6,8 @@ import hashlib
 import json
 
 import pytest
-from ardp_packager.ftp import DeliveryError
-from ardp_packager.publish import PublishFailed, publish, publish_status
+from ardp_packager.publishing.ftp import DeliveryError
+from ardp_packager.publishing.workflow import PublishFailed, publish, publish_status
 from ardp_packager.storage import MemoryStorage
 from packager_rows import T0, FakeFtp, FakeSource
 
@@ -146,3 +146,27 @@ def test_old_hash_file_is_removed_before_the_pack_is_replaced() -> None:
     _publish(store, source, ftp)
 
     assert ftp.calls[:2] == [("remove", f"{NAME}.sha256"), ("put", NAME)]
+
+
+def test_published_json_is_written_only_after_the_hash_file() -> None:
+    """목적지의 `.sha256` 은 전송 완료 신호다. `published.json` 은 그 신호까지 보낸 뒤에 쓴다."""
+    store, source = _setup()
+    events: list[tuple[str, str]] = []
+    ftp = FakeFtp()
+    ftp.calls = events
+    put = store.put
+
+    def record_put(uri, data):
+        events.append(("store", uri.rsplit("/", 1)[1]))
+        put(uri, data)
+
+    store.put = record_put
+
+    _publish(store, source, ftp)
+
+    assert events == [
+        ("remove", f"{NAME}.sha256"),
+        ("put", NAME),
+        ("put", f"{NAME}.sha256"),
+        ("store", "published.json"),
+    ]
