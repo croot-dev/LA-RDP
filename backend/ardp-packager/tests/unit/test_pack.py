@@ -61,17 +61,26 @@ def _relation(status: str = "COMPLETED") -> list:
     return [rel]
 
 
+def _empty_folder(store, output_uri: str) -> None:
+    """run 폴더의 파일을 모두 지운다. manifest 까지 지워야 폴더가 빈다."""
+    folder = output_uri.rsplit("/", 1)[0] + "/"
+    for uri in [u for u in store.objects if u.startswith(folder)]:
+        del store.objects[uri]
+
+
 def test_tar_holds_the_documents_then_lineage_manifest_checksums() -> None:
     store, sealed = _seal(chain(1) + chain(2, semantic_status="FAILED"))
 
     assert sealed.tar_uri == PACK
     assert list(_members(store, sealed)) == [
+        ROOT + "data/extract/raw-1/extractor_manifest.json",  # manifest 가 폴더에서 먼저 온다
         ROOT + "data/extract/raw-1/document.json",
-        ROOT + "data/extract/raw-1/구성명세.json",
+        ROOT + "data/semantic/raw-1/semantic_manifest.json",
         ROOT + "data/semantic/raw-1/items.jsonl",
         ROOT + "data/relation",
         ROOT + "metadata/lineage.jsonl",
         ROOT + "metadata/job.json",
+        ROOT + "metadata/quality.json",
         ROOT + "manifest.json",
         ROOT + "checksums.txt",
     ]
@@ -116,7 +125,7 @@ def test_include_raw_adds_the_source_files_under_the_doc_id() -> None:
 
     assert list(_members(store, sealed))[:2] == [
         ROOT + "data/raw/raw-1/doc1.pdf",
-        ROOT + "data/extract/raw-1/document.json",
+        ROOT + "data/extract/raw-1/extractor_manifest.json",
     ]
 
 
@@ -153,7 +162,7 @@ def test_manifest_fields() -> None:
     assert manifest["components"] == {
         "raw": "not_included",
         "extract": {"runs": 1, "files": 2},
-        "semantic": {"runs": 1, "files": 1},
+        "semantic": {"runs": 1, "files": 2},
         "relation": "not_run",
         "ground_truth": "not_run",
         "splits": "not_run",
@@ -165,6 +174,7 @@ def test_manifest_fields() -> None:
     assert (semantic["doc_id"], semantic["run_id"]) == ("raw-1", "sem-1")
     assert files["metadata/lineage.jsonl"]["doc_id"] is None
     assert files["metadata/job.json"]["role"] == "job"
+    assert files["metadata/quality.json"]["role"] == "quality"
 
 
 def test_job_json_copies_the_job_row_and_the_seal_time() -> None:
@@ -188,7 +198,8 @@ def test_manifest_with_raw_counts_and_hashes_the_source_files() -> None:
     assert manifest["components"]["raw"] == {"runs": 1, "files": 1}
     raw = {f["path"]: f for f in manifest["files"]}["data/raw/raw-1/doc1.pdf"]
     assert (raw["role"], raw["component"], raw["run_id"]) == ("source", "ardp-connector", "raw-1")
-    assert raw["sha256"] == digest_of("raw-1 본문".encode())
+    # manifest 는 접두사 없는 hex, 콜백(계보)은 `sha256:` 접두사다
+    assert raw["sha256"] == hashlib.sha256("raw-1 본문".encode()).hexdigest()
 
 
 def test_file_roles_follow_the_callback_outputs() -> None:
@@ -201,7 +212,7 @@ def test_file_roles_follow_the_callback_outputs() -> None:
     }
 
     assert files["data/extract/raw-1/document.json"]["role"] == "primary"
-    assert files["data/extract/raw-1/구성명세.json"]["role"] is None
+    assert files["data/extract/raw-1/extractor_manifest.json"]["role"] is None
 
 
 def test_lineage_lists_every_run_and_marks_what_was_packaged() -> None:
@@ -226,7 +237,13 @@ def test_metadata_lives_only_inside_the_tar() -> None:
     store, sealed = _seal(chain(1))
     members = _members(store, sealed)
 
-    for name in ("manifest.json", "checksums.txt", "metadata/lineage.jsonl", "metadata/job.json"):
+    for name in (
+        "manifest.json",
+        "checksums.txt",
+        "metadata/lineage.jsonl",
+        "metadata/job.json",
+        "metadata/quality.json",
+    ):
         assert ROOT + name in members
     assert [k for k in store.objects if k.startswith(TARGET.prefix)] == [sealed.tar_uri]
 
@@ -274,7 +291,7 @@ def test_nothing_to_pack_starts_no_upload() -> None:
 def test_completed_run_with_empty_folder_fails_and_aborts() -> None:
     rows = chain(1)
     store = store_for(rows)
-    del store.objects[rows[2].output_uri]  # semantic 폴더를 비운다
+    _empty_folder(store, rows[2].output_uri)  # semantic 폴더를 비운다
 
     with pytest.raises(MissingOutput):
         _seal(rows, store)
@@ -348,7 +365,7 @@ def test_stale_uploads_from_a_crashed_seal_are_aborted() -> None:
 def test_a_failing_abort_does_not_hide_the_original_error() -> None:
     rows = chain(1)
     store = store_for(rows)
-    del store.objects[rows[2].output_uri]
+    _empty_folder(store, rows[2].output_uri)
 
     def broken_abort(uri, upload_id):
         raise OSError("abort 실패")

@@ -1,14 +1,15 @@
-"""봉인. 대상 run 을 골라 tar.gz 하나와 메타 파일 4개를 만든다 (설계서 §2 · §4)."""
+"""봉인. 대상 run 을 골라 tar.gz 하나와 메타 파일 5개를 만든다 (설계서 §2 · §4)."""
 
 from __future__ import annotations
 
+import io
 import json
 import logging
 import re
 import tempfile
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone
 from typing import IO, Any, Protocol
 
@@ -17,6 +18,7 @@ from .contents import (
     COMPLETED,
     EXTRACT,
     FAILED,
+    MANIFESTS,
     RAW,
     RELATION,
     SEMANTIC,
@@ -27,6 +29,7 @@ from .contents import (
     lineage_record,
     select_documents,
 )
+from .integrity import Checker, Expected, from_manifest, from_outputs, hex_of
 from .storage import Storage
 
 _RUN_PREFIX = re.compile(
@@ -113,6 +116,8 @@ class Sealed:
     documents_excluded: int = 0
     #: 관계 분석을 넣었는가. `included` · `failed` · `not_run` 중 하나다.
     relation: str = "not_run"
+    #: 무결성 검사 건수 요약. 상세는 팩 안 `metadata/quality.json` 에 있다.
+    integrity: dict[str, Any] = field(default_factory=dict)
 
 
 def _now() -> datetime:
@@ -175,9 +180,16 @@ def seal(
         tar_uri = f"{target.prefix}{name}.tar.gz"
         storage.abort_stale(tar_uri)
         upload = MultipartUpload(storage, tar_uri, part_size=part_size)
+        checker = Checker()
         try:
             tar = TarWriter(upload, name, mtime=archive_started.timestamp())
-            files = _add_runs(tar, storage, packed, cancelled)
+            by_id = {e.run_id: e for e in entries}
+            files = _add_runs(tar, storage, packed, cancelled, checker, by_id)
+            report_refs = [
+                {"path": f["path"], "sha256": f["sha256"], "bytes": f["bytes"]}
+                for f in files
+                if f["path"].endswith("/validation_report.json")
+            ]
             if relation is None:
                 tar.add_dir(f"data/{RELATION}")
             lineage_sha = tar.add_stream("metadata/lineage.jsonl", lineage_size, lineage)
@@ -204,6 +216,19 @@ def seal(
                     None,
                     len(job_json),
                     job_sha,
+                )
+            )
+            quality = _json(checker.quality(report_refs))
+            quality_sha = tar.add_bytes("metadata/quality.json", quality)
+            files.append(
+                _file(
+                    "metadata/quality.json",
+                    "quality",
+                    _PACKAGER,
+                    target.run_id,
+                    None,
+                    len(quality),
+                    quality_sha,
                 )
             )
             manifest = _json(
@@ -244,6 +269,7 @@ def seal(
         steps,
         documents_excluded=collected - len(documents),
         relation="included" if relation_status is None else relation_status,
+        integrity=checker.summary(),
     )
 
 
@@ -314,6 +340,7 @@ def callback_status(sealed: Sealed, target: Target) -> str:
             ],
             "steps": sealed.steps,
             "relation": sealed.relation,
+            "integrity": sealed.integrity,
         },
         ensure_ascii=False,
     )
@@ -345,10 +372,13 @@ def _add_runs(
     storage: Storage,
     runs: list[Indexed],
     cancelled: Callable[[], bool],
+    checker: Checker,
+    by_id: Mapping[str, Indexed],
 ) -> list[dict[str, Any]]:
-    """run 폴더의 파일을 `data/{단계}/{doc_id}/` 밑에 넣는다. 한 문서의 단계들은 같은 doc_id 다.
+    """run 폴더의 파일을 `data/{단계}/{doc_id}/` 밑에 넣고, 신고된 해시와 대조한다.
 
     관계 분석은 문서 단위가 아니라서 `data/relation/` 바로 밑에 넣는다.
+    대조 결과는 `checker` 에 모으고 봉인을 막지 않는다.
     """
     files: list[dict[str, Any]] = []
     for run in runs:
@@ -361,17 +391,52 @@ def _add_runs(
         prefix = prefix_of(run.output_uri)
         if prefix is None:
             raise MissingOutput(f"{run.run_id}: 성공한 run 에 output_uri 가 없다")
-        objects = sorted(storage.list(prefix), key=lambda o: o.name)
+        manifest = MANIFESTS.get(run.folder or "")
+        # 컴포넌트 manifest 를 먼저 읽어야 나머지 파일의 기대값을 안다
+        objects = sorted(storage.list(prefix), key=lambda o: (o.name != manifest, o.name))
         if not objects:
             raise MissingOutput(f"{run.run_id}: {prefix} 에 파일이 없다")
+        stage = run.folder or ""
+        expected = from_outputs(run.outputs, "callback")
+        if manifest is not None and objects[0].name != manifest:
+            checker.missing(stage, f"{folder}/{manifest}", Expected(None, None, "packager"))
         for obj in objects:
             _check(cancelled)
             path = f"{folder}/{obj.name}"
-            with closing(storage.open(obj.uri)) as body:
-                sha = tar.add_stream(path, obj.size, body)
+            if obj.name == manifest:
+                with closing(storage.open(obj.uri)) as body:
+                    data = body.read()  # manifest 는 작아서 한 번에 읽는다
+                sha = tar.add_stream(path, obj.size, io.BytesIO(data))
+                listed = from_manifest(data, obj.name)
+                if listed is None:
+                    checker.unreadable(stage, path)
+                else:
+                    # manifest 는 다른 파일의 기준이라 검사 대상이 아니다. 자기 해시도 null 이다
+                    expected = listed
+                    expected.pop(obj.name, None)
+            else:
+                with closing(storage.open(obj.uri)) as body:
+                    sha = tar.add_stream(path, obj.size, body)
+                found = expected.pop(obj.name, None) or _from_parents(run, obj.name, by_id)
+                checker.check(stage, path, hex_of(sha) or "", obj.size, found)
             role = "source" if run.folder == RAW else run.roles.get(obj.name)
             files.append(_file(path, role, run.component, run.run_id, run.doc_id, obj.size, sha))
+        for name, left in sorted(expected.items()):
+            checker.missing(stage, f"{folder}/{name}", left)
+    for issue in checker.issues:
+        log.warning("무결성 검사 %s: %s", issue["kind"], issue["path"])
     return files
+
+
+def _from_parents(run: Indexed, name: str, by_id: Mapping[str, Indexed]) -> Expected | None:
+    """목록 밖 파일을 부모 run 의 콜백에서 찾는다. `gov.json` 은 판 스냅샷 run 이 낸 파일이다."""
+    for parent_id in run.parents:
+        parent = by_id.get(parent_id)
+        if parent is not None:
+            found = from_outputs(parent.outputs, f"callback:{parent.run_id}").get(name)
+            if found is not None:
+                return found
+    return None
 
 
 def _mark_packaged(pending: IO[bytes], out: IO[bytes], packaged: set[str]) -> int:
@@ -395,6 +460,7 @@ def _file(
     size: int,
     sha: str,
 ) -> dict[str, Any]:
+    """`manifest.json` 의 `files[]` 항목. 해시는 다른 manifest 처럼 접두사 없는 hex 다."""
     return {
         "path": path,
         "role": role,
@@ -402,7 +468,7 @@ def _file(
         "run_id": run_id,
         "doc_id": doc_id,
         "bytes": size,
-        "sha256": sha,
+        "sha256": sha.removeprefix("sha256:"),
     }
 
 

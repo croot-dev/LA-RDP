@@ -77,10 +77,11 @@ sequenceDiagram
     Note over P: run 별 lineage 레코드를 임시 파일에 기록<br/>semantic 단계까지 성공한 문서 선택
     P->>S: 미완료 멀티파트 업로드 정리 (abort_stale)
     loop 문서 run 별
-        P->>S: 원본 파일 스트리밍 조회
+        P->>S: 원본 파일 스트리밍 조회 (컴포넌트 manifest 먼저)
+        Note over P: 읽은 해시를 컴포넌트 manifest 와 대조 (§4.1)
         P->>S: 64MB 단위 멀티파트 업로드 · sha256 계산
     end
-    P->>S: lineage.jsonl → job.json → manifest.json → checksums.txt 추가 · 업로드 완료
+    P->>S: lineage.jsonl → job.json → quality.json → manifest.json → checksums.txt 추가 · 업로드 완료
     P->>O: 콜백 COMPLETED {output_uri: …/{job}_{run}.tar.gz}
 ```
 
@@ -162,7 +163,7 @@ sequenceDiagram
 | S3 원본 | 수집 · 추출 · 의미 분석 run 의 산출물 | 원본 전체 | 변경 없음. 읽기만 함 |
 | 패키저 메모리 | 읽기 청크(16KB), gzip 압축 상태, 업로드 버퍼(최대 64MB), 전송 중인 조각 복사본(64MB) | 팩 크기와 무관하게 약 130MB 내외 (4.5GB 팩 실측 138MB) | 조각 전송이 끝나면 해제 |
 | 패키저 로컬 디스크 | `lineage.jsonl` 임시 파일(run 레코드 기록용, `packaged` 반영본) | Job 의 run 수에 비례. 수만 건 기준 수백 MB | 봉인 종료 시 자동 삭제 (`tempfile.TemporaryFile`) |
-| S3 결과 | 전송된 조각(part)과 메타 파일 4종. 조각은 완료 전에는 일반 오브젝트로 보이지 않음 | 압축된 팩 크기 | `CompleteMultipartUpload` 시 하나의 tar.gz 로 합쳐짐. 실패 시 `AbortMultipartUpload` 로 폐기 |
+| S3 결과 | 전송된 조각(part). 조각은 완료 전에는 일반 오브젝트로 보이지 않음 | 압축된 팩 크기 | `CompleteMultipartUpload` 시 하나의 tar.gz 로 합쳐짐. 실패 시 `AbortMultipartUpload` 로 폐기 |
 
 원본 파일과 tar.gz 전체는 패키저 메모리와 로컬 디스크 어디에도 저장되지 않는다.
 로컬 디스크에 쓰는 것은 `lineage.jsonl` 임시 파일뿐이다.
@@ -178,12 +179,12 @@ sequenceDiagram
 | 1. 대상 조회 | DB `orc_run` 에서 포함할 문서 run(수집, 추출, 의미 분석)의 `output_uri` 를 조회. `output_uri` 가 파일이면 그 파일이 있는 폴더를 원본 위치로 사용 | `db.py` `RUNS_SQL`, `pack.prefix_of` |
 | 2. 업로드 시작 | 대상 키에 남은 미완료 업로드를 취소한 뒤 `CreateMultipartUpload` 로 UploadId 발급. 이 호출은 Bucket 과 Key(최종 오브젝트 이름)만 전달하며 오브젝트를 생성하지 않음. 원본 조회 전에 1회 수행 | `storage.abort_stale`, `MultipartUpload.__init__` |
 | 3. 파일 목록 | run 폴더마다 `ListObjectsV2` 로 파일 Key 와 크기를 조회. 1,000건 초과 시 다음 페이지까지 조회. 파일이 없으면 `MissingOutput` 으로 중단 | `S3Storage.list` |
-| 4. 원본 조회 | 목록의 파일마다 `GetObject` 를 호출하고 응답 본문을 파일 객체로 사용. 본문 전체를 미리 읽지 않음 | `S3Storage.open` |
+| 4. 원본 조회 | 목록의 파일마다 `GetObject` 를 호출하고 응답 본문을 파일 객체로 사용. 본문 전체를 미리 읽지 않음. 컴포넌트 manifest 는 폴더에서 먼저 읽고, 작아서 한 번에 읽어 파싱한다 | `S3Storage.open`, `pack._add_runs` |
 | 5. tar 기록 | `tarfile` 이 원본 본문을 16KB 씩 읽어 tar 항목으로 기록. 헤더의 크기는 3단계의 목록 크기를 사용하고, 읽는 동안 원본 sha256 과 바이트 수를 계산 | `TarWriter.add_stream`, `_Hashing` |
+| 5-1. 무결성 대조 | 5단계에서 계산한 해시와 크기를 컴포넌트가 신고한 값과 비교하고 결과를 모은다. 봉인을 막지 않는다 (§4.1) | `integrity.Checker` |
 | 6. 압축 | `w\|gz` 스트림 모드로 열린 `tarfile` 이 기록과 동시에 gzip 압축하여 `MultipartUpload.write` 로 전달 | `tarfile.open(mode="w\|gz")` |
 | 7. 조각 전송 | 압축 바이트를 버퍼에 누적하고, 64MB 이상이 되면 앞쪽 64MB 를 잘라 2단계의 UploadId 로 `UploadPart` 전송. 응답 ETag 를 순서대로 보관 | `MultipartUpload.write`, `_send` |
-| 8. 업로드 완료 | `lineage.jsonl`, `job.json`, `manifest.json`, `checksums.txt` 까지 기록한 뒤 남은 버퍼를 마지막 조각으로 전송하고 `CompleteMultipartUpload` 호출 | `MultipartUpload.complete` |
-| 9. 메타 파일 저장 | tar.gz 와 같은 경로에 메타 파일 4종을 별도 오브젝트로 저장. 실패 시 tar.gz 도 삭제 | `pack.seal` |
+| 8. 업로드 완료 | `lineage.jsonl`, `job.json`, `quality.json`, `manifest.json`, `checksums.txt` 까지 기록한 뒤 남은 버퍼를 마지막 조각으로 전송하고 `CompleteMultipartUpload` 호출 | `MultipartUpload.complete` |
 | 실패 처리 | 2~8단계 중 예외가 발생하면 `AbortMultipartUpload` 로 전송된 조각을 모두 폐기 | `MultipartUpload.abort` |
 
 설계상 제약과 검증 항목은 다음과 같다.
@@ -196,7 +197,7 @@ sequenceDiagram
 | 최대 크기 | S3 조각 수 상한 10,000 개 기준 약 640GB |
 | 메모리 | 버퍼 1개(최대 64MB 와 마지막 write 분량)와 전송용 조각 복사본 1개. 4.5GB 팩 기준 실측 약 138MB |
 | 크기 검증 | S3 목록의 크기와 실제로 읽은 바이트 수가 다르면 `SizeMismatch` 로 중단. 원본이 봉인 도중 변경된 경우를 차단 |
-| 해시 | 원본 파일별 sha256 은 `manifest.json` 과 `checksums.txt` 에, 압축 결과 전체의 sha256 은 콜백 `status_msg` 에 기록 |
+| 해시 | 원본 파일별 sha256 은 `manifest.json` 과 `checksums.txt` 에, 압축 결과 전체의 sha256 은 콜백 `status_msg` 에 기록. 표기는 외주 산출물과 같게 둔다. 계보(콜백 `status_msg` · `lineage.jsonl`)는 `sha256:<hex>`, manifest 와 `checksums.txt` 는 접두사 없는 소문자 64자 hex 다 |
 | 순차 처리 | `w\|gz` 는 되감기(seek) 없는 순차 스트림이다. 따라서 tar 내부 파일 순서가 곧 기록 순서이며, `checksums.txt` 를 마지막에 둘 수 있음 |
 
 `lineage.jsonl` 은 조회 단계에서 임시 파일에 먼저 기록한다. 문서 수만 건 규모에서 수백 MB 에 이를 수 있어 메모리에 보관하지 않는다.
@@ -217,9 +218,10 @@ flowchart LR
         D4["data/relation/… · Job 당 하나"]
         L2["metadata/lineage.jsonl"]
         J2["metadata/job.json"]
+        Q2["metadata/quality.json"]
         M2["manifest.json"]
         C2["checksums.txt"]
-        D1 --> D2 --> D3 --> D4 --> L2 --> J2 --> M2 --> C2
+        D1 --> D2 --> D3 --> D4 --> L2 --> J2 --> Q2 --> M2 --> C2
     end
     T -. 압축 해제 .-> TAR
 ```
@@ -239,8 +241,8 @@ LA-RDP 규격 v0.96 §2 와 다른 점은 다음과 같다.
 |---|---|---|---|
 | 최상위 폴더 | `{dataset_name}_v{version}/` | `{job_id}_{yyyymmddhhmmss}/` | `dataset_name`(Job 제목)은 한글·공백·`/` 가 들어갈 수 있고, `version` 은 사람이 읽는 판 번호가 아니라 bundling run_id 다. Job 과 봉인 시각으로 같은 구분을 한다 |
 | 실행 안 한 관계 분석 | 폴더 생략, `not_run` 기록 | 빈 `data/relation/` + `not_run`·`failed` 기록 | 팩 구조를 Job 마다 같게 둔다 (2026-10-29 결정) |
-- tar 내부 순서는 `data/…`, `lineage.jsonl`, `job.json`, `manifest.json`, `checksums.txt` 이며, `checksums.txt` 가 마지막에 위치한다.
-- tar.gz 와 같은 경로에 저장되는 메타 파일 4종은 tar 내부 파일과 내용이 동일하다. 압축 해제 없이 내용을 확인하기 위한 용도다.
+- tar 내부 순서는 `data/…`, `lineage.jsonl`, `job.json`, `quality.json`, `manifest.json`, `checksums.txt` 이며, `checksums.txt` 가 마지막에 위치한다.
+- 각 run 폴더 안에서는 컴포넌트 manifest(`extractor_manifest.json` · `semantic_manifest.json` · `relation_manifest.json`)가 먼저 오고 나머지는 이름순이다.
 
 | 파일 | 내용 |
 |---|---|
@@ -248,6 +250,33 @@ LA-RDP 규격 v0.96 §2 와 다른 점은 다음과 같다.
 | `checksums.txt` | `sha256sum -c` 형식. 자기 자신을 제외한 tar 내부 파일 전체 |
 | `metadata/lineage.jsonl` | Job 의 run 별 레코드 1행. 필드 정의는 봉인 설계서 §2.6. `doc_id` 는 `orc_run.doc_id`(n-file run 은 `null`), `packaged` 는 팩 포함 여부, `stub` 은 테스트용 컴포넌트 처리 여부 |
 | `metadata/job.json` | `job_id` · `title` · `parameters` · `created_at` 은 `orc_job` 값 그대로다(`parameters` 는 해석하지 않고 옮긴다). `completed_at` 은 봉인이 데이터를 다 쓴 시각이다. `orc_job` 에 완료 시각 컬럼이 없고, 봉인 시점에는 발행이 남아 Job 이 아직 진행 중이다 |
+| `metadata/quality.json` | 무결성 검사 결과. 형식은 §4.1 |
+
+### 4.1 무결성 검사 — `metadata/quality.json`
+
+봉인하며 읽은 파일의 sha256 · 크기를 컴포넌트가 신고한 값과 대조한다. 결과는 기록만 하고 **봉인을 막지 않는다** (2026-11-30 결정).
+파일을 한 번 더 읽지 않는다. tar 에 쓰면서 계산하는 해시를 그대로 쓴다.
+
+| 파일 | 기대값 |
+|---|---|
+| extract · semantic · relation 폴더 | 그 폴더의 컴포넌트 manifest `files[]` (`sha256` · `bytes`) |
+| 목록 밖 파일 | 부모 run 의 콜백 `outputs`. `gov.json` 은 `policy_snapshot` run 의 콜백이다 |
+| raw 폴더 (`include_raw`) | 커넥터 콜백 `outputs` |
+| 컴포넌트 manifest 자신 | 검사 대상이 아니다. 다른 파일의 기준이고 자기 해시는 `null` 이다(규격 §1.5). 팩에는 넣고 결과에는 세지 않는다 |
+
+| 결과 | 뜻 | 팩 |
+|---|---|---|
+| `verified` | 해시 · 크기 일치 | 넣음 |
+| `mismatched` | 해시나 크기가 다르다. 기대값과 실제값을 남긴다 | 실제 파일을 넣는다. `manifest.json` · `checksums.txt` 에는 실제 해시를 쓴다 |
+| `missing` | 신고됐는데 폴더에 없다. 컴포넌트 manifest 자체가 없을 때도 이것이다 | 없음 |
+| `unlisted` | 어디에도 신고되지 않은 파일 | 넣음 |
+| `unchecked` | 대조할 해시가 없다(`no_hash` · `unreadable_manifest`). `unresolved_checks` 에 경로를 남긴다 | 넣음 |
+
+- `quality.json` 의 최상위 필드는 규격 §7.6 의 `package_checks` · `report_refs` · `release_decision` · `unresolved_checks` 다. `release_decision`(패키지 배포 판정)은 규격이 값과 판정 기준을 정하지 않아 `{}` 로 자리만 둔다.
+  내부 구조는 규격에 없어 packager 가 정했고 `format: ardp.packager.quality/0.1` 로 표시한다.
+- `report_refs` 는 팩 안 `validation_report.json` 의 경로 · 해시 · 크기만 적는다. 내용은 복사하지 않는다 (규격 §7.6).
+- 이상 건수 요약은 봉인 콜백 `status_msg.integrity` 에도 싣는다. 이상이 있으면 파일마다 경고 로그를 남긴다.
+- 컴포넌트 manifest 로 대조하는 run 은 콜백 `outputs` 를 메모리에 두지 않는다. 수만 건 run 의 색인을 작게 유지하기 위해서다.
 
 ## 5. 발행 처리 흐름
 

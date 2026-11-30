@@ -22,6 +22,13 @@ FOLDERS: dict[tuple[str, str], str] = {
     ("ardp-domain-context-semantic", "semantic_analysis"): SEMANTIC,
     ("ardp-domain-context-relation", "relation_analysis"): RELATION,
 }
+#: 단계 폴더 → 컴포넌트가 남기는 manifest 이름. 무결성 검사는 이 파일의 `files[]` 와 대조한다.
+MANIFESTS: dict[str, str] = {
+    EXTRACT: "extractor_manifest.json",
+    SEMANTIC: "semantic_manifest.json",
+    RELATION: "relation_manifest.json",
+}
+_OUTPUT_KEYS = ("name", "sha256", "bytes", "file_count")
 
 
 @dataclass(frozen=True)
@@ -80,25 +87,32 @@ class Indexed:
     parents: tuple[str, ...]
     doc_id: str | None = None
     roles: dict[str, str | None] = field(default_factory=dict)
+    #: 콜백 `status_msg.outputs` 의 이름 · 해시 · 크기. manifest 가 없는 run 만 남긴다.
+    outputs: tuple[dict[str, Any], ...] = ()
 
 
 def index_entry(run: RunRow) -> Indexed:
     info = lineage_info(run.status_msg) or {}
-    outputs = info.get("outputs")
-    roles = {
-        o["name"]: o.get("role")
-        for o in (outputs if isinstance(outputs, list) else [])
-        if isinstance(o, dict) and isinstance(o.get("name"), str)
-    }
+    listed = info.get("outputs")
+    items = [o for o in (listed if isinstance(listed, list) else []) if isinstance(o, dict)]
+    roles = {o["name"]: o.get("role") for o in items if isinstance(o.get("name"), str)}
+    folder = FOLDERS.get((run.component_nm, run.module_nm))
+    # 수만 건을 메모리에 두므로 manifest 로 대조하는 run 은 콜백 목록을 남기지 않는다
+    outputs = (
+        ()
+        if folder in MANIFESTS
+        else tuple({k: o[k] for k in _OUTPUT_KEYS if k in o} for o in items)
+    )
     return Indexed(
         run_id=run.run_id,
         component=run.component_nm,
-        folder=FOLDERS.get((run.component_nm, run.module_nm)),
+        folder=folder,
         status=run.status,
         output_uri=run.output_uri,
         parents=run.parent_run_ids,
         doc_id=run.doc_id,
         roles=roles,
+        outputs=outputs,
     )
 
 
@@ -183,6 +197,7 @@ __all__ = [
     "COMPLETED",
     "EXTRACT",
     "FOLDERS",
+    "MANIFESTS",
     "RAW",
     "RELATION",
     "SEMANTIC",
