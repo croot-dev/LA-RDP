@@ -7,7 +7,7 @@ import json
 from collections.abc import Iterator
 from datetime import UTC, datetime
 
-from ardp_packager.contents import JobRow, RunRow
+from ardp_packager.bundling.contents import JobRow, RunRow
 from ardp_packager.storage import MemoryStorage
 
 T0 = datetime(2026, 10, 13, 1, 0, tzinfo=UTC)

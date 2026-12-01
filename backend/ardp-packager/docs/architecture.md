@@ -87,7 +87,7 @@ sequenceDiagram
 
 - 동일 run_id 의 요청이 재수신되면 진행 중인 봉인을 중단하고, 새 요청의 결과만 저장한다.
 - 메타 파일은 tar 안에만 둔다. run 경로에 같은 내용의 사본을 따로 저장하지 않는다 (2026-11-27).
-- 콜백은 연결 오류와 5xx 응답에 한해 최대 3회 재전송한다.
+- 콜백은 연결 오류와 5xx 응답에 한해 최대 3회 전송한다. 시도 사이에 2초, 4초를 기다리고 시도마다 타임아웃은 30초다 (`callbacks.send_callback`).
 
 ### 3.1 문서 선택 규칙
 
@@ -123,7 +123,7 @@ sequenceDiagram
         participant DB as Postgres<br/>orc_run
     end
     box rgb(255,248,225) 패키저 컨테이너
-        participant P as 봉인 처리<br/>pack.py · tarfile w|gz
+        participant P as 봉인 처리<br/>bundling/workflow.py · tarfile w|gz
         participant M as MultipartUpload<br/>메모리 버퍼 최대 64MB
         participant L as lineage 임시 파일<br/>로컬 디스크
     end
@@ -176,16 +176,16 @@ sequenceDiagram
 
 | 단계 | 처리 | 코드 |
 |---|---|---|
-| 1. 대상 조회 | DB `orc_run` 에서 포함할 문서 run(수집, 추출, 의미 분석)의 `output_uri` 를 조회. `output_uri` 가 파일이면 그 파일이 있는 폴더를 원본 위치로 사용 | `db.py` `RUNS_SQL`, `pack.prefix_of` |
+| 1. 대상 조회 | DB `orc_run` 에서 포함할 문서 run(수집, 추출, 의미 분석)의 `output_uri` 를 조회. `output_uri` 가 파일이면 그 파일이 있는 폴더를 원본 위치로 사용 | `db.py` `RUNS_SQL`, `bundling/workflow.py` `prefix_of` |
 | 2. 업로드 시작 | 대상 키에 남은 미완료 업로드를 취소한 뒤 `CreateMultipartUpload` 로 UploadId 발급. 이 호출은 Bucket 과 Key(최종 오브젝트 이름)만 전달하며 오브젝트를 생성하지 않음. 원본 조회 전에 1회 수행 | `storage.abort_stale`, `MultipartUpload.__init__` |
 | 3. 파일 목록 | run 폴더마다 `ListObjectsV2` 로 파일 Key 와 크기를 조회. 1,000건 초과 시 다음 페이지까지 조회. 파일이 없으면 `MissingOutput` 으로 중단 | `S3Storage.list` |
-| 4. 원본 조회 | 목록의 파일마다 `GetObject` 를 호출하고 응답 본문을 파일 객체로 사용. 본문 전체를 미리 읽지 않음. 컴포넌트 manifest 는 폴더에서 먼저 읽고, 작아서 한 번에 읽어 파싱한다 | `S3Storage.open`, `pack._add_runs` |
+| 4. 원본 조회 | 목록의 파일마다 `GetObject` 를 호출하고 응답 본문을 파일 객체로 사용. 본문 전체를 미리 읽지 않음. 컴포넌트 manifest 는 폴더에서 먼저 읽고, 작아서 한 번에 읽어 파싱한다 | `S3Storage.open`, `bundling/workflow.py` `_add_run_files` |
 | 5. tar 기록 | `tarfile` 이 원본 본문을 16KB 씩 읽어 tar 항목으로 기록. 헤더의 크기는 3단계의 목록 크기를 사용하고, 읽는 동안 원본 sha256 과 바이트 수를 계산 | `TarWriter.add_stream`, `_Hashing` |
-| 5-1. 무결성 대조 | 5단계에서 계산한 해시와 크기를 컴포넌트가 신고한 값과 비교하고 결과를 모은다. 봉인을 막지 않는다 (§4.1) | `integrity.Checker` |
+| 5-1. 무결성 대조 | 5단계에서 계산한 해시와 크기를 컴포넌트가 신고한 값과 비교하고 결과를 모은다. 봉인을 막지 않는다 (§4.1) | `bundling/integrity.py` `Checker` |
 | 6. 압축 | `w\|gz` 스트림 모드로 열린 `tarfile` 이 기록과 동시에 gzip 압축하여 `MultipartUpload.write` 로 전달 | `tarfile.open(mode="w\|gz")` |
 | 7. 조각 전송 | 압축 바이트를 버퍼에 누적하고, 64MB 이상이 되면 앞쪽 64MB 를 잘라 2단계의 UploadId 로 `UploadPart` 전송. 응답 ETag 를 순서대로 보관 | `MultipartUpload.write`, `_send` |
-| 8. 업로드 완료 | `lineage.jsonl`, `job.json`, `quality.json`, `manifest.json`, `checksums.txt` 까지 기록한 뒤 남은 버퍼를 마지막 조각으로 전송하고 `CompleteMultipartUpload` 호출 | `MultipartUpload.complete` |
-| 실패 처리 | 2~8단계 중 예외가 발생하면 `AbortMultipartUpload` 로 전송된 조각을 모두 폐기 | `MultipartUpload.abort` |
+| 8. 업로드 완료 | `lineage.jsonl`, `job.json`, `quality.json`, `manifest.json`, `checksums.txt` 까지 기록한 뒤 남은 버퍼를 마지막 조각으로 전송하고 `CompleteMultipartUpload` 호출 | `bundling/workflow.py` `_add_metadata`, `MultipartUpload.complete` |
+| 실패 처리 | 2~8단계 중 예외가 발생하면 `AbortMultipartUpload` 로 전송된 조각을 모두 폐기 | `bundling/workflow.py` `_abort_upload`, `MultipartUpload.abort` |
 
 설계상 제약과 검증 항목은 다음과 같다.
 
@@ -324,43 +324,96 @@ sequenceDiagram
 
 ## 6. 모듈 구성
 
-경로는 `backend/ardp-packager/src/` 기준이다.
+경로는 `backend/ardp-packager/src/` 기준이다. 봉인은 `bundling/`, 발행은 `publishing/` 에 있다.
+두 업무가 함께 쓰는 것(`archive.py` · `db.py` · `storage.py` · `settings.py`)은 `src/` 바로 밑에 둔다.
+발행이 봉인의 내부 모듈을 거치지 않게 하기 위해서다.
 
 ```mermaid
 flowchart TD
-    SVC["service.py<br/>HTTP · 백그라운드 실행 · 콜백"]
-    PACK["pack.py<br/>봉인 절차 · manifest · checksums"]
-    CONT["contents.py<br/>run 분류 · 문서 선택 · lineage 레코드"]
-    ARC["archive.py<br/>tar.gz 스트림 · 멀티파트 업로드"]
-    PUB["publish.py<br/>발행 절차 · published.json"]
-    DEST["destination.py<br/>목적지 설정 해석"]
-    FTPM["ftp.py<br/>FTP 전송"]
+    SVC["service.py<br/>앱 생성 · 라우트 · 백그라운드 작업 연결"]
+    CB["callbacks.py<br/>콜백 전송 · 타임아웃 · 재시도"]
+    subgraph BUN["bundling/"]
+        BWF["workflow.py<br/>seal() · 기록 순서 · 업로드 완료/취소"]
+        CONT["contents.py<br/>run 색인 · 문서 선택 · lineage 레코드"]
+        META["metadata.py<br/>job.json · manifest.json · checksums.txt"]
+        INT["integrity.py<br/>해시 · 크기 대조 · quality.json"]
+        TGT["target.py<br/>output_uri 해석 · 팩 이름"]
+    end
+    subgraph PUBG["publishing/"]
+        PWF["workflow.py<br/>publish() · 전송 순서 · published.json"]
+        DEST["destination.py<br/>목적지 설정 해석"]
+        FTPM["ftp.py<br/>FTP 세션 · 원격 파일 조작"]
+    end
+    ARC["archive.py<br/>tar.gz 스트림 · 멀티파트 업로드 · digest_of"]
     DBM["db.py<br/>오케스트레이터 테이블 SELECT"]
-    STO["storage.py<br/>S3 접근"]
+    STO["storage.py<br/>S3 · 메모리 구현"]
 
-    SVC --> PACK
-    SVC --> PUB
-    PACK --> CONT
-    PACK --> ARC
-    PACK --> DBM
-    PACK --> STO
+    SVC --> BWF
+    SVC --> PWF
+    SVC --> CB
+    BWF --> CONT
+    BWF --> META
+    BWF --> INT
+    BWF --> TGT
+    BWF --> ARC
+    BWF --> STO
+    BWF --> DBM
+    META --> TGT
+    PWF --> DEST
+    PWF --> FTPM
+    PWF --> ARC
+    PWF --> DBM
+    PWF --> STO
     ARC --> STO
-    PUB --> DEST
-    PUB --> FTPM
-    PUB --> DBM
-    PUB --> STO
+    DBM --> CONT
 ```
+
+`bundling/target.py` 는 지침서 트리에 없던 파일이다. `workflow.py` 와 `metadata.py` 가 둘 다 `Target` 을
+쓰므로, 한쪽에 두면 순환 import 가 생겨 따로 뺐다. `db.py` 는 행 타입(`JobRow` · `RunRow`)을
+`bundling/contents.py` 에서 가져온다.
+
+### 6.1 코드 읽기 순서
+
+HTTP 요청 한 건을 받아 결과 콜백을 보내기까지를 아래 순서로 따라간다.
+
+**봉인** — `POST /bundling/execute`
+
+| 순서 | 위치 | 하는 일 |
+|---|---|---|
+| 1 | `service.py` `create_app` 안 `bundling` | `Target.of(output_uri)` 로 경로를 검사한다. 실패하면 422 `{accepted: false, error}`. 통과하면 백그라운드 작업을 등록하고 202 |
+| 2 | `service.py` `_run_bundling` | 같은 run 의 이전 시도에 중단 신호를 보내고 자기 신호를 `_running` 에 등록한다. 끝나면 자기 신호일 때만 지운다 |
+| 3 | `service.py` `_seal_and_report` | `seal()` 을 부르고 결과를 콜백 본문으로 바꾼다. `Superseded` 거나 중단 신호가 켜진 뒤 난 오류면 콜백을 보내지 않는다 |
+| 4 | `bundling/workflow.py` `seal` | 조회(`_index_runs`) → 선택(`select_documents` · `_runs_to_archive`) → 스트리밍(`_add_run_files`) → 메타(`_add_metadata`) → 업로드 완료. 예외가 나면 `_abort_upload` |
+| 5 | `bundling/workflow.py` `callback_status` · `error_code_of` | 성공 `status_msg`(LINEAGE_INFO), 실패 `error_code` |
+| 6 | `callbacks.py` `send_callback` | 콜백 전송. 연결 오류 · 5xx 는 최대 3회, 4xx · 잘못된 URL 은 바로 멈춘다 |
+
+**발행** — `POST /publishing/execute`
+
+| 순서 | 위치 | 하는 일 |
+|---|---|---|
+| 1 | `service.py` `create_app` 안 `publishing` | 백그라운드 작업을 등록하고 202 |
+| 2 | `service.py` `_publish_and_report` | `publish()` 를 부르고 결과를 콜백 본문으로 바꾼다. `PublishFailed` 는 그 `code`, 그 밖의 예외는 `publish_failed` |
+| 3 | `publishing/workflow.py` `publish` | 입력 확인 → 목적지 해석(`destination.ftp_target`) → `.sha256` 제거 → 팩 전송 → `.sha256` 전송(`ftp.FtpUploader`) → `published.json` 기록 |
+| 4 | `publishing/workflow.py` `publish_status` | 성공 `status_msg`(LINEAGE_INFO) |
+| 5 | `callbacks.py` `send_callback` | 봉인과 같다 |
+
+실패 콜백 본문은 두 업무 모두 `service.py` `_failed` 가 만든다. `status_msg` 는 `{error_code, error}` JSON 문자열이다.
+
+### 6.2 변경할 때 볼 곳
 
 | 변경 항목 | 수정 위치 |
 |---|---|
-| 팩 내부 폴더명, 단계와 폴더의 대응 | `contents.py` 의 `FOLDERS` |
-| 파일 경로 형식, tar 내부 순서 | `pack.py` 의 `_add_documents`, `seal` |
-| manifest 필드 | `pack.py` 의 `build_manifest` |
+| 팩 내부 폴더명, 단계와 폴더의 대응 | `bundling/contents.py` 의 `FOLDERS` |
+| 파일 경로 형식, tar 내부 순서 | `bundling/workflow.py` 의 `_add_run_files`, `_add_metadata`, `seal` |
+| manifest 필드 | `bundling/metadata.py` 의 `build_manifest`, `file_entry` |
+| 봉인 실패 `error_code` | `bundling/workflow.py` 의 `_ERROR_CODES` |
 | 조회 테이블과 컬럼 | `db.py` 의 `RUNS_SQL`, `REQUIRED_COLUMNS` (`doctor` 에서 검증) |
-| FTP 업로드 순서 | `publish.py` 의 `publish`, `ftp.py` 의 `put` |
+| FTP 업로드 순서 | `publishing/workflow.py` 의 `publish`, `publishing/ftp.py` 의 `put` |
+| 콜백 재시도 횟수 · 타임아웃 | `callbacks.py` 의 `CALLBACK_ATTEMPTS`, `CALLBACK_TIMEOUT` |
 | 목적지 유형 추가 (S3 등) | 발행 설계서 §6.1 참조 |
 
 팩 구조 또는 manifest 필드를 변경하면 `contracts/interface.md` 의 봉인 산출물 절도 함께 수정한다. 수신 측은 해당 절을 기준으로 팩을 해석한다.
+팩 바이트가 바뀌면 `tests/unit/test_pack.py` 의 `test_pack_contents_and_callback_are_byte_identical_to_the_recorded_seal` 이 깨진다. 의도한 변경이면 기대값을 갱신한다.
 
 ## 7. 동시성
 

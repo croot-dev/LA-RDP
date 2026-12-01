@@ -1,16 +1,7 @@
-"""`doctor`·`demo` 의 뼈대 — **이 컴포넌트가 자기 것으로 갖는다.**
+"""패키저 CLI의 명령 선택과 진단 결과 출력을 처리한다.
 
-`ardp-core` 를 지우면서 여섯이 공유하던 40줄이 컴포넌트마다 한 벌씩 들어왔다.
-같은 코드가 넷이 되는 대가로 「형제가 하나도 없어도 자기 혼자 빌드되고 뜬다」를
-산다 (CLAUDE.md 0장). 공유하고 싶어지면 그것은 core 를 되살리자는 말이고,
-core 가 바뀌면 여섯이 전부 재배포된다 — 그 대가가 더 크다 (ADR 0011).
-
-명령 이름을 둘로 고정하는 이유는 그대로다.
-
-    doctor  내가 «설 수 있는가» — 의존하는 것들에 하나씩 닿아 본다
-    demo    대표 동작을 한 번 — 눈으로 보고 「맞다/틀리다」를 말할 수 있게
-
-컴포넌트마다 이름이 다르면 사람이 여러 개를 외워야 한다. 같으면 하나만 안다.
+컴포넌트마다 이 모듈을 따로 둔다. 형제 컴포넌트 없이 빌드하고 실행할 수 있어야 하기
+때문이다(루트 `CLAUDE.md`).
 """
 
 from __future__ import annotations
@@ -23,11 +14,10 @@ Command = Callable[[], int]
 
 
 def environment(component: str) -> str:
-    """**어느 환경이 답했는지**를 한 줄로. 이것이 없으면 결과를 못 믿는다.
+    """현재 가상환경의 경로와 패키저 전용 환경 여부를 반환한다.
 
-    루트 venv 에는 모듈이 전부 깔려 있다. 거기서 돌리면 형제가 깔아 둔 패키지
-    덕에 도는 것을 「자기 힘으로 선다」로 읽게 된다 — 모듈별 venv 를 만든
-    이유였던 바로 그 함정이다 (ADR 0006).
+    공유 환경에는 다른 컴포넌트의 의존성도 설치되어 있어, 선언하지 않은 의존성이
+    있어도 실행에 성공한다.
     """
     prefix = Path(sys.prefix)
     own = prefix.parent.name == component and prefix.name == ".venv"
@@ -35,16 +25,13 @@ def environment(component: str) -> str:
 
 
 def line(label: str, detail: object, ok: bool | None = None) -> None:
-    """`doctor` 의 한 줄. **무엇이 안 되는지 개별로 말한다.**
-
-    「연결 실패」 하나로 끝내면 셋 중 무엇이 문제인지 몰라 설정을 세 번 고치게 된다.
-    """
+    """doctor의 점검 항목별로 상태와 세부 결과를 한 줄씩 출력한다."""
     mark = "  " if ok is None else ("ok" if ok else "!!")
     print(f"  {mark} {label:22} {detail}")
 
 
 def run(component: str, commands: Mapping[str, Command], argv: list[str] | None = None) -> int:
-    """명령 하나를 고른다. 없는 명령은 «가능한 것»을 같이 말한다."""
+    """요청한 명령을 실행한다. 등록되지 않은 명령이면 사용 가능한 명령을 안내한다."""
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")

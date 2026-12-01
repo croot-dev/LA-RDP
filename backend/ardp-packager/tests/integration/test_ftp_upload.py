@@ -11,8 +11,8 @@ import pytest
 
 pytest.importorskip("pyftpdlib")
 
-from ardp_packager.destination import FtpTarget  # noqa: E402
-from ardp_packager.ftp import DeliveryError, FtpUploader, SourceReadError  # noqa: E402
+from ardp_packager.publishing.destination import FtpTarget  # noqa: E402
+from ardp_packager.publishing.ftp import DeliveryError, FtpUploader, SourceReadError  # noqa: E402
 from pyftpdlib.authorizers import DummyAuthorizer  # noqa: E402
 from pyftpdlib.handlers import FTPHandler  # noqa: E402
 from pyftpdlib.servers import FTPServer  # noqa: E402

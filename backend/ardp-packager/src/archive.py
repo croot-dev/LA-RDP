@@ -1,6 +1,6 @@
-"""tar.gz 스트리밍. S3 에서 읽은 바이트를 압축해 멀티파트 업로드로 바로 올린다.
+"""S3에서 읽은 바이트를 tar.gz로 압축해 멀티파트 업로드로 바로 올린다.
 
-메모리에는 업로드 조각 하나 정도만 둔다. 설계서 §4.1 참고.
+메모리에는 업로드 조각 하나 정도만 둔다.
 """
 
 from __future__ import annotations
@@ -76,7 +76,7 @@ class MultipartUpload(io.RawIOBase):
 
 
 class _Hashing:
-    """읽은 바이트의 sha256 과 바이트 수를 함께 센다."""
+    """스트림을 읽으면서 SHA-256 해시를 계산하고 읽은 바이트 수를 누적한다."""
 
     def __init__(self, stream: BinaryIO) -> None:
         self._stream = stream
@@ -95,13 +95,13 @@ class _Hashing:
 
 
 class TarWriter:
-    """`{root}/{path}` 이름으로 파일을 차례로 tar.gz 에 추가한다."""
+    """`{root}/{path}` 이름으로 파일을 차례로 tar.gz에 추가한다."""
 
     def __init__(self, upload: MultipartUpload, root: str, *, mtime: float | None = None) -> None:
-        # 기본값 pax 는 100바이트 넘는 경로·한글 이름에 PaxHeader 를 붙인다.
-        # pax 를 모르는 tar 가 그것을 파일로 풀고 이름을 깨뜨리므로 GNU 형식으로 고정한다.
-        # name 이 없으면 gzip 머리의 파일 이름이 빈 문자열로 들어가고, 반디집 GUI 가 큰 팩을
-        # 풀지 못한다(오류 3). 스트림 모드에서 name 은 gzip 머리에만 쓰이고 파일을 열지 않는다.
+        # 기본 PAX 형식은 긴 경로나 한글 파일명에 확장 헤더를 사용한다.
+        # 일부 압축 해제 도구가 확장 헤더를 별도 파일로 처리하므로 GNU 형식을 사용한다.
+        # name이 없으면 gzip 머리의 파일 이름이 빈 문자열로 들어가고, 반디집 GUI가 큰 팩을
+        # 풀지 못한다(오류 3). 스트림 모드에서 name은 gzip 머리에만 쓰이고 파일을 열지 않는다.
         self._tar = tarfile.open(
             name=f"{root}.tar.gz",
             fileobj=upload,
@@ -119,7 +119,7 @@ class TarWriter:
         try:
             self._tar.addfile(info, reader)
         except OSError as exc:
-            # tarfile 은 스트림이 size 보다 짧으면 OSError 를 낸다. 네트워크 오류는 그대로 올린다.
+            # tarfile은 스트림이 size보다 짧으면 OSError를 낸다. 네트워크 오류는 그대로 올린다.
             if reader.bytes < size:
                 raise SizeMismatch(f"{path}: 목록 크기 {size}, 읽은 크기 {reader.bytes}") from exc
             raise

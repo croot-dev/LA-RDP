@@ -1,4 +1,15 @@
-"""발행. 봉인한 tar.gz 를 목적지 FTP 로 보낸다 (발행 설계서 §4)."""
+"""봉인한 tar.gz를 목적지 FTP로 발행한다.
+
+`publish()`는 다음 순서로 팩을 발행한다.
+
+    1. 입력 확인    `input_uri`가 팩 이름 규칙에 맞는지 보고 S3에서 크기를 조회한다
+    2. 목적지 해석  `job_connection_id`로 접속 정보를 읽어 FTP 목적지로 바꾼다 (`destination`)
+    3. 전송        이전 `.sha256` 제거 → 팩 전송 → 새 `.sha256` 전송 (`ftp`)
+    4. 기록        `published.json`을 발행 run 폴더에 남긴다
+
+서비스는 `PublishFailed.code`를 실패 콜백의 `error_code`에 기록한다.
+그 밖의 예외에는 `publish_failed`를 사용한다.
+"""
 
 from __future__ import annotations
 
@@ -12,22 +23,27 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, BinaryIO, Protocol
 
-from .archive import digest_of
-from .db import ConnectionNotFound
+from ..archive import digest_of
+from ..db import ConnectionNotFound
+from ..storage import Storage
 from .destination import UnsupportedDestination, ftp_target
 from .ftp import DeliveryError, FtpUploader, SourceReadError
-from .storage import Storage
 
 _PACK = re.compile(r"^s3://.+/(?P<name>\d+_\d{14}\.tar\.gz)$")
 _RECORD = "published.json"
 
 
 class ConnectionSource(Protocol):
+    """접속 유형, 설정, 인증 정보를 조회하는 인터페이스다.
+
+    운영 환경에서는 `db.Database`를 사용한다.
+    """
+
     def job_connection(self, job_connection_id: int) -> tuple[str, dict[str, Any], str | None]: ...
 
 
 class PublishFailed(RuntimeError):
-    """발행 실패. `code` 가 콜백의 `error_code`, 메시지가 `error` 다."""
+    """발행 실패. `code`가 콜백의 `error_code`, 메시지가 `error` 다."""
 
     def __init__(self, message: str, code: str = "publish_failed") -> None:
         super().__init__(message)
@@ -36,6 +52,8 @@ class PublishFailed(RuntimeError):
 
 @dataclass(frozen=True)
 class Published:
+    """성공 콜백에 포함할 발행 결과. `record`에는 목적지에 전송한 팩의 정보를 담는다."""
+
     record_uri: str
     record: dict[str, Any]
     record_bytes: bytes
@@ -44,8 +62,11 @@ class Published:
     destination: dict[str, str]
 
 
-class _HashingSource:
-    """S3 스트림을 읽으며 sha256 을 계산한다. 읽기 실패는 `SourceReadError` 로 바꾼다."""
+class _HashingReader:
+    """S3 스트림을 읽으며 sha256을 계산한다. 읽기 실패는 `SourceReadError`로 바꾼다.
+
+    팩을 한 번만 읽고, 그때 계산한 해시를 `.sha256`과 `published.json`에 쓴다.
+    """
 
     def __init__(self, body: BinaryIO) -> None:
         self._body = body
@@ -79,10 +100,15 @@ def publish(
     connect: Callable[..., Any] = FtpUploader,
     version: str = "unknown",
 ) -> Published:
-    """입력 tar.gz 와 `.sha256` 을 목적지에 올리고 `published.json` 을 남긴다.
+    """`input_uri`의 tar.gz와 `.sha256`을 목적지에 올리고 `{output_uri}published.json`을 남긴다.
+
+    `parameters.job_connection_id`는 정수여야 한다(불리언 제외). 목적지에 같은 이름이 있으면
+    덮어쓴다. 전송이 실패하면 `published.json`을 쓰지 않는다.
 
     Raises:
-        PublishFailed: 입력 · 접속 정보 · 전송 실패. 메시지가 콜백 사유다.
+        PublishFailed: 입력 · 접속 정보 · 전송 실패. 메시지가 콜백 사유다. `code`는
+            `pack_not_found` · `connection_not_found` · `unsupported_destination` ·
+            `delivery_failed` 중 하나다.
     """
     match = _PACK.match(input_uri)
     if not match:
@@ -113,14 +139,16 @@ def publish(
     try:
         with connect(target) as uploader:
             upload_started = clock()
-            # 이전 .sha256 이 남아 있으면 tar.gz 를 바꾸는 동안 완성 신호로 보인다. 먼저 지운다.
+            # .sha256은 목적지에 팩 전송이 끝났다고 알리는 신호다. 이전 발행의 .sha256이 남아
+            # 있으면 tar.gz를 바꾸는 동안에도 완성 신호로 보이므로 팩보다 먼저 지운다.
             uploader.remove(f"{name}.sha256")
-            with closing(storage.open(input_uri)) as body:
-                reader = _HashingSource(body)
-                uploader.put(name, reader, size)
-            line = f"{reader.hexdigest}  {name}\n".encode()
-            uploader.put(f"{name}.sha256", io.BytesIO(line), len(line))
-            done = clock()
+            with closing(storage.open(input_uri)) as pack_stream:
+                hashing_reader = _HashingReader(pack_stream)
+                uploader.put(name, hashing_reader, size)
+            # 팩을 다 보낸 뒤에 올린다. 이 파일이 생기는 순간이 전송 완료다
+            checksum_line = f"{hashing_reader.hexdigest}  {name}\n".encode()
+            uploader.put(f"{name}.sha256", io.BytesIO(checksum_line), len(checksum_line))
+            delivered_at = clock()
     except DeliveryError as exc:
         raise PublishFailed(str(exc), "delivery_failed") from exc
 
@@ -129,16 +157,17 @@ def publish(
         "destination": f"{target.display}/{name}",
         "job_connection_id": connection_id,
         "bytes": size,
-        "sha256": f"sha256:{reader.hexdigest}",
-        "delivered_at": done.isoformat(timespec="seconds"),
+        "sha256": f"sha256:{hashing_reader.hexdigest}",
+        "delivered_at": delivered_at.isoformat(timespec="seconds"),
     }
     record_bytes = json.dumps(record, ensure_ascii=False, indent=2).encode("utf-8")
     record_uri = output_uri + _RECORD
+    # 목적지에 완료 신호까지 보낸 뒤에만 기록한다
     storage.put(record_uri, record_bytes)
     tool = f"ardp-packager/{version}"
     steps = [
         _step("connect_destination", tool, connect_started, upload_started),
-        _step("upload_bundle", tool, upload_started, done),
+        _step("upload_bundle", tool, upload_started, delivered_at),
     ]
     destination = {
         "type": connection_type,
