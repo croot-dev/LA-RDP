@@ -108,7 +108,6 @@ it("filters mixed-type group members and keeps the explicit center visible", () 
     total: 48,
     shown: 48,
     canExpand: false,
-    unconnected: 0,
   };
   const chart = createChart(graph);
   setGraphVisibleKinds(chart, semanticCategories(graph, ["claim", "term"], true));

@@ -25,7 +25,7 @@ const data: AnalysisData = {
 const build = (items: MeaningItem[], limit = 100) =>
   buildAnalysisGraph(data, { selectedId: "source", items, limit });
 
-it("starts with actual connected components and one document membership per component", () => {
+it("shows connected components first, then unrelated items, each with one document membership", () => {
   const items = [
     item("unrelated-claim", [], "claim"),
     item("leaf-a"),
@@ -42,15 +42,15 @@ it("starts with actual connected components and one document membership per comp
     "item:leaf-b",
     "item:other",
     "item:other-leaf",
+    "item:unrelated-claim",
   ]);
   expect(graph.edges.filter((edge) => edge.kind === "contains").map((edge) => edge.target)).toEqual(
-    ["item:hub", "item:other"],
+    ["item:hub", "item:other", "item:unrelated-claim"],
   );
   expect(graph.exploration).toMatchObject({
-    shown: 5,
-    total: 5,
+    shown: 6,
+    total: 6,
     documentTotal: 6,
-    unconnected: 1,
     canExpand: false,
   });
   expect(graph.relationGroups).toBeUndefined();
@@ -63,7 +63,7 @@ it("starts with actual connected components and one document membership per comp
   ]);
 });
 
-it("keeps isolated and invalid-reference items in the full list and search without inventing relations", () => {
+it("shows isolated and invalid-reference items in the graph without inventing relations", () => {
   const items = [
     item("alone", ["missing", "alone"]),
     { ...item("foreign", ["alone"]), docId: "other" },
@@ -72,22 +72,21 @@ it("keeps isolated and invalid-reference items in the full list and search witho
       relations: [{ targetId: "alone", targetType: "gm_term", predicate: "about" }],
     },
   ];
+  const meaningEdges = (graph: ReturnType<typeof build>) =>
+    graph.edges.filter((edge) => edge.kind === "meaning");
   const graph = build(items);
-  expect(graph.nodes.map((node) => node.id)).toEqual(["source"]);
-  expect(graph.edges).toEqual([]);
-  expect(graph.exploration).toMatchObject({ total: 0, unconnected: 3, documentTotal: 3 });
-  expect(meaningScope(items).eligible).toHaveLength(3);
-  const search = buildAnalysisGraph(data, { selectedId: "source", items, query: "alone" });
-  expect(search.nodes.map((node) => node.id)).toEqual(["source", "item:alone"]);
-  expect(search.edges).toEqual([]);
-  const all = buildAnalysisGraph(data, { selectedId: "source", items, type: "field" });
-  expect(all.nodes.map((node) => node.id)).toEqual([
+  expect(graph.nodes.map((node) => node.id)).toEqual([
     "source",
     "item:alone",
     "item:foreign",
     "item:external",
   ]);
-  expect(all.edges).toEqual([]);
+  expect(meaningEdges(graph)).toEqual([]);
+  expect(graph.exploration).toMatchObject({ total: 3, shown: 3, documentTotal: 3 });
+  expect(meaningScope(items).eligible).toHaveLength(3);
+  const search = buildAnalysisGraph(data, { selectedId: "source", items, query: "alone" });
+  expect(search.nodes.map((node) => node.id)).toEqual(["source", "item:alone"]);
+  expect(meaningEdges(search)).toEqual([]);
 });
 
 function denseDocument() {
