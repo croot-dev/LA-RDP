@@ -59,7 +59,7 @@ export function GraphExpansion({
       <Tooltip>
         <TooltipTrigger asChild>
           <span tabIndex={0} className="text-muted-foreground text-xs tabular-nums">
-            {exploration.mode === "search" ? "검색 항목 " : "연결 항목 "}
+            {exploration.mode === "search" ? "검색 항목 " : "의미 항목 "}
             {exploration.shown.toLocaleString()} / {exploration.total.toLocaleString()}
           </span>
         </TooltipTrigger>
@@ -67,11 +67,6 @@ export function GraphExpansion({
           {exploration.mode === "item"
             ? `선택 항목에서 ${exploration.depth}단계 이내의 연결`
             : "현재 그래프의 항목 수 · 나머지는 전체 항목에서 선택해 탐색"}
-          {exploration.unconnected > 0 && (
-            <p>
-              관계 없는 항목 {exploration.unconnected.toLocaleString()}개는 전체 목록·검색에서 확인
-            </p>
-          )}
         </TooltipContent>
       </Tooltip>
       <div className="flex items-center gap-1">

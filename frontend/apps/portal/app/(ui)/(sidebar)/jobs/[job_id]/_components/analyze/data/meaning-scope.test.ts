@@ -77,7 +77,7 @@ it("searches and inspects items beyond the graph budget, then explores them as t
 it("retains type counts and the center when filtering graph and list scope", () => {
   const items = [item("a", "claim", ["b", "c"]), item("b"), item("c", "term")];
   const scope = meaningScope(items, { hiddenTypes: ["claim"] });
-  expect(scope.shown).toEqual([]);
+  expect(scope.shown.map((value) => value.id)).toEqual(["c"]);
   expect(scope.eligible.map((value) => value.id)).toEqual(["c"]);
   expect(scope.groups.map(({ type, total }) => ({ type, total }))).toEqual([
     { type: "claim", total: 2 },

@@ -386,7 +386,7 @@ function GraphViewport(
                 : graph.exploration?.query
                   ? "검색 결과가 없습니다."
                   : graph.exploration?.documentTotal
-                    ? "표시할 의미 항목 간 관계가 없습니다."
+                    ? "표시할 의미 항목이 없습니다."
                     : "의미 항목이 없습니다."}
             </p>
             {Boolean(graph.exploration?.documentTotal) && (

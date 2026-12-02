@@ -128,7 +128,6 @@ export interface MeaningExploration {
   itemId: string | null;
   depth: number;
   documentTotal: number;
-  unconnected: number;
   total: number;
   shown: number;
   canExpand: boolean;

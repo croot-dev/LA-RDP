@@ -49,22 +49,24 @@ export function meaningScope(items: MeaningItem[], request: MeaningScopeRequest 
   );
   if (visible) eligible.sort((a, b) => visible.distances.get(a.id)! - visible.distances.get(b.id)!);
   const scopedConnections = meaningConnections(eligible);
-  // 목록에는 고립 항목도 남기되 기본 그래프는 실제 연결을 가진 항목만 보여준다.
-  const graphEligible = selected || query || request.type ? eligible : scopedConnections.connected;
+  // 관계 없는 항목도 그래프에 둔다. 연결 묶음 뒤에 오고 각자 문서 노드에 붙는다.
+  const graphEligible = selected || query || request.type ? eligible : scopedConnections.ordered;
   const parents = visible?.parents ?? scopedConnections.parents;
-  const roots = selected ? [selected.id] : scopedConnections.roots;
+  const roots = selected
+    ? [selected.id]
+    : [...scopedConnections.roots, ...scopedConnections.isolated.map((item) => item.id)];
   const limit = Math.max(
     selected ? depth + 1 : 2,
     Math.min(MAX_GRAPH_NODES, Math.trunc(request.limit || DEFAULT_NODE_LIMIT)),
   );
   const shownItems = graphEligible.slice(0, limit - (selected ? 1 : 0));
-  // 제한선에서 새 연결 묶음의 중심 하나만 잘려 나오지 않게 한다.
+  // 제한선에서 새 연결 묶음의 중심 하나만 잘려 나오지 않게 한다. 관계 없는 항목은 그 자체로 완결.
   if (
     !selected &&
     !query &&
     !request.type &&
     shownItems.length < graphEligible.length &&
-    roots.includes(shownItems.at(-1)?.id ?? "")
+    scopedConnections.roots.includes(shownItems.at(-1)?.id ?? "")
   )
     shownItems.pop();
   const shown = selected ? [selected, ...shownItems] : shownItems;
@@ -80,7 +82,6 @@ export function meaningScope(items: MeaningItem[], request: MeaningScopeRequest 
     itemId: selected?.id ?? null,
     depth,
     documentTotal: ordered.length,
-    unconnected: connections.isolated.length,
     total: graphEligible.length,
     shown: shownItems.length,
     canExpand:
