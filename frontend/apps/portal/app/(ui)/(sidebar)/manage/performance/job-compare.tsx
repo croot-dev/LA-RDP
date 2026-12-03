@@ -48,8 +48,8 @@ export function JobCompare() {
   return (
     <div className="min-w-0 max-w-full space-y-5">
       <PageHeader
-        title="작업 비교"
-        description="선택한 작업의 단계 처리시간."
+        title="단계별 처리 시간"
+        description="선택한 작업의 단계별 처리시간을 막대 또는 선 그래프로 확인합니다."
         path={[{ label: "Manage" }, { label: "Performance" }]}
       />
       <nav aria-label="분석 위치" className="flex items-center gap-2 text-sm">
@@ -57,7 +57,7 @@ export function JobCompare() {
           작업 목록
         </Link>
         <span aria-hidden="true">/</span>
-        <span className="font-semibold">작업 {ids.length}개 비교</span>
+        <span className="font-semibold">작업 {ids.length}개 선택</span>
       </nav>
       {listQuery.error && (
         <p role="alert" className="text-destructive text-sm">

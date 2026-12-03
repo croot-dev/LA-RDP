@@ -102,17 +102,18 @@ export function JobList() {
     const next = new URLSearchParams(params);
     return `/manage/performance/job-compare?${next}`;
   })();
-  const analysisHref = (jobId: number) => {
+  const jobGraphHref = (jobId: number) => {
     const next = new URLSearchParams(params);
-    next.set("job", String(jobId));
-    return `/manage/performance/chart?${next}`;
+    next.set("compare_jobs", String(jobId));
+    next.delete("job");
+    return `/manage/performance/job-compare?${next}`;
   };
 
   return (
     <div className="min-w-0 max-w-full space-y-5">
       <PageHeader
         title="처리 시간 분석"
-        description="작업을 고르면 문서별 대기와 처리를 봅니다."
+        description="작업을 누르면 단계별 처리시간 그래프를 봅니다."
         path={[{ label: "Manage" }, { label: "Performance" }]}
       />
       <section className="bg-card space-y-4 rounded-xl border p-5">
@@ -211,7 +212,7 @@ export function JobList() {
             )}
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span>
-                작업 비교: {selectedIds.length}개 선택 (2~{MAX_COMPARE_JOBS}개)
+                작업 선택: {selectedIds.length}개 (최대 {MAX_COMPARE_JOBS}개)
               </span>
               {selectedIds.length > 0 && (
                 <Button size="sm" variant="ghost" onClick={() => setCompare([])}>
@@ -219,14 +220,14 @@ export function JobList() {
                 </Button>
               )}
               <Button
-                asChild={selectedIds.length >= 2}
+                asChild={selectedIds.length >= 1}
                 className="ml-auto"
-                disabled={selectedIds.length < 2}
+                disabled={selectedIds.length < 1}
               >
-                {selectedIds.length >= 2 ? (
+                {selectedIds.length >= 1 ? (
                   <Link href={compareHref}>선택 작업 비교</Link>
                 ) : (
-                  <span>2개 이상 고르면 비교</span>
+                  <span>선택 작업 비교</span>
                 )}
               </Button>
             </div>
@@ -291,7 +292,7 @@ export function JobList() {
                   </TableCell>
                   <TableCell className="max-w-72">
                     <Link
-                      href={analysisHref(job.job_id)}
+                      href={jobGraphHref(job.job_id)}
                       className="block truncate font-medium hover:underline"
                     >
                       {job.title}

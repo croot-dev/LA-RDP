@@ -16,11 +16,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { listConnectionOptions } from "@/lib/api/connections";
 
-import {
-  optionConfigFromDraft,
-  type ConnectionDraft,
-  type ConnectionDraftErrors,
-} from "../form";
+import { optionConfigFromDraft, type ConnectionDraft, type ConnectionDraftErrors } from "../form";
 import { CollectSection, ConnectSection, CredentialFields, HostPortFields } from "./fields";
 import type { TypeFieldsProps } from "./fields";
 

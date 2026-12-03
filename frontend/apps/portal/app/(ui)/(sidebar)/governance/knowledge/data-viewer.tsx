@@ -33,10 +33,7 @@ type DisplayRow = { number: number; values: Record<string, unknown> };
 type ViewColumn = { key: string; long?: boolean };
 
 const VIEW_COLUMNS: Record<string, ViewColumn[]> = {
-  domain_knowledge: [
-    { key: "knowledge_id" },
-    { key: "content", long: true },
-  ],
+  domain_knowledge: [{ key: "knowledge_id" }, { key: "content", long: true }],
   domain_term: [
     { key: "term_id" },
     { key: "term" },
@@ -48,11 +45,7 @@ const VIEW_COLUMNS: Record<string, ViewColumn[]> = {
     { key: "document", long: true },
     { key: "quote", long: true },
   ],
-  term_source: [
-    { key: "term_id" },
-    { key: "document", long: true },
-    { key: "record", long: true },
-  ],
+  term_source: [{ key: "term_id" }, { key: "document", long: true }, { key: "record", long: true }],
 };
 
 function display(value: unknown): string {
@@ -200,7 +193,9 @@ export function LanceViewer({
                 <Input
                   className="h-9 pl-9 pr-9"
                   aria-label={searchBy === "id" ? "ID 검색" : "내용 검색"}
-                  placeholder={searchBy === "id" ? "ID 전체 또는 앞부분 입력" : "테이블 전체에서 내용 찾기"}
+                  placeholder={
+                    searchBy === "id" ? "ID 전체 또는 앞부분 입력" : "테이블 전체에서 내용 찾기"
+                  }
                   value={draft}
                   maxLength={searchBy === "id" ? 128 : 200}
                   pattern={searchBy === "id" ? "[A-Za-z0-9_-]+" : undefined}

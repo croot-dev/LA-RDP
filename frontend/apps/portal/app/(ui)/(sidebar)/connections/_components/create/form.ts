@@ -1,8 +1,4 @@
-import type {
-  ConnectionCreate,
-  ConnectionDirection,
-  ConnectionType,
-} from "@/lib/api/connections";
+import type { ConnectionCreate, ConnectionDirection, ConnectionType } from "@/lib/api/connections";
 
 /**
  * 생성 폼이 들고 있는 값.

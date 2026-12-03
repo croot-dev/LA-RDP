@@ -33,5 +33,3 @@ const STATUS_TONE: Record<string, JobTone> = {
 export function statusTone(status: string): JobTone {
   return STATUS_TONE[status] ?? "waiting";
 }
-
-

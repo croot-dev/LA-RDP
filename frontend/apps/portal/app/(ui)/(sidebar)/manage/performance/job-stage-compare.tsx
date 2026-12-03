@@ -56,7 +56,7 @@ type SortKey = "job" | "files" | string;
 
 /** {@link JobStageCompare} 의 props. */
 export interface JobStageCompareProps {
-  /** 비교할 작업. 2개 이상일 때 조회. */
+  /** 그래프에 표시할 작업. 1개 이상일 때 조회. */
   jobs: TimingJob[];
   href: (id: number) => string;
   onRemove: (id: number) => void;
@@ -79,7 +79,7 @@ export function JobStageCompare({ jobs, href, onRemove, onClear }: JobStageCompa
     data.find((job) => job.job_id === jobId)?.stages.find((s) => s.stage_id === stageId)
       ?.processing_ms ?? null;
   const stages = STAGE_ORDER.filter((id) => jobs.some((job) => processing(job.job_id, id)));
-  const [view, setView] = useState<"bar" | "line">("bar");
+  const [view, setView] = useState<"bar" | "line">("line");
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean } | null>(null);
   const values = jobs.flatMap((job) =>
     stages
@@ -209,10 +209,10 @@ export function JobStageCompare({ jobs, href, onRemove, onClear }: JobStageCompa
   return (
     <section
       className="bg-card min-w-0 space-y-4 rounded-xl border p-5"
-      aria-label="선택 작업 비교"
+      aria-label="작업별 단계 처리 시간"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="mr-2 font-semibold">선택 작업 비교</h2>
+        <h2 className="mr-2 font-semibold">작업별 단계 처리 시간</h2>
         {jobs.map((job, index) => (
           <span
             key={job.job_id}
@@ -241,25 +241,25 @@ export function JobStageCompare({ jobs, href, onRemove, onClear }: JobStageCompa
         </Button>
       </div>
 
-      {jobs.length < 2 ? (
-        <p className="text-muted-foreground text-sm">작업 목록에서 2개 이상 고르면 비교합니다.</p>
+      {jobs.length < 1 ? (
+        <p className="text-muted-foreground text-sm">작업 목록에서 작업을 선택해 주세요.</p>
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <ButtonGroup aria-label="차트 형태">
               <Button
                 size="sm"
-                variant={view === "bar" ? "default" : "outline"}
-                onClick={() => setView("bar")}
-              >
-                막대
-              </Button>
-              <Button
-                size="sm"
                 variant={view === "line" ? "default" : "outline"}
                 onClick={() => setView("line")}
               >
                 선
+              </Button>
+              <Button
+                size="sm"
+                variant={view === "bar" ? "default" : "outline"}
+                onClick={() => setView("bar")}
+              >
+                막대
               </Button>
             </ButtonGroup>
           </div>

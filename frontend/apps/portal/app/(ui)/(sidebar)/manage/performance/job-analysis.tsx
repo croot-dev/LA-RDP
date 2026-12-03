@@ -1,13 +1,15 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Fragment, useState } from "react";
 
 import { EChart } from "@/components/ardp/echarts";
 import { PageHeader } from "@/components/ardp/page-header";
 import { StatusBadge } from "@/components/ardp/status-badge";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -34,7 +36,6 @@ import { cn } from "@/lib/utils";
 import { jobStateView } from "./job-labels";
 import {
   barsOf,
-  clock,
   Gantt,
   largestPart,
   Legend,
@@ -53,7 +54,7 @@ import {
 } from "./timing-charts";
 import { duration, SEGMENTS, stageLabel } from "./timing-stats";
 
-/** 문서 화면에서 시도마다 함께 그리는 경합 run 수. 나머지는 표의 수로만 표시. */
+/** 문서 화면에서 시도마다 함께 그리는 동시간 run 수. */
 const OVERLAP_ROWS = 6;
 
 /**
@@ -95,7 +96,7 @@ export function JobAnalysis() {
     <div className="min-w-0 max-w-full space-y-5">
       <PageHeader
         title="처리 시간 분석"
-        description="작업 → 문서 → 섹션 순서로 대기와 처리를 가립니다."
+        description="작업 → 문서 → 섹션 순서로 작업 처리를 분석할 수 있습니다."
         path={[{ label: "Manage" }, { label: "Performance" }]}
       />
       <nav aria-label="분석 위치" className="flex flex-wrap items-center gap-2 text-sm">
@@ -164,7 +165,6 @@ export function JobAnalysis() {
       {docQuery.data && document && !step && (
         <DocumentLevel
           document={document}
-          jobRuns={docQuery.data.job_runs}
           blockCount={docQuery.data.block_count}
           steps={docQuery.data.steps}
           contention={docQuery.data.contention}
@@ -189,6 +189,56 @@ function JobLevel({
   now: number;
   onDocument: (docId: string) => void;
 }) {
+  type SortKey = "name" | "elapsed" | (typeof SEGMENT_COLUMNS)[number][0] | "largest" | "size";
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "elapsed", desc: true });
+  const sortedDocuments = [...documents].sort((a, b) => {
+    const value = (document: TimelineDocument): string | number | null => {
+      switch (sort.key) {
+        case "name":
+          return document.doc_name ?? document.doc_id;
+        case "elapsed":
+          return document.elapsed_ms;
+        case "largest":
+          return largestPart(document)?.ms ?? null;
+        case "size":
+          return document.file_size;
+        default:
+          return document[sort.key];
+      }
+    };
+    const left = value(a);
+    const right = value(b);
+    if (left == null) return right == null ? a.doc_id.localeCompare(b.doc_id) : 1;
+    if (right == null) return -1;
+    const order =
+      typeof left === "string" && typeof right === "string"
+        ? left.localeCompare(right, "ko")
+        : Number(left) - Number(right);
+    return (sort.desc ? -order : order) || a.doc_id.localeCompare(b.doc_id);
+  });
+  const sortHead = (key: SortKey, label: string, note?: string) => {
+    const active = sort.key === key;
+    const Icon = active ? (sort.desc ? ArrowDown : ArrowUp) : ArrowUpDown;
+    return (
+      <TableHead
+        aria-sort={active ? (sort.desc ? "descending" : "ascending") : "none"}
+        title={note}
+      >
+        <button
+          type="button"
+          className="hover:text-foreground inline-flex items-center gap-1 whitespace-nowrap"
+          onClick={() =>
+            setSort((current) =>
+              current.key === key ? { key, desc: !current.desc } : { key, desc: key !== "name" },
+            )
+          }
+        >
+          {label}
+          <Icon aria-hidden="true" className="size-3.5" />
+        </button>
+      </TableHead>
+    );
+  };
   const rows: GanttRow[] = [];
   const bars: GanttBar[] = [];
   for (const run of jobRuns) {
@@ -204,11 +254,15 @@ function JobLevel({
   }
   return (
     <>
-      <Section title="작업 타임라인" note="문서별 한 줄, 경과가 긴 순. 행을 누르면 그 문서로.">
+      <Section
+        title="작업 타임라인"
+        note="문서별 한 줄, 경과가 긴 순. 행을 누르면 해당 문서 상세 페이지로 이동합니다."
+      >
         <Legend />
         <Gantt
           rows={rows}
           bars={bars}
+          rowTooltip="summary"
           onRow={(key) => key.startsWith("doc:") && onDocument(key.slice(4))}
         />
       </Section>
@@ -217,23 +271,19 @@ function JobLevel({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>문서</TableHead>
-                <TableHead className="text-right">경과</TableHead>
+                {sortHead("name", "문서")}
+                {sortHead("elapsed", "경과")}
                 {SEGMENT_COLUMNS.map(([key, kind]) => (
-                  <TableHead
-                    key={key}
-                    className="whitespace-nowrap text-right"
-                    title={SEGMENTS[kind].note}
-                  >
-                    {SEGMENTS[kind].label}
-                  </TableHead>
+                  <Fragment key={key}>
+                    {sortHead(key, SEGMENTS[kind].label, SEGMENTS[kind].note)}
+                  </Fragment>
                 ))}
-                <TableHead>가장 긴 구간</TableHead>
-                <TableHead className="text-right">크기</TableHead>
+                {sortHead("largest", "가장 긴 구간")}
+                {sortHead("size", "크기")}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {documents.map((document) => {
+              {sortedDocuments.map((document) => {
                 const largest = largestPart(document);
                 return (
                   <TableRow
@@ -268,7 +318,7 @@ function JobLevel({
                           `섹션 ${document.chunk_count.toLocaleString()}`,
                       ]
                         .filter(Boolean)
-                        .join(" · ") || "—"}
+                        .join(" / ") || "—"}
                     </TableCell>
                   </TableRow>
                 );
@@ -281,10 +331,9 @@ function JobLevel({
   );
 }
 
-/** 2단계: 문서의 시도별 구간과, 같은 시간 같은 컴포넌트를 쓴 다른 run. */
+/** 2단계: 문서의 시도별 타임라인과 같은 시간 같은 컴포넌트를 쓴 다른 run. */
 function DocumentLevel({
   document,
-  jobRuns,
   blockCount,
   steps,
   contention,
@@ -292,7 +341,6 @@ function DocumentLevel({
   onStep,
 }: {
   document: TimelineDocument;
-  jobRuns: TimelineRun[];
   blockCount: number | null;
   steps: TimelineStep[];
   contention: TimelineContention[];
@@ -312,7 +360,7 @@ function DocumentLevel({
     const row = rows.push({ key, label: title, group }) - 1;
     bars.push(...barsOf(run, attempt, row, now, title));
     for (const other of others.get(key)?.overlaps.slice(0, OVERLAP_ROWS) ?? []) {
-      const label = `같은 시간 · #${other.job_id} ${other.doc_name ?? other.run_id.slice(0, 8)}`;
+      const label = `[동시간] #${other.job_id} ${other.doc_name ?? other.run_id.slice(0, 8)}`;
       const otherRow =
         rows.push({
           key: `${key}:${other.run_id}:${other.attempt_seq}`,
@@ -339,42 +387,24 @@ function DocumentLevel({
       );
     }
   });
-  // 작업 단위 run 은 시간 범위가 문서와 달라(검수 대기 수 시간 등) 따로 그림. 한 축이면 문서 막대가 눌림.
-  const jobRows: GanttRow[] = [];
-  const jobBars: GanttBar[] = [];
-  for (const run of jobRuns) {
-    const row = jobRows.push({ key: `job:${run.run_id}`, label: runLabel(run) }) - 1;
-    for (const attempt of run.attempts)
-      jobBars.push(...barsOf(run, attempt, row, now, runLabel(run)));
-  }
   const largest = largestPart(document);
+  const slowestStep = Math.max(0, ...steps.map((row) => row.wall_ms ?? 0));
   return (
     <>
       <Section
         title="문서 타임라인"
-        note={
-          <>
-            굵은 줄이 이 문서, 흐린 줄은 같은 시간 같은 컴포넌트의 다른 run.
-            {largest && (
-              <b className="text-foreground">
-                {" "}
-                가장 긴 구간: {largest.label} {duration(largest.ms)}.
-              </b>
-            )}
-          </>
-        }
+        note={<>굵은 줄이 현재 문서, 흐린 줄은 동시간 처리 run 입니다.</>}
       >
         <Legend context />
-        <Gantt rows={rows} bars={bars} />
+        <Gantt rows={rows} bars={bars} rowTooltip="details" />
       </Section>
-      {jobRows.length > 0 && (
-        <Section title="작업 단위 run" note="* 검수 대기 포함 가능.">
-          <Gantt rows={jobRows} bars={jobBars} />
-        </Section>
-      )}
       <Section
         title="시도별 구간"
-        note={blockCount != null ? `추출 block ${blockCount.toLocaleString()}개` : undefined}
+        note={
+          blockCount != null
+            ? `추출 block ${blockCount.toLocaleString()}개 · 재시도와 긴 구간 확인`
+            : "재시도와 긴 구간 확인"
+        }
       >
         <div className="overflow-auto rounded-lg border">
           <Table>
@@ -382,81 +412,31 @@ function DocumentLevel({
               <TableRow>
                 <TableHead>단계 · 시도</TableHead>
                 <TableHead>상태</TableHead>
-                {SEGMENT_COLUMNS.map(([key, kind]) => (
-                  <TableHead
-                    key={key}
-                    className="whitespace-nowrap text-right"
-                    title={SEGMENTS[kind].note}
-                  >
-                    {SEGMENTS[kind].label}
-                  </TableHead>
-                ))}
-                <TableHead className="whitespace-nowrap text-right">같은 시간 다른 run</TableHead>
+                <TableHead className="text-right">구간 합</TableHead>
+                <TableHead className="whitespace-nowrap text-right">동시간 run</TableHead>
                 <TableHead>사유</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {attempts.map(({ run, attempt }) => (
-                <TableRow key={`${run.run_id}:${attempt.attempt_seq}`}>
-                  <TableCell className="whitespace-nowrap">
-                    {runLabel(run)} · {attempt.attempt_seq}
-                  </TableCell>
-                  <TableCell className="text-xs">{attempt.status}</TableCell>
-                  {SEGMENT_COLUMNS.map(([key]) => (
-                    <Ms key={key} value={attempt.segments[key]} />
-                  ))}
-                  <TableCell className="text-right tabular-nums">
-                    {others.get(`${run.run_id}:${attempt.attempt_seq}`)?.total ?? "—"}
-                  </TableCell>
-                  <TableCell className="max-w-80 truncate text-xs" title={attempt.reason ?? ""}>
-                    {attempt.reason ?? ""}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      </Section>
-      <Section
-        title="step 요약"
-        note="평균 동시가 크면 처리보다 대기. 의미분석 step 을 누르면 섹션으로."
-      >
-        <div className="overflow-auto rounded-lg border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>단계</TableHead>
-                <TableHead>step</TableHead>
-                <TableHead className="text-right">건수</TableHead>
-                <TableHead className="text-right">시간 합</TableHead>
-                <TableHead className="text-right">실제 경과</TableHead>
-                <TableHead className="text-right">평균 동시</TableHead>
-                <TableHead>시작 ~ 끝</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {steps.map((row) => {
-                const drill = row.lane === "semantic";
+              {attempts.map(({ run, attempt }) => {
+                const parts = SEGMENT_COLUMNS.map(([key, kind]) => ({
+                  label: SEGMENTS[kind].label,
+                  ms: attempt.segments[key] ?? 0,
+                }));
                 return (
-                  <TableRow
-                    key={`${row.run_id}:${row.step}`}
-                    className={drill ? "cursor-pointer" : undefined}
-                    onClick={drill ? () => onStep(row.step) : undefined}
-                  >
-                    <TableCell className="whitespace-nowrap">{stageLabel(row.lane)}</TableCell>
-                    <TableCell className={cn("font-medium", drill && "underline")}>
-                      {row.step}
+                  <TableRow key={`${run.run_id}:${attempt.attempt_seq}`}>
+                    <TableCell className="whitespace-nowrap">
+                      {runLabel(run)} · {attempt.attempt_seq}
+                    </TableCell>
+                    <TableCell className="text-xs">{attempt.status}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {duration(parts.reduce((sum, part) => sum + part.ms, 0))}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {row.count.toLocaleString()}
+                      {others.get(`${run.run_id}:${attempt.attempt_seq}`)?.total ?? "—"}
                     </TableCell>
-                    <Ms value={row.sum_ms} />
-                    <Ms value={row.wall_ms} />
-                    <TableCell className="text-right tabular-nums">
-                      {row.wall_ms ? (row.sum_ms / row.wall_ms).toFixed(1) : "—"}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-xs tabular-nums">
-                      {clock(row.started_at)} ~ {clock(row.ended_at)}
+                    <TableCell className="max-w-80 truncate text-xs" title={attempt.reason ?? "—"}>
+                      {attempt.reason ?? ""}
                     </TableCell>
                   </TableRow>
                 );
@@ -465,6 +445,66 @@ function DocumentLevel({
           </Table>
         </div>
       </Section>
+      {steps.length > 0 && (
+        <Section
+          title="step 요약"
+          note="실행 시간 합은 병렬 실행을 중복 계산하며, 실제 경과는 겹친 시간을 한 번만 계산합니다. 의미분석 step에서 섹션별 상세를 볼 수 있습니다."
+        >
+          <div className="overflow-auto rounded-lg border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>step</TableHead>
+                  <TableHead className="text-right">실행 건수</TableHead>
+                  <TableHead className="text-right">실행 시간 합</TableHead>
+                  <TableHead className="text-right">실제 경과</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {steps.map((row, index) => (
+                  <Fragment key={`${row.run_id}:${row.step}`}>
+                    {row.lane !== steps[index - 1]?.lane && (
+                      <TableRow className="bg-muted/50">
+                        <TableCell colSpan={4} className="py-2 font-semibold">
+                          {stageLabel(row.lane)}
+                        </TableCell>
+                      </TableRow>
+                    )}
+                    <TableRow>
+                      <TableCell className="font-medium">
+                        {row.lane === "semantic" ? (
+                          <Button
+                            size="sm"
+                            variant="link"
+                            className="h-auto p-0"
+                            onClick={() => onStep(row.step)}
+                          >
+                            {row.step}
+                          </Button>
+                        ) : (
+                          row.step
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {row.count.toLocaleString()}
+                      </TableCell>
+                      <Ms value={row.sum_ms} />
+                      <TableCell
+                        className={cn(
+                          "text-right tabular-nums",
+                          slowestStep > 0 && row.wall_ms === slowestStep && "font-semibold",
+                        )}
+                      >
+                        {row.wall_ms == null ? "—" : duration(row.wall_ms)}
+                      </TableCell>
+                    </TableRow>
+                  </Fragment>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </Section>
+      )}
     </>
   );
 }

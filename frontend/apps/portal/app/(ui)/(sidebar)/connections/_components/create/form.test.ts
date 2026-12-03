@@ -65,7 +65,6 @@ describe("draft defaults", () => {
       direction_type: "destination",
     });
   });
-
 });
 
 describe("validation", () => {
@@ -220,7 +219,6 @@ describe("request bodies", () => {
     expect(body.config).not.toHaveProperty("password");
     expect(body.direction_type).toBe("destination");
   });
-
 });
 
 it("invalidates a pending request when a newer form session starts", () => {

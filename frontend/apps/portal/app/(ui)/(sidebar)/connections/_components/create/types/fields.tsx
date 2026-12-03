@@ -29,9 +29,7 @@ export function ConnectSection({
     <section className="space-y-4 border-t pt-5">
       <div>
         <h3 className="font-semibold">접속 정보</h3>
-        {description ? (
-          <p className="text-muted-foreground mt-1 text-xs">{description}</p>
-        ) : null}
+        {description ? <p className="text-muted-foreground mt-1 text-xs">{description}</p> : null}
       </div>
       {children}
     </section>
@@ -50,9 +48,7 @@ export function CollectSection({
     <section className="space-y-4 border-t pt-5">
       <div>
         <h3 className="font-semibold">수집 정보</h3>
-        {description ? (
-          <p className="text-muted-foreground mt-1 text-xs">{description}</p>
-        ) : null}
+        {description ? <p className="text-muted-foreground mt-1 text-xs">{description}</p> : null}
       </div>
       {children}
     </section>

@@ -1,12 +1,16 @@
 "use client";
 
 import { useQueries } from "@tanstack/react-query";
+import type { EChartsOption } from "echarts";
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
+import { EChart } from "@/components/ardp/echarts";
 import { PageHeader } from "@/components/ardp/page-header";
+import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import {
   Table,
   TableBody,
@@ -15,25 +19,30 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useGraphPreferences } from "@/hooks/use-graph-preferences";
 import type { DocumentTimeline } from "@/lib/api/performance";
+import { ECHARTS_THEME } from "@/lib/charts/theme";
 import { documentTimelineQueryOptions } from "@/lib/queries/performance";
 import { cn } from "@/lib/utils";
 
 import { MAX_COMPARE } from "./document-list";
 import { IGNORED_PARAMETERS, JOB_OPTIONS, optionText } from "./job-labels";
-import { barsOf, Gantt, Legend, Section } from "./timeline-parts";
-import type { GanttBar, GanttRow } from "./timing-charts";
-import { duration, STAGE_ORDER, stageLabel } from "./timing-stats";
+import { SEGMENT_COLUMNS, Section } from "./timeline-parts";
+import { escapeHtml, resolveCssVars, tooltipSwatch } from "./timing-charts";
+import { duration, SEGMENTS, type SegmentKind, STAGE_ORDER, stageLabel } from "./timing-stats";
 
 /** 열 사이 차이를 강조하는 배수. 가장 느린 값이 가장 빠른 값의 이만큼 이상이면 표시. */
 const GAP = 1.5;
 
-const docOrigin = (data: DocumentTimeline) =>
-  Math.min(
-    ...data.document.runs
-      .flatMap((run) => run.attempts.map((attempt) => Date.parse(attempt.ready_at ?? "")))
-      .filter(Number.isFinite),
-  );
+const segmentStyle = (kind: SegmentKind) =>
+  kind === "failed"
+    ? { color: ECHARTS_THEME.destructive, opacity: 1 }
+    : kind === "steps"
+      ? { color: ECHARTS_THEME.categorical[0], opacity: 1 }
+      : {
+          color: ECHARTS_THEME.mutedForeground,
+          opacity: kind === "queue" ? 0.3 : kind === "inner" ? 0.7 : 0.5,
+        };
 
 /** 열 값이 서로 다른 조건 행 강조. 값이 하나뿐이면 같음. */
 function ConditionRow({ label, values }: { label: string; values: ReactNode[] }) {
@@ -83,8 +92,8 @@ export function DocumentCompare() {
   return (
     <div className="min-w-0 max-w-full space-y-5">
       <PageHeader
-        title="같은 문서 비교"
-        description="같은 문서를 설정을 바꿔 돌린 작업들을 비교합니다."
+        title="문서 비교"
+        description="문서 간에 조건과 처리결과를 비교합니다."
         path={[{ label: "Manage" }, { label: "Performance" }]}
       />
       <nav aria-label="분석 위치" className="flex items-center gap-2 text-sm">
@@ -117,6 +126,8 @@ export function DocumentCompare() {
 }
 
 function Comparison({ items }: { items: DocumentTimeline[] }) {
+  const { dark } = useGraphPreferences();
+  const [groupBy, setGroupBy] = useState<"document" | "stage">("document");
   const heads = items.map((item) => `#${item.job_id}`);
   const lanes = STAGE_ORDER.filter((lane) =>
     items.some((item) => item.document.runs.some((run) => run.lane === lane)),
@@ -133,29 +144,88 @@ function Comparison({ items }: { items: DocumentTimeline[] }) {
   const show = (value: unknown) =>
     value === undefined ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value);
 
-  // 출발선: 문서마다 첫 준비 시각. 행은 Stage 별로 묶어 작업끼리 위아래로 비교.
-  const rows: GanttRow[] = [];
-  const bars: GanttBar[] = [];
-  for (const lane of lanes)
-    items.forEach((item, index) => {
-      const origin = docOrigin(item);
-      for (const run of item.document.runs.filter((candidate) => candidate.lane === lane)) {
-        const title = `${stageLabel(lane)} · ${heads[index]}`;
-        const row = rows.push({ key: `${lane}:${index}:${run.run_id}`, label: title }) - 1;
-        for (const attempt of run.attempts)
-          bars.push(...barsOf(run, attempt, row, Date.now(), title, origin));
-      }
-    });
-
-  const stepKeys = [
-    ...new Map(
-      items.flatMap((item) => item.steps.map((step) => [`${step.lane}:${step.step}`, step])),
-    ).values(),
-  ].sort((a, b) => STAGE_ORDER.indexOf(a.lane) - STAGE_ORDER.indexOf(b.lane));
+  const categories = groupBy === "document" ? items.map((item) => `#${item.job_id}`) : lanes;
+  const seriesNames =
+    groupBy === "document" ? lanes.map(stageLabel) : items.map((item) => `#${item.job_id}`);
+  const segmentTime = (
+    item: DocumentTimeline,
+    lane: string,
+    key: (typeof SEGMENT_COLUMNS)[number][0],
+  ) =>
+    item.document.runs
+      .filter((run) => run.lane === lane)
+      .flatMap((run) => run.attempts)
+      .reduce((sum, attempt) => sum + (attempt.segments[key] ?? 0), 0);
+  const segmentValue = (
+    memberIndex: number,
+    categoryIndex: number,
+    key: (typeof SEGMENT_COLUMNS)[number][0],
+  ) =>
+    groupBy === "document"
+      ? segmentTime(items[categoryIndex], lanes[memberIndex], key)
+      : segmentTime(items[memberIndex], lanes[categoryIndex], key);
+  const chartOption: EChartsOption = {
+    animation: false,
+    aria: { enabled: true },
+    legend: { top: 0, selectedMode: false, textStyle: { color: ECHARTS_THEME.foreground } },
+    grid: { left: 8, right: 28, top: 36, bottom: 8, containLabel: true },
+    tooltip: {
+      trigger: "axis",
+      axisPointer: { type: "none" },
+      confine: true,
+      backgroundColor: ECHARTS_THEME.card,
+      borderColor: ECHARTS_THEME.border,
+      textStyle: { color: ECHARTS_THEME.foreground },
+      formatter: (raw: unknown) => {
+        const index = Number((raw as { axisValue?: string }[])[0]?.axisValue);
+        const category = categories[index];
+        if (category == null) return "";
+        return `<div style="font-size:11px;line-height:1.4;white-space:normal;max-width:320px;overflow-wrap:anywhere"><b>${escapeHtml(groupBy === "document" ? category : stageLabel(category))}</b>${seriesNames
+          .map((name, memberIndex) => {
+            const parts = SEGMENT_COLUMNS.map(([key, kind]) => ({
+              kind,
+              ms: segmentValue(memberIndex, index, key),
+            })).filter((part) => part.ms > 0);
+            return parts.length
+              ? `<div style="margin-top:3px"><b>${escapeHtml(name)}</b> · ${parts.map((part) => `${tooltipSwatch(segmentStyle(part.kind).color, segmentStyle(part.kind).opacity)}${escapeHtml(SEGMENTS[part.kind].label)} ${duration(part.ms)}`).join(" / ")}</div>`
+              : "";
+          })
+          .join("")}</div>`;
+      },
+    },
+    xAxis: {
+      type: "value",
+      axisLabel: { formatter: (value: number) => duration(value) },
+      splitLine: { lineStyle: { color: ECHARTS_THEME.border } },
+    },
+    yAxis: {
+      type: "category",
+      inverse: true,
+      data: categories.map((_, index) => String(index)),
+      axisLabel: {
+        formatter: (value: string) =>
+          groupBy === "document"
+            ? (categories[Number(value)] ?? value)
+            : stageLabel(categories[Number(value)] ?? value),
+        color: ECHARTS_THEME.foreground,
+      },
+    },
+    series: seriesNames.flatMap((_, memberIndex) =>
+      SEGMENT_COLUMNS.map(([key, kind]) => ({
+        name: SEGMENTS[kind].label,
+        type: "bar" as const,
+        stack: `member-${memberIndex}`,
+        barMaxWidth: 24,
+        emphasis: { disabled: true },
+        itemStyle: segmentStyle(kind),
+        data: categories.map((_, categoryIndex) => segmentValue(memberIndex, categoryIndex, key)),
+      })),
+    ),
+  };
 
   return (
     <>
-      <Section title="조건" note="값이 다른 행에 `다름` 표시. 실행 환경(CPU/GPU)은 미기록.">
+      <Section title="조건" note="값이 다른 행에 `다름` 표시.">
         <div className="overflow-auto rounded-lg border">
           <Table>
             <TableHeader>
@@ -244,9 +314,32 @@ function Comparison({ items }: { items: DocumentTimeline[] }) {
         </div>
       </Section>
 
-      <Section title="출발선을 맞춘 타임라인" note="문서마다 시작을 0 으로 맞춤.">
-        <Legend />
-        <Gantt rows={rows} bars={bars} relative />
+      <Section
+        title="단계별 총 소요 시간"
+        note="대기·처리·기록 없음·실패 시도를 포함한 구간 시간의 합"
+      >
+        <ButtonGroup aria-label="그래프 보기 기준">
+          <Button
+            size="sm"
+            variant={groupBy === "document" ? "default" : "outline"}
+            aria-pressed={groupBy === "document"}
+            onClick={() => setGroupBy("document")}
+          >
+            문서별 보기
+          </Button>
+          <Button
+            size="sm"
+            variant={groupBy === "stage" ? "default" : "outline"}
+            aria-pressed={groupBy === "stage"}
+            onClick={() => setGroupBy("stage")}
+          >
+            단계별 보기
+          </Button>
+        </ButtonGroup>
+        <EChart
+          option={resolveCssVars(chartOption, dark ? "dark" : "light")}
+          height={Math.max(240, categories.length * 56 + 65)}
+        />
       </Section>
 
       <Section title="구간 비교" note={`최댓값이 최솟값의 ${GAP}배 이상이면 굵게.`}>
@@ -254,32 +347,12 @@ function Comparison({ items }: { items: DocumentTimeline[] }) {
           heads={heads}
           rows={[
             { label: "경과", values: items.map((item) => item.document.elapsed_ms) },
-            { label: "보내기 전 대기", values: items.map((item) => item.document.queue_ms) },
-            { label: "컴포넌트 안 대기", values: items.map((item) => item.document.inner_ms) },
+            { label: "전송 대기", values: items.map((item) => item.document.queue_ms) },
+            { label: "내부 대기", values: items.map((item) => item.document.inner_ms) },
             { label: "step 처리", values: items.map((item) => item.document.steps_ms) },
             { label: "기록 없음", values: items.map((item) => item.document.tail_ms) },
             { label: "실패 시도", values: items.map((item) => item.document.failed_ms) },
           ]}
-        />
-      </Section>
-
-      <Section title="step 비교" note="실제 경과 (평균 동시 수).">
-        <CompareTable
-          heads={heads}
-          rows={stepKeys.map((key) => ({
-            label: `${stageLabel(key.lane)} · ${key.step}`,
-            values: items.map(
-              (item) =>
-                item.steps.find((step) => step.lane === key.lane && step.step === key.step)
-                  ?.wall_ms ?? null,
-            ),
-            notes: items.map((item) => {
-              const step = item.steps.find(
-                (candidate) => candidate.lane === key.lane && candidate.step === key.step,
-              );
-              return step?.wall_ms ? `×${(step.sum_ms / step.wall_ms).toFixed(1)}` : null;
-            }),
-          }))}
         />
       </Section>
     </>
@@ -291,7 +364,10 @@ function CompareTable({
   rows,
 }: {
   heads: string[];
-  rows: { label: string; values: (number | null | undefined)[]; notes?: (string | null)[] }[];
+  rows: {
+    label: string;
+    values: (number | null | undefined)[];
+  }[];
 }) {
   return (
     <div className="overflow-auto rounded-lg border">
@@ -323,11 +399,6 @@ function CompareTable({
                     )}
                   >
                     {value ? duration(value) : "—"}
-                    {row.notes?.[index] && (
-                      <span className="text-muted-foreground ml-1 text-xs font-normal">
-                        ({row.notes[index]})
-                      </span>
-                    )}
                   </TableCell>
                 ))}
               </TableRow>
