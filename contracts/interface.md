@@ -328,15 +328,28 @@ dispatch 센서가 여느 시도처럼 보내고 콜백이 정산하며, 그 시
 
 ### 패키저 봉인 산출물 (2026-10-13)
 
-bundling 은 run 경로에 아래 4개 파일을 쓴다. 콜백 `output_uri` 는 tar.gz 이고, publishing 의
-`input_uri` 가 된다.
+bundling 은 run 경로에 **tar.gz 파일 하나만** 쓴다 (2026-11-27). 콜백 `output_uri` 는 그 tar.gz 이고,
+publishing 의 `input_uri` 가 된다. 메타 파일은 tar 안에만 있고 run 경로에 사본을 따로 두지 않는다.
 
-| 파일 | 내용 |
+| tar 안의 파일 | 내용 |
 |---|---|
-| `{job_id}_{run_id}.tar.gz` | 팩 본체. semantic 까지 성공한 문서의 raw · extract · semantic 파일과 메타 파일 3개 |
+| `data/…` | semantic 까지 성공한 문서의 raw · extract · semantic 파일과 관계 분석 결과 |
 | `manifest.json` | `dataset_id`(=job_id) · `dataset_name` · `version`(=bundling run_id) · `components` · `files[]` |
 | `checksums.txt` | `sha256sum -c` 형식 |
 | `metadata/lineage.jsonl` | Job 의 모든 run 한 줄씩. `packaged` 가 팩 포함 여부 |
+| `metadata/job.json` | Job 제목 · 파라미터 · 생성 시각 · 완료 시각 |
+
+패키저 콜백의 `status_msg` (2026-11-27). 실패는 두 모듈 모두 `{"error_code", "error"}` JSON 이다.
+
+| 모듈 | 성공 `status_msg` 에서 패키저만 싣는 칸 |
+|---|---|
+| bundling | `inputs[0]` 의 `documents`(팩에 넣은 문서 수) · `documents_excluded`(수집됐지만 넣지 못한 문서 수) · `runs`, 최상위 `relation`(`included` · `failed` · `not_run`), 최상위 `integrity`(무결성 검사 건수 `status` · `verified` · `unchecked` · `mismatched` · `missing` · `unlisted`, 상세는 팩 안 `metadata/quality.json`. 이상이 있어도 `COMPLETED` 다). `steps` 는 `select_documents` · `build_bundle` |
+| publishing | `destination`(`type` · `connection_info` · `path`, 자격증명 없음). `steps` 는 `connect_destination` · `upload_bundle` |
+
+| 모듈 | 실패 `error_code` |
+|---|---|
+| bundling | `nothing_to_pack` · `missing_output` · `missing_doc_id` · `unknown_run` · `size_mismatch` · `job_not_found` · `seal_failed`(그 밖) |
+| publishing | `pack_not_found` · `connection_not_found` · `unsupported_destination` · `delivery_failed` · `publish_failed`(그 밖) |
 
 상세 규격은 `docs/superpowers/specs/2026-10-13-packager-bundling-design.md` §2 다.
 

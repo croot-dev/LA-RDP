@@ -10,8 +10,6 @@ export type ArtifactView = "extract" | "semantic";
 export interface BlockLink {
   /** 추출 결과에서 선택된 블록. 없으면 `null` */
   blockId: string | null;
-  /** 선택된 블록이 속한 추출 섹션 ID. 없으면 `null` */
-  sectionId: string | null;
   /** 블록 선택이 일어날 때마다 증가. 같은 블록을 다시 선택한 경우도 구분 */
   version: number;
   /** 옆 영역이 펼쳐져 너비가 확정된 상태. 스크롤 위치 계산은 이때만 유효 */

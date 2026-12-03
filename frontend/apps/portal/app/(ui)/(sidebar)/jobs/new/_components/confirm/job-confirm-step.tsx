@@ -11,6 +11,7 @@ import type { ConnectionRow } from "@/lib/api/connections";
 import { useCreateJob } from "@/lib/queries/jobs";
 
 import { DEFAULT_ANALYSIS_PREVIEW, type AnalysisPreviewOptions } from "../../_lib/analysis-options";
+import { DEFAULT_GD_SCOPE, describeGdScope, gdJobIdsOf, type GdScope } from "../../_lib/gd-scope";
 import type { JobSourceSelection } from "../../_lib/job-source-selection";
 import { ConnectionSummary } from "../connection-summary";
 import { WizardFooter, WizardPanel, WizardSection } from "../wizard-section";
@@ -25,6 +26,7 @@ export function JobConfirmStep({
   governance,
   domainExpert,
   analysisPreview = DEFAULT_ANALYSIS_PREVIEW,
+  gdScope = DEFAULT_GD_SCOPE,
   onBack,
   onEditSource,
   onEditAnalysis,
@@ -36,6 +38,7 @@ export function JobConfirmStep({
   governance: boolean;
   domainExpert: boolean;
   analysisPreview?: AnalysisPreviewOptions;
+  gdScope?: GdScope;
   onBack: () => void;
   onEditSource: () => void;
   onEditAnalysis: () => void;
@@ -46,6 +49,8 @@ export function JobConfirmStep({
   const create = useCreateJob();
   const createdId = useRef<number | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const effectiveScope: GdScope = enrichment && governance ? gdScope : { kind: "none" };
+  const gdJobIds = gdJobIdsOf(effectiveScope);
   const { submitting, error, handleSubmit } = useFormSubmit(async () => {
     if (leaving || createdId.current !== null) return;
     createdId.current = await create.mutateAsync({
@@ -61,6 +66,9 @@ export function JobConfirmStep({
           green_min: analysisPreview.confidenceThresholds[1],
           yellow_min: analysisPreview.confidenceThresholds[0],
         },
+        generate_candidates: analysisPreview.generateCandidates,
+        analyze_relations: analysisPreview.analyzeRelations,
+        ...(gdJobIds !== undefined ? { gd_job_ids: gdJobIds } : {}),
       },
     });
     setLeaving(true);
@@ -120,6 +128,9 @@ export function JobConfirmStep({
             domainExpert={domainExpert}
             preview={analysisPreview}
           />
+          <p className="text-muted-foreground mt-2 text-sm">
+            지식 그룹: {describeGdScope(effectiveScope)}
+          </p>
         </WizardSection>
         <WizardSection
           title="Destination 설정"

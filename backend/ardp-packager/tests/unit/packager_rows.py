@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Iterator
 from datetime import UTC, datetime
 
-from ardp_packager.contents import JobRow, RunRow
+from ardp_packager.bundling.contents import JobRow, RunRow
 from ardp_packager.storage import MemoryStorage
 
 T0 = datetime(2026, 10, 13, 1, 0, tzinfo=UTC)
@@ -137,13 +139,33 @@ class FakeFtp:
         self.files[name] = data
 
 
+#: 컴포넌트 → 자기 폴더에 남기는 manifest 이름. 실제 컴포넌트처럼 자기 자신은 해시가 null 이다.
+MANIFEST_OF = {
+    "ardp-extractor": "extractor_manifest.json",
+    "ardp-domain-context-semantic": "semantic_manifest.json",
+}
+
+
+def manifest_for(files: dict[str, bytes], name: str) -> bytes:
+    """컴포넌트 manifest 본문. `files` 의 해시 · 크기를 접두사 없는 hex 로 적는다."""
+    listed = [
+        {"name": n, "sha256": hashlib.sha256(b).hexdigest(), "bytes": len(b)}
+        for n, b in files.items()
+    ]
+    listed.append({"name": name, "sha256": None, "bytes": None})
+    return json.dumps({"status": "COMPLETED", "files": listed}).encode()
+
+
 def store_for(rows: list[RunRow]) -> MemoryStorage:
-    """run 마다 output_uri 파일을 놓는다. extractor 폴더에는 `구성명세.json` 을 더 놓는다."""
+    """run 마다 output_uri 파일을 놓는다. extractor · semantic 폴더에는 manifest 를 더 놓는다."""
     store = MemoryStorage()
     for r in rows:
         if not r.output_uri:
             continue
-        store.put(r.output_uri, f"{r.run_id} 본문".encode())
-        if r.component_nm == "ardp-extractor":
-            store.put(r.output_uri.rsplit("/", 1)[0] + "/구성명세.json", b"{}")
+        body = f"{r.run_id} 본문".encode()
+        store.put(r.output_uri, body)
+        name = MANIFEST_OF.get(r.component_nm)
+        if name is not None:
+            folder, primary = r.output_uri.rsplit("/", 1)
+            store.put(f"{folder}/{name}", manifest_for({primary: body}, name))
     return store

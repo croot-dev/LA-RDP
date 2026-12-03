@@ -1,7 +1,7 @@
 "use client";
 
 import { Info, Pencil, Sparkles } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
 import type { Components } from "react-markdown";
 import { Button } from "@/components/ui/button";
 import { PopoverAnchor } from "@/components/ui/popover";
@@ -12,7 +12,8 @@ import {
   DocumentLabel,
   documentListClassName,
 } from "../../_components/document-item";
-import { DocumentSection } from "../../_components/document-section";
+import { estimateMarkdownHeight, LazyRender } from "../../_components/lazy-render";
+import { TableCellPeek } from "../../_components/table-cell-peek";
 import { MarkdownImage, markdownAssetUrlTransform } from "../markdown/markdown-assets";
 import type { BlockView } from "../model";
 import { extractionSectionTitle, type ExtractionSection } from "../sections";
@@ -27,13 +28,20 @@ const STATUS_TONE = {
   red: "error",
 } as const;
 
+/**
+ * 추출 블록 목록. 섹션은 시작 블록 앞의 제목 줄로만 표시.
+ *
+ * @remarks
+ * document.json 의 섹션 범위는 겹침(문서 전체 범위의 `sec-0000`)과 빈 구간(PDF)이 있어
+ * 섹션 단위로 묶으면 블록이 중복되거나 누락. 블록 목록을 기준으로 두어 모든 블록을 한 번씩 표시.
+ *
+ * @param sections - 표시 중인 블록으로 걸러진 섹션. 제목 줄은 각 섹션의 첫 블록 앞에 배치
+ */
 export function BlockDocument({
   jobId,
   runId,
   blocks,
-  sections,
-  collapsedSections,
-  onToggleSection,
+  sections = [],
   mode,
   selectedBlockId,
   detailBlockId,
@@ -46,8 +54,6 @@ export function BlockDocument({
   runId: string;
   blocks: BlockView[];
   sections?: ExtractionSection[];
-  collapsedSections?: ReadonlySet<string>;
-  onToggleSection?: (id: string) => void;
   mode: "rendered" | "text";
   selectedBlockId: string | null;
   detailBlockId: string | null;
@@ -76,6 +82,14 @@ export function BlockDocument({
     }),
     [jobId, runId],
   );
+  const sectionsByStart = useMemo(() => {
+    const starts = new Map<string, ExtractionSection[]>();
+    for (const section of sections) {
+      const first = section.blocks[0];
+      if (first) starts.set(first.id, [...(starts.get(first.id) ?? []), section]);
+    }
+    return starts;
+  }, [sections]);
   if (!blocks.length) {
     return <p className="text-muted-foreground p-4 text-sm">표시할 블록이 없습니다.</p>;
   }
@@ -83,6 +97,7 @@ export function BlockDocument({
   const renderBlock = (block: BlockView) => {
     const selected = selectedBlockId === block.id;
     const editing = editingBlockId === block.id && !block.generated;
+    const markdown = blockMarkdown(block);
     const detailButton = (
       <Button
         type="button"
@@ -102,7 +117,6 @@ export function BlockDocument({
 
     return (
       <DocumentItem
-        key={block.id}
         data-document-block={block.id}
         selected={selected}
         onSelectItem={() => onSelectBlock(block.id)}
@@ -200,20 +214,25 @@ export function BlockDocument({
             </div>
           ) : (
             <div className="min-w-0 flex-1">
-              <DocumentBody
-                text={block.text}
-                markdown={blockMarkdown(block)}
-                mode={mode}
-                components={components}
-                urlTransform={markdownAssetUrlTransform}
-                className={
-                  ["caption", "footnote", "header", "footer", "page_number"].includes(
-                    block.type ?? "",
-                  )
-                    ? "text-muted-foreground text-xs"
-                    : undefined
-                }
-              />
+              <LazyRender
+                eager={selected || detailBlockId === block.id}
+                estimatedHeight={estimateMarkdownHeight(markdown)}
+              >
+                <DocumentBody
+                  text={block.text}
+                  markdown={markdown}
+                  mode={mode}
+                  components={components}
+                  urlTransform={markdownAssetUrlTransform}
+                  className={
+                    ["caption", "footnote", "header", "footer", "page_number"].includes(
+                      block.type ?? "",
+                    )
+                      ? "text-muted-foreground text-xs"
+                      : undefined
+                  }
+                />
+              </LazyRender>
             </div>
           )}
         </div>
@@ -221,29 +240,29 @@ export function BlockDocument({
     );
   };
   return (
-    <div className={sections ? "space-y-3 p-3" : documentListClassName}>
-      {sections
-        ? sections.map((section) => {
-            const collapsed = collapsedSections?.has(section.id) ?? false;
-            return (
-              <DocumentSection
-                key={section.id}
-                sectionId={section.id}
+    <TableCellPeek className={documentListClassName}>
+      {blocks.map((block) => (
+        <Fragment key={block.id}>
+          {sectionsByStart.get(block.id)?.map((section) => (
+            <h4
+              key={section.id}
+              data-document-section={section.id}
+              className="bg-primary/5 mt-3 flex items-baseline gap-2 rounded-md px-3 py-1.5 text-xs first:mt-0"
+            >
+              <span
+                className="min-w-0 flex-1 truncate font-medium"
                 title={extractionSectionTitle(section)}
-                metadata={
-                  <span className="text-muted-foreground">
-                    {section.page && `p.${section.page} · `}블록 {section.blocks.length}개
-                  </span>
-                }
-                collapsed={collapsed}
-                onToggle={() => onToggleSection?.(section.id)}
-                contentClassName={documentListClassName}
               >
-                {section.blocks.map(renderBlock)}
-              </DocumentSection>
-            );
-          })
-        : blocks.map(renderBlock)}
-    </div>
+                {extractionSectionTitle(section)}
+              </span>
+              <span className="text-muted-foreground shrink-0">
+                {section.page && `p.${section.page} · `}블록 {section.blocks.length}개
+              </span>
+            </h4>
+          ))}
+          {renderBlock(block)}
+        </Fragment>
+      ))}
+    </TableCellPeek>
   );
 }

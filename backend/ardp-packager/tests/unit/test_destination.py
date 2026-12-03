@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from ardp_packager.destination import UnsupportedDestination, ftp_target
+from ardp_packager.publishing.destination import UnsupportedDestination, ftp_target
 
 CONFIG = {"host": "ftp.example", "port": 2121, "base_path": "/incoming/data/", "username": "u"}
 

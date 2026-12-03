@@ -8,8 +8,9 @@ import styles from "./document.module.css";
 export const documentListClassName = styles.list;
 
 /** 원본과 결과의 본문 크기·줄 간격·표/코드 표시를 동일하게 유지한다. */
-export const documentTextClassName = styles.text;
 export const documentMarkdownClassName = styles.markdown;
+/** 표 셀을 한 줄로 고정하는 결과 표 스타일. {@link documentMarkdownClassName} 과 함께 사용. */
+export const documentFixedTableClassName = styles.fixedTable;
 
 /** 추출 블록과 의미분석 섹션의 공통 문서 행. */
 export function DocumentItem({
@@ -96,8 +97,4 @@ export function DocumentLabel({
       <span className="whitespace-normal break-all leading-none">{label}</span>
     </button>
   );
-}
-
-export function DocumentText({ children }: { children: ReactNode }) {
-  return <span className={cn("block", documentTextClassName)}>{children}</span>;
 }

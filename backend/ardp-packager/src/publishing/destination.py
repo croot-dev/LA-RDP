@@ -1,4 +1,4 @@
-"""목적지 접속 정보 해석. `orc_job_connection` 복사본을 FTP 설정으로 바꾼다 (발행 설계서 §3)."""
+"""`orc_job_connection` 복사본의 접속 정보를 FTP 목적지 설정으로 바꾼다."""
 
 from __future__ import annotations
 
@@ -9,12 +9,12 @@ _REQUIRED = ("host", "base_path", "username")
 
 
 class UnsupportedDestination(ValueError):
-    """FTP 가 아니거나 필수 설정이 없다."""
+    """FTP가 아니거나 필수 설정이 없다."""
 
 
 @dataclass(frozen=True)
 class FtpTarget:
-    """목적지 FTP 하나. 설정 모양은 커넥터 `FtpConfig` 와 같다."""
+    """FTP 발행 목적지의 접속 정보. 설정 형식은 커넥터 `FtpConfig`와 같다."""
 
     host: str
     port: int
@@ -26,8 +26,21 @@ class FtpTarget:
     @property
     def display(self) -> str:
         """로그와 기록에 쓰는 주소. 비밀번호는 넣지 않는다."""
-        path = "/" + self.base_path.strip("/") if self.base_path.strip("/") else ""
-        return f"ftp://{self.host}:{self.port}{path}"
+        return f"ftp://{self.connection_info}{self._base}"
+
+    @property
+    def connection_info(self) -> str:
+        """`host:port`. 커넥터 커넥션 목록의 접속 정보 열과 같은 모양이다."""
+        return f"{self.host}:{self.port}"
+
+    def path_of(self, name: str) -> str:
+        """목적지 안에서 파일 `name`의 전체 경로다."""
+        return f"{self._base}/{name}"
+
+    @property
+    def _base(self) -> str:
+        base = self.base_path.strip("/")
+        return f"/{base}" if base else ""
 
 
 def ftp_target(

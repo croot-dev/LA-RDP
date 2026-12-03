@@ -13,8 +13,8 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from ardp_packager.contents import JobRow, RunRow
-from ardp_packager.pack import Target, seal
+from ardp_packager.bundling.contents import JobRow, RunRow
+from ardp_packager.bundling.workflow import Target, seal
 from ardp_packager.storage import S3Storage
 
 BUCKET = "packager-test"

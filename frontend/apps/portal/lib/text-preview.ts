@@ -1,12 +1,19 @@
 /** 원본 미리보기는 전체 파일을 보존하며, 큰 파일은 잘라서 보여주지 않는다. */
-export const TEXT_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
+export const TEXT_PREVIEW_MAX_BYTES = 20 * 1024 * 1024;
 
 export interface TextPreview {
   text: string;
   encoding: string;
 }
 
-/** UTF BOM과 응답 charset을 존중한다. charset이 없으면 UTF-8, 한국어 문서는 EUC-KR 순서. */
+/**
+ * 원본 바이트의 텍스트 디코딩. BOM 이 있으면 BOM, 없으면 응답 charset → UTF-8 → EUC-KR 순서.
+ *
+ * @remarks
+ * 응답 charset 은 우선 시도할 뿐 확정이 아님. 업로드 시 Content-Type 을 지정하지 않아 스토리지가
+ * 확장자로 `text/csv; charset=utf-8` 을 붙이므로, Excel 이 저장한 CP949 CSV 도 UTF-8 로 선언되기 때문.
+ * 브라우저의 `euc-kr` 디코더는 CP949 확장 문자까지 처리.
+ */
 export function decodeTextPreview(bytes: Uint8Array, contentType: string | null): TextPreview {
   const bom =
     bytes[0] === 0xff && bytes[1] === 0xfe
@@ -17,7 +24,9 @@ export function decodeTextPreview(bytes: Uint8Array, contentType: string | null)
           ? "utf-8"
           : null;
   const charset = contentType?.match(/charset\s*=\s*["']?([^\s;"']+)/i)?.[1];
-  const encodings = bom || charset ? [bom ?? charset!] : ["utf-8", "euc-kr"];
+  const encodings = bom
+    ? [bom]
+    : [...new Set([charset, "utf-8", "euc-kr"].filter((name): name is string => !!name))];
   for (const encoding of encodings) {
     try {
       const decoder = new TextDecoder(encoding, { fatal: true });
@@ -38,7 +47,10 @@ export async function readTextPreview(
   signal?: AbortSignal,
 ): Promise<TextPreview> {
   signal?.throwIfAborted();
-  const tooLarge = () => new Error("원본이 2 MiB를 초과하여 텍스트 미리보기를 표시할 수 없습니다.");
+  const tooLarge = () =>
+    new Error(
+      `원본이 ${TEXT_PREVIEW_MAX_BYTES / 1024 / 1024} MiB를 초과하여 텍스트 미리보기를 표시할 수 없습니다.`,
+    );
   if (Number(response.headers.get("content-length")) > TEXT_PREVIEW_MAX_BYTES) {
     await response.body?.cancel();
     throw tooLarge();

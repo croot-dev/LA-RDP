@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import gzip
 import hashlib
 import io
 import json
@@ -10,7 +11,7 @@ import tarfile
 
 import pytest
 from ardp_packager.archive import digest_of
-from ardp_packager.pack import (
+from ardp_packager.bundling.workflow import (
     MissingDocId,
     MissingOutput,
     NothingToPack,
@@ -61,17 +62,26 @@ def _relation(status: str = "COMPLETED") -> list:
     return [rel]
 
 
+def _empty_folder(store, output_uri: str) -> None:
+    """run 폴더의 파일을 모두 지운다. manifest 까지 지워야 폴더가 빈다."""
+    folder = output_uri.rsplit("/", 1)[0] + "/"
+    for uri in [u for u in store.objects if u.startswith(folder)]:
+        del store.objects[uri]
+
+
 def test_tar_holds_the_documents_then_lineage_manifest_checksums() -> None:
     store, sealed = _seal(chain(1) + chain(2, semantic_status="FAILED"))
 
     assert sealed.tar_uri == PACK
     assert list(_members(store, sealed)) == [
+        ROOT + "data/extract/raw-1/extractor_manifest.json",  # manifest 가 폴더에서 먼저 온다
         ROOT + "data/extract/raw-1/document.json",
-        ROOT + "data/extract/raw-1/구성명세.json",
+        ROOT + "data/semantic/raw-1/semantic_manifest.json",
         ROOT + "data/semantic/raw-1/items.jsonl",
         ROOT + "data/relation",
         ROOT + "metadata/lineage.jsonl",
         ROOT + "metadata/job.json",
+        ROOT + "metadata/quality.json",
         ROOT + "manifest.json",
         ROOT + "checksums.txt",
     ]
@@ -116,7 +126,7 @@ def test_include_raw_adds_the_source_files_under_the_doc_id() -> None:
 
     assert list(_members(store, sealed))[:2] == [
         ROOT + "data/raw/raw-1/doc1.pdf",
-        ROOT + "data/extract/raw-1/document.json",
+        ROOT + "data/extract/raw-1/extractor_manifest.json",
     ]
 
 
@@ -153,7 +163,7 @@ def test_manifest_fields() -> None:
     assert manifest["components"] == {
         "raw": "not_included",
         "extract": {"runs": 1, "files": 2},
-        "semantic": {"runs": 1, "files": 1},
+        "semantic": {"runs": 1, "files": 2},
         "relation": "not_run",
         "ground_truth": "not_run",
         "splits": "not_run",
@@ -165,6 +175,7 @@ def test_manifest_fields() -> None:
     assert (semantic["doc_id"], semantic["run_id"]) == ("raw-1", "sem-1")
     assert files["metadata/lineage.jsonl"]["doc_id"] is None
     assert files["metadata/job.json"]["role"] == "job"
+    assert files["metadata/quality.json"]["role"] == "quality"
 
 
 def test_job_json_copies_the_job_row_and_the_seal_time() -> None:
@@ -188,7 +199,8 @@ def test_manifest_with_raw_counts_and_hashes_the_source_files() -> None:
     assert manifest["components"]["raw"] == {"runs": 1, "files": 1}
     raw = {f["path"]: f for f in manifest["files"]}["data/raw/raw-1/doc1.pdf"]
     assert (raw["role"], raw["component"], raw["run_id"]) == ("source", "ardp-connector", "raw-1")
-    assert raw["sha256"] == digest_of("raw-1 본문".encode())
+    # manifest 는 접두사 없는 hex, 콜백(계보)은 `sha256:` 접두사다
+    assert raw["sha256"] == hashlib.sha256("raw-1 본문".encode()).hexdigest()
 
 
 def test_file_roles_follow_the_callback_outputs() -> None:
@@ -201,7 +213,7 @@ def test_file_roles_follow_the_callback_outputs() -> None:
     }
 
     assert files["data/extract/raw-1/document.json"]["role"] == "primary"
-    assert files["data/extract/raw-1/구성명세.json"]["role"] is None
+    assert files["data/extract/raw-1/extractor_manifest.json"]["role"] is None
 
 
 def test_lineage_lists_every_run_and_marks_what_was_packaged() -> None:
@@ -221,12 +233,20 @@ def test_lineage_lists_every_run_and_marks_what_was_packaged() -> None:
     }
 
 
-def test_sidecars_match_the_tar_copies() -> None:
+def test_metadata_lives_only_inside_the_tar() -> None:
+    """메타 파일은 tar 안에만 있다. run 폴더에 남는 것은 tar.gz 하나다."""
     store, sealed = _seal(chain(1))
     members = _members(store, sealed)
 
-    for name in ("manifest.json", "checksums.txt", "metadata/lineage.jsonl", "metadata/job.json"):
-        assert store.objects[TARGET.prefix + name] == members[ROOT + name]
+    for name in (
+        "manifest.json",
+        "checksums.txt",
+        "metadata/lineage.jsonl",
+        "metadata/job.json",
+        "metadata/quality.json",
+    ):
+        assert ROOT + name in members
+    assert [k for k in store.objects if k.startswith(TARGET.prefix)] == [sealed.tar_uri]
 
 
 def test_callback_status_follows_lineage_info() -> None:
@@ -237,14 +257,28 @@ def test_callback_status_follows_lineage_info() -> None:
     assert primary["role"] == "primary" and primary["uri"] == sealed.tar_uri
     assert primary["sha256"] == digest_of(store.objects[sealed.tar_uri])
     assert primary["bytes"] == len(store.objects[sealed.tar_uri])
-    assert [o["name"] for o in body["outputs"][1:]] == [
-        "manifest.json",
-        "checksums.txt",
-        "metadata/lineage.jsonl",
-        "metadata/job.json",
+    assert len(body["outputs"]) == 1, "tar.gz 하나만 나간다"
+    assert body["inputs"] == [
+        {"uri": "s3://ardp/job/81/", "documents": 1, "documents_excluded": 0, "runs": 3}
     ]
-    assert body["inputs"] == [{"uri": "s3://ardp/job/81/", "documents": 1, "runs": 3}]
-    assert [s["name"] for s in body["steps"]] == ["query", "archive", "seal"]
+    assert [s["name"] for s in body["steps"]] == ["select_documents", "build_bundle"]
+    assert body["relation"] == "not_run"
+
+
+def test_callback_counts_the_documents_left_out() -> None:
+    """수집은 됐지만 의미 분석에서 실패한 문서는 `documents_excluded` 로 센다."""
+    rows = chain(1) + chain(2, semantic_status="FAILED")
+    _, sealed = _seal(rows)
+
+    body = json.loads(callback_status(sealed, TARGET))
+    assert body["inputs"][0]["documents"] == 1
+    assert body["inputs"][0]["documents_excluded"] == 1
+
+
+def test_callback_says_whether_relation_was_included() -> None:
+    _, sealed = _seal(chain(1) + _relation())
+
+    assert json.loads(callback_status(sealed, TARGET))["relation"] == "included"
 
 
 def test_nothing_to_pack_starts_no_upload() -> None:
@@ -258,7 +292,7 @@ def test_nothing_to_pack_starts_no_upload() -> None:
 def test_completed_run_with_empty_folder_fails_and_aborts() -> None:
     rows = chain(1)
     store = store_for(rows)
-    del store.objects[rows[2].output_uri]  # semantic 폴더를 비운다
+    _empty_folder(store, rows[2].output_uri)  # semantic 폴더를 비운다
 
     with pytest.raises(MissingOutput):
         _seal(rows, store)
@@ -305,7 +339,7 @@ def test_target_refuses_an_output_uri_that_is_not_a_run_prefix() -> None:
 
 
 def test_a_superseded_seal_stops_and_aborts() -> None:
-    from ardp_packager.pack import Superseded
+    from ardp_packager.bundling.workflow import Superseded
 
     rows = chain(1) + chain(2)
     store = store_for(rows)
@@ -332,7 +366,7 @@ def test_stale_uploads_from_a_crashed_seal_are_aborted() -> None:
 def test_a_failing_abort_does_not_hide_the_original_error() -> None:
     rows = chain(1)
     store = store_for(rows)
-    del store.objects[rows[2].output_uri]
+    _empty_folder(store, rows[2].output_uri)
 
     def broken_abort(uri, upload_id):
         raise OSError("abort 실패")
@@ -343,18 +377,29 @@ def test_a_failing_abort_does_not_hide_the_original_error() -> None:
         _seal(rows, store)
 
 
-def test_a_failed_sidecar_write_removes_the_tarball() -> None:
-    rows = chain(1)
-    store = store_for(rows)
-    original_put = store.put
+def test_pack_contents_and_callback_are_byte_identical_to_the_recorded_seal() -> None:
+    """리팩터링 전 봉인 결과를 고정한다. 값이 바뀌면 팩 형식이 바뀐 것이다.
 
-    def put(uri, data):
-        if uri.endswith("checksums.txt"):
-            raise OSError("쓰기 실패")
-        original_put(uri, data)
+    gzip 머리에는 압축한 시각이 들어가 압축 바이트와 그 해시는 매번 다르다. 그래서 푼 tar 바이트와,
+    팩 해시를 뺀 콜백 본문을 비교한다.
+    """
+    relation = row(
+        "rel-1",
+        "ardp-domain-context-relation",
+        "relation_analysis",
+        parents=("sem-1",),
+        output_uri="s3://ardp/job/81/6/rel-1/relations.jsonl",
+    )
+    rows = chain(1) + chain(2) + chain(3, semantic_status="FAILED") + [relation]
+    store, sealed = _seal(rows, include_raw=True)
 
-    store.put = put
+    tar = gzip.decompress(store.objects[sealed.tar_uri])
+    status = json.loads(callback_status(sealed, TARGET))
+    status["outputs"][0].pop("sha256")
 
-    with pytest.raises(OSError):
-        _seal(rows, store)
-    assert PACK not in store.objects
+    assert hashlib.sha256(tar).hexdigest() == (
+        "551bf07c9314e7ab940676ad1ed57db64f05a7bfc15c1b3ebae8756a6bc5a46e"
+    )
+    assert hashlib.sha256(json.dumps(status, sort_keys=True).encode()).hexdigest() == (
+        "4a98f51941939851f8b1bfe9dee88ca236742b29be5a13cac9690cee1d11de3a"
+    )

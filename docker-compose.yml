@@ -276,6 +276,12 @@ services:
     ports:
       - "${ARDP_PACKAGER_PORT}:${ARDP_PACKAGER_PORT}"
     restart: unless-stopped
+    # json-file 은 기본이 무제한이다 — 오래 띄워 두면 디스크를 채운다.
+    # 100MB 는 헬스체크(하루 약 1.5MB)와 평소 봉인 로그로 약 두 달, 무결성 경고가 많으면
+    # 약 한 달이다. 컨테이너를 다시 만들면 크기와 상관없이 지워진다.
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
     healthcheck:
       test: ["CMD", "python", "-c", "import os, urllib.request as u; u.urlopen(f\"http://127.0.0.1:{os.environ.get('ARDP_PACKAGER_PORT', '8104')}/health\", timeout=3)"]
       interval: 10s

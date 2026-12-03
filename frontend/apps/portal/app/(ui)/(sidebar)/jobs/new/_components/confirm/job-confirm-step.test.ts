@@ -93,6 +93,8 @@ describe("Job registration confirmation", () => {
     render(vi.fn(), false, true, false, {
       ...DEFAULT_ANALYSIS_PREVIEW,
       confidenceThresholds: [0.6, 0.9],
+      generateCandidates: false,
+      analyzeRelations: false,
     });
     await mocks.submit!();
     expect(mocks.create).toHaveBeenCalledWith({
@@ -105,6 +107,8 @@ describe("Job registration confirmation", () => {
         governance: false,
         enrichment: false,
         thresholds: { green_min: 0.9, yellow_min: 0.6 },
+        generate_candidates: false,
+        analyze_relations: false,
       },
     });
   });
@@ -119,7 +123,7 @@ describe("Job registration confirmation", () => {
     [false, false, true],
     [false, false, false],
   ])(
-    "gates governance=%s and domain_expert=%s behind enrichment=%s",
+    "enforces enrichment=%s, governance=%s and domain_expert=%s dependencies",
     async (enrichment, governance, domainExpert) => {
       render(vi.fn(), enrichment, governance, domainExpert);
       await mocks.submit!();
@@ -129,7 +133,10 @@ describe("Job registration confirmation", () => {
             domain_expert: enrichment && domainExpert,
             governance: enrichment && governance,
             enrichment,
+            ...(enrichment && governance ? { gd_job_ids: [] } : {}),
             thresholds: { green_min: 0.85, yellow_min: 0.5 },
+            generate_candidates: true,
+            analyze_relations: true,
           },
         }),
       );

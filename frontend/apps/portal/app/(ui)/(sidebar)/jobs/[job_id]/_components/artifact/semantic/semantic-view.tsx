@@ -7,11 +7,15 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { BlockLink } from "../_components/block-link";
-import { DocumentItem, DocumentText, documentListClassName } from "../_components/document-item";
+import { DocumentBody } from "../_components/document-body";
+import { DocumentItem, documentListClassName } from "../_components/document-item";
+import { DocumentModeToggle, type DocumentMode } from "../_components/document-mode-toggle";
 import { scrollDocumentItem } from "../_components/document-scroll";
 import { DocumentSection } from "../_components/document-section";
+import { estimateMarkdownHeight, LazyRender } from "../_components/lazy-render";
 import { PanelHeader } from "../_components/panel-header";
 import { SectionNavigation, SectionControls } from "../_components/section-navigation";
+import { TableCellPeek } from "../_components/table-cell-peek";
 import { useSectionDisclosure } from "../_components/use-section-disclosure";
 import type { DomainAxis, SemanticModel, SemanticSection } from "./model";
 
@@ -38,9 +42,10 @@ export function SemanticView({ model, link }: { model: SemanticModel; link?: Blo
     collapseAll,
   } = useSectionDisclosure<number>();
   const [layerContainer, setLayerContainer] = useState<HTMLDivElement | null>(null);
+  const [documentMode, setDocumentMode] = useState<DocumentMode>("rendered");
   const linked = useMemo(
-    () => sectionOfBlock(model.sections, link?.blockId ?? null, link?.sectionId ?? null),
-    [model.sections, link?.blockId, link?.sectionId],
+    () => sectionOfBlock(model.sections, link?.blockId ?? null),
+    [model.sections, link?.blockId],
   );
   const [pick, setPick] = useState<{ line: number; version: number } | null>(null);
   const [navigation, setNavigation] = useState<{ line: number } | null>(() =>
@@ -57,7 +62,8 @@ export function SemanticView({ model, link }: { model: SemanticModel; link?: Blo
   const enrichmentRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!active || !navigation) return;
-    scrollDocumentItem(enrichmentRef.current, `[data-semantic-section="${navigation.line}"]`);
+    // 본문 항목이 아닌 섹션 기준. 항목 기준이면 그 위의 섹션 제목이 잘림
+    scrollDocumentItem(enrichmentRef.current, `[data-document-section="${navigation.line}"]`);
   }, [navigation, active]);
 
   const picked = pick ? model.sections.find((section) => section.line === pick.line) : undefined;
@@ -82,7 +88,7 @@ export function SemanticView({ model, link }: { model: SemanticModel; link?: Blo
             items={model.sections.map((section) => ({
               id: section.line,
               title: sectionTitle(section),
-              description: `${section.secId ?? `#${section.line}`} · ${section.success ? "성공" : "실패"} · 근거 ${section.sources.length}개`,
+              description: `${section.success ? "성공" : "실패"} · 근거 ${section.sources.length}개`,
             }))}
             selectedId={selected?.line ?? null}
             onSelect={(id) => {
@@ -95,9 +101,14 @@ export function SemanticView({ model, link }: { model: SemanticModel; link?: Blo
             onCollapseAll={() => collapseAll(model.sections.map((section) => section.line))}
           />
         </div>
-        <span className="text-muted-foreground ml-auto text-xs">
+        <span className="text-muted-foreground text-xs">
           섹션 {model.sections.length}개 · 성공 {model.sections.length - failed} · 실패 {failed}
         </span>
+        <DocumentModeToggle
+          value={documentMode}
+          onChange={setDocumentMode}
+          label="의미분석 결과 표시 방식"
+        />
       </PanelHeader>
       {model.warnings.length > 0 && (
         <ul role="status" className="text-status-review border-b px-4 py-2 text-xs">
@@ -106,102 +117,112 @@ export function SemanticView({ model, link }: { model: SemanticModel; link?: Blo
           ))}
         </ul>
       )}
-      <div ref={enrichmentRef} className={`min-h-0 flex-1 overflow-auto ${documentListClassName}`}>
+      <div
+        ref={enrichmentRef}
+        data-lazy-render-root
+        className={`min-h-0 flex-1 overflow-auto ${documentListClassName}`}
+      >
         {model.sections.length === 0 ? (
           <p className="text-muted-foreground p-1 text-sm">표시할 섹션이 없습니다.</p>
         ) : (
-          model.sections.map((section) => (
-            <DocumentSection
-              key={section.line}
-              title={sectionTitle(section)}
-              className="mb-3"
-              metadata={<SemanticSectionMetadata section={section} />}
-              collapsed={collapsed.has(section.line)}
-              selected={section === selected}
-              onToggle={() => toggleSection(section.line)}
-            >
-              <DocumentItem
+          <TableCellPeek>
+            {model.sections.map((section) => (
+              <DocumentSection
                 key={section.line}
-                data-semantic-section={section.line}
+                sectionId={String(section.line)}
+                title={sectionTitle(section)}
+                className="mb-3"
+                metadata={<SemanticSectionMetadata section={section} />}
+                collapsed={collapsed.has(section.line)}
                 selected={section === selected}
-                aria-label={`${section.secId ?? `#${section.line}`} 의미 보강`}
-                onSelectItem={() => selectSection(section, false)}
-                actions={
-                  <Popover>
-                    <PopoverTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={`${section.secId ?? `#${section.line}`} 도메인 · 근거 상세`}
-                        title="도메인 · 근거 상세"
-                        className="text-muted-foreground"
-                      >
-                        <Info aria-hidden="true" />
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent
-                      container={layerContainer ?? undefined}
-                      align="end"
-                      aria-label={`${section.secId ?? `#${section.line}`} 도메인 · 근거 상세`}
-                      className="max-h-96 w-96 max-w-[calc(100vw-2rem)] overflow-auto p-0"
-                    >
-                      <SectionDetail section={section} />
-                    </PopoverContent>
-                  </Popover>
-                }
+                onToggle={() => toggleSection(section.line)}
               >
-                {!section.success && (
-                  <p role="alert" className="text-status-error mb-2">
-                    의미 분석에 실패한 섹션입니다.{section.error ? ` ${section.error}` : ""}
-                  </p>
-                )}
-                <DocumentText>{section.enrichment || "내용이 없습니다."}</DocumentText>
-              </DocumentItem>
-            </DocumentSection>
-          ))
+                <DocumentItem
+                  key={section.line}
+                  data-semantic-section={section.line}
+                  selected={section === selected}
+                  aria-label={`${section.secId ?? `#${section.line}`} 의미 보강`}
+                  onSelectItem={() => selectSection(section, false)}
+                  actions={
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label={`${section.secId ?? `#${section.line}`} 도메인 · 근거 상세`}
+                          title="도메인 · 근거 상세"
+                          className="text-muted-foreground"
+                        >
+                          <Info aria-hidden="true" />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent
+                        container={layerContainer ?? undefined}
+                        align="end"
+                        aria-label={`${section.secId ?? `#${section.line}`} 도메인 · 근거 상세`}
+                        className="max-h-96 w-96 max-w-[calc(100vw-2rem)] overflow-auto p-0"
+                      >
+                        <SectionDetail section={section} />
+                      </PopoverContent>
+                    </Popover>
+                  }
+                >
+                  {!section.success && (
+                    <p role="alert" className="text-status-error mb-2">
+                      의미 분석에 실패한 섹션입니다.{section.error ? ` ${section.error}` : ""}
+                    </p>
+                  )}
+                  <LazyRender
+                    eager={section === selected}
+                    estimatedHeight={estimateMarkdownHeight(section.enrichment)}
+                  >
+                    <DocumentBody
+                      text={section.enrichment || "내용이 없습니다."}
+                      mode={documentMode}
+                    />
+                  </LazyRender>
+                </DocumentItem>
+              </DocumentSection>
+            ))}
+          </TableCellPeek>
         )}
       </div>
     </div>
   );
 }
 
-/** 블록을 근거로 든 섹션. 근거에 없으면 추출 섹션 ID 가 같은 섹션. */
-function sectionOfBlock(
-  sections: readonly SemanticSection[],
-  blockId: string | null,
-  sectionId: string | null,
-) {
+/** 블록을 근거로 든 섹션. */
+function sectionOfBlock(sections: readonly SemanticSection[], blockId: string | null) {
   if (!blockId) return null;
   return (
     sections.find((section) =>
       section.sources.some((source) => source.type === "block" && source.id === blockId),
-    ) ??
-    (sectionId ? sections.find((section) => section.secId === sectionId) : undefined) ??
-    null
+    ) ?? null
   );
 }
 
+/**
+ * `[섹션 ID]` 형식의 섹션 제목. ID 가 없으면 줄 번호.
+ *
+ * @remarks
+ * enrichment.jsonl 에는 제목 필드가 없어 ID 만 표시. 본문 첫 줄로 대신하면 표로 시작하는 섹션은
+ * 표 헤더 줄이 제목이 되고, 추출 결과의 섹션 제목과도 달라 혼동되기 때문.
+ */
 function sectionTitle(section: SemanticSection) {
-  return (
-    section.text
-      .split(/\r?\n/)
-      .map((text) => text.trim())
-      .find(Boolean)
-      ?.replace(/^#{1,6}\s+/, "")
-      .slice(0, 140) ||
-    section.secId ||
-    `섹션 ${section.line}`
-  );
+  return `[${section.secId ?? `#${section.line}`}]`;
 }
 
 function SemanticSectionMetadata({ section }: { section: SemanticSection }) {
   return (
-    <span className={section.success ? "text-muted-foreground" : "text-status-error"}>
-      {section.secId ?? `#${section.line}`} · {section.success ? "성공" : "실패"}
+    <span className="tabular-nums">
+      <span className={section.success ? "text-muted-foreground" : "text-status-error"}>
+        {section.success ? "성공" : "실패"}
+      </span>
       {section.expansionRatio !== null && Number.isFinite(section.expansionRatio) && (
-        <span className="text-primary mt-1 block text-right font-medium tabular-nums">
-          원문 대비 {section.expansionRatio.toFixed(1)}배
+        <span className="text-primary font-medium">
+          {" "}
+          · 원문 대비 {section.expansionRatio.toFixed(1)}배
         </span>
       )}
     </span>

@@ -23,7 +23,7 @@ from moto import mock_aws
 from pydantic import BaseModel, ConfigDict
 
 from src.config import Settings
-from src.drivers.base import SinkFactory
+from src.drivers.base import ConnectionInfo, SinkFactory
 from src.drivers.jira.driver import JiraDriver
 from src.enums import CollectErrorCode, ItemStatus
 from src.errors import CollectFailure
@@ -143,13 +143,14 @@ async def _rows(pool) -> list[dict]:
     async with pool.acquire() as conn:
         found = await conn.fetch(
             "SELECT run_id::text AS run_id, status, retry_count, error_code, claimed_by, "
-            "claimed_at, next_attempt_at, output_uri, size_bytes, outputs, now() AS db_now "
+            "claimed_at, next_attempt_at, output_uri, size_bytes, outputs, extra, now() AS db_now "
             "FROM ardp.con_collect_runs ORDER BY created_at, run_id"
         )
     rows = [dict(row) for row in found]
     for row in rows:
         # jsonb 는 asyncpg 가 문자열로 돌려준다. 파이썬 값으로 바꿔야 단언이 쉽다.
         row["outputs"] = json.loads(row["outputs"]) if row["outputs"] else None
+        row["extra"] = json.loads(row["extra"]) if row["extra"] else None
     return rows
 
 
@@ -222,6 +223,12 @@ class _ScriptedDriver:
         #: 세워 두면 전송이 여기서 멈춘다. 종료 처리를 볼 때 쓴다.
         self.release: asyncio.Event | None = None
 
+    def summarize(self, config: BaseModel) -> ConnectionInfo:
+        return ConnectionInfo(primary="fake.test:21", secondary="")
+
+    def lineage_path(self, config: BaseModel, source_path: str) -> str:
+        return source_path
+
     def output_name(self, source_path: str) -> str:
         return source_path.rsplit("/", 1)[-1]
 
@@ -259,6 +266,12 @@ class _MultiOutputDriver:
     RAW = b"{}"
     ARTIFACT = b"PNGDATA"
     PRIMARY = b"# title"
+
+    def summarize(self, config: BaseModel) -> ConnectionInfo:
+        return ConnectionInfo(primary="fake.test:21", secondary="")
+
+    def lineage_path(self, config: BaseModel, source_path: str) -> str:
+        return source_path
 
     @contextlib.asynccontextmanager
     async def open_session(
@@ -455,6 +468,11 @@ async def test_drain_picks_the_primary_output_and_sums_every_outputs_size(
         outputs = row["outputs"]
         assert [o["name"] for o in outputs] == ["raw/issue.json", "files/a.png", "issue.md"]
         assert [o["role"] for o in outputs] == ["artifact", "artifact", "primary"]
+        assert row["extra"]["source"] == {
+            "type": "ftp",
+            "connection_info": "fake.test:21",
+            "path": "/issue.json",
+        }, "유형과 무관한 공통 칸이 extra 에 남지 않았다"
 
 
 # ── 실패 ────────────────────────────────────────────────────────────

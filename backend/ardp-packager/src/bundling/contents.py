@@ -1,6 +1,7 @@
-"""봉인 대상 고르기. run 분류, 문서 사슬, `lineage.jsonl` 한 줄을 만든다.
+"""봉인 대상을 고른다. run을 분류하고 문서 사슬과 `lineage.jsonl` 한 줄을 만든다.
 
-DB 와 S3 를 모르는 순수 로직이다. 규칙은 설계서 §2.3 · §2.6 에 있다.
+DB나 S3에 접근하지 않는다. 선택 규칙의 배경은
+`docs/superpowers/specs/2026-10-13-packager-bundling-design.md`에 있다.
 """
 
 from __future__ import annotations
@@ -15,28 +16,35 @@ COMPLETED = "COMPLETED"
 FAILED = "FAILED"
 RAW, EXTRACT, SEMANTIC, RELATION = "raw", "extract", "semantic", "relation"
 
-#: `(component_nm, module_nm)` → 팩 안 폴더. 여기 없는 run 은 lineage 에만 기록한다.
+#: `(component_nm, module_nm)` → 팩 안 폴더. 여기 없는 run은 lineage 에만 기록한다.
 FOLDERS: dict[tuple[str, str], str] = {
     ("ardp-connector", "main"): RAW,
     ("ardp-extractor", "main"): EXTRACT,
     ("ardp-domain-context-semantic", "semantic_analysis"): SEMANTIC,
     ("ardp-domain-context-relation", "relation_analysis"): RELATION,
 }
+#: 단계 폴더 → 컴포넌트가 남기는 manifest 이름. 무결성 검사는 이 파일의 `files[]`와 대조한다.
+MANIFESTS: dict[str, str] = {
+    EXTRACT: "extractor_manifest.json",
+    SEMANTIC: "semantic_manifest.json",
+    RELATION: "relation_manifest.json",
+}
+_OUTPUT_KEYS = ("name", "sha256", "bytes", "file_count")
 
 
 @dataclass(frozen=True)
 class JobRow:
-    """오케스트레이터 Job 하나. `db.Database.job` 이 만든다."""
+    """오케스트레이터 Job 하나. `db.Database.job`이 만든다."""
 
     title: str
-    #: 사용자가 고른 실행 옵션. 해석하지 않고 `metadata/job.json` 에 그대로 옮긴다.
+    #: 사용자가 고른 실행 옵션. 해석하지 않고 `metadata/job.json`에 그대로 옮긴다.
     parameters: dict[str, Any]
     created_at: datetime
 
 
 @dataclass(frozen=True)
 class RunRow:
-    """오케스트레이터 run 하나의 최신 시도. `db.Database.runs` 가 한 줄씩 만든다."""
+    """오케스트레이터 run 하나의 최신 시도. `db.Database.runs`가 한 줄씩 만든다."""
 
     run_id: str
     component_nm: str
@@ -50,14 +58,14 @@ class RunRow:
     requested_at: datetime | None
     completed_at: datetime | None
     parent_run_ids: tuple[str, ...]
-    #: 문서의 신원. 오케스트레이터 `orc_run.doc_id`(017)로 수집 run_id 다. n-file run 은 None.
+    #: 문서의 신원. 오케스트레이터 `orc_run.doc_id`(017)로 수집 run_id 다. n-file run은 None.
     doc_id: str | None = None
 
 
 def lineage_info(status_msg: str | None) -> dict[str, Any] | None:
-    """콜백 `status_msg` 가 JSON 객체일 때만 푼다.
+    """콜백 `status_msg`가 JSON 객체일 때만 푼다.
 
-    오케스트레이터 `_lineage_info` 와 같은 규칙이다.
+    오케스트레이터 `_lineage_info`와 같은 규칙이다.
     """
     if not status_msg:
         return None
@@ -80,31 +88,38 @@ class Indexed:
     parents: tuple[str, ...]
     doc_id: str | None = None
     roles: dict[str, str | None] = field(default_factory=dict)
+    #: 콜백 `status_msg.outputs`의 이름 · 해시 · 크기. manifest가 없는 run 만 남긴다.
+    outputs: tuple[dict[str, Any], ...] = ()
 
 
 def index_entry(run: RunRow) -> Indexed:
     info = lineage_info(run.status_msg) or {}
-    outputs = info.get("outputs")
-    roles = {
-        o["name"]: o.get("role")
-        for o in (outputs if isinstance(outputs, list) else [])
-        if isinstance(o, dict) and isinstance(o.get("name"), str)
-    }
+    listed = info.get("outputs")
+    items = [o for o in (listed if isinstance(listed, list) else []) if isinstance(o, dict)]
+    roles = {o["name"]: o.get("role") for o in items if isinstance(o.get("name"), str)}
+    folder = FOLDERS.get((run.component_nm, run.module_nm))
+    # 수만 건을 메모리에 두므로 manifest로 대조하는 run은 콜백 목록을 남기지 않는다
+    outputs = (
+        ()
+        if folder in MANIFESTS
+        else tuple({k: o[k] for k in _OUTPUT_KEYS if k in o} for o in items)
+    )
     return Indexed(
         run_id=run.run_id,
         component=run.component_nm,
-        folder=FOLDERS.get((run.component_nm, run.module_nm)),
+        folder=folder,
         status=run.status,
         output_uri=run.output_uri,
         parents=run.parent_run_ids,
         doc_id=run.doc_id,
         roles=roles,
+        outputs=outputs,
     )
 
 
 @dataclass(frozen=True, eq=False)
 class Document:
-    """팩에 넣을 문서 하나. 세 run 이 모두 `COMPLETED` 다."""
+    """팩에 넣을 문서 하나. 세 run이 모두 `COMPLETED` 다."""
 
     raw: Indexed
     extract: Indexed
@@ -116,7 +131,7 @@ class Document:
 
 
 def select_documents(entries: Iterable[Indexed]) -> list[Document]:
-    """커넥터 → extractor → semantic 이 모두 성공한 문서를 루트 run_id 순으로 돌려준다."""
+    """커넥터 → extractor → semantic이 모두 성공한 문서를 루트 run_id 순으로 돌려준다."""
     by_id = {e.run_id: e for e in entries}
     children: dict[str, list[Indexed]] = {}
     for entry in by_id.values():
@@ -148,7 +163,7 @@ def select_documents(entries: Iterable[Indexed]) -> list[Document]:
 
 
 def lineage_record(run: RunRow, job_id: int) -> dict[str, Any]:
-    """`metadata/lineage.jsonl` 한 줄. `packaged` 는 선택이 끝난 뒤 `pack` 이 채운다."""
+    """`metadata/lineage.jsonl` 한 줄. `packaged`는 선택이 끝난 뒤 `workflow.seal`이 채운다."""
     info = lineage_info(run.status_msg) or {}
 
     def listed(key: str, fallback: list[Any]) -> list[Any]:
@@ -183,6 +198,7 @@ __all__ = [
     "COMPLETED",
     "EXTRACT",
     "FOLDERS",
+    "MANIFESTS",
     "RAW",
     "RELATION",
     "SEMANTIC",

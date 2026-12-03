@@ -37,6 +37,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/definitions/gd_groups/{gdb_job_id}/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GD 그룹을 쓰는 Job 목록
+         * @description `parameters.gd_job_ids` 에 이 GD 그룹을 가진 Job 을 최근 순으로 조회합니다.
+         *
+         *     - governance 가 GD 그룹을 지우기 전에 부릅니다. 하나라도 있으면 삭제를 거절합니다.
+         *     - 작업 상태와 무관합니다. `CANCELED` 도 포함합니다.
+         *     - 없으면 빈 목록입니다. 모르는 그룹이라도 404 가 아닙니다.
+         */
+        get: operations["gd_group_jobs_gd_groups__gdb_job_id__jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/definitions/health": {
         parameters: {
             query?: never;
@@ -1384,6 +1408,29 @@ export interface components {
              * @default false
              */
             ok: boolean;
+        };
+        /**
+         * GdGroupJobOut
+         * @description GD 그룹을 쓰는 Job 한 건.
+         */
+        GdGroupJobOut: {
+            /** Job Id */
+            job_id: number;
+            /**
+             * Name
+             * @description Job 제목
+             */
+            name: string;
+            /** Status */
+            status: string;
+        };
+        /**
+         * GdGroupJobsOut
+         * @description `GET /gd_groups/{gdb_job_id}/jobs` 의 응답.
+         */
+        GdGroupJobsOut: {
+            /** Jobs */
+            jobs: components["schemas"]["GdGroupJobOut"][];
         };
         /**
          * HealthOut
@@ -3555,6 +3602,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    gd_group_jobs_gd_groups__gdb_job_id__jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description GDB `job_id`. 32자 hex */
+                gdb_job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GdGroupJobsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

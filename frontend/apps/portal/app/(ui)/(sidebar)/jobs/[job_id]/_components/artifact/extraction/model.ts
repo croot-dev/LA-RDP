@@ -60,7 +60,6 @@ export interface BlockTable {
 
 export interface BlockView {
   id: string;
-  sectionId?: string | null;
   /** `blocks.jsonl` 의 순서. 문서 순서의 기준 */
   order: number;
   type: string | null;
@@ -298,7 +297,6 @@ export function buildExtractionModel(files: ExtractionFiles): ExtractionModel {
     return {
       id,
       order,
-      sectionId: str(raw.section_id),
       type: str(raw.type),
       level:
         typeof raw.level === "number" &&
@@ -338,20 +336,23 @@ export function buildExtractionModel(files: ExtractionFiles): ExtractionModel {
     return [{ message: warning.message as string, page: num(warning.page) }];
   });
 
-  const sections = ((document?.sections ?? []) as ExtractedSection[]).map((section) => {
-    const content = blocks.slice(
-      orderById.get(section.block_range[0]),
-      orderById.get(section.block_range[1])! + 1,
-    );
-    return {
-      id: section.section_id,
-      title: section.title,
-      blocks: content,
-      page:
-        content.flatMap((block) => block.location).find((item) => item.label === "페이지")?.value ??
-        null,
-    };
-  });
+  // 추출기가 첫 섹션(`sec-0000`)에 기록하는 문서 전체 범위는 구간 정보가 없어 제외
+  const sections = ((document?.sections ?? []) as ExtractedSection[])
+    .map((section) => {
+      const content = blocks.slice(
+        orderById.get(section.block_range[0]),
+        orderById.get(section.block_range[1])! + 1,
+      );
+      return {
+        id: section.sec_id,
+        title: section.title,
+        blocks: content,
+        page:
+          content.flatMap((block) => block.location).find((item) => item.label === "페이지")
+            ?.value ?? null,
+      };
+    })
+    .filter((section) => section.blocks.length < blocks.length);
 
   return {
     runId: files.run_id,

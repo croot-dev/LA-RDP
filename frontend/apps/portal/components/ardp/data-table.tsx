@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
@@ -33,6 +33,8 @@ export interface DataTableProps<T> {
   minHeight?: string;
   /** 행에 부여할 속성. 선택 표시나 클릭 처리에 사용 */
   rowProps?: (row: T) => { className?: string; onClick?: () => void; selected?: boolean };
+  /** 행 바로 아래에 펼칠 내용. 전체 열을 차지하는 행 하나로 그린다. `null` 이면 접힘 */
+  renderExpanded?: (row: T) => ReactNode;
   /**
    * 테두리 제거. `CardContent` 에 `p-0` 으로 붙여 카드 테두리를 그대로 쓸 때만 지정한다.
    * 테두리가 겹치면 선이 두 줄로 보인다
@@ -86,6 +88,7 @@ export function DataTable<T>({
   overlay,
   minHeight,
   rowProps,
+  renderExpanded,
   flush = false,
   className,
 }: DataTableProps<T>) {
@@ -127,16 +130,26 @@ export function DataTable<T>({
           ) : (
             rows.map((row) => {
               const extra = rowProps?.(row);
+              const expanded = renderExpanded?.(row);
               return (
-                <TableRow
-                  key={rowKey(row)}
-                  data-state={extra?.selected ? "selected" : undefined}
-                  aria-selected={extra?.selected}
-                  className={extra?.className}
-                  onClick={extra?.onClick}
-                >
-                  {renderRow(row)}
-                </TableRow>
+                <Fragment key={rowKey(row)}>
+                  <TableRow
+                    data-state={extra?.selected ? "selected" : undefined}
+                    aria-selected={extra?.selected}
+                    className={extra?.className}
+                    onClick={extra?.onClick}
+                  >
+                    {renderRow(row)}
+                  </TableRow>
+                  {/* 하위 단계는 한 단계 어둡게. 안쪽 카드(bg-card)가 그 위에 떠 보이게 한다 */}
+                  {expanded != null && (
+                    <TableRow className="bg-background hover:bg-background shadow-[inset_0_2px_4px_rgb(0_0_0/0.05)]">
+                      <TableCell colSpan={columnCount} className="whitespace-normal p-0">
+                        {expanded}
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </Fragment>
               );
             })
           )}

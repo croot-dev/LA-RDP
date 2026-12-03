@@ -12,8 +12,8 @@ export function AuthGuard({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (readSession()) {
-      const timer = window.setTimeout(() => setAllowed(true), 1_500);
-      return () => window.clearTimeout(timer);
+      setAllowed(true);
+      return;
     }
 
     router.replace("/auth/signin");

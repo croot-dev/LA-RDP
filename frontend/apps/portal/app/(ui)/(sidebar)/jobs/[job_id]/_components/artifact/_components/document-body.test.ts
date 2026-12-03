@@ -37,6 +37,19 @@ describe("shared document body", () => {
     expect(html).toContain("<h1>Title</h1>");
     expect(html).toContain("<table>");
   });
+  it("marks numeric cells for right alignment without native titles", () => {
+    const html = renderToStaticMarkup(
+      createElement(DocumentBody, {
+        mode: "rendered",
+        text: "| 항목 | 금액 |\n|---|---|\n| **긴** 설명 | 1,234.5 |\n| 비율 | 48.3% |\n| 날짜 | 2025.11.07 |",
+      }),
+    );
+    expect(html).toContain("<td><strong>긴</strong> 설명</td>");
+    expect(html).toContain('<td data-numeric="true">1,234.5</td>');
+    expect(html).toContain('<td data-numeric="true">48.3%</td>');
+    expect(html).toContain("<td>2025.11.07</td>");
+    expect(html).not.toContain("title=");
+  });
   it("shows untouched text rather than the generated block markdown in text mode", () => {
     const html = renderToStaticMarkup(
       createElement(DocumentBody, {

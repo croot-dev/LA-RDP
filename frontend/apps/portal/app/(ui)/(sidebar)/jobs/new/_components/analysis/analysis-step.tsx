@@ -1,13 +1,17 @@
 "use client";
 
-import { BookOpen, ShieldCheck, Sparkles } from "lucide-react";
+import { BookOpen, GitBranch, ListPlus, ShieldCheck } from "lucide-react";
+
+import { Switch } from "@/components/ui/switch";
 
 import type { AnalysisPreviewOptions } from "../../_lib/analysis-options";
+import { gdScopeComplete, type GdScope } from "../../_lib/gd-scope";
 import { WizardFooter, WizardPanel, WizardSection } from "../wizard-section";
 import { AnalysisToggle } from "./analysis-toggle";
 import { ConfidenceThresholds } from "./confidence-thresholds";
+import { GdGroupPicker } from "./gd-group-picker";
 
-/** 의미 보강이 활성화된 경우에만 하위 지식 옵션을 변경한다. */
+/** 기존 세 가지 실행 플래그 외의 옵션은 화면 상태로만 제공한다. */
 export function AnalysisStep({
   enrichment,
   governance,
@@ -17,6 +21,8 @@ export function AnalysisStep({
   onDomainExpertChange,
   preview,
   onPreviewChange,
+  gdScope,
+  onGdScopeChange,
   onBack,
   onNext,
 }: {
@@ -28,6 +34,8 @@ export function AnalysisStep({
   onDomainExpertChange: (enabled: boolean) => void;
   preview: AnalysisPreviewOptions;
   onPreviewChange: (options: AnalysisPreviewOptions) => void;
+  gdScope: GdScope;
+  onGdScopeChange: (scope: GdScope) => void;
   onBack: () => void;
   onNext: () => void;
 }) {
@@ -40,7 +48,7 @@ export function AnalysisStep({
       aria-label="분석 옵션 설정"
       onSubmit={(event) => {
         event.preventDefault();
-        onNext();
+        if (gdScopeComplete(gdScope)) onNext();
       }}
     >
       <WizardPanel>
@@ -48,43 +56,67 @@ export function AnalysisStep({
           value={preview.confidenceThresholds}
           onChange={(confidenceThresholds) => updatePreview({ confidenceThresholds })}
         />
-        <WizardSection title="의미분석 설정">
-          <div className="space-y-3">
-            <AnalysisToggle
-              id="job-enrichment"
-              icon={Sparkles}
-              label="의미 보강"
-              description="분석 모델로 원문의 의미를 보강합니다."
+        <WizardSection
+          title="의미분석 설정"
+          actionPlacement="title"
+          action={
+            <Switch
+              aria-label="의미분석 설정"
               checked={enrichment}
               onCheckedChange={onEnrichmentChange}
             />
-            <fieldset disabled={!enrichment} className="ml-5 space-y-3 border-l pl-5">
-              <legend className="sr-only">의미 보강 하위 옵션</legend>
-              <div className="@min-[40rem]:grid-cols-2 grid gap-3">
-                <AnalysisToggle
-                  id="job-domain-expert"
-                  icon={BookOpen}
-                  label="도메인 지식"
-                  description="등록된 도메인 용어와 지식을 참고합니다."
-                  checked={enrichment && domainExpert}
-                  disabled={!enrichment}
-                  onCheckedChange={onDomainExpertChange}
-                />
-                <AnalysisToggle
-                  id="job-governance"
-                  icon={ShieldCheck}
-                  label="거버넌스"
-                  description="표준 용어와 거버넌스 정책을 적용합니다."
-                  checked={enrichment && governance}
-                  disabled={!enrichment}
-                  onCheckedChange={onGovernanceChange}
-                />
+          }
+        >
+          <div className="divide-y overflow-hidden rounded-lg border">
+            <AnalysisToggle
+              id="job-domain-expert"
+              compact
+              icon={BookOpen}
+              label="도메인 지식 활용"
+              description="등록된 도메인 용어와 지식 참고"
+              checked={domainExpert}
+              disabled={!enrichment}
+              onCheckedChange={onDomainExpertChange}
+            />
+            <AnalysisToggle
+              id="job-governance"
+              compact
+              icon={ShieldCheck}
+              label="거버넌스 적용"
+              description="표준 용어와 거버넌스 정책 참고"
+              checked={governance}
+              disabled={!enrichment}
+              onCheckedChange={onGovernanceChange}
+            />
+            {enrichment && governance && (
+              <div className="bg-muted/15 px-4 py-3">
+                <GdGroupPicker value={gdScope} onChange={onGdScopeChange} />
               </div>
-            </fieldset>
+            )}
+          </div>
+        </WizardSection>
+        <WizardSection title="추가 분석">
+          <div className="@min-[48rem]:grid-cols-2 @min-[48rem]:divide-x @min-[48rem]:divide-y-0 -mx-3 grid divide-y">
+            <AnalysisToggle
+              id="job-generate-candidates"
+              icon={ListPlus}
+              label="거버넌스 후보 생성"
+              description="신규 용어·표현·규칙을 검토 후보로 수집"
+              checked={preview.generateCandidates}
+              onCheckedChange={(generateCandidates) => updatePreview({ generateCandidates })}
+            />
+            <AnalysisToggle
+              id="job-analyze-relations"
+              icon={GitBranch}
+              label="관계 분석 수행"
+              description="문서 간 연관 관계 분석"
+              checked={preview.analyzeRelations}
+              onCheckedChange={(analyzeRelations) => updatePreview({ analyzeRelations })}
+            />
           </div>
         </WizardSection>
       </WizardPanel>
-      <WizardFooter onBack={onBack} />
+      <WizardFooter onBack={onBack} submitDisabled={!gdScopeComplete(gdScope)} />
     </form>
   );
 }

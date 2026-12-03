@@ -3,7 +3,7 @@ import { createElement, type ComponentProps, type ComponentType, type MouseEvent
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { BlockView } from "../model";
+import { buildExtractionModel, type BlockView } from "../model";
 import { BlockDocument } from "./block-document";
 
 const { buttons } = vi.hoisted(() => ({ buttons: [] as ComponentProps<"button">[] }));
@@ -184,5 +184,51 @@ describe("block actions", () => {
     expect(onOpenDetail).toHaveBeenCalledOnce();
     expect(onOpenDetail).toHaveBeenCalledWith("block-0001");
     expect(onStartEdit).not.toHaveBeenCalled();
+  });
+});
+
+describe("section markers", () => {
+  it("renders every block once even when sections overlap", () => {
+    const model = buildExtractionModel({
+      run_id: "extraction-run",
+      blocks: ["A1", "A2", "B1"]
+        .map((text, i) => JSON.stringify({ block_id: `b${i}`, text }))
+        .join("\n"),
+      document: JSON.stringify({
+        sections: [
+          { sec_id: "sec-0000", title: null, block_range: ["b0", "b2"] },
+          { sec_id: "sec-0001", title: "Sheet1", block_range: ["b0", "b1"] },
+          { sec_id: "sec-0002", title: "Sheet2", block_range: ["b2", "b2"] },
+        ],
+      }),
+    });
+    const html = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(
+          TooltipProvider,
+          null,
+          createElement(BlockDocument, {
+            jobId: 178,
+            runId: "extraction-run",
+            blocks: model.blocks,
+            sections: model.sections,
+            mode: "rendered",
+            selectedBlockId: null,
+            detailBlockId: null,
+            onSelectBlock: () => {},
+            onOpenDetail: () => {},
+            onStartEdit: () => {},
+            onApplyText: () => {},
+          }),
+        ),
+      ),
+    );
+    const order = [...html.matchAll(/data-document-(block|section)="([^"]+)"/g)].map(
+      (match) => match[2],
+    );
+
+    expect(order).toEqual(["sec-0001", "b0", "b1", "sec-0002", "b2"]);
   });
 });

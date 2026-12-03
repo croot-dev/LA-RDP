@@ -647,6 +647,20 @@ class JobStartedOut(BaseModel):
     status: JobStatus
 
 
+class GdGroupJobOut(BaseModel):
+    """GD 그룹을 쓰는 Job 한 건."""
+
+    job_id: int
+    name: str = Field(description="Job 제목")
+    status: str
+
+
+class GdGroupJobsOut(BaseModel):
+    """`GET /gd_groups/{gdb_job_id}/jobs` 의 응답."""
+
+    jobs: list[GdGroupJobOut]
+
+
 # ── 배치 제어 (ddl/012 · docs/design/0003) ─────────────────────────────
 
 
@@ -1864,6 +1878,29 @@ def create_app(
                 )
                 for job in jobs
             ],
+        )
+
+    @app.get(
+        "/gd_groups/{gdb_job_id}/jobs",
+        tags=["job"],
+        summary="GD 그룹을 쓰는 Job 목록",
+        response_model=GdGroupJobsOut,
+    )
+    def gd_group_jobs(
+        gdb_job_id: str = Path(description="GDB `job_id`. 32자 hex"),
+    ) -> GdGroupJobsOut:
+        """`parameters.gd_job_ids` 에 이 GD 그룹을 가진 Job 을 최근 순으로 조회합니다.
+
+        - governance 가 GD 그룹을 지우기 전에 부릅니다. 하나라도 있으면 삭제를 거절합니다.
+        - 작업 상태와 무관합니다. `CANCELED` 도 포함합니다.
+        - 없으면 빈 목록입니다. 모르는 그룹이라도 404 가 아닙니다.
+        """
+        with open_repo() as repo:
+            rows = repo.jobs_using_gd_group(gdb_job_id)
+        return GdGroupJobsOut(
+            jobs=[
+                GdGroupJobOut(job_id=r["job_id"], name=r["title"], status=r["status"]) for r in rows
+            ]
         )
 
     @app.get(

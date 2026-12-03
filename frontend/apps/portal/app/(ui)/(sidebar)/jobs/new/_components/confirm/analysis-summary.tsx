@@ -40,6 +40,22 @@ export function AnalysisSummary({
           ]}
         />
       </ConfirmationSummaryGroup>
+      <ConfirmationSummaryGroup title="추가 분석">
+        <ConfirmationSummaryValues
+          items={[
+            {
+              label: "거버넌스 후보 생성",
+              value: preview.generateCandidates ? "사용" : "사용 안 함",
+              enabled: preview.generateCandidates,
+            },
+            {
+              label: "관계 분석 수행",
+              value: preview.analyzeRelations ? "사용" : "사용 안 함",
+              enabled: preview.analyzeRelations,
+            },
+          ]}
+        />
+      </ConfirmationSummaryGroup>
     </div>
   );
 }
