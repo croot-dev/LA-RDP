@@ -388,6 +388,7 @@ export interface paths {
          * Rows
          * @description 모든 GD 그룹을 합친 Lance 표의 행을 쪽 단위로 반환합니다.
          *
+         *     `q` 는 표마다 정한 내용 컬럼을 표 전체에서 찾습니다(대소문자 무시).
          *     그룹 하나의 행은 `GET /gd_groups/{id}/tables/{name}` 으로 조회합니다.
          */
         get: operations["rows_gd_tables__name__get"];
@@ -2399,6 +2400,7 @@ export interface operations {
                 id?: string | null;
                 limit?: number;
                 offset?: number;
+                q?: string | null;
             };
             header?: never;
             path: {
@@ -2475,6 +2477,7 @@ export interface operations {
                 id?: string | null;
                 limit?: number;
                 offset?: number;
+                q?: string | null;
             };
             header?: never;
             path: {

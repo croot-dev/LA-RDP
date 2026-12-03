@@ -7,6 +7,7 @@ step 기록은 성공 콜백의 `status_msg.steps` 에서 꺼낸다. 단계 경�
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import datetime
 from typing import Any
 
@@ -15,8 +16,40 @@ from .table import PIPELINE, SCREEN_STAGES
 #: 아직 끝나지 않은 시도의 상태. 이 시도가 남은 단계의 시간은 확정값이 아님.
 _OPEN = frozenset({"REGISTERED", "REQUESTED", "RUNNING", "STANDBY"})
 
-#: step 기록을 남기는 칸. 추출은 문서 단위, 의미 분석은 Chunk 단위.
-STEP_STAGES = ("extract", "semantic")
+#: step 기록을 남기는 칸. 수집 · 추출은 문서 단위, 의미 분석은 Chunk 단위.
+#: 관계 분석은 Job 단위 n-file run 하나라 `doc_id` 없이 Job 단위.
+STEP_STAGES = ("ingest", "extract", "semantic", "relation")
+
+
+def latest_attempts(attempts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    latest = {}
+    for attempt in attempts:
+        key = (attempt.get("job_id"), attempt["stage_id"], str(attempt["run_id"]))
+        if key not in latest or attempt["attempt_seq"] > latest[key]["attempt_seq"]:
+            latest[key] = attempt
+    return list(latest.values())
+
+
+def job_summary(attempts: list[dict[str, Any]], *, status: str, now: datetime) -> dict[str, Any]:
+    heads = latest_attempts(attempts)
+    stages = stage_timings(attempts, now=now)
+    documents = {str(a["doc_id"]) for a in heads if a.get("doc_id")}
+    failed = {
+        str(a["doc_id"]) for a in heads if a.get("doc_id") and a["status"] in {"FAILED", "ABORTED"}
+    }
+    semantic = next((s for s in stages if s["stage_id"] == "semantic"), None)
+    relevant = [s for s in stages if s["status"] not in {"not_run", "adopted"}]
+    complete = (
+        status != "STANDBY"
+        and bool(relevant)
+        and all(s["processing_ms"] is not None for s in relevant)
+    )
+    return {
+        "file_count": len(documents),
+        "failed_file_count": len(failed),
+        "chunk_count": semantic["chunk_count"] if semantic else None,
+        "processing_ms": round(sum(s["processing_ms"] for s in relevant), 3) if complete else None,
+    }
 
 
 def duration_ms(step: dict[str, Any]) -> float | None:
@@ -72,14 +105,18 @@ def executed(attempt: dict[str, Any]) -> bool:
 
 
 def points_for_run(run: dict[str, Any]) -> list[dict[str, Any]]:
+    return list(iter_points_for_run(run))
+
+
+def iter_points_for_run(run: dict[str, Any]) -> Iterator[dict[str, Any]]:
     """성공한 시도 하나의 step 실행 기록.
 
-    추출은 문서 × step 한 건이 점 하나, 의미 분석은 Chunk × step 한 건이 점 하나.
+    수집 · 추출은 문서 × step, 관계 분석은 Job × step, 의미 분석은 Chunk × step 한 건이 점 하나.
     `step_seq` 는 계보에 적힌 순서 — 화면이 step 을 이름순이 아니라 실행 순서로 놓는 기준.
     """
     info = run.get("info")
     if not isinstance(info, dict):
-        return []
+        return
     stage = run["stage"]
     base = {
         "stage": stage,
@@ -89,18 +126,17 @@ def points_for_run(run: dict[str, Any]) -> list[dict[str, Any]]:
         "doc_id": str(run["doc_id"] or ""),
         "doc_name": run.get("input_name"),
     }
-    result: list[dict[str, Any]] = []
-    if stage == "extract":
+    if stage != "semantic":
         steps = info.get("steps")
         if not isinstance(steps, list):
-            return []
+            return
         for seq, step in enumerate(steps):
             if not isinstance(step, dict) or not step.get("name"):
                 continue
             elapsed = duration_ms(step)
             if elapsed is None or elapsed < 0:
                 continue
-            result.append(
+            yield (
                 {
                     **base,
                     "chunk_no": None,
@@ -114,11 +150,11 @@ def points_for_run(run: dict[str, Any]) -> list[dict[str, Any]]:
                     "ended_at": _stamp(step, "ended_at"),
                 }
             )
-        return result
+        return
 
     chunks = _chunks(info)
     if chunks is None:
-        return []
+        return
     pieces: dict[str, int] = {}
     for chunk in chunks:
         if not isinstance(chunk, dict):
@@ -134,10 +170,15 @@ def points_for_run(run: dict[str, Any]) -> list[dict[str, Any]]:
             elapsed = duration_ms(step)
             if elapsed is None or elapsed < 0:
                 continue
-            result.append(
+            yield (
                 {
                     **base,
                     "chunk_no": chunk.get("chunk"),
+                    "chunk_length": (
+                        chunk["chunk_length"]
+                        if type(chunk.get("chunk_length")) is int and chunk["chunk_length"] >= 0
+                        else None
+                    ),
                     "section_id": section_id,
                     "section_piece": pieces[section_id],
                     "step": step["name"],
@@ -148,7 +189,7 @@ def points_for_run(run: dict[str, Any]) -> list[dict[str, Any]]:
                     "ended_at": _stamp(step, "ended_at"),
                 }
             )
-    return result
+    return
 
 
 def busy_ms(attempts: list[dict[str, Any]], *, now: datetime) -> float | None:
@@ -213,7 +254,7 @@ def stage_timings(attempts: list[dict[str, Any]], *, now: datetime) -> list[dict
         completed = [a for a in heads if a["status"] == "COMPLETED"]
         failed = sum(1 for a in heads if a["status"] in ("FAILED", "ABORTED"))
 
-        ran = [a for a in mine if executed(a) or a["status"] in _OPEN]
+        ran = [a for a in heads if executed(a) or a["status"] in _OPEN]
         starts = [a["requested_at"] for a in ran if a["requested_at"] is not None]
         started_at = min(starts) if starts else None
         ends = [a["completed_at"] for a in ran if a["completed_at"] is not None]
@@ -230,16 +271,22 @@ def stage_timings(attempts: list[dict[str, Any]], *, now: datetime) -> list[dict
         else:
             status = "failed"
 
-        processing = busy_ms(mine, now=now)
+        processing = None if opened else busy_ms(heads, now=now)
 
         chunk_count: int | None = None
         if stage_id == "semantic":
-            counted = [
-                _chunks(a["info"])
-                for a in completed
-                if executed(a) and isinstance(a.get("info"), dict)
-            ]
-            chunk_count = sum(len(c) for c in counted if c is not None) if counted else None
+            counted = []
+            for a in heads:
+                info = a.get("info")
+                if not isinstance(info, dict):
+                    counted.append(None)
+                elif "chunk_count" in info:
+                    counted.append(info["chunk_count"])
+                else:
+                    chunks = _chunks(info)
+                    counted.append(len(chunks) if chunks is not None else None)
+            if counted and all(c is not None for c in counted):
+                chunk_count = sum(c for c in counted if c is not None)
 
         rows.append(
             {
@@ -250,11 +297,12 @@ def stage_timings(attempts: list[dict[str, Any]], *, now: datetime) -> list[dict
                 "ended_at": ended_at,
                 "processing_ms": processing,
                 "runs": len(heads),
-                "attempts": len(mine),
+                "attempts": sum(a.get("attempt_count", 1) for a in mine),
                 "completed_runs": len(completed),
                 "failed_runs": failed,
                 "open_runs": len(opened),
                 "chunk_count": chunk_count,
+                "file_count": len({str(a["doc_id"]) for a in heads if a.get("doc_id")}),
             }
         )
     return rows

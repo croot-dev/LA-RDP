@@ -54,6 +54,24 @@ export function formatDuration(seconds: number): string {
 }
 
 /**
+ * 처리 시간 표기. 1분 미만은 소수 둘째 자리까지 초, 1분 이상은 {@link formatDuration} 형식.
+ *
+ * @param seconds - 경과 초. 소수 허용.
+ * @returns 음수·`NaN`·`Infinity` 는 `"-"`.
+ *
+ * @example
+ * ```ts
+ * formatElapsed(0.384);  // "0.38초"
+ * formatElapsed(111053); // "30시간 50분 53초"
+ * ```
+ */
+export function formatElapsed(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "-";
+  if (seconds < 60) return `${seconds.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}초`;
+  return formatDuration(seconds);
+}
+
+/**
  * ISO 8601 시각의 `YYYY-MM-DD HH:mm:ss` 표기. 시간대는 보는 사람 기준.
  *
  * @param iso - ISO 8601 문자열.

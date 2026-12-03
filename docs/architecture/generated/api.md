@@ -56,7 +56,10 @@
 | `GET` | `/jobs/{job_id}/versions` |
 | `GET` | `/kpis/components` |
 | `GET` | `/kpis/jobs` |
+| `GET` | `/kpis/jobs/{job_id}/documents/{doc_id}/timeline` |
+| `GET` | `/kpis/jobs/{job_id}/timeline` |
 | `GET` | `/kpis/step-timings` |
+| `GET` | `/kpis/step-timings/documents` |
 | `GET` | `/kpis/step-timings/jobs` |
 | `GET` | `/queues` |
 | `GET` | `/runs/{run_id}` |

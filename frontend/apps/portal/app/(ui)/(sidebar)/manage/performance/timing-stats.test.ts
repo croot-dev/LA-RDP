@@ -1,100 +1,49 @@
 import { describe, expect, it } from "vitest";
 
-import type { TimingPoint } from "@/lib/api/performance";
+import type { TimelineAttempt } from "@/lib/api/performance";
 
-import { executionKey, runStartsOf, standing, stepStats, summarize, unitKey } from "./timing-stats";
+import { attemptBars } from "./timing-stats";
 
-function point(overrides: Partial<TimingPoint>): TimingPoint {
+const minute = (value: number) => new Date(Date.UTC(2026, 10, 26, 6, value)).toISOString();
+
+function attempt(patch: Partial<TimelineAttempt>): TimelineAttempt {
   return {
-    stage: "semantic",
-    job_id: 1,
-    run_id: "run-a",
     attempt_seq: 1,
-    doc_id: "doc-a",
-    doc_name: "a.pdf",
-    chunk_no: 1,
-    section_id: "sec-1",
-    section_piece: 1,
-    step: "analyze",
-    step_seq: 0,
-    models: "model-a",
-    duration_ms: 1000,
-    started_at: null,
-    ended_at: null,
-    ...overrides,
+    status: "COMPLETED",
+    reason: null,
+    ready_at: minute(0),
+    sent_at: minute(1),
+    first_step_at: null,
+    last_step_at: null,
+    completed_at: minute(66),
+    component_version: null,
+    segments: { queue_ms: null, inner_ms: null, steps_ms: null, tail_ms: null, failed_ms: null },
+    ...patch,
   };
 }
 
-describe("unit and execution keys", () => {
-  it("treat a retry as the same chunk but a different execution", () => {
-    const first = point({ attempt_seq: 1 });
-    const retry = point({ attempt_seq: 2 });
-    expect(unitKey(first)).toBe(unitKey(retry));
-    expect(executionKey(first)).not.toBe(executionKey(retry));
-  });
+const span = (bars: ReturnType<typeof attemptBars>) =>
+  bars.map((bar) => [bar.kind, (bar.end - bar.start) / 60_000]);
 
-  it("uses the document as the unit for document-level steps", () => {
-    expect(unitKey(point({ chunk_no: null, section_id: null, section_piece: null }))).toBe(
-      "1:doc-a",
+describe("attemptBars", () => {
+  it("보냄 ~ 첫 step 을 컴포넌트 안 대기로 나눔", () => {
+    const bars = attemptBars(
+      attempt({ first_step_at: minute(41), last_step_at: minute(65) }),
+      Number.NaN,
     );
-  });
-
-  it("keeps the same chunk of different jobs apart", () => {
-    expect(unitKey(point({ job_id: 1 }))).not.toBe(unitKey(point({ job_id: 2 })));
-  });
-});
-
-describe("summarize", () => {
-  it("counts unique chunks separately from executions including retries", () => {
-    const stats = summarize([
-      point({ duration_ms: 1000 }),
-      point({ attempt_seq: 2, duration_ms: 3000 }),
-      point({ chunk_no: 2, duration_ms: 2000 }),
+    expect(span(bars)).toEqual([
+      ["queue", 1],
+      ["inner", 40],
+      ["steps", 24],
+      ["tail", 1],
     ]);
-    expect(stats.units).toBe(2);
-    expect(stats.executions).toBe(3);
-    expect(stats.median).toBe(2000);
-    expect(stats.max).toBe(3000);
   });
-});
 
-describe("stepStats", () => {
-  it("orders steps by lineage order instead of name", () => {
-    const stats = stepStats([
-      point({ step: "judge", step_seq: 1 }),
-      point({ step: "analyze", step_seq: 0 }),
-      point({ step: "zeta", step_seq: 2 }),
+  it("실패 시도는 보낸 뒤 전부를 실패로 표시", () => {
+    const bars = attemptBars(attempt({ status: "FAILED", completed_at: minute(121) }), Number.NaN);
+    expect(span(bars)).toEqual([
+      ["queue", 1],
+      ["failed", 120],
     ]);
-    expect(stats.map((item) => item.step)).toEqual(["analyze", "judge", "zeta"]);
-  });
-});
-
-describe("standing", () => {
-  it("places an execution against the same step by share of faster runs and median ratio", () => {
-    const points = [1000, 2000, 3000, 4000].map((ms, index) =>
-      point({ chunk_no: index + 1, duration_ms: ms }),
-    );
-    const result = standing(points[3], points);
-    expect(result.slowerThan).toBe(75);
-    expect(result.ratio).toBeCloseTo(4000 / 2500);
-  });
-
-  it("has no ratio when the median is zero", () => {
-    const zero = point({ duration_ms: 0 });
-    expect(standing(zero, [zero]).ratio).toBeNull();
-  });
-});
-
-describe("runStartsOf", () => {
-  it("takes the earliest step start per run attempt and skips missing times", () => {
-    const starts = runStartsOf([
-      point({ started_at: "2026-11-20T00:00:05Z" }),
-      point({ chunk_no: 2, started_at: "2026-11-20T00:00:01Z" }),
-      point({ attempt_seq: 2, started_at: "2026-11-20T00:10:00Z" }),
-      point({ run_id: "run-b", started_at: null }),
-    ]);
-    expect(starts.get("run-a:1")).toBe(Date.parse("2026-11-20T00:00:01Z"));
-    expect(starts.get("run-a:2")).toBe(Date.parse("2026-11-20T00:10:00Z"));
-    expect(starts.has("run-b:1")).toBe(false);
   });
 });

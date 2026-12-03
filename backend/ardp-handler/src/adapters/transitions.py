@@ -1931,48 +1931,225 @@ class Transitions:
         return row["info"] if row else None
 
     def timing_jobs(self, *, date_from: date, date_to: date) -> list[dict[str, Any]]:
-        """기간 안에 파이프라인 단계 시도가 끝난 Job. 기간은 한국 시간 달력의 날짜.
+        """기간 안에 최초 Stage가 시작한 Job. 한국 시간 기준 [date_from, date_to).
 
-        마지막으로 끝난 시도가 최근인 순서.
+        시작 시각 내림차순. 미시작 및 실행 중인 Job은 제외.
         """
+        first = first_stage()
         return self._conn.execute(
             """
-            WITH stage_table AS (
-                SELECT * FROM unnest(%(components)s::text[], %(modules)s::text[])
-                    AS t(component_nm, module_nm)
-            )
-            SELECT r.job_id, j.title, j.status, max(r.completed_at) AS completed_at
-              FROM ardp.orc_run r
-              JOIN ardp.orc_job j ON j.job_id = r.job_id
-              JOIN ardp.orc_component_module m ON m.module_id = r.module_id
-              JOIN ardp.orc_component c ON c.component_id = m.component_id
-              JOIN stage_table s ON s.component_nm = c.component_nm
-                                AND s.module_nm = m.module_nm
-             WHERE (r.completed_at AT TIME ZONE 'Asia/Seoul')::date
-                   BETWEEN %(date_from)s AND %(date_to)s
-             GROUP BY r.job_id, j.title, j.status
-             ORDER BY completed_at DESC, r.job_id DESC
+            SELECT j.job_id, j.title, j.status, j.parameters,
+                   started.at AS started_at, j.status_changed_at AS completed_at
+              FROM ardp.orc_job j
+              JOIN LATERAL (
+                  SELECT min(r.requested_at) AS at
+                    FROM ardp.orc_run r
+                    JOIN ardp.orc_component_module m ON m.module_id = r.module_id
+                    JOIN ardp.orc_component c ON c.component_id = m.component_id
+                   WHERE r.job_id = j.job_id AND c.component_nm = %(component)s
+                     AND m.module_nm = %(module)s
+              ) started ON true
+             WHERE j.status IN ('DONE', 'FAILED', 'STANDBY', 'CANCELED')
+               AND started.at >= (%(date_from)s::date::timestamp AT TIME ZONE 'Asia/Seoul')
+               AND started.at < (%(date_to)s::date::timestamp AT TIME ZONE 'Asia/Seoul')
+             ORDER BY started.at DESC, j.job_id DESC
             """,
-            {**as_arrays(), "date_from": date_from, "date_to": date_to},
+            {
+                "date_from": date_from,
+                "date_to": date_to,
+                "component": first.component_nm,
+                "module": first.module_nm,
+            },
         ).fetchall()
 
     def timing_jobs_by_id(self, job_ids: Sequence[int]) -> list[dict[str, Any]]:
-        """처리 시간 분석에 표시할 Job 정보. 없는 `job_id` 는 결과에서 빠짐. `job_id` 순서."""
+        """처리 시간 분석에 표시할 Job 정보. 없는 `job_id` 는 결과에서 빠짐. `job_id` 순서.
+
+        `review_stages` · `standby_stages` 는 검수 대기가 섞였을 수 있는 칸의 판정 재료.
+        """
         return self._conn.execute(
-            "SELECT job_id, title, status FROM ardp.orc_job"
-            " WHERE job_id = ANY(%s::bigint[]) ORDER BY job_id",
+            "SELECT job_id, title, status, parameters, review_stages, standby_stages"
+            " FROM ardp.orc_job WHERE job_id = ANY(%s::bigint[]) ORDER BY job_id",
             (list(job_ids),),
         ).fetchall()
 
-    def timing_attempts(self, job_ids: Sequence[int]) -> list[dict[str, Any]]:
-        """Job 들의 파이프라인 단계 시도 전부. 단계 경과 시간과 step 기록의 재료.
+    def timing_documents(
+        self, job_ids: Sequence[int], *, query: str | None, limit: int
+    ) -> list[dict[str, Any]]:
+        """작업들이 처리한 문서. 문서는 수집 run(최신 시도) 하나.
+
+        `started_at` · `ended_at` 은 그 문서 run 들의 첫 전송 · 마지막 끝, `failed_attempts` 는
+        실패 · 취소 시도 수. `query` 는 문서 이름의 부분 일치(대소문자 무시).
+        """
+        if not job_ids:
+            return []
+        first = first_stage()
+        return self._conn.execute(
+            """
+            SELECT j.job_id, j.title, j.status, j.parameters,
+                   d.run_id::text AS doc_id,
+                   coalesce(d.input_name, regexp_replace(d.input_uri, '^.*/', '')) AS doc_name,
+                   d.status_msg AS doc_msg, span.started_at, span.ended_at, span.failed_attempts
+              FROM ardp.orc_job j
+              JOIN ardp.orc_component c ON c.component_nm = %(component)s
+              JOIN ardp.orc_component_module m
+                ON m.component_id = c.component_id AND m.module_nm = %(module)s
+              JOIN LATERAL (
+                   SELECT DISTINCT ON (r.run_id) r.run_id, r.input_name, r.input_uri, r.status_msg
+                     FROM ardp.orc_run r
+                    WHERE r.job_id = j.job_id AND r.module_id = m.module_id
+                    ORDER BY r.run_id, r.attempt_seq DESC
+              ) d ON true
+              LEFT JOIN LATERAL (
+                   SELECT min(r.requested_at) AS started_at, max(r.completed_at) AS ended_at,
+                          count(*) FILTER (WHERE r.status IN ('FAILED', 'ABORTED'))
+                              AS failed_attempts
+                     FROM ardp.orc_run r
+                    WHERE r.job_id = j.job_id AND r.doc_id = d.run_id
+              ) span ON true
+             WHERE j.job_id = ANY(%(job_ids)s::bigint[])
+               AND (%(query)s::text IS NULL
+                    OR coalesce(d.input_name, d.input_uri) ILIKE '%%' || %(query)s || '%%')
+             ORDER BY doc_name, j.job_id DESC
+             LIMIT %(limit)s
+            """,
+            {
+                "component": first.component_nm,
+                "module": first.module_nm,
+                "job_ids": list(job_ids),
+                "query": query or None,
+                "limit": limit,
+            },
+        ).fetchall()
+
+    def timeline_runs(self, job_id: int, *, doc_id: str | None = None) -> list[dict[str, Any]]:
+        """Job 의 run 시도 전부(재시도 포함)와 계보 step 시각의 처음 · 끝.
+
+        - `doc_id` 를 주면 그 문서의 run 과 문서 없는 Job 단위 run(판 스냅샷 · 제안 가져오기 ·
+          관계 분석 · 패키지)만
+        - `first_step_at` · `last_step_at` 은 성공 시도 계보의 모든 `started_at` · `ended_at` 중
+          처음 · 끝. 실패 시도는 계보가 없어 `NULL`
+        - `reason` 은 성공이 아닌 시도의 사유(`status_msg` 앞 500자)
+        - `doc_name` · `doc_msg` 는 문서의 뿌리 run(수집) 것. `timing_attempts` 와 같은 이유
+        - `chunk_count` 는 의미 분석 성공 시도의 Chunk 수
+        """
+        stamp = (
+            "CASE WHEN {v} ~ '^\\d{{4}}-\\d{{2}}-\\d{{2}}[T ]\\d{{2}}:\\d{{2}}'"
+            " THEN ({v})::timestamptz END"
+        )
+        return self._conn.execute(
+            f"""
+            SELECT r.run_id::text AS run_id, r.attempt_seq, r.doc_id::text AS doc_id, r.module_id,
+                   c.component_nm, m.module_nm, r.status, r.created_at, r.requested_at,
+                   r.completed_at, r.component_version,
+                   coalesce(doc.name, r.input_name) AS doc_name, doc.status_msg AS doc_msg,
+                   CASE WHEN NOT lineage.ok THEN left(r.status_msg, 500) END AS reason,
+                   steps.first_step_at, steps.last_step_at,
+                   CASE WHEN lineage.ok THEN jsonb_array_length(jsonb_path_query_first(
+                       lineage.info, 'strict $.steps[*] ? (@.name == "chunks").chunks',
+                       '{{}}'::jsonb, true)) END AS chunk_count
+              FROM ardp.orc_run r
+              JOIN ardp.orc_component_module m ON m.module_id = r.module_id
+              JOIN ardp.orc_component c ON c.component_id = m.component_id
+             CROSS JOIN LATERAL (
+                   SELECT r.status = 'COMPLETED' AND r.status_msg IS JSON OBJECT AS ok,
+                          CASE WHEN r.status = 'COMPLETED' AND r.status_msg IS JSON OBJECT
+                               THEN r.status_msg::jsonb END AS info
+             ) lineage
+              LEFT JOIN LATERAL (
+                   SELECT min({stamp.format(v="s #>> '{}'")}) AS first_step_at,
+                          (SELECT max({stamp.format(v="e #>> '{}'")})
+                             FROM jsonb_path_query(lineage.info, 'lax $.**.ended_at') e
+                          ) AS last_step_at
+                     FROM jsonb_path_query(lineage.info, 'lax $.**.started_at') s
+              ) steps ON lineage.ok
+              LEFT JOIN LATERAL (
+                   SELECT coalesce(d.input_name, regexp_replace(d.input_uri, '^.*/', '')) AS name,
+                          d.status_msg
+                     FROM ardp.orc_run d
+                    WHERE d.run_id = r.doc_id
+                    ORDER BY d.attempt_seq DESC
+                    LIMIT 1
+              ) doc ON true
+             WHERE r.job_id = %(job_id)s
+               AND (%(doc_id)s::uuid IS NULL OR r.doc_id IS NULL OR r.doc_id = %(doc_id)s::uuid)
+             ORDER BY r.doc_id NULLS LAST, r.created_at, r.run_id, r.attempt_seq
+            """,
+            {"job_id": job_id, "doc_id": doc_id},
+        ).fetchall()
+
+    def overlapping_runs(
+        self, windows: Sequence[tuple[int, datetime, datetime]]
+    ) -> list[dict[str, Any]]:
+        """창마다 같은 모듈에서 그 시간대에 보내져 있던 시도. 모든 Job 을 봄.
+
+        창은 `(module_id, 시작, 끝)` 이고 결과의 `window` 가 그 순번. 보낸 적 없는 시도
+        (`requested_at` 이 선점 시각인 `REQUESTED`)는 제외. 계보 step 의 처음 · 끝도 함께 —
+        같은 컴포넌트가 그 run 을 실제로 처리한 구간이라 직렬 처리 여부의 판단 재료.
+        """
+        if not windows:
+            return []
+        stamp = (
+            "CASE WHEN {v} ~ '^\\d{{4}}-\\d{{2}}-\\d{{2}}[T ]\\d{{2}}:\\d{{2}}'"
+            " THEN ({v})::timestamptz END"
+        )
+        return self._conn.execute(
+            f"""
+            WITH w AS (
+                SELECT * FROM unnest(%(modules)s::bigint[], %(froms)s::timestamptz[],
+                                     %(tos)s::timestamptz[])
+                       WITH ORDINALITY AS w(module_id, from_at, to_at, window_no)
+            )
+            SELECT w.window_no - 1 AS window, r.job_id, r.run_id::text AS run_id, r.attempt_seq,
+                   r.status, r.requested_at, r.completed_at,
+                   coalesce(doc.name, r.input_name) AS doc_name,
+                   steps.first_step_at, steps.last_step_at
+              FROM w
+              JOIN ardp.orc_run r
+                ON r.module_id = w.module_id AND r.requested_at IS NOT NULL
+               AND r.status <> 'REQUESTED'
+               AND r.requested_at < w.to_at AND coalesce(r.completed_at, now()) > w.from_at
+             CROSS JOIN LATERAL (
+                   SELECT CASE WHEN r.status = 'COMPLETED' AND r.status_msg IS JSON OBJECT
+                               THEN r.status_msg::jsonb END AS info
+             ) lineage
+              LEFT JOIN LATERAL (
+                   SELECT min({stamp.format(v="s #>> '{}'")}) AS first_step_at,
+                          (SELECT max({stamp.format(v="e #>> '{}'")})
+                             FROM jsonb_path_query(lineage.info, 'lax $.**.ended_at') e
+                          ) AS last_step_at
+                     FROM jsonb_path_query(lineage.info, 'lax $.**.started_at') s
+              ) steps ON true
+              LEFT JOIN LATERAL (
+                   SELECT coalesce(d.input_name, regexp_replace(d.input_uri, '^.*/', '')) AS name
+                     FROM ardp.orc_run d
+                    WHERE d.run_id = r.doc_id
+                    ORDER BY d.attempt_seq DESC
+                    LIMIT 1
+              ) doc ON true
+             ORDER BY w.window_no, r.requested_at
+            """,
+            {
+                "modules": [module for module, _, _ in windows],
+                "froms": [start for _, start, _ in windows],
+                "tos": [end for _, _, end in windows],
+            },
+        ).fetchall()
+
+    def timing_attempts(
+        self, job_ids: Sequence[int], *, include_points: bool = True
+    ) -> list[dict[str, Any]]:
+        """Job의 run별 최신 시도와 전체 시도 수. 과거 계보는 읽지 않는다.
+
+        Stage 전용 조회는 계보 대신 청크 수만 반환하고 원본 문서 조인을 생략한다.
 
         `info`(계보 JSON)는 step 기록을 남기는 칸(`timing.STEP_STAGES`)의 성공 시도만 읽음.
         나머지 칸의 `status_msg` 는 시각 계산에 불필요하고 크기 때문.
 
         `input_name` 은 문서의 뿌리 run(`run_id = doc_id`)의 원본 파일명. 뒤 단계 run 의 입력은
         앞 단계 산출물(`document.json` 등)이라 자기 이름으로는 원본 문서를 알 수 없기 때문.
-        뿌리 run 이 없으면 그 run 자신의 이름.
+        뿌리 run 이 없으면 그 run 자신의 이름. `doc_msg` 는 뿌리 run 의 `status_msg` 원문.
+        파일 크기(`size_bytes`)를 파이썬에서 읽음. JSON 보장이 없어 SQL 에서 캐스팅하지 않기 때문.
         """
         return self._conn.execute(
             """
@@ -1981,29 +2158,130 @@ class Transitions:
                     %(seqs)s::int[], %(components)s::text[], %(modules)s::text[],
                     %(run_types)s::text[], %(stage_ids)s::text[]
                 ) AS t(seq, component_nm, module_nm, run_type, stage_id)
+            ), ranked AS (
+                SELECT r.*, count(*) OVER w AS attempt_count,
+                       row_number() OVER (
+                           PARTITION BY job_id, module_id, run_id ORDER BY attempt_seq DESC
+                       ) AS rank
+                  FROM ardp.orc_run r
+                 WHERE r.job_id = ANY(%(job_ids)s::bigint[])
+                WINDOW w AS (PARTITION BY job_id, module_id, run_id)
             )
-            SELECT s.stage_id, r.job_id, r.run_id, r.attempt_seq, r.doc_id,
-                   coalesce(doc.name, r.input_name) AS input_name,
+            SELECT s.stage_id, r.job_id, r.run_id, r.attempt_seq, r.doc_id, r.attempt_count,
+                   coalesce(doc.name, r.input_name) AS input_name, doc.status_msg AS doc_msg,
                    r.status, r.created_at, r.requested_at, r.completed_at,
-                   CASE WHEN r.status = 'COMPLETED' AND s.stage_id = ANY(%(step_stages)s)
+                   CASE WHEN (%(include_points)s OR s.stage_id = 'semantic')
+                             AND r.status = 'COMPLETED' AND s.stage_id = ANY(%(step_stages)s)
                              AND r.status_msg IS JSON OBJECT
-                        THEN r.status_msg::jsonb END AS info
-              FROM ardp.orc_run r
+                        THEN CASE WHEN %(include_points)s THEN r.status_msg::jsonb
+                                  WHEN s.stage_id = 'semantic' THEN jsonb_build_object(
+                                      'chunk_count', (
+                                          SELECT CASE WHEN jsonb_typeof(chunks) = 'array'
+                                                      THEN jsonb_array_length(chunks) END
+                                            FROM (SELECT jsonb_path_query_first(r.status_msg::jsonb,
+                                                'strict $.steps[*] ? (@.name == "chunks").chunks',
+                                                '{}'::jsonb, true) AS chunks) chunk_info
+                                      ))
+                             END END AS info
+              FROM ranked r
               JOIN ardp.orc_component_module m ON m.module_id = r.module_id
               JOIN ardp.orc_component c ON c.component_id = m.component_id
               JOIN stage_table s ON s.component_nm = c.component_nm
                                 AND s.module_nm = m.module_nm
               LEFT JOIN LATERAL (
-                    SELECT coalesce(d.input_name, regexp_replace(d.input_uri, '^.*/', '')) AS name
+                    SELECT coalesce(d.input_name, regexp_replace(d.input_uri, '^.*/', '')) AS name,
+                           d.status_msg
                       FROM ardp.orc_run d
-                     WHERE d.run_id = r.doc_id
+                     WHERE %(include_points)s AND d.run_id = r.doc_id
                      ORDER BY d.attempt_seq DESC
                      LIMIT 1
               ) doc ON true
-             WHERE r.job_id = ANY(%(job_ids)s::bigint[])
+             WHERE r.rank = 1
              ORDER BY r.job_id, s.seq, r.created_at, r.run_id, r.attempt_seq
             """,
-            {**as_arrays(), "job_ids": list(job_ids), "step_stages": list(STEP_STAGES)},
+            {
+                **as_arrays(),
+                "job_ids": list(job_ids),
+                "step_stages": list(STEP_STAGES),
+                "include_points": include_points,
+            },
+        ).fetchall()
+
+    def processing_intervals(
+        self, spans: dict[str, tuple[datetime, datetime]]
+    ) -> list[dict[str, Any]]:
+        """단계별 시간대와 겹치는 처리 구간. 모든 Job 의 성공 시도에서 계보 step 시각으로 만듦.
+
+        처리 단위는 의미 분석이 Chunk, 나머지가 run. 구간은 그 단위 step 들의
+        [가장 이른 `started_at`, 가장 늦은 `ended_at`]. 시각 형식이 틀린 step 은 무시.
+        시간대 필터는 `requested_at` · `completed_at` 으로 걸러 계보 JSON 을 펼칠 행을 줄임 —
+        계보 시각은 늘 그 둘 사이라 빠지는 구간이 없음.
+
+        Args:
+            spans: `stage_id` 별 [시작, 끝]. `concurrency.span_of` 의 결과.
+        """
+        if not spans:
+            return []
+        stamp = (
+            "CASE WHEN {v} ~ '^\\d{{4}}-\\d{{2}}-\\d{{2}}[T ]\\d{{2}}:\\d{{2}}'"
+            " THEN ({v})::timestamptz END"
+        )
+        started = stamp.format(v="step->>'started_at'")
+        ended = stamp.format(v="step->>'ended_at'")
+        return self._conn.execute(
+            f"""
+            WITH stage_table AS (
+                SELECT * FROM unnest(
+                    %(seqs)s::int[], %(components)s::text[], %(modules)s::text[],
+                    %(run_types)s::text[], %(stage_ids)s::text[]
+                ) AS t(seq, component_nm, module_nm, run_type, stage_id)
+            ), windows AS (
+                SELECT * FROM unnest(
+                    %(window_stages)s::text[], %(window_starts)s::timestamptz[],
+                    %(window_ends)s::timestamptz[]
+                ) AS w(stage_id, from_at, to_at)
+            ), runs AS (
+                SELECT s.stage_id, r.run_id, r.attempt_seq, r.status_msg::jsonb AS info
+                  FROM ardp.orc_run r
+                  JOIN ardp.orc_component_module m ON m.module_id = r.module_id
+                  JOIN ardp.orc_component c ON c.component_id = m.component_id
+                  JOIN stage_table s
+                    ON s.component_nm = c.component_nm AND s.module_nm = m.module_nm
+                  JOIN windows w ON w.stage_id = s.stage_id
+                 WHERE r.status = 'COMPLETED' AND r.status_msg IS JSON OBJECT
+                   AND r.requested_at < w.to_at AND r.completed_at > w.from_at
+            ), top AS (
+                SELECT runs.stage_id, runs.run_id, runs.attempt_seq, top.step
+                  FROM runs
+                 CROSS JOIN LATERAL jsonb_array_elements(
+                       CASE WHEN jsonb_typeof(runs.info->'steps') = 'array'
+                            THEN runs.info->'steps' ELSE '[]'::jsonb END) AS top(step)
+            ), steps AS (
+                SELECT stage_id, run_id, attempt_seq, NULL::bigint AS chunk, step
+                  FROM top WHERE stage_id <> 'semantic'
+                UNION ALL
+                SELECT top.stage_id, top.run_id, top.attempt_seq, chunk.n, nested.step
+                  FROM top
+                 CROSS JOIN LATERAL jsonb_array_elements(
+                       CASE WHEN jsonb_typeof(top.step->'chunks') = 'array'
+                            THEN top.step->'chunks' ELSE '[]'::jsonb END
+                   ) WITH ORDINALITY AS chunk(item, n)
+                 CROSS JOIN LATERAL jsonb_array_elements(
+                       CASE WHEN jsonb_typeof(chunk.item->'steps') = 'array'
+                            THEN chunk.item->'steps' ELSE '[]'::jsonb END) AS nested(step)
+                 WHERE top.stage_id = 'semantic' AND top.step->>'name' = 'chunks'
+            )
+            SELECT stage_id, min({started}) AS started_at, max({ended}) AS ended_at
+              FROM steps
+             GROUP BY stage_id, run_id, attempt_seq, chunk
+            HAVING min({started}) IS NOT NULL AND max({ended}) IS NOT NULL
+            """,
+            {
+                **as_arrays(),
+                "window_stages": list(spans),
+                "window_starts": [start for start, _ in spans.values()],
+                "window_ends": [end for _, end in spans.values()],
+            },
         ).fetchall()
 
     def job_throughput(self, *, since: date, tz: str) -> dict[date, dict[str, int]]:

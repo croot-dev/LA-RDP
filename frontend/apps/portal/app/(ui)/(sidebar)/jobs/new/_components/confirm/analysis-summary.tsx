@@ -29,13 +29,13 @@ export function AnalysisSummary({
             },
             {
               label: "도메인 지식",
-              value: domainExpert ? "활용" : "활용 안 함",
-              enabled: domainExpert,
+              value: enrichment && domainExpert ? "활용" : "활용 안 함",
+              enabled: enrichment && domainExpert,
             },
             {
               label: "거버넌스",
-              value: governance ? "적용" : "적용 안 함",
-              enabled: governance,
+              value: enrichment && governance ? "적용" : "적용 안 함",
+              enabled: enrichment && governance,
             },
           ]}
         />
