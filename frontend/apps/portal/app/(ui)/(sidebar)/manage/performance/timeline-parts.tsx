@@ -21,7 +21,14 @@ import {
   resolveCssVars,
   VISIBLE_ROWS,
 } from "./timing-charts";
-import { attemptBars, duration, SEGMENTS, type SegmentKind, stageLabel } from "./timing-stats";
+import {
+  attemptBars,
+  duration,
+  SEGMENTS,
+  type SegmentKind,
+  STAGE_ORDER,
+  stageLabel,
+} from "./timing-stats";
 
 echarts.use([CustomChart, DataZoomComponent, LegendComponent, CanvasRenderer]);
 
@@ -69,6 +76,8 @@ export function barsOf(
     end: bar.end - (origin ?? 0),
     row,
     ...barStyle(bar.kind, run.lane),
+    summaryGroup: stageLabel(run.lane),
+    summaryKind: SEGMENTS[bar.kind].label,
     tip: tipHtml(
       `${title} · ${SEGMENTS[bar.kind].label} ${duration(bar.end - bar.start)}`,
       [
@@ -111,7 +120,7 @@ export function Legend({ context = false }: { context?: boolean }) {
           같은 시간 다른 run (얇고 흐린 막대)
         </li>
       )}
-      {SEGMENT_COLUMNS.map(([, kind]) => {
+      {SEGMENT_COLUMNS.filter(([, kind]) => kind !== "steps").map(([, kind]) => {
         const style = barStyle(kind, "extract");
         return (
           <li key={kind} className="flex items-center gap-1.5" title={SEGMENTS[kind].note}>
@@ -121,10 +130,30 @@ export function Legend({ context = false }: { context?: boolean }) {
               style={{ backgroundColor: style.color, opacity: style.opacity }}
             />
             {SEGMENTS[kind].label}
-            {kind === "steps" && " (Stage 색)"}
           </li>
         );
       })}
+      {STAGE_ORDER.map((lane) => {
+        const style = barStyle("steps", lane);
+        return (
+          <li key={lane} className="flex items-center gap-1.5" title={SEGMENTS.steps.note}>
+            <span
+              aria-hidden="true"
+              className="inline-block h-2.5 w-4 rounded-sm"
+              style={{ backgroundColor: style.color, opacity: style.opacity }}
+            />
+            {stageLabel(lane)} 처리
+          </li>
+        );
+      })}
+      <li className="flex items-center gap-1.5" title="단계가 지정되지 않은 작업 단위 처리">
+        <span
+          aria-hidden="true"
+          className="inline-block h-2.5 w-4 rounded-sm"
+          style={{ backgroundColor: barStyle("steps", "other").color }}
+        />
+        기타 처리
+      </li>
     </ul>
   );
 }
@@ -135,15 +164,20 @@ export interface GanttProps {
   bars: GanttBar[];
   /** 막대 시각이 경과(ms)인가. {@link ganttOption} 의 `relative`. */
   relative?: boolean;
+  /** 마우스를 올린 막대가 속한 행의 전체 구간을 툴팁에 표시. */
+  rowTooltip?: "summary" | "details";
   /** 행(막대 · 라벨) 클릭. 인자는 행 `key`. */
   onRow?: (key: string) => void;
 }
 
-export function Gantt({ rows, bars, relative = false, onRow }: GanttProps) {
+export function Gantt({ rows, bars, relative = false, rowTooltip, onRow }: GanttProps) {
   const { dark } = useGraphPreferences();
   return (
     <EChart
-      option={resolveCssVars(ganttOption(rows, bars, relative), dark ? "dark" : "light")}
+      option={resolveCssVars(
+        ganttOption(rows, bars, relative, rowTooltip),
+        dark ? "dark" : "light",
+      )}
       height={Math.min(rows.length, VISIBLE_ROWS) * ROW_HEIGHT + 50}
       renderer="canvas"
       onEvents={{

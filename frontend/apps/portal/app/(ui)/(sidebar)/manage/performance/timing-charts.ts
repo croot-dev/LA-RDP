@@ -53,6 +53,10 @@ export function escapeHtml(value: unknown): string {
   );
 }
 
+export function tooltipSwatch(color: string, opacity = 1): string {
+  return `<span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${color};opacity:${opacity};margin-right:5px;vertical-align:middle"></span>`;
+}
+
 const TOOLTIP = {
   confine: true,
   backgroundColor: ECHARTS_THEME.card,
@@ -99,6 +103,8 @@ export type GanttBar = Bar & {
   color: string;
   opacity: number;
   tip: string;
+  summaryGroup?: string;
+  summaryKind?: string;
   thin?: boolean;
 };
 
@@ -149,8 +155,57 @@ function rectRenderer(ratio: number) {
  * @param relative - 참이면 막대 시각이 기준점부터의 경과(ms)이고 축도 경과로 표기. 서로 다른
  *   시각에 돈 작업들의 출발선을 맞춰 비교할 때 사용
  */
-export function ganttOption(rows: GanttRow[], bars: GanttBar[], relative = false): EChartsOption {
+export function ganttOption(
+  rows: GanttRow[],
+  bars: GanttBar[],
+  relative = false,
+  rowTooltip: false | "summary" | "details" = false,
+): EChartsOption {
   const byKey = new Map(rows.map((row) => [row.key, row]));
+  const rowTips = new Map<
+    number,
+    Map<string, Map<string, { ms: number; color: string; opacity: number }>>
+  >();
+  if (rowTooltip) {
+    for (const bar of [...bars].sort((a, b) => a.start - b.start)) {
+      const tips = rowTips.get(bar.row) ?? new Map();
+      const group = bar.summaryGroup ?? "작업";
+      const kind = bar.summaryKind ?? "처리";
+      const parts = tips.get(group) ?? new Map();
+      const current = parts.get(kind);
+      parts.set(kind, {
+        ms: (current?.ms ?? 0) + bar.end - bar.start,
+        color: bar.color,
+        opacity: bar.opacity,
+      });
+      tips.set(group, parts);
+      rowTips.set(bar.row, tips);
+    }
+  }
+  const rowTipHtml = new Map<number, string>(
+    [...rowTips].map(([row, tips]) => {
+      const title = escapeHtml(rows[row]?.label ?? "");
+      const body = [...tips]
+        .map(
+          ([group, parts]) =>
+            `<tr style="border-top:1px solid ${ECHARTS_THEME.border}"><td style="padding:2px 5px 2px 0;vertical-align:top;font-weight:600;overflow-wrap:anywhere">${escapeHtml(group)}</td><td style="padding:2px 0;overflow-wrap:anywhere">${[...parts].map(([kind, part]) => `${tooltipSwatch(part.color, part.opacity)}${escapeHtml(kind)} ${duration(part.ms)}`).join(" / ")}</td></tr>`,
+        )
+        .join("");
+      return [
+        row,
+        `<div style="width:min(320px,75vw);max-width:100%;font-size:11px;line-height:1.35;white-space:normal;overflow-wrap:anywhere"><div style="font-weight:600;margin-bottom:3px">${title}</div><table style="width:100%;border-collapse:collapse;table-layout:fixed"><colgroup><col style="width:30%"><col style="width:70%"></colgroup><tbody>${body}</tbody></table></div>`,
+      ] as const;
+    }),
+  );
+  if (rowTooltip === "details") {
+    for (const row of rows.keys()) {
+      const details = bars.filter((bar) => bar.row === row).sort((a, b) => a.start - b.start);
+      rowTipHtml.set(
+        row,
+        `<div style="width:min(220px,70vw);max-width:100%;font-size:11px;line-height:1.35;white-space:normal;overflow-wrap:anywhere"><div style="font-weight:600;margin-bottom:3px">${escapeHtml(rows[row]?.label ?? "")}</div><table style="width:100%;border-collapse:collapse"><tbody>${details.map((bar) => `<tr><td style="padding:2px 8px 2px 0">${tooltipSwatch(bar.color, bar.opacity)}${escapeHtml(bar.summaryKind ?? "처리")}</td><td style="padding:2px 0;text-align:right;white-space:nowrap">${duration(bar.end - bar.start)}</td></tr>`).join("")}</tbody></table></div>`,
+      );
+    }
+  }
   // 묶음별 행 범위. 홀수 번째 묶음만 배경을 칠해 번갈아 보이게 함.
   const groups: { first: number; last: number }[] = [];
   rows.forEach((row, index) => {
@@ -173,6 +228,7 @@ export function ganttOption(rows: GanttRow[], bars: GanttBar[], relative = false
     tooltip: {
       ...TOOLTIP,
       trigger: "item",
+      enterable: Boolean(rowTooltip),
       formatter: (params) => (params as { data?: { tip?: string } }).data?.tip ?? "",
     },
     xAxis: {
@@ -248,10 +304,43 @@ export function ganttOption(rows: GanttRow[], bars: GanttBar[], relative = false
         renderItem: rectRenderer(0.62) as never,
         data: bars.map((bar) => ({
           value: [bar.row, bar.start, bar.end, bar.thin ? 0.3 : 0],
-          tip: bar.tip,
+          tip: rowTipHtml.get(bar.row) ?? bar.tip,
           itemStyle: { color: bar.color, opacity: bar.opacity },
         })),
       },
+      ...(rowTooltip
+        ? [
+            {
+              type: "custom" as const,
+              z: 3,
+              encode: { y: 0 },
+              renderItem: ((params: unknown, api: unknown) => {
+                const tools = api as {
+                  value: (dimension: number) => number;
+                  coord: (point: number[]) => number[];
+                  size: (point: number[]) => number[];
+                };
+                const area = (params as { coordSys: { x: number; width: number } }).coordSys;
+                const row = tools.value(0);
+                const height = tools.size([0, 1])[1];
+                return {
+                  type: "rect",
+                  shape: {
+                    x: area.x,
+                    y: tools.coord([anchor, row])[1] - height / 2,
+                    width: area.width,
+                    height,
+                  },
+                  style: { fill: "rgba(0,0,0,0.001)" },
+                };
+              }) as never,
+              data: rows.map((_, row) => ({
+                value: [row],
+                tip: rowTipHtml.get(row) ?? "",
+              })),
+            },
+          ]
+        : []),
     ],
   };
 }
@@ -279,6 +368,16 @@ export function chunkTimelineOption(
     },
     { name: "다른 step", color: ECHARTS_THEME.mutedForeground, opacity: 0.35 },
   ];
+  const rowTips = rows.map((label, row) => {
+    const mine = spans.filter((span) => span.row === row);
+    const active = mine.filter((span) => span.point.step === activeStep);
+    const other = mine.filter((span) => span.point.step !== activeStep);
+    const total = (items: TimelineSpan[]) =>
+      items.reduce((sum, span) => sum + span.point.duration_ms, 0);
+    const chunkLength = mine.find((span) => span.point.chunk_length != null)?.point.chunk_length;
+    const concurrent = Math.max(0, ...mine.map((span) => span.point.concurrent_count ?? 0));
+    return `<div style="width:min(240px,70vw);max-width:100%;font-size:11px;line-height:1.4;white-space:normal;overflow-wrap:anywhere"><b>${escapeHtml(label)}</b><div>${tooltipSwatch(groups[0].color)}${escapeHtml(activeStep)} · ${duration(total(active))}</div>${other.length ? `<div>${tooltipSwatch(groups[1].color, groups[1].opacity)}다른 step ${new Set(other.map((span) => span.point.step)).size}종 · ${duration(total(other))}</div>` : ""}${chunkLength != null ? `<div>문자 수 ${chunkLength.toLocaleString()}</div>` : ""}${concurrent > 0 ? `<div>최대 동시 Chunk ${concurrent}</div>` : ""}</div>`;
+  });
   return {
     animation: false,
     aria: { enabled: true },
@@ -298,16 +397,7 @@ export function chunkTimelineOption(
     tooltip: {
       ...TOOLTIP,
       trigger: "item",
-      formatter: (params) => {
-        const span = (params as { data?: { span?: TimelineSpan } }).data?.span;
-        if (!span) return "";
-        const { point } = span;
-        return `<div style="line-height:1.6"><b>${escapeHtml(rows[span.row])}</b> · ${escapeHtml(point.step)}<br/>
-          시간: ${duration(point.duration_ms)}<br/>
-          run 시작 후 ${duration(span.start * 1000)} ~ ${duration(span.end * 1000)}<br/>
-          동시 진행 Chunk: ${point.concurrent_count?.toLocaleString() ?? "기록없음"}<br/>
-          Chunk 문자 수: ${point.chunk_length?.toLocaleString() ?? "기록없음"}</div>`;
-      },
+      formatter: (params) => (params as { data?: { tip?: string } }).data?.tip ?? "",
     },
     xAxis: {
       type: "value",
@@ -326,17 +416,45 @@ export function chunkTimelineOption(
       axisTick: { show: false },
     },
     dataZoom: vertical(rows.length),
-    series: groups.map((group, index) => ({
-      name: group.name,
-      type: "custom" as const,
-      clip: true,
-      z: index ? 2 : 3,
-      encode: { x: [1, 2], y: 0 },
-      itemStyle: { color: group.color, opacity: group.opacity },
-      renderItem: rectRenderer(0.6) as never,
-      data: spans
-        .filter((span) => (span.point.step === activeStep ? 0 : 1) === index)
-        .map((span) => ({ value: [span.row, span.start, span.end], span })),
-    })),
+    series: [
+      ...groups.map((group, index) => ({
+        name: group.name,
+        type: "custom" as const,
+        clip: true,
+        z: index ? 2 : 3,
+        encode: { x: [1, 2], y: 0 },
+        itemStyle: { color: group.color, opacity: group.opacity },
+        renderItem: rectRenderer(0.6) as never,
+        data: spans
+          .filter((span) => (span.point.step === activeStep ? 0 : 1) === index)
+          .map((span) => ({ value: [span.row, span.start, span.end], tip: rowTips[span.row] })),
+      })),
+      {
+        type: "custom" as const,
+        z: 4,
+        encode: { y: 0 },
+        renderItem: ((params: unknown, api: unknown) => {
+          const tools = api as {
+            value: (dimension: number) => number;
+            coord: (point: number[]) => number[];
+            size: (point: number[]) => number[];
+          };
+          const area = (params as { coordSys: { x: number; width: number } }).coordSys;
+          const row = tools.value(0);
+          const height = tools.size([0, 1])[1];
+          return {
+            type: "rect",
+            shape: {
+              x: area.x,
+              y: tools.coord([0, row])[1] - height / 2,
+              width: area.width,
+              height,
+            },
+            style: { fill: "rgba(0,0,0,0.001)" },
+          };
+        }) as never,
+        data: rows.map((_, row) => ({ value: [row], tip: rowTips[row] })),
+      },
+    ],
   };
 }

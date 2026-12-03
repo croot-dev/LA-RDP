@@ -32,14 +32,14 @@ export const timingJobsQueryOptions = (dateFrom: string, dateTo: string) =>
 /**
  * 작업들의 단계 처리시간(실행 기록 없이).
  *
- * @param jobIds - 정렬된 작업 번호. 2개 미만이면 조회 보류
+ * @param jobIds - 정렬된 작업 번호. 선택한 작업이 없으면 조회 보류
  */
 export const stageComparisonQueryOptions = (jobIds: number[]) =>
   queryOptions({
     ...snapshotOptions,
     queryKey: [PERFORMANCE, "stage-comparison", jobIds],
     queryFn: ({ signal }) => getStageComparison(jobIds, signal),
-    enabled: jobIds.length >= 2,
+    enabled: jobIds.length >= 1,
   });
 
 export const timingDocumentsQueryOptions = (dateFrom: string, dateTo: string) =>

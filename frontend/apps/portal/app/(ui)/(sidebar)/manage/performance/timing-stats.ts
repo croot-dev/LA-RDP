@@ -36,10 +36,10 @@ export type SegmentKind = "queue" | "inner" | "steps" | "tail" | "failed";
 
 export const SEGMENTS: Readonly<Record<SegmentKind, { label: string; note: string }>> = {
   queue: {
-    label: "보내기 전 대기",
+    label: "전송 대기",
     note: "대기열 · 판 스냅샷 대기 · 재시도 백오프. * 표시 run 은 검수 대기 포함 가능",
   },
-  inner: { label: "컴포넌트 안 대기", note: "컴포넌트가 받은 뒤 첫 step 을 시작하기 전" },
+  inner: { label: "내부 대기", note: "컴포넌트가 받은 뒤 첫 step 을 시작하기 전" },
   steps: { label: "step 처리", note: "계보의 첫 step 시작 ~ 마지막 step 끝" },
   tail: { label: "기록 없음", note: "마지막 step 뒤 콜백까지, 또는 step 시각이 없는 시도" },
   failed: {
