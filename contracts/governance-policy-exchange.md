@@ -159,7 +159,7 @@ HTTP와 `python -m src import <파일> [--dry-run] [--report 결과.json]`은 �
 발견 근거 텍스트 미리보기:
 
 - `ref_id`가 `s3://…/blocks.jsonl#block-0001`이면 파일 URI와 fragment를 분리한다.
-  기존 Orchestrator의 `GET /storage/download?uri=…`로 서명 URL을 발급받고 해당 파일의
+  기존 Orchestrator의 `GET /jobs/{job_id}/runs/{run_id}/download?filename=…`로 서명 URL을 발급받고 해당 파일의
   `block_id`와 일치하는 행의 `text`를 표시한다. `batch_id`를 산출물 run으로 추정하지 않는다.
 - 근거는 항목별로 기본 접힘이며 펼칠 때만 조회한다. 같은 파일은 URI 기준으로 캐시한다.
   JSONL은 스트리밍으로 읽고 헤더와 실제 수신 크기에 20 MiB 제한을 적용한다.

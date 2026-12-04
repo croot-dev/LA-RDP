@@ -152,17 +152,6 @@ export function requestPendingContract(
   return routedFetch(new Request(`${BASE_PLACEHOLDER}${path}`, { method, signal }));
 }
 
-/** Storage의 목록과 ZIP 응답도 공통 API 라우팅을 사용한다. */
-export function requestStorage(path: string, signal?: AbortSignal): Promise<Response> {
-  return routedFetch(
-    new Request(`${BASE_PLACEHOLDER}/api/v1/storage/${path}`, {
-      signal,
-      headers: { Accept: path.startsWith("archive?") ? "application/zip" : "application/json" },
-    }),
-    false,
-  );
-}
-
 /**
  * Governance 지식 화면에서 사용하는 컴포넌트 게이트웨이.
  *

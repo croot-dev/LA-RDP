@@ -5,22 +5,19 @@ import { artifactApiClient, detailOf, fetchPresignedFile } from "./client";
 
 export type RunArtifactUrl = components["schemas"]["Orchestrator_DownloadUrlOut"];
 
-/** 완전한 S3 URI로 다운로드 URL을 발급받는다. */
+/**
+ * run 산출물 S3 URI 의 다운로드 URL.
+ *
+ * @param uri - `s3://{bucket}/job/{job_id}/{component_id}/{run_id}/{filename}` 형식. 그 밖의 위치는 조회 불가
+ */
 export async function getStorageDownloadUrl(
   uri: string,
   signal?: AbortSignal,
 ): Promise<RunArtifactUrl> {
-  const { data, error, response } = await artifactApiClient.GET(
-    "/api/v1/jobs/definitions/storage/download",
-    { params: { query: { uri } }, signal },
-  );
-  if (error || !data) {
-    throw new ArtifactError(`산출물 조회 실패: ${detailOf(error)}`, response.status);
-  }
-  if (!data.url || !Number.isFinite(data.expires_in) || data.expires_in <= 0) {
-    throw new ArtifactError("다운로드 URL 응답이 올바르지 않습니다.", response.status);
-  }
-  return data;
+  const match = /^s3:\/\/[^/]+\/job\/(\d+)\/\d+\/([^/]+)\/(.+)$/.exec(uri);
+  if (!match) throw new ArtifactError(`run 산출물 경로가 아닙니다: ${uri}`, 400);
+  const [, jobId, runId, filename] = match;
+  return getRunFileUrl(Number(jobId), runId, filename, signal);
 }
 
 /** 파일 누락과 실행/접속 오류를 화면에서 구분한다. */
