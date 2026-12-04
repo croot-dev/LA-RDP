@@ -24,6 +24,11 @@ _TITLES = {
 
 
 def install(app: FastAPI) -> None:
+    """`GovernanceError` 와 요청 검증 실패를 problem+json 으로 변환하는 핸들러 등록.
+
+    `HTTPException`(GD 그룹 · GD 표 API)은 FastAPI 기본 형식 그대로 응답.
+    """
+
     @app.exception_handler(GovernanceError)
     async def _handle(_request: Request, exc: Exception) -> JSONResponse:
         assert isinstance(exc, GovernanceError)
@@ -41,9 +46,9 @@ def install(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _handle_validation(_request: Request, exc: Exception) -> JSONResponse:
-        """검증 실패도 같은 problem+json 형식으로 응답한다.
+        """요청 검증 실패를 같은 problem+json 형식(422)으로 변환.
 
-        FastAPI 기본 핸들러는 다른 형식을 쓰므로 화면이 두 벌을 다뤄야 하기 때문.
+        FastAPI 기본 형식을 쓰면 화면이 오류 형식 두 벌을 다뤄야 하기 때문.
         """
         assert isinstance(exc, RequestValidationError)
         return JSONResponse(

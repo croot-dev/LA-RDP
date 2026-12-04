@@ -1,7 +1,7 @@
-"""규칙 라우트. 판단은 `rules_service` 가 하고 여기서는 요청을 옮기기만 한다.
+"""규칙 라우트. 판단은 `rules_service` 담당이고 여기서는 요청 전달만.
 
-생성 POST 와 내용 수정 PATCH 가 없다. 규칙은 외부 모듈이 `CANDIDATE` 로 넣고
-화면은 그것을 검토하기만 한다 — docs/design/0004-governance-rule-management.md.
+생성(POST) · 내용 수정(PATCH) 없음. 규칙은 Domain Agent 가 `CANDIDATE` 로 넣고 화면은
+검토만 하기 때문. 설계: `docs/design/0004-governance-rule-management.md`.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ router = APIRouter(tags=["rules"])
 
 
 def get_service(request: Request) -> RuleService:
-    """lifespan 이 연 풀로 서비스를 만든다."""
+    """lifespan 이 연 풀로 만든 서비스."""
     return RuleService(request.app.state.pool)
 
 

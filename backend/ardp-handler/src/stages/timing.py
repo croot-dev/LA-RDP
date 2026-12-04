@@ -1,8 +1,8 @@
-"""처리 시간 분석 — 단계 경과 시간과 계보의 step 기록.
+"""처리 시간 분석. 단계 처리 시간과 계보의 step 기록.
 
-단계 경과 시간은 run 시도의 시각(`created_at` · `requested_at` · `completed_at`)으로 잰다.
-step 기록은 성공 콜백의 `status_msg.steps` 에서 꺼낸다. 단계 경과 시간을 step · Chunk 시간의
-합으로 대신하지 않는다 — 병렬 실행과 대기가 합에 안 잡히기 때문 (`docs/design/chart.md`).
+단계 처리 시간은 run 시도의 시각(`requested_at` · `completed_at`)으로 측정. step 기록은 성공
+콜백의 `status_msg.steps` 에서 추출. 단계 처리 시간을 step · Chunk 시간의 합으로 대신하지
+않음. 병렬 실행은 합을 부풀리고 step 사이 대기는 합에 잡히지 않기 때문.
 """
 
 from __future__ import annotations
@@ -13,15 +13,16 @@ from typing import Any
 
 from .table import PIPELINE, SCREEN_STAGES
 
-#: 아직 끝나지 않은 시도의 상태. 이 시도가 남은 단계의 시간은 확정값이 아님.
+#: 아직 끝나지 않은 시도의 상태. 이 시도가 남은 칸의 시간은 미확정.
 _OPEN = frozenset({"REGISTERED", "REQUESTED", "RUNNING", "STANDBY"})
 
-#: step 기록을 남기는 칸. 수집 · 추출은 문서 단위, 의미 분석은 Chunk 단위.
-#: 관계 분석은 Job 단위 n-file run 하나라 `doc_id` 없이 Job 단위.
+#: step 기록을 남기는 칸. 수집 · 추출은 문서 단위, 의미 분석은 Chunk 단위, 관계 분석은
+#: `n-file` run 하나라 `doc_id` 없는 Job 단위.
 STEP_STAGES = ("ingest", "extract", "semantic", "relation")
 
 
 def latest_attempts(attempts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`(job_id, stage_id, run_id)` 별 최신 시도(`attempt_seq` 최대)."""
     latest = {}
     for attempt in attempts:
         key = (attempt.get("job_id"), attempt["stage_id"], str(attempt["run_id"]))
@@ -31,6 +32,16 @@ def latest_attempts(attempts: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def job_summary(attempts: list[dict[str, Any]], *, status: str, now: datetime) -> dict[str, Any]:
+    """Job 하나의 파일 수 · 실패 파일 수 · Chunk 수 · 총 처리 시간.
+
+    총 처리 시간은 실행된 칸(`not_run` · `adopted` 제외)의 `processing_ms` 합. 검수 대기 Job,
+    실행된 칸이 없는 Job, 처리 시간이 미확정인 칸이 있는 Job 은 `None`.
+
+    Args:
+        attempts: 한 Job 의 시도 행 (`stage_timings` 와 같은 모양).
+        status: Job 상태.
+        now: 실행 중인 시도의 처리 시간 기준 시각.
+    """
     heads = latest_attempts(attempts)
     stages = stage_timings(attempts, now=now)
     documents = {str(a["doc_id"]) for a in heads if a.get("doc_id")}
@@ -53,6 +64,7 @@ def job_summary(attempts: list[dict[str, Any]], *, status: str, now: datetime) -
 
 
 def duration_ms(step: dict[str, Any]) -> float | None:
+    """step 소요 시간(ms). `duration_ms` 우선, 없으면 시작 · 끝 시각 차. 계산 불가면 `None`."""
     value = step.get("duration_ms")
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value)
@@ -71,6 +83,7 @@ def _stamp(step: dict[str, Any], key: str) -> str | None:
 
 
 def model_names(step: dict[str, Any]) -> str:
+    """step 이 쓴 모델 이름을 ` | ` 로 연결. 기록이 없으면 `UNRECORDED`."""
     models = step.get("models")
     if isinstance(models, list):
         names = [name for name in models if isinstance(name, str) and name]
@@ -96,15 +109,16 @@ def _chunks(info: dict[str, Any]) -> list[Any] | None:
 
 
 def executed(attempt: dict[str, Any]) -> bool:
-    """컴포넌트에 실제로 보낸 끝난 시도인가.
+    """컴포넌트에 실제로 보낸 뒤 끝난 시도 여부.
 
-    패스(standby `pass`)와 `insert_closed` 의 시도는 보내지 않고 닫혀 `requested_at` 이
-    `NULL`. 처리 시간이 없는 행이라 경과 시간과 step 기록에서 제외.
+    패스(standby `pass`) 등 `insert_closed` 로 만든 시도는 보내지 않고 닫혀 `requested_at`
+    이 `NULL`. 처리 시간이 없는 행이라 처리 시간 집계에서 제외.
     """
     return attempt["status"] not in _OPEN and attempt["requested_at"] is not None
 
 
 def points_for_run(run: dict[str, Any]) -> list[dict[str, Any]]:
+    """`iter_points_for_run` 의 목록 형태."""
     return list(iter_points_for_run(run))
 
 
@@ -112,7 +126,7 @@ def iter_points_for_run(run: dict[str, Any]) -> Iterator[dict[str, Any]]:
     """성공한 시도 하나의 step 실행 기록.
 
     수집 · 추출은 문서 × step, 관계 분석은 Job × step, 의미 분석은 Chunk × step 한 건이 점 하나.
-    `step_seq` 는 계보에 적힌 순서 — 화면이 step 을 이름순이 아니라 실행 순서로 놓는 기준.
+    `step_seq` 는 계보에 적힌 순서. 화면이 step 을 이름순이 아니라 실행 순서로 정렬하는 기준.
     """
     info = run.get("info")
     if not isinstance(info, dict):
@@ -233,7 +247,8 @@ def stage_timings(attempts: list[dict[str, Any]], *, now: datetime) -> list[dict
       `completed_at`. 열린 시도가 있으면 `None`
     - 상태는 run 마다 최신 시도로 판정. 재시도 끝에 성공한 run 은 성공
     - 보내지 않고 닫힌 시도(`executed` 가 거짓)는 시각에서 제외. 칸 전체가 그러면 `adopted`
-    - `chunk_count` 는 의미 분석 칸만. 성공한 최신 시도의 Chunk 수 합. 다른 칸은 `None`
+    - `chunk_count` 는 의미 분석 칸만. 최신 시도의 Chunk 수 합. 계보(`info`)가 없는 최신
+      시도가 하나라도 있으면 `None`. 다른 칸은 항상 `None`
 
     Args:
         attempts: 한 Job 의 시도 행. `stage_id` · `run_id` · `attempt_seq` · `status` ·

@@ -1,4 +1,4 @@
-"""용어·표현 라우트. 판단은 `service` 가 하고 여기서는 요청을 옮기기만 한다."""
+"""용어·표현 라우트. 판단은 `service` 담당이고 여기서는 요청 전달만."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ router = APIRouter(tags=["terms"])
 
 
 def get_service(request: Request) -> TermService:
-    """lifespan 이 연 풀로 서비스를 만든다."""
+    """lifespan 이 연 풀로 만든 서비스."""
     return TermService(request.app.state.pool)
 
 

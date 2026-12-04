@@ -1,20 +1,21 @@
-"""코드 로케이션 진입점. `workspace.yaml` 이 이 모듈을 가리킴.
+"""Dagster 코드 로케이션 진입점. `workspace.yaml` 이 이 모듈을 가리킴.
 
-**`dagster` 를 import 하는 곳은 여기뿐** — 그게 규칙 3 의 실체. 단계 본문은
-`stages/external.py` 의 평범한 함수에 있고, 이 파일은 「언제 부를지」만 정함.
+`dagster` 를 import 하는 곳은 이 파일뿐(CLAUDE.md 2장). 단계 본문은 `stages/external.py`
+의 일반 함수에 있고, 이 파일은 호출 시점만 정의.
 
-    activate_jobs   센서 30초   RUNNING 인데 run 0건인 Job → 1단계 run 생성
-    dispatch_*      센서 30초   REQUESTED 인 그 단계 run 을 컨테이너로 (단계마다 하나)
+    activate_jobs   센서 3초    시작된 Job 의 1단계 run 을 대기열로 · run 0건인 Job 은 종료
+    dispatch_*      센서 3/10초 단계 · 사슬 밖 모듈마다 하나. REQUESTED run 을 컴포넌트로 전송
     sweep_runs      스케줄 10분 만료된 run 회수
-    asset_events    센서 30초   끝난 단계 → 에셋 실체화 이벤트 · 시작된 Job → 파티션 등록
-    ardp/* × 6      에셋       Job 파티션 × 단계. 백필이 부르면 끊긴 자리를 «열어 두고» 끝난다
+    asset_events    센서 10초   끝난 단계를 에셋 실체화로 기록 · 시작된 Job 을 파티션으로 등록
+    ardp/* × 6      에셋        Job 파티션 × 단계. 백필 시 실패한 run 에 새 시도를 열고 종료
 
-폴링 센서는 없음. 끝은 콜백이 알리고, 다음 단계 run 을 만드는 것도 그 콜백.
-**에셋은 실행하지 않는다 — 기록하고 재개한다** (`stages/assets.py`). 정상 종료는
-`asset_events_sensor` 가 런 없이 실체화 이벤트로 적고, 백필 런은 실패한 run 에 새 시도를
-열어 두고 즉시 끝난다. 실제 전송은 그대로 `dispatch_*` 다. 그래서 에셋 런이 컴포넌트를
-기다리며 실행 슬롯을 쥐는 일이 없다 (CLAUDE.md 3장).
-`make ui` → 잡 11개 · 센서 10개 · 스케줄 1개 · 에셋 6개 (전부 기본 STOPPED).
+완료 감지용 폴링 센서는 없음. 완료는 콜백이 알리고 다음 단계 run 도 콜백이 생성.
+에셋은 실행하지 않고 기록 · 재개만 담당(`stages/assets.py`). 정상 종료는
+`asset_events_sensor` 가 런 없이 실체화 이벤트로 기록하고, 백필 런은 실패한 run 에 새
+시도를 열고 즉시 종료. 실제 전송은 `dispatch_*` 담당. 에셋 런이 컴포넌트 완료를 기다리며
+실행 슬롯을 점유하지 않게 하기 위함(CLAUDE.md 3장).
+
+`make ui` 에서 잡 11개 · 센서 10개 · 스케줄 1개 · 에셋 6개 표시(센서 · 스케줄 기본 STOPPED).
 """
 
 from __future__ import annotations
@@ -23,17 +24,16 @@ import dagster as dg
 
 from .stages import assets, external
 
-#: executor — op 를 «어디서» 돌릴지.
-#: run_launcher = 「런 1개에 파드 1개」, executor = 「op 1개에 파드 1개」.
-#: 로컬은 멀티프로세스로 충분. 어느 쪽인지는 config 가 정함 — 여기서 분기 안 함.
+#: op 실행 위치를 정하는 executor. run_launcher 는 런 단위, executor 는 op 단위 배치.
+#: 로컬은 멀티프로세스로 충분. 선택은 Dagster 설정 담당이라 코드에서 분기하지 않음.
 _executor = dg.multi_or_in_process_executor
 
-#: **op 를 루프로 생성하지 않는다.** `dg.op(...)(fn)` 로 만들면 데코레이터가
-#: 사라져 `test_09` 의 검사 4개(얇음 · 제어흐름 · pool · 봉투)가 **영원히 skip**.
-#: 이 리포에서 4번 반복된 사고. 그래서 단계 6개를 손으로 6번 적는다.
-#:
-#: **`context` 에 타입을 안 붙인다** — 이 파일은 `from __future__ import annotations`
-#: 를 쓰므로 주석이 문자열이 되고, dagster 가 그것을 못 풀어 «정의 로드 자체»가 깨짐.
+# op 를 루프로 생성하지 않음. `dg.op(...)(fn)` 형태는 데코레이터가 소스에 남지 않아
+# `tests/architecture/test_09_orchestrator_thinness.py` 의 검사가 대상을 찾지 못하고
+# 통과하기 때문. 그래서 전송 op 8개를 각각 작성.
+#
+# op 의 `context` 에는 타입 미지정. `from __future__ import annotations` 로 주석이
+# 문자열이 되어 Dagster 가 해석하지 못하고 정의 로드가 실패하기 때문.
 
 
 # ── ① Job 활성화 ────────────────────────────────────────────────────
@@ -50,10 +50,10 @@ def activate_jobs(context) -> None:
     context.add_output_metadata({"opened": made})
 
 
-# ── ② 단계별 제출 — 표(PIPELINE)의 여섯 줄 + 사슬 밖 둘(판 스냅샷 · 제안 가져오기) ──────
+# ── ② 단계별 전송. `PIPELINE` 여섯 단계 + 사슬 밖 둘(판 스냅샷 · 제안 가져오기) ──────
 #
-# `pool` 이 컴포넌트별로 갈리는 것이 이 여덟을 나눈 이유. 하나로 묶으면 가장 느린
-# 컴포넌트가 나머지를 굶긴다. 패키저가 둘인 것은 모듈이 다르기 때문.
+# 컴포넌트별 `pool` 로 동시 실행을 나누기 위해 여덟 개로 분리. 하나로 묶으면 가장 느린
+# 컴포넌트가 나머지의 실행 슬롯까지 차지.
 
 
 @dg.op(
@@ -160,10 +160,10 @@ def sweep_runs(context) -> None:
     context.add_output_metadata({"swept": swept})
 
 
-# ── 잡 — op 1개를 감싸는 껍데기. 본문이 1줄인 것이 정상 ──────────────
-# op 이름에 `_op` 가 붙는 이유: Dagster 는 op 이름과 job 의 그래프 이름이 저장소 안에서
-# 겹치는 것을 거부한다. 같은 이름이면 정의 로드가 통째로 실패해 센서가 하나도 안 보인다.
-# 2줄이 되는 날은 순서가 생긴 것이므로 `stages/table.py` 의 `PIPELINE` 을 먼저 볼 것.
+# ── 잡. op 1개를 감싸는 구조라 본문 1줄이 정상 ──────────────────────
+# op 이름에 `_op` 를 붙이는 이유는 Dagster 가 op 이름과 잡 그래프 이름의 중복을 거부하기
+# 때문. 중복이면 정의 로드 전체가 실패해 센서가 하나도 표시되지 않음.
+# 본문이 2줄 이상이 되면 단계 순서가 생긴 것이므로 `stages/table.py` 의 `PIPELINE` 을 먼저 확인.
 
 
 @dg.job(
@@ -236,23 +236,24 @@ def sweep_runs_job() -> None:
     sweep_runs()
 
 
-# ── 센서 — **기본값 `STOPPED`** ─────────────────────────────────────
-# `dagster dev` 를 띄우는 것만으로 실제 DB 에 자동 처리가 시작되면 안 됨.
-# 켜는 것은 `dagsterctl sensor on`.
+# ── 센서. 기본값 `STOPPED` ──────────────────────────────────────────
+# `dagster dev` 기동만으로 실제 DB 의 자동 처리가 시작되지 않게 하기 위함.
+# 켜는 명령은 `tools/dagsterctl.py sensor on`.
 #
-# **빈 대기열에 런을 띄우지 않는다.** 틱마다 빈 런이 쌓이면 런 이력이 잡음으로
-# 차고 「무엇이 실제로 돌았나」를 못 읽게 됨.
+# 빈 대기열에는 런을 만들지 않음. 틱마다 빈 런이 쌓이면 런 이력에서 실제 작업을
+# 구분할 수 없기 때문.
 
+#: 센서 기본 최소 평가 주기(초).
 _INTERVAL = 10
-#: Job 시작 · 수집 발송 센서의 주기. 시작 버튼에서 수집 요청까지 거치는 두 센서만 단축.
-#: 데몬 한 바퀴가 5초라(dagster `MIN_INTERVAL_LOOP_TIME`) 실제 간격은 5초가 하한.
-#: 5 로 두면 경과 시간이 4.99초로 찍힌 바퀴를 건너뛰어 10초가 되므로 5 미만 필요
+#: Job 시작 · 수집 전송 센서의 주기(초). 시작 버튼에서 수집 요청까지 거치는 두 센서만 단축.
+#: 데몬 한 바퀴가 5초(dagster `MIN_INTERVAL_LOOP_TIME`)라 실제 간격의 하한은 5초.
+#: 5 로 두면 경과 시간이 4.99초로 기록된 바퀴를 건너뛰어 10초가 되므로 5 미만 필요
 #: (2026-11-09 개발서버 실측, 5초 설정에서 틱 19회 중 14회가 10초 간격).
 _START_INTERVAL = 3
 
-#: 「아직 출발하지 않은」 런. 이 잡의 런이 여기 있으면 하나 더 넣지 않는다.
-#: 실행 중(`STARTED`)은 세지 않는다 — 프로세스가 죽은 런이 STARTED 로 남으면
-#: 그 잡이 영원히 건너뛰어진다. 쌓임만 막고 멈춤은 만들지 않는다.
+#: 아직 시작하지 않은 런 상태. 이 상태의 런이 있으면 새 런을 만들지 않음.
+#: `STARTED` 는 제외. 프로세스가 죽은 런이 STARTED 로 남으면 그 잡이 영구히 건너뛰어지기
+#: 때문. 누적만 막고 정지는 만들지 않는 것이 목적.
 _NOT_YET_STARTED = [dg.DagsterRunStatus.QUEUED, dg.DagsterRunStatus.NOT_STARTED]
 _ALREADY_WAITING = "이 잡의 런이 이미 대기열에 있다 — 쌓지 않는다"
 #: `has_work` 가 거짓인 두 경우 — 대기열이 비었거나, 컴포넌트가 in-flight 상한까지 처리 중.
@@ -262,11 +263,10 @@ _NOTHING_TO_SEND = "보낼 수 있는 run 이 없다 — 대기열이 비었거�
 def _already_waiting(
     context: dg.SensorEvaluationContext | dg.ScheduleEvaluationContext, job
 ) -> bool:
-    """이 잡의 런이 대기열에 이미 있는가.
+    """이 잡의 미시작 런이 대기열에 있는지 여부.
 
-    대기열이 막히면(동시 실행 자리가 다 찼을 때) 센서 · 스케줄은 주기마다 런을
-    넣어 수백 개가 쌓인다. 대기 중인 런 하나가 다음 일을 똑같이 집으므로 더 넣을
-    이유가 없다.
+    동시 실행 자리가 다 차면 센서 · 스케줄이 주기마다 런을 추가해 수백 개가 쌓임.
+    대기 중인 런 하나가 다음 일을 똑같이 처리하므로 추가 불필요.
     """
     records = context.instance.get_run_records(
         filters=dg.RunsFilter(job_name=job.name, statuses=_NOT_YET_STARTED), limit=1
@@ -410,8 +410,8 @@ def packager_publishing_sensor(
     return dg.RunRequest()
 
 
-#: **센서가 아니라 스케줄인 이유** — 스윕은 「일감이 있을 때」가 아니라
-#: 「시간이 지났을 때」 도는 일. 대기열을 봐도 만료 여부는 안 보임.
+# 센서가 아닌 스케줄인 이유는 스윕이 일감 유무가 아니라 시간 경과로 도는 작업이기 때문.
+# 대기열만 봐서는 만료 여부를 알 수 없음.
 @dg.schedule(
     job=sweep_runs_job,
     cron_schedule="*/10 * * * *",
@@ -424,38 +424,38 @@ def sweep_schedule(context: dg.ScheduleEvaluationContext) -> dg.RunRequest | dg.
     return dg.RunRequest()
 
 
-# ── 에셋 층 — 기록과 재개. 실행은 위의 센서·콜백이 한다 ────────────
+# ── 에셋 층. 기록과 재개 담당, 실행은 위의 센서 · 콜백 담당 ──────────
 #
-# 에셋 하나 = 「Job 파티션 × 단계의 결과 집합」. 파일마다 에셋을 만들지 않는다
-# (100만 파티션). `deps` 가 표(`PIPELINE`)의 순서를 그대로 그린다.
-# 이름은 `{순번}_{컴포넌트}` 다 — 그래프의 노드 라벨이 마지막 세그먼트라 모듈 이름을
-# 붙이면 읽히지 않고, 순번이 없으면 목록이 알파벳순으로 흩어진다. 도메인 에이전트와
-# 패키저가 두 번씩 나오므로 순번이 곧 신원이다 (2026-09-07). 값의 출처는
-# `stages/assets.asset_key` 하나이고, 여기 적은 이름은 그것과 같아야 한다 (단위 테스트가 지킨다).
+# 에셋 하나는 Job 파티션 × 단계의 결과 집합. 파일 단위 에셋은 파티션이 100만 단위가 되어
+# 미사용. `deps` 는 `PIPELINE` 순서를 그대로 표현.
+# 이름은 `{순번}_{컴포넌트}`. 그래프 노드 라벨이 키의 마지막 부분이라 모듈 이름을 붙이면
+# 읽기 어렵고, 순번이 없으면 목록이 알파벳순으로 흩어지기 때문. domain-context 와 패키저가
+# 두 번씩 나오므로 순번으로 구분(2026-09-07). 이름의 정본은 `stages/assets.asset_key` 이고
+# 여기 적은 이름과의 일치는 `tests/unit/test_asset_layer.py` 가 검사.
 #
-# **본문이 두 줄이고 `if` 가 없는 이유** — `resume_stage` 가 «목록»을 돌려준다.
-# 끝나 있으면 실체화 재료 1건, 아니면 빈 목록. 빈 목록을 `yield from` 하면 이 런은
-# 아무것도 실체화하지 않고 «성공»으로 끝나며(`output_required=False`), 뒤 단계는
-# 건너뛴다. 끝난 뒤의 실체화는 아래 `asset_events_sensor` 가 적는다.
+# 본문이 두 줄이고 `if` 가 없는 이유는 `resume_stage` 가 목록을 반환하기 때문. 끝난
+# 단계면 실체화 재료 1건, 아니면 빈 목록. 빈 목록이면 아무것도 실체화하지 않고 성공으로
+# 끝나며(`output_required=False`) 뒤 단계는 건너뜀. 끝난 뒤의 실체화는
+# `asset_events_sensor` 가 기록.
 #
-# 백필의 선택 단위는 «Job × 단계»다. 그 단계에서 이미 성공한 파일은 다시 보내지 않고
-# 격리된(FAILED) run 만 새 시도를 받는다. 성공 결과의 재계산은 새 Job 이다.
+# 백필 선택 단위는 Job × 단계. 이미 성공한 파일은 다시 보내지 않고 FAILED run 만 새 시도를
+# 받음. 성공 결과를 다시 계산하려면 새 Job 필요.
 
-#: 파티션 = `job_id`. Job 이 `DRAFT` 를 떠나는 순간 센서가 등록한다.
+#: 파티션 키는 `job_id`. Job 이 `DRAFT` 를 벗어나면 `asset_events_sensor` 가 등록.
 JOB_PARTITIONS = dg.DynamicPartitionsDefinition(name="ardp_jobs")
 
 _GROUP = "ardp_pipeline"
 
-# ── 버전 — 엔진이 실체화 이벤트의 «시스템 태그»로 읽는다 ───────────────
+# ── 버전. Dagster 가 실체화 이벤트의 시스템 태그로 읽음 ─────────────────
 #
-# 값은 `assets.Versions` 가 만들고(엔진을 모른다), 태그 이름은 여기서만 안다.
-#   code_version   = 콜백이 실어 온 컴포넌트 버전 — 에셋 데코레이터의 정적 `code_version` 이
-#                    아니다. 일은 컨테이너가 했고, 그 버전은 콜백이 올 때까지 모른다.
-#                    백필 런에서는 엔진이 정적 값을 먼저 적지만 사용자 태그가 덮는다.
-#   data_version   = 성공한 시도 집합의 지문 (`assets.data_version`)
-#   input_data_version/<앞 단계 키> = 앞 단계의 같은 지문. 이것과 앞 단계의 «지금» data_version
-#                    이 다르면 엔진이 「입력이 바뀌었다」를 표시한다.
-# 태그 이름은 Dagster 의 `dagster/…` 시스템 태그다 — `dagster._core.definitions.data_version`.
+# 값은 `assets.Versions` 가 만들고(Dagster 를 모름), 태그 이름은 이 파일만 앎.
+#   code_version   = 콜백이 보낸 컴포넌트 버전. 에셋 데코레이터의 정적 `code_version` 이
+#                    아님. 작업은 컴포넌트가 했고 그 버전은 콜백 전에는 알 수 없기 때문.
+#                    백필 런에서는 Dagster 가 정적 값을 먼저 기록하지만 이 태그가 덮어씀.
+#   data_version   = 성공한 시도 집합의 지문(`assets.data_version`)
+#   input_data_version/<앞 단계 키> = 앞 단계의 같은 지문. 앞 단계의 현재 data_version 과
+#                    다르면 Dagster 가 입력 변경으로 표시.
+# 태그 이름은 Dagster 의 `dagster/…` 시스템 태그(`dagster._core.definitions.data_version`).
 _CODE_VERSION_TAG = "dagster/code_version"
 _DATA_VERSION_TAG = "dagster/data_version"
 _DATA_VERSION_IS_USER_PROVIDED_TAG = "dagster/data_version_is_user_provided"
@@ -463,7 +463,7 @@ _INPUT_DATA_VERSION_TAG = "dagster/input_data_version"
 
 
 def _version_tags(versions: assets.Versions) -> dict[str, str]:
-    """`data_version` 은 여기 없다 — 백필 런은 `MaterializeResult(data_version=)` 가 적는다."""
+    """코드 버전 · 입력 데이터 버전 태그. `data_version` 은 호출부가 따로 기록."""
     tags: dict[str, str] = {}
     if versions.code is not None:
         tags[_CODE_VERSION_TAG] = versions.code
@@ -474,7 +474,7 @@ def _version_tags(versions: assets.Versions) -> dict[str, str]:
 
 
 def _materialized(record: assets.Record) -> dg.MaterializeResult:
-    """백필 런 안의 실체화 — 런이 있으므로 엔진이 run_id 와 함께 적는다."""
+    """백필 런 안의 실체화. 런이 있으므로 Dagster 가 런 ID 와 함께 기록."""
     return dg.MaterializeResult(
         metadata=record.metadata,
         data_version=dg.DataVersion(record.versions.data),
@@ -483,7 +483,7 @@ def _materialized(record: assets.Record) -> dg.MaterializeResult:
 
 
 def _materialization(record: assets.Record) -> dg.AssetMaterialization:
-    """센서가 런 «없이» 적는 실체화 — 태그를 전부 손으로 싣는다."""
+    """센서가 런 없이 기록하는 실체화. 버전 태그를 모두 직접 지정."""
     return dg.AssetMaterialization(
         asset_key=dg.AssetKey(assets.asset_key(record.done.component_nm, record.done.module_nm)),
         partition=str(record.done.job_id),
@@ -624,8 +624,8 @@ PIPELINE_ASSETS = [
     packager_publishing,
 ]
 
-#: 백필 UI 가 고를 «이름 있는» 잡. 없어도 엔진이 암묵 잡을 만들지만, 이름이 있어야
-#: 「무엇을 돌렸나」가 런 이력에서 읽힌다.
+#: 백필 UI 에서 고를 이름 있는 에셋 잡. 없어도 Dagster 가 암묵 잡을 만들지만, 이름이 있어야
+#: 런 이력에서 무엇을 실행했는지 식별 가능.
 ardp_assets_job = dg.define_asset_job(
     name="ardp_assets",
     selection=dg.AssetSelection.groups(_GROUP),

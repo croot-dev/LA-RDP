@@ -1,8 +1,10 @@
-"""GD 그룹 수명주기. 설계 정본은 `docs/design/governance-data-structure.md`.
+"""GD 그룹 수명주기 라우트(`/gd_groups`)와 GDB 상태 확인 작업(`monitor`).
 
-GDB `job_id` 는 32자 hex 문자열이고 GDB 는 문자열 그대로 비교한다. DB 에는 UUID 로
-저장하지만 GDB · Lance · 화면 · handler 와 주고받을 때는 전부 `UUID.hex` 형식 사용.
-대시 붙은 형식을 보내면 GDB 가 `job_not_found` 로 응답하기 때문.
+설계 정본은 `docs/design/governance-data-structure.md`.
+
+GDB `job_id` 는 32자 hex 문자열이고 GDB 는 문자열 그대로 비교. DB 에는 UUID 로
+저장하지만 GDB · Lance · 화면 · handler 와는 모두 `UUID.hex` 형식으로 주고받음.
+대시 포함 형식을 보내면 GDB 가 `job_not_found` 로 응답하기 때문.
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ _FIELDS = (
     "id, gdb_job_id, name, status, input_uri, report_uri, status_msg,"
     " created_at, updated_at, deleted_at, last_status_checked_at"
 )
+#: `list_groups` 의 `status` 필터 허용값.
 _STATUSES = {"CREATING", "CANCELLING", "READY", "FAILED", "DELETING", "DELETED"}
 
 #: GDB 가 아직 빌드 중인 상태. 생성 슬롯을 점유하고 Lance 에 쓸 수 있음.
@@ -82,6 +85,7 @@ def _message(exc: Exception) -> str:
 
 
 def _row(request: Request, group_id: int) -> dict:
+    """그룹 한 행. 없으면 404."""
     with reading(request.app.state.pool) as conn:
         row = conn.execute(
             f"SELECT {_FIELDS} FROM ardp.gov_gd_group WHERE id = %s", (group_id,)
@@ -111,6 +115,7 @@ def _location(input_uri: str) -> tuple[str, str]:
 
 
 def _input_exists(input_uri: str) -> bool:
+    """`input_uri` 밑에 업로드 파일이 하나라도 있는지 확인."""
     bucket, prefix = _location(input_uri)
     client = create_s3_client(GovernanceSettings())
     listed = client.list_objects_v2(Bucket=bucket, Prefix=prefix, MaxKeys=1)
@@ -136,10 +141,11 @@ def _touch(pool, group_id: int) -> None:
 
 
 async def _gdb(method: str, path: str, **kwargs: Any) -> dict:
-    """GDB 호출. 본문의 `code` 판정은 호출하는 쪽 몫.
+    """GDB 호출 후 JSON 본문 반환. 본문 `code` 판정은 호출부 담당.
 
     Raises:
-        HTTPException: 주소 미설정(503), 연결 실패 · JSON 아닌 응답(502).
+        HTTPException: 주소 미설정(503), 연결 실패 · JSON 아닌 응답 · `code` 없는
+            HTTP 오류 응답(502).
     """
     settings = GovernanceSettings()
     if not settings.gd_url:
@@ -160,6 +166,7 @@ async def _gdb(method: str, path: str, **kwargs: Any) -> dict:
 
 
 def _gdb_data(body: dict) -> dict:
+    """GDB 응답의 `data`. `code` 가 성공이 아니면 502."""
     if body.get("code") not in (None, "success"):
         raise HTTPException(502, body.get("message") or f"GDB 요청 실패 ({body.get('code')})")
     return body.get("data") or {}
@@ -251,7 +258,16 @@ def _purge(table) -> None:
 
 
 async def _referencing_jobs(job_id: UUID) -> list:
-    """`gd_job_ids` 에 이 그룹을 가진 작업. handler 가 상태와 무관하게 답함 (§6)."""
+    """이 그룹을 `gd_job_ids` 로 참조하는 작업 목록.
+
+    handler(`GET /gd_groups/{id}/jobs`)가 작업 상태와 무관하게 응답(설계 §6).
+    주소는 `ARDP_HANDLER_CALLBACK_URL`.
+
+    Raises:
+        RuntimeError: handler 주소 미설정.
+        httpx.HTTPError: 연결 실패 또는 오류 응답.
+        ValueError: 응답에 `jobs` 목록이 없을 때.
+    """
     settings = GovernanceSettings()
     if not settings.handler_callback_url:
         raise RuntimeError("ARDP_HANDLER_CALLBACK_URL 이 설정되지 않았습니다")
@@ -281,7 +297,7 @@ def create_group(body: CreateGroup, request: Request):
     root = f"s3://{settings.s3_bucket}/{settings.gd_upload_root.strip('/')}"
     try:
         with writing(request.app.state.pool) as conn:
-            # input_uri 는 id 를 받아야 정해지므로 같은 트랜잭션에서 임시값을 바꾼다.
+            # `input_uri` 는 id 가 있어야 정해지므로 임시값으로 넣고 같은 트랜잭션에서 교체.
             row = conn.execute(
                 "INSERT INTO ardp.gov_gd_group (name, status, input_uri)"
                 " VALUES (%s, 'CREATING', gen_random_uuid()::text) RETURNING id, created_at",
@@ -356,6 +372,7 @@ async def upload_file(
 
 
 def _list_files(input_uri: str) -> list[dict]:
+    """`input_uri` 밑 업로드 파일 목록. 이름 순."""
     bucket, prefix = _location(input_uri)
     client = create_s3_client(GovernanceSettings())
     files = []
@@ -551,7 +568,8 @@ async def delete_group(group_id: int, request: Request):
 
     job_id = row["gdb_job_id"]
     if job_id:
-        # 삭제 재시도 중이던 행은 부분 삭제 가능성 때문에 DELETING 유지 (§6).
+        # 실패 시 이전 상태로 복원. 삭제 재시도 중이던 행은 부분 삭제 가능성이 있어
+        # `DELETING` 그대로 유지(설계 §6).
         try:
             jobs = await _referencing_jobs(job_id)
         except Exception as exc:

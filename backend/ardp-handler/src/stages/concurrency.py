@@ -1,9 +1,9 @@
-"""처리 중 동시 실행 수. 컴포넌트가 콜백 계보에 남긴 step 시작·끝 시각으로 셈.
+"""step 실행 중 동시 처리 수. 컴포넌트가 콜백 계보에 남긴 step 시작 · 끝 시각으로 계산.
 
 같은 단계의 처리 단위(수집 · 추출 · 관계 분석은 run, 의미 분석은 Chunk)마다 처리 구간
 [첫 step 시작, 마지막 step 끝]을 만들고, step 하나가 실행되는 동안 동시에 처리 중이던
-단위의 최대 수(자신 포함)를 낸다. 다른 Job 도 같은 컨테이너를 쓰므로 선택한 Job 이 아니라
-그 시간대의 모든 run 을 센다.
+단위의 최대 수(자신 포함)를 산출. 다른 Job 도 같은 컨테이너를 쓰므로 선택한 Job 이 아니라
+그 시간대의 모든 run 을 집계.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ def parse_stamp(value: str | None) -> datetime | None:
 class Timeline:
     """처리 구간들의 동시 실행 수 계단 함수와 구간 최대 조회.
 
-    구간 최대는 sparse table 로 O(1). 한 화면 쪽의 기록 수만큼 조회하기 때문.
+    구간 최대는 sparse table 로 O(1) 조회. 화면 한 페이지의 기록 수만큼 조회하기 때문.
     """
 
     def __init__(self, intervals: Iterable[tuple[datetime, datetime]]) -> None:
@@ -73,7 +73,7 @@ class Timeline:
 
 
 def attach(points: list[dict[str, Any]], intervals: Iterable[dict[str, Any]]) -> None:
-    """`points` 의 `concurrent_count` 를 채움. 시각이 없는 기록과 단계는 `None` 그대로.
+    """`points` 의 `concurrent_count` 를 제자리에서 채움. 시각이나 구간이 없는 기록은 미변경.
 
     Args:
         points: `timing.iter_points_for_run` 의 기록. `stage` · `started_at` · `ended_at` 을 가짐.

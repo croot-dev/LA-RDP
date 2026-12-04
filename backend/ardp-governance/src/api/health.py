@@ -1,4 +1,4 @@
-"""헬스 체크 라우트. 하위 컴포넌트 상태는 미포함."""
+"""`GET /health` 라우트. 의존 자원 상태는 미포함."""
 
 from __future__ import annotations
 
@@ -10,16 +10,16 @@ from .schemas import HealthOut
 
 router = APIRouter(tags=["system"])
 
-#: 계약(`contracts/interface.md`)이 사용하는 이름. 패키지 이름과 상이.
+#: 계약(`contracts/interface.md`)상 컴포넌트 이름. 배포명과 같고 import 패키지명(`src`)과는 상이.
 COMPONENT = "ardp-governance"
 
-#: 여는 실행 모듈. `api/snapshot.py` · `api/proposals_run.py` 의 경로와 같아야 한다 —
-#: 오케스트레이터가 보내기 전에 본다. 여기 없으면 그 모듈로는 보내지 않는다.
+#: 실행 모듈 목록. `api/snapshot.py` · `api/proposals_run.py` 의 경로와 일치 필요.
+#: 오케스트레이터가 전송 전 `/health` 의 `runs` 로 확인하고, 없는 모듈로는 미전송.
 RUNS = ("policy_snapshot", "proposal_import")
 
 
 def component_version() -> str:
-    """설치된 배포판의 버전. 배포명이 `COMPONENT` 와 다르면 `"unknown"`."""
+    """설치된 배포판(`COMPONENT`)의 버전. 미설치 시 `"unknown"`."""
     try:
         return version(COMPONENT)
     except PackageNotFoundError:

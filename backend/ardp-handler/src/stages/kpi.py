@@ -1,15 +1,15 @@
-"""컴포넌트별 KPI — 대시보드 카드 한 장이 컴포넌트 하나다.
+"""컴포넌트별 KPI. 대시보드 카드 한 장이 컴포넌트 하나.
 
-재료는 전부 우리 DB 다. 컴포넌트에 묻지 않는다 — 외주 이미지에 통계 조회가 없고,
-있다 해도 형제가 죽어 있을 때 대시보드가 같이 비면 안 된다.
+재료는 전부 handler DB. 컴포넌트에 묻지 않음. 외주 이미지에 통계 조회가 없고, 형제
+컴포넌트가 다운됐을 때 대시보드까지 비면 안 되기 때문.
 
-- 건수(완료 · 실패 · 처리 중 · 대기)와 처리 시간은 `orc_run` 의 상태와 시각이다
-- 내용 수치(용량 · 파일 수 · Claim 수 …)는 콜백이 `status_msg` 에 실어 보낸 계보 정보다.
-  그 모양은 컴포넌트의 것이라 **없을 수 있다.** 없으면 0 이 아니라 `None` 이다 —
-  0 은 「세어 보니 없다」이고 `None` 은 「못 셌다」다
+- 건수(완료 · 실패 · 처리 중 · 대기)와 처리 시간은 `orc_run` 의 상태와 시각
+- 내용 수치(용량 · 파일 수 · Claim 수 등)는 콜백이 `status_msg` 에 실은 계보 정보. 형식이
+  컴포넌트 소관이라 없을 수 있음. 없으면 0 이 아니라 `None`. 0 은 집계 결과가 없음, `None` 은
+  집계 불가
 
-카드의 단위는 `Stage.component`(`.env` 조회 키 어간 = 컨테이너 하나)다. 의미 분석과 관계
-분석은 카탈로그에 둘이지만 컨테이너가 하나라 카드도 하나다.
+카드 단위는 `Stage.component`(`.env` 조회 키 어간, 컨테이너 하나). 의미 분석과 관계 분석은
+카탈로그에 둘이지만 컨테이너가 하나라 카드도 하나.
 """
 
 from __future__ import annotations
@@ -20,20 +20,20 @@ from typing import Any
 
 from .table import PIPELINE, Stage
 
-#: 값의 단위 — 화면이 서식을 고르는 열쇠다.
+#: 값의 단위. 화면이 서식을 고르는 기준.
 COUNT = "count"
 BYTES = "bytes"
 PERCENT = "percent"
 SECONDS = "seconds"
 RATIO = "ratio"
 
-#: 모듈 하나의 집계 한 줄 — `Transitions.module_stats()` 의 값.
+#: 모듈 하나의 집계 한 줄. `Transitions.module_stats()` 의 값.
 Stats = Mapping[str, Any]
 
 
 @dataclass(frozen=True, slots=True)
 class Kpi:
-    """지표 하나. `value` 가 `None` 이면 재료가 없어 못 셌다."""
+    """지표 하나. `value` 가 `None` 이면 재료가 없어 집계 불가."""
 
     key: str
     value: float | None
@@ -56,9 +56,13 @@ class Card:
 def cards(
     stats: Mapping[tuple[str, str], Stats], *, last_pack: Mapping[str, Any] | None = None
 ) -> list[Card]:
-    """파이프라인 표의 순서대로 컴포넌트마다 카드 한 장.
+    """파이프라인 표 순서대로 컴포넌트마다 카드 한 장.
 
-    `stats` 에 없는 모듈은 run 이 한 건도 없는 것이다 — 건수는 0, 내용 수치는 `None`.
+    `stats` 에 없는 모듈은 run 이 없는 것으로 간주. 건수는 0, 내용 수치는 `None`.
+
+    Args:
+        stats: `(component_nm, module_nm)` 별 집계 (`Transitions.module_stats()`).
+        last_pack: 마지막 봉인 콜백의 계보 정보. 패키저 카드의 팩 크기 · 문서 수 재료.
     """
     made: list[Card] = []
     for component in dict.fromkeys(stage.component for stage in PIPELINE):
@@ -170,7 +174,7 @@ def _packager(modules: Mapping[str, Stats], last_pack: Mapping[str, Any] | None)
 
 
 def _number(value: Any) -> float | None:
-    """수면 수로. 참 · 거짓은 수가 아니다 — JSON 의 `true` 가 1 로 세지면 안 된다."""
+    """수이면 `float`, 아니면 `None`. JSON 의 `true` 가 1 로 집계되지 않게 `bool` 은 제외."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
     return float(value)
@@ -188,7 +192,7 @@ def _pack_bytes(info: Mapping[str, Any] | None) -> float | None:
 
 
 def _pack_documents(info: Mapping[str, Any] | None) -> float | None:
-    """봉인이 팩에 담은 문서 수 — 콜백 `inputs[0].documents`."""
+    """봉인이 팩에 담은 문서 수. 콜백의 `inputs[0].documents`."""
     inputs = (info or {}).get("inputs")
     if not isinstance(inputs, list) or not inputs or not isinstance(inputs[0], dict):
         return None

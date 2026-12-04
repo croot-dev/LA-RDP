@@ -1,4 +1,4 @@
-"""GD LanceDB 표 조회. 전체는 `/gd_tables`, 그룹별은 `gd_groups` 의 하위 리소스."""
+"""GD LanceDB 표 조회 라우트. 전체는 `/gd_tables`, 그룹별은 `gd_groups` 의 하위 리소스."""
 
 from __future__ import annotations
 
@@ -141,7 +141,7 @@ def table_rows(
         id_column = _ID_COLUMN.get(name)
         if id and (not id_column or id_column not in table.schema.names):
             raise HTTPException(400, "이 테이블에서는 ID 검색을 지원하지 않습니다")
-        # 표에 없는 컬럼은 빼고 찾는다. 하나도 없으면 미지원.
+        # 표에 없는 컬럼은 제외. 하나도 없으면 미지원.
         text_columns = [
             column for column in _TEXT_COLUMNS.get(name, ()) if column in table.schema.names
         ]

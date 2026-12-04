@@ -1,4 +1,4 @@
-"""응답 스키마. 필드 이름은 `contracts/interface.md` §2.1 이 정의."""
+"""`GET /health` 응답 스키마. 필드 이름은 `contracts/interface.md` §2.1 정의."""
 
 from __future__ import annotations
 

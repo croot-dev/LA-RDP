@@ -1,4 +1,4 @@
-"""후보 제안 묶음의 HTTP 처리 결과. 요청은 proposals.ProposalBatch를 그대로 사용한다."""
+"""후보 API 응답 스키마. 등록 요청은 `proposals.ProposalBatch` 를 그대로 사용."""
 
 from datetime import datetime
 from typing import Literal

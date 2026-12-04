@@ -8,16 +8,13 @@ import psycopg
 
 from .domain_scope import subtree_codes
 
-#: 목록의 정렬. 화면이 정렬 축을 고르지 않으므로 고정한다. 요청이 정렬 키를 주면
-#: 그 문자열이 SQL 조각으로 들어가 주입 경로가 되고, 화이트리스트로 막더라도 쓰지
-#: 않는 파라미터를 계약에 남기게 된다.
-#:
-#: `rule_id` 가 마지막 키인 이유는 `updated_at` 동순위 행의 순서가 페이지마다
-#: 달라지면 일부 행이 중복 노출되거나 누락되기 때문.
+#: 목록 정렬(고정). 화면이 정렬 축을 고르지 않으므로 정렬 파라미터를 계약에 두지
+#: 않음. 정렬 키 문자열은 SQL 조각이라 주입 경로가 되기 때문.
+#: 마지막 키 `rule_id`: `updated_at` 동순위 행의 순서가 페이지마다 달라지면 일부 행이
+#: 중복 노출되거나 누락되기 때문.
 _ORDER_BY = " ORDER BY r.updated_at DESC, r.rule_id DESC"
 
-#: 목록·상세 공통 선택 목록. 대상 용어의 이름과 상태를 조인해 행마다 추가 조회가
-#: 발생하지 않도록 한다.
+#: 목록·상세 공통 선택 컬럼. 대상 용어의 이름·상태를 조인해 행별 추가 조회 회피.
 _RULE_COLUMNS = """
     r.rule_id, r.domain_cd, r.rule_nm, r.description,
     r.rule_policy, r.rule_type, r.pattern,
@@ -42,11 +39,11 @@ def list_rules(
     limit: int,
     offset: int,
 ) -> tuple[list[dict[str, Any]], int]:
-    """목록 한 페이지와 전체 건수를 조회한다.
+    """규칙 목록 한 페이지와 전체 건수.
 
-    `q` 는 규칙명·설명과 대상 용어명을 함께 본다. 어느 용어의 기준인지로 찾는 것이
-    이 검색의 주된 쓰임이기 때문. `statuses` 는 빈 목록이면 상태를 거르지 않는다.
-    정렬은 `_ORDER_BY` 로 고정이다.
+    `q` 는 규칙명·설명과 대상 용어명을 함께 검색. 어느 용어의 기준인지로 찾는 것이
+    주 용도이기 때문. `statuses` 가 빈 목록이면 상태 필터 미적용. `domain_cd` 는 하위
+    도메인까지 포함. 정렬은 `_ORDER_BY` 로 고정.
 
     Returns:
         행 목록과 필터 적용 후 전체 건수.
@@ -117,11 +114,10 @@ def insert_candidate_rule(
     description: str,
     run_id: str,
 ) -> dict[str, Any]:
-    """Domain Agent 가 제안한 후보 규칙 한 줄을 등록한다.
+    """Domain Agent 가 제안한 후보 규칙 한 건 등록.
 
-    `status` · `origin` 은 후보 용어와 같은 이유로 여기서 고정 (`CANDIDATE` ·
-    `AGENT`). 근거가 같은 트랜잭션에 없으면 `gov_rule_agent_evidence` 트리거가
-    커밋을 막음 (008).
+    `status` · `origin` 은 후보 용어와 같은 이유로 `CANDIDATE` · `AGENT` 고정. 같은
+    트랜잭션에 근거가 없으면 `gov_rule_agent_evidence` 트리거가 커밋 차단(008).
 
     Returns:
         `rule_id` 를 담은 행.
@@ -138,10 +134,10 @@ def insert_candidate_rule(
 def set_rule_status(
     conn: psycopg.Connection, rule_id: int, status: str, comment: str | None
 ) -> None:
-    """상태를 전환하고 검토 흔적을 함께 기록한다.
+    """상태 전환과 검토 흔적(의견 · 검토자 · 시각) 기록.
 
-    상태값만으로는 판단 시점과 주체가 남지 않기 때문. `updated_at` 과 `updated_by`
-    는 트리거가 기록한다.
+    상태값만으로는 판단 시점과 주체가 남지 않기 때문. `updated_at` · `updated_by` 는
+    트리거가 기록.
     """
     conn.execute(
         "UPDATE ardp.gov_rule"
@@ -153,14 +149,13 @@ def set_rule_status(
 
 
 def delete_rule(conn: psycopg.Connection, rule_id: int) -> bool:
-    """`ACTIVE` 가 아닌 규칙 한 줄을 지운다.
+    """`ACTIVE` 가 아닌 규칙 한 건 삭제.
 
-    `status <> 'ACTIVE'` 를 DELETE 문 자체에 둔다. 조회 후 판정하고 지우면 그
-    사이에 활성화된 규칙이 지워질 수 있기 때문. 연결된 근거는 FK 의 CASCADE 로
-    함께 사라진다.
+    `status <> 'ACTIVE'` 조건을 DELETE 문에 둠. 조회 후 판정하고 지우면 그 사이
+    활성화된 규칙이 삭제될 수 있기 때문. 연결된 근거는 FK CASCADE 로 함께 삭제.
 
     Returns:
-        지웠으면 True. 규칙이 없거나 `ACTIVE` 면 False.
+        삭제 시 True. 규칙이 없거나 `ACTIVE` 면 False.
     """
     return (
         conn.execute(
@@ -181,7 +176,7 @@ def rule_exists(conn: psycopg.Connection, rule_id: int) -> bool:
 def evidences_of(
     conn: psycopg.Connection, rule_id: int, *, limit: int, offset: int
 ) -> tuple[list[dict[str, Any]], int]:
-    """규칙에 붙은 발견 근거를 조회한다.
+    """규칙의 발견 근거 한 페이지. `evidence_id` 오름차순.
 
     Returns:
         행 목록과 전체 건수.
@@ -202,10 +197,10 @@ def evidences_of(
 def rule_history(
     conn: psycopg.Connection, rule_id: int, *, limit: int, offset: int
 ) -> tuple[list[dict[str, Any]], int]:
-    """규칙 마스터의 변경 이력을 조회한다.
+    """규칙 마스터의 변경 이력 한 페이지. 최신순.
 
-    근거의 이력은 합치지 않는다. 규칙이 어떻게 검토됐는지를 묻는 화면이고, 근거는
-    제안 시점에 함께 들어와 이후 바뀌지 않기 때문.
+    근거의 이력은 미포함. 규칙의 검토 경과를 보는 화면이고, 근거는 제안 시점에
+    함께 들어와 이후 바뀌지 않기 때문.
 
     Returns:
         행 목록과 전체 건수.

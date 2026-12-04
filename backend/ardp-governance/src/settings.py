@@ -1,7 +1,7 @@
-"""거버넌스가 «직접» 읽는 설정. 소스는 루트 `.env` 하나 (규칙 2).
+"""Governance 설정. 출처는 루트 `.env` 하나(규칙 1).
 
-키 이름 = `env_prefix="ARDP_"` + 필드명. `.env.example` 이 목차이고,
-`test_02_config` 가 「코드가 읽는데 예시에 없는 키」를 잡는다.
+키 이름은 `ARDP_` + 필드명(대문자). 새 키는 `.env.example` 에도 추가 필요.
+`test_02_config` 가 코드가 읽는데 예시에 없는 키를 검출.
 """
 
 from __future__ import annotations
@@ -12,29 +12,29 @@ _ENV = SettingsConfigDict(env_prefix="ARDP_", env_file=".env", extra="ignore")
 
 
 class GovernanceSettings(BaseSettings):
-    """표준용어 · 기준 · 제안이 사는 곳과, 우리가 듣는 자리."""
+    """Postgres · S3 · GDB 접속 정보와 수신 포트."""
 
     model_config = _ENV
 
-    #: **기본값 없음** — 접속 정보가 코드에 박히면 「교체 = `.env` 한 줄」이
-    #: 거짓이 되고, 키를 빠뜨려도 조용히 뜬다 (오케스트레이터와 같은 취급).
+    #: 기본값 없음. 접속 정보를 코드에 두면 `.env` 한 줄로 교체할 수 없고, 키 누락이
+    #: 기동 시점에 드러나지 않기 때문.
     pg_dsn: str
 
-    #: 우리가 **듣는** 포트. 넷이 여기로 판정을 물으러 온다.
+    #: HTTP 수신 포트.
     governance_port: int = 8103
 
-    # ── S3 — 판 스냅샷(gov.json)을 run 의 output_uri 밑에 쓴다 ──────────
-    #
-    # 다른 컴포넌트와 같은 루트 키(ARDP_S3_*)를 읽는다. 값이 없어도 기동하고,
-    # 스냅샷 요청이 올 때 실패로 콜백한다 — 판정 API 까지 같이 못 뜨게 하지 않는다.
+    # ── S3: 판 스냅샷 · 제안 묶음 · GD 업로드 ──────────────────────────
+    # 다른 컴포넌트와 같은 루트 키(`ARDP_S3_*`). 비어 있어도 기동하고 S3 를 쓰는 요청만
+    # 실패. S3 설정 누락으로 다른 API 까지 기동 불가가 되지 않게 하기 위함.
     s3_endpoint: str = ""
     s3_access_key: str = ""
     s3_secret_key: str = ""
     s3_region: str = "us-east-1"
-    #: `doctor` 가 닿아 볼 버킷이자 GD 업로드 버킷.
-    #: 스냅샷은 요청의 output_uri 에 쓰므로 이 값을 쓰지 않는다.
+    #: `doctor` 점검 버킷이자 GD 업로드 버킷. 스냅샷은 요청의 `output_uri` 에 쓰므로 미사용.
     s3_bucket: str = "ardp"
+    #: GDB 가 쓰고 domain-context 가 읽는 GD LanceDB 경로. GDB 빌드의 `output_uri` 로도 전달.
     dce_governance_path: str = ""
+    #: governance-builder(GDB) 주소. 비어 있으면 GDB 호출이 503.
     gd_url: str = ""
 
     # ── GD 업로드 · 상태 확인 ────────────────────────────────────────
@@ -52,11 +52,12 @@ class GovernanceSettings(BaseSettings):
     #: 업로드보다 길어야 함.
     gd_orphan_minutes: int = 10
 
+    #: GDB 빌드에 넘길 임베딩 모델. domain-context 와 같은 모델이어야 검색 가능.
     dce_llm_embedding_model: str = ""
+    #: handler API 주소. GD 그룹 삭제 전 참조 작업 조회(`GET /gd_groups/{id}/jobs`)에 사용.
     handler_callback_url: str = ""
 
-    #: 로그 레벨. 여기서 읽어 이 컴포넌트의 로거에 넘긴다 —
-    #: core 는 `.env` 를 안 읽으므로(규칙 2) 넘겨 주는 쪽이 컴포넌트다.
+    #: uvicorn 로그 레벨.
     log_level: str = "INFO"
 
 

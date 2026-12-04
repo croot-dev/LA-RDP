@@ -1,11 +1,11 @@
-"""거버넌스 HTTP 진입점. `ARDP_GOVERNANCE_PORT`(기본 8103)에서 수신.
+"""Governance HTTP 진입점. `ARDP_GOVERNANCE_PORT`(기본 8103)에서 수신.
 
-파이프라인 표면은 다른 컴포넌트와 같다 — `GET /health` 와 `POST /v1/policy_snapshot/execute`
-(판 스냅샷 gov.json 을 output_uri 밑에 쓰고 콜백) · `POST /v1/proposal_import/execute`
-(의미 분석의 candidates.json 을 후보로 등록하고 콜백). 판정 요청의 스키마는 `contracts/interface.md`
-에 아직 없다. 계약 없이 구현하면 확정된 규격과 불일치하고, 그 시점에는 호출부가 이미
-존재한다. 판정은 `bundle.py` 의 `BundleGovernance` 가 이미 수행하므로
-계약 확정 시 라우터만 추가한다.
+파이프라인 표면은 다른 컴포넌트와 같음. `GET /health`, `POST /v1/policy_snapshot/execute`
+(판 스냅샷), `POST /v1/proposal_import/execute`(제안 가져오기). 그 밖에 화면용 관리
+API(용어 · 규칙 · 후보 · 관계 · GD 그룹) 제공.
+
+판정 요청 라우트는 없음. `contracts/interface.md` 에 스키마가 없어, 먼저 구현하면 확정
+규격과 어긋난 호출부가 생기기 때문. 계약 확정 시 `bundle.py` 를 연결하고 라우터 추가.
 """
 
 from __future__ import annotations
@@ -40,11 +40,11 @@ _DESCRIPTION = """
 
 
 def create_app() -> FastAPI:
-    """FastAPI 애플리케이션을 만든다.
+    """FastAPI 애플리케이션.
 
-    기동 시점에 Postgres 연결을 시도하지 않는다. 형제 컴포넌트가 없어도 단독
-    기동이 가능해야 하며(CLAUDE.md 0장), DB 지연 기동과 자체 기동 실패는 다른
-    사실이기 때문.
+    기동 시점에 Postgres 미접속. DB 없이도 단독 기동이 가능해야 하고(CLAUDE.md 0장),
+    DB 지연 기동과 자체 기동 실패는 다른 사실이기 때문. lifespan 에서 연결 풀과
+    GD 상태 확인 작업(`gd_groups.monitor`)을 시작하고 종료 시 정리.
     """
     settings = GovernanceSettings()
 
@@ -86,10 +86,10 @@ app = create_app()
 
 
 def main() -> None:
-    """`ardp-governance` 명령의 진입점이다.
+    """`ardp-governance` 명령의 진입점.
 
-    포트를 코드에 고정하면 컴포넌트 교체가 `.env` 한 줄이라는 전제가 무효가
-    되므로 설정에서 읽는다 (규칙 1).
+    포트 · 로그 레벨은 설정에서 읽음. 포트를 코드에 고정하면 컴포넌트 교체가 `.env`
+    한 줄이라는 전제가 무효가 되기 때문(규칙 1).
     """
     import uvicorn
 

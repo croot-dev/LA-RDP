@@ -1,4 +1,4 @@
-"""app-api에서 제공하는 컴포넌트별 Swagger UI와 OpenAPI 중계."""
+"""컴포넌트별 OpenAPI 중계와 컴포넌트 선택형 Swagger UI."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 
 def _component_label(component: ComponentDefinition) -> str:
-    """Gateway가 실제로 호출하는 서비스의 포트를 문서 선택 목록에 표시한다."""
+    """Swagger 선택 목록의 표시 이름. 포트는 게이트웨이가 호출하는 `base_url` 기준."""
     url = urlsplit(component.base_url)
     port = url.port or {"http": 80, "https": 443}.get(url.scheme)
     name = component.name.replace("-", " ").title()
@@ -27,7 +27,11 @@ def _component_label(component: ComponentDefinition) -> str:
 
 
 class SwaggerSpecs:
-    """컴포넌트 OpenAPI를 조회하고 마지막 정상 응답을 컴포넌트별로 보관한다."""
+    """컴포넌트 OpenAPI 조회와 캐시.
+
+    TTL 동안 캐시를 사용. 조회에 실패하면 마지막 정상 응답을 반환해 컴포넌트가 잠시
+    내려가도 문서 열람 가능.
+    """
 
     def __init__(self, *, timeout: float, ttl: float) -> None:
         self._timeout = timeout
@@ -41,12 +45,17 @@ class SwaggerSpecs:
         api_prefix: str,
         client: httpx.AsyncClient,
     ) -> dict[str, Any] | None:
+        """`servers` 를 게이트웨이 경로로 바꾼 컴포넌트 OpenAPI.
+
+        조회에 실패하고 캐시도 없으면 `None`.
+        """
         cached = self._cache.get(component.name)
         if cached and time.monotonic() - cached[0] < self._ttl:
             return deepcopy(cached[1])
 
         fetched = await self._fetch(component, client)
         if fetched is not None:
+            # Swagger UI 의 요청이 컴포넌트 직접 주소가 아니라 게이트웨이를 거치도록 교체.
             fetched["servers"] = [
                 {
                     "url": f"{api_prefix}{component.gateway_prefix}",
@@ -63,6 +72,7 @@ class SwaggerSpecs:
         component: ComponentDefinition,
         client: httpx.AsyncClient,
     ) -> dict[str, Any] | None:
+        """컴포넌트 `openapi_path` 조회. 실패 · 형식 오류면 경고 로그 후 `None`."""
         url = f"{component.base_url}{component.openapi_path}"
         try:
             response = await client.get(url, timeout=self._timeout)
@@ -99,7 +109,7 @@ def build_swagger_router(
     timeout: float,
     cache_ttl: float,
 ) -> APIRouter:
-    """컴포넌트 선택형 Swagger UI와 스키마 중계 endpoint를 구성한다."""
+    """Swagger UI(`/docs`)와 스키마 중계(`/docs/specs/*`) 라우터."""
 
     router = APIRouter(include_in_schema=False)
     by_name = {component.name: component for component in components}
@@ -117,7 +127,7 @@ def build_swagger_router(
     @router.get("/docs/specs/app-api", response_class=JSONResponse)
     async def app_api_schema() -> JSONResponse:
         schema = deepcopy(app.openapi())
-        # app-api 경로에는 이미 API prefix가 포함되어 있으므로 servers를 덧붙이지 않는다.
+        # app-api 경로는 이미 `/api/v1` 을 포함하므로 `servers` 제거.
         schema.pop("servers", None)
         return JSONResponse(schema)
 
@@ -143,7 +153,7 @@ def build_swagger_router(
 
 
 def _swagger_ui_html(*, title: str, urls: list[dict[str, str]]) -> HTMLResponse:
-    """단일 문서용 `url` 없이 다중 문서 선택형 Swagger UI를 만든다."""
+    """다중 문서 선택형 Swagger UI HTML. 기본 선택은 connector 문서, 없으면 App API."""
 
     options = json.dumps(urls, ensure_ascii=False)
     primary_name = next(

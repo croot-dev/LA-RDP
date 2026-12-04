@@ -1,4 +1,4 @@
-"""ardp-app-api의 컴포넌트 Gateway 구성."""
+"""ardp-app-api 의 컴포넌트 게이트웨이."""
 
 from .config import (
     ComponentDefinition,

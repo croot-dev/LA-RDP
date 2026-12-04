@@ -1,11 +1,11 @@
-"""Governance 운영 명령 — 상태 점검·서버 기동·스키마 적용·정책 봉인.
+"""Governance 운영 명령.
 
-doctor   내가 설 수 있는가 — 정책 번들 · Postgres · 소유 테이블
-serve    HTTP 서버 기동 — `ardp-governance` 명령과 동일한 진입점
-migrate  소유 테이블의 DDL 적용 (CLAUDE.md 8장)
-release  지금의 판정 기준을 한 판으로 봉인 — job 이 무는 policy_version
-export   봉인된 판 하나를 JSON 파일로 — `--version` 미지정 시 가장 최근에 봉인된 판
-import   Domain Agent 의 제안 묶음 파일을 후보로 일괄 등록 — `--dry-run` 이면 확인만
+doctor   의존 자원 항목별 점검. 정책 번들 · Postgres · 소유 테이블·뷰 · S3
+serve    HTTP 서버 기동. `ardp-governance` 명령과 같은 진입점
+migrate  `schema/*.sql` 적용
+release  현재 ACTIVE 기준을 새 판으로 봉인. Job 이 고정하는 `policy_version`
+export   봉인된 판 하나를 JSON 파일로 저장. `--version` 미지정 시 가장 최근 판
+import   Domain Agent 의 제안 묶음 파일을 후보로 일괄 등록. `--dry-run` 이면 확인만
 """
 
 from __future__ import annotations
@@ -22,14 +22,14 @@ from .settings import GovernanceSettings
 
 
 def schema_dir() -> Traversable:
-    """소유 DDL 이 있는 자리.
+    """소유 DDL 디렉터리.
 
-    정본은 컴포넌트 루트의 `schema/` 이고, 휠은 그것을 패키지 «안»으로 싣는다
-    (`pyproject.toml` 의 `force-include`). 그래서 설치본은 첫 후보에서 잡히고
-    리포에서 그대로 돌릴 때만 둘째로 간다.
+    정본은 컴포넌트 루트의 `schema/`. 휠은 `pyproject.toml` 의 `force-include` 로
+    이를 패키지 안에 싣기 때문에 설치본은 첫 후보, 저장소에서 직접 실행하면 둘째
+    후보에서 찾음.
 
-    **패키지 데이터로 읽는다** — `__file__` 로 거슬러 올라가면 네이티브
-    아티팩트에서 사라진다 (`test_08_native_artifact`).
+    패키지 데이터로 읽어야 함. `__file__` 기준 경로는 네이티브 아티팩트에서
+    사라지기 때문(`test_08_native_artifact`).
     """
     package = files(__package__)
     for candidate in (package / "schema", package.joinpath("..", "schema")):
@@ -38,8 +38,8 @@ def schema_dir() -> Traversable:
     raise FileNotFoundError("schema/ 를 찾지 못했다 — 빌드에서 빠졌다")
 
 
-#: 이 컴포넌트가 소유한 표. `doctor` 가 「닿기만 하고 표가 없다」를 잡는다 —
-#: 배포 뒤 첫 질의에서 알 일이 아니다.
+#: 이 컴포넌트가 소유한 테이블. 접속은 되는데 테이블이 없는 상태를 배포 후 첫
+#: 질의가 아니라 `doctor` 에서 잡기 위함.
 EXPECTED_TABLES = tuple(
     "gov_" + name
     for name in (
@@ -48,31 +48,31 @@ EXPECTED_TABLES = tuple(
         "rule_policy",
         "rule_type",
         "origin",
-        #: 근거가 가리키는 자리의 종류 (`008`).
+        # 근거가 가리키는 위치의 종류 (`008`).
         "ref_type",
         "term",
         "term_expression",
         "rule",
         "evidence",
         "change_log",
-        #: 봉인된 판 (`007`). job 이 시작할 때 무는 기준이 여기 있다.
+        # 봉인된 판 (`007`). Job 시작 시 고정하는 기준.
         "policy_version",
         "policy_rule",
         "policy_expression",
-        #: 판의 표준용어 사본 (`009`).
+        # 판의 표준용어 사본 (`009`).
         "policy_term",
     )
 )
 
-#: **뷰도 확인한다.** 판정은 표가 아니라 `active_*` 뷰만 읽고(003), 화면은
-#: `candidate` 뷰를 읽는다 — 뷰가 없으면 표가 다 있어도 아무것도 못 한다.
+#: 함께 확인할 뷰. 봉인(`seal_policy`)은 `active_*` 뷰를, 화면은 `candidate` 뷰를
+#: 읽으므로 테이블이 모두 있어도 뷰가 없으면 동작 불가.
 EXPECTED_VIEWS = ("candidate", "active_rule", "active_expression", "active_term")
 
 
 def doctor() -> int:
-    """의존하는 것에 **하나씩** 닿아 본다. 「연결 실패」 한 줄로 끝내지 않는다.
+    """의존 자원 항목별 점검. 실패 항목을 개별로 표시함.
 
-    **정책 번들의 출처가 아직 없다.** 그 사실도 숨기지 않는다.
+    정책 번들은 아직 출처가 없어 항상 `출처 없음` 으로 표시됨.
     """
     governance = BundleGovernance(strict=False)
     empty = not governance.load_bundle()
@@ -86,7 +86,7 @@ def doctor() -> int:
 
 
 def _check_snapshot_store() -> bool:
-    """판 스냅샷(gov.json)을 쓸 S3. 닿지 않으면 `policy_snapshot` 이 전부 실패로 콜백한다."""
+    """판 스냅샷(gov.json)을 쓸 S3 점검. 접속 불가 시 `policy_snapshot` 은 모두 실패로 콜백함."""
     from .storage import S3Storage
 
     try:
@@ -94,7 +94,7 @@ def _check_snapshot_store() -> bool:
         store = S3Storage(settings)
         bucket = settings.s3_bucket
         store.check(bucket)
-    except Exception as exc:  # noqa: BLE001 — 무엇이 틀렸는지 그대로 보인다
+    except Exception as exc:  # noqa: BLE001 — 원인을 그대로 표시
         line("S3 (스냅샷)", f"{type(exc).__name__}: {exc} — 루트 `.env` 의 ARDP_S3_*", False)
         return False
     line("S3 (스냅샷)", f"{settings.s3_endpoint} 의 버킷 `{bucket}` 에 닿는다", True)
@@ -102,12 +102,13 @@ def _check_snapshot_store() -> bool:
 
 
 def _check_storage() -> bool:
-    """Postgres 와 소유 표. **닿는 것과 표가 있는 것은 다른 사실이다** —
-    닿기만 하고 표가 없으면 첫 질의에서 죽고, 그때는 이미 배포한 뒤다.
+    """Postgres 접속과 소유 테이블·뷰 점검.
+
+    접속 성공과 테이블 존재는 별개. 테이블이 없으면 배포 후 첫 질의에서 실패하기 때문.
     """
     try:
         settings = GovernanceSettings()
-    except Exception as exc:  # noqa: BLE001 — 설정이 없으면 나머지를 볼 것도 없다
+    except Exception as exc:  # noqa: BLE001 — 설정이 없으면 이후 점검 불가
         line("설정", f"{type(exc).__name__}: {exc} — 루트 `.env` 의 ARDP_PG_DSN", False)
         return False
 
@@ -153,21 +154,15 @@ def _check_storage() -> bool:
                 "         WHERE status = 'CANDIDATE'),"
                 "       (SELECT count(*) FROM ardp.gov_change_log)"
             ).fetchone()
-            #: 판정의 «재료»가 비어 있는가. **실패가 아니다** — 갓 만든 DB 는
-            #: 비어 있는 것이 정상이다. 다만 「0건인데 판정이 통과한다」를
-            #: 초록으로 읽으면 안 되므로 수를 그대로 보여준다.
+            # 건수는 실패 판정 없이 표시만 함. 새 DB 는 비어 있는 것이 정상이지만,
+            # 0건을 정상으로 오인하지 않도록 수를 그대로 보여 줌.
             line("판정 재료", f"ACTIVE 표준용어 {counts[0]} · 실제로 쓰는 기준 {counts[1]}")
             line("검토 대기", f"승인 기다리는 후보 {counts[2]}건")
             line("변경 이력", f"{counts[3]}건 — 「누가 언제 무엇을」이 남는다")
 
-            #: **판정은 마스터가 아니라 «봉인된 판»을 볼 것이다** (`007`).
-            #: 판이 없으면 job 이 물 것이 없다.
-            #:
-            #: **아직 실패로 만들지 않는다** — `bundle.py` 는 YAML 규칙
-            #: (`when.matches`)을 쓰고 `ardp.gov_rule`(`rule_type`·`pattern`)을
-            #: 읽은 적이 없다. 둘은 아직 안 이어진 «두 규칙 모델»이라 이 봉인을
-            #: 읽는 코드가 없다. 안 읽는 것이 없다고 「설 수 없다」를 내면
-            #: 이 명령이 «진짜 못 서는 상태»를 말할 때의 무게를 깎는다.
+            # 봉인된 판이 없으면 Job 이 고정할 판이 없음 (`007`). 그래도 반환값은
+            # 실패로 만들지 않음. `bundle.py` 는 YAML 규칙(`when.matches`)만 쓰고
+            # `ardp.gov_rule` 을 읽지 않아 이 컴포넌트 안에는 판을 읽는 코드가 없기 때문.
             sealed = conn.execute(
                 "SELECT ardp.current_policy_version(),"
                 "       (SELECT count(*) FROM ardp.gov_policy_version)"
@@ -186,13 +181,13 @@ def _check_storage() -> bool:
 
 
 def release() -> int:
-    """지금의 판정 기준을 한 판으로 «봉인»한다 — `--note` 는 필수다.
+    """현재 ACTIVE 기준을 새 판으로 봉인. `--note` 필수.
 
-    마스터는 승인이 날 때마다 바뀌지만 판정은 이 판 위에서 일어난다.
-    그래서 **진행 중인 job 이 승인 한 건에 흔들리지 않는다** (`007`).
+    마스터는 승인마다 바뀌지만 Job 은 봉인된 판을 고정해 쓰므로, 진행 중인 Job 이
+    승인 한 건에 영향받지 않음 (`007`). `--by` 미지정 시 행위자는 `cli`.
     """
     if "--note" not in sys.argv:
-        #: 「무엇이 달라졌나」가 없는 판은 목록에서 서로 구별되지 않는다.
+        # 변경 내용이 없는 판은 목록에서 구별 불가.
         line("release", '--note "무엇이 달라졌나" 가 필요하다', False)
         return 1
     note = sys.argv[sys.argv.index("--note") + 1]
@@ -208,9 +203,8 @@ def release() -> int:
             (version,),
         ).fetchone()
         conn.commit()
-    #: 내용이 이미 봉인된 판과 같으면 새 판을 안 만들고 그 판을 돌려준다 —
-    #: 그때는 `sealed_by` 가 지금 부른 사람이 아니라 «처음 봉인한» 사람이다.
-    # 용어 수가 NULL 이면 `009` 이전에 봉인된 판을 돌려받은 것.
+    # 내용이 기존 판과 같으면 새 판 없이 기존 판을 반환. 이때 `sealed_by` 는 처음
+    # 봉인한 행위자. 용어 수가 NULL 이면 `009` 이전에 봉인된 판.
     terms = "용어 미봉인" if made[4] is None else f"용어 {made[4]}"
     line(
         version,
@@ -323,10 +317,10 @@ def import_proposals() -> int:
 
 
 def migrate() -> int:
-    """`schema/*.sql` 을 이름 오름차순으로 적용.
+    """`schema/*.sql` 을 이름 오름차순으로 한 트랜잭션에서 적용.
 
-    「인프라 담당자가 먼저 뭘 해줘야」 서는 컴포넌트는 독립 가동이 아니다 (ADR 0006).
-    배포 «전»에 이 이미지로 이것을 돌린다.
+    배포 전에 같은 이미지로 실행. 인프라 담당자의 선행 작업 없이 스키마를 갖추기
+    위함(CLAUDE.md 0장 독립 가동).
     """
     try:
         scripts = sorted(
@@ -348,9 +342,9 @@ def migrate() -> int:
 
 
 def serve() -> int:
-    """`ardp-governance` 명령과 동일한 진입점을 호출한다.
+    """`ardp-governance` 명령과 같은 진입점 호출.
 
-    둘이 갈리면 수동 기동과 배포본의 동작이 상이해진다.
+    둘이 갈리면 수동 기동과 배포본의 동작이 상이해지기 때문.
     """
     from .api.app import main
 
