@@ -1,4 +1,4 @@
-"""스캔 API."""
+"""스캔 API 라우트를 정의한다. 요청을 `ScanService` 호출로 옮기고 규칙은 서비스에 둔다."""
 
 from __future__ import annotations
 
@@ -21,13 +21,10 @@ from src.services.scans import ScanService
 
 
 def _parse_scan_ids(raw: str, limit: int) -> list[int] | None:
-    """`?scan_id=12,13` 을 정수 목록으로 바꿉니다.
+    """`?scan_id=12,13` 을 정수 목록으로 바꾼다. 빈 칸은 무시한다.
 
-    콤마로 받는 이유는 URL 길이입니다. 상한인 200개를 반복 파라미터로 넘기면
-    3천 자가 넘어 프록시 설정에 따라 414로 잘립니다.
-
-    숫자가 아닌 값이 섞이면 그 값만 버리지 않고 요청 전체를 거절합니다. 골라서
-    처리하면 3건을 요청한 사용자가 2건만 받고도 알 수 없습니다. 빈 칸은 무시합니다.
+    200개를 반복 파라미터로 받으면 URL 이 길어져 414 가 될 수 있어 쉼표로 받는다. 숫자가 아닌 값이
+    있으면 일부만 처리하지 않고 요청 전체를 거절한다.
     """
     if not raw.strip():
         return None
@@ -151,8 +148,8 @@ async def list_scan_items(
     """
     resolved_size = size or settings.page_size_default
     if resolved_size > settings.page_size_max:
-        # RFC 9457 형식으로 반환해야 한다. 이 경로만 응답 모양이 다르면
-        # 화면이 오류 처리 분기를 두 벌 갖게 된다.
+        # `RequestValidationError` 대신 `InvalidQuery` 로 RFC 9457 형식 오류를 낸다. 경로마다 오류
+        # 형식이 다르면 화면이 오류 처리를 두 가지로 만들어야 하기 때문이다.
         raise InvalidQuery(f"size 는 최대 {settings.page_size_max} 다: {resolved_size}")
 
     found, selected = await service.list_items(
@@ -249,8 +246,8 @@ async def list_scans(
     """
     resolved_size = size or settings.page_size_default
     if resolved_size > settings.page_size_max:
-        # RFC 9457 형식으로 반환해야 한다. 이 경로만 응답 모양이 다르면
-        # 화면이 오류 처리 분기를 두 벌 갖게 된다.
+        # `RequestValidationError` 대신 `InvalidQuery` 로 RFC 9457 형식 오류를 낸다. 경로마다 오류
+        # 형식이 다르면 화면이 오류 처리를 두 가지로 만들어야 하기 때문이다.
         raise InvalidQuery(f"size 는 최대 {settings.page_size_max} 다: {resolved_size}")
 
     scan_ids = _parse_scan_ids(scan_id, settings.page_size_max)

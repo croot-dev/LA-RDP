@@ -1,10 +1,7 @@
-"""번호 매긴 .sql 을 순서대로 적용한다.
+"""`schema/` 의 번호 붙은 .sql 마이그레이션을 번호 순서대로 적용한다.
 
-DDL 을 파이썬 문자열에 넣지 않는 이유는 스키마 변경이 diff 에 드러나지 않아서,
-리뷰할 때 무엇이 바뀌었는지 읽을 수 없게 되기 때문이다.
-
-down(되돌리기)은 만들지 않는다. 운영에서 되돌리는 마이그레이션은 거의 언제나
-데이터를 잃고, 그 사실은 되돌린 뒤에 안다. 되돌릴 일이 생기면 앞으로 가는 새 파일을 쓴다.
+DDL 을 파이썬 문자열에 넣지 않는다. 리뷰할 때 스키마 변경이 diff 로 보여야 하기 때문이다. 되돌리기
+(down) 마이그레이션은 데이터를 잃기 쉬워 만들지 않고, 되돌릴 일이 생기면 새 마이그레이션을 추가한다.
 """
 
 from __future__ import annotations
@@ -14,37 +11,26 @@ from pathlib import Path
 
 import asyncpg
 
-#: DDL 이 놓이는 자리는 둘이다. 휠에서는 `force-include` 가 패키지 안으로 싣고
-#: (`src/schema`), 소스 트리에서는 컴포넌트 루트의 `schema/` 가 정본이다.
-#: 그래서 둘 다 본다.
-#:
-#: 기준을 `importlib.resources` 로 잡는 이유는 리포 구조를 가정한 `parents[N]`
-#: 계산이 네이티브 아티팩트에서 깨지기 때문이다 (루트 `test_08`). `__package__`
-#: 를 쓰는 것은 이름을 박지 않기 위해서다.
-#:
-#: **자리가 둘 다 아니면 시끄럽게 죽는다.** 아래 `pending` 이 폴더부터 확인한다.
-#: 확인이 없으면 없는 폴더에서 빈 목록이 나오고, 그것은 적용할 파일이 없는 상태와
-#: 구분되지 않는다. 스키마 없이 서비스가 뜨는 것이 그 조용함의 값이다.
+#: 마이그레이션 파일 위치는 휠에서는 패키지 안 `src/schema`, 소스 트리에서는 컴포넌트 루트 `schema/`
+#: 이므로 둘 다 확인한다. 저장소 구조를 가정한 `parents[N]` 계산 대신 `importlib.resources` 를 쓴다.
+#: 두 위치 모두 없으면 `pending` 이 예외를 내 스키마 없이 기동하지 않게 한다.
 _PKG = files(__package__)
 SCHEMA_DIR = Path(str(_PKG)) / "schema"
 if not SCHEMA_DIR.is_dir():
     SCHEMA_DIR = Path(str(_PKG)).parent / "schema"
 
-#: 이 서비스의 마이그레이션 락 하나다. 숫자는 아무 값이나 되지만 고정되어야 한다.
-#: 바뀌면 옛 프로세스와 새 프로세스가 다른 자물쇠를 잡고 서로를 못 본다.
+#: 마이그레이션 advisory lock 키다. 값을 바꾸면 이전 버전과 새 버전 프로세스가 서로 다른 락을
+#: 잡아 동시에 마이그레이션을 실행할 수 있으므로 고정한다.
 _LOCK_KEY = 8110_0001
 
-#: 적용 기록 표. 이름이 `con_` 을 받은 것은 `ardp` 스키마를 오케스트레이터와
-#: 나눠 쓰기 때문이다 (003 참고). 저쪽은 `ardp.orc_migrations` 다.
-#:
-#: 아래 두 쿼리는 이 상수를 f-string 으로 끼우지 않고 이름을 그대로 적는다.
-#: 상수라 주입 위험은 없지만, 그렇게 쓰면 ruff 의 S608 을 끄게 되고 그 억제는
-#: 다음에 진짜 조립된 쿼리가 들어올 때도 조용하다.
+#: 마이그레이션 적용 기록 테이블이다. `ardp` 스키마를 오케스트레이터(`ardp.orc_migrations`)와 함께
+#: 쓰므로 `con_` 접두사를 붙인다. 쿼리에는 이 상수를 f-string 으로 넣지 않고 이름을 직접 적는다.
+#: 넣으면 ruff S608 을 억제해야 하고, 그 억제가 이후 실제로 조립된 쿼리의 경고까지 가리기 때문이다.
 _MIGRATIONS = "ardp.con_migrations"
 
-#: 옛 이름의 기록 표를 아래 CREATE 보다 먼저 바꾼다. 이것을 003 에 두면 순서가 꼬인다 —
-#: 아래 CREATE 가 새 이름의 빈 표를 만들고, 기록이 빈 것으로 보여 001 부터 다시 돈다.
-#: 이미 옮긴 DB 와 새 DB 에서는 IF 가 거짓이라 아무 일도 하지 않는다.
+#: 이전 이름의 기록 테이블을 CREATE 보다 먼저 새 이름으로 바꾼다. 003 에서 바꾸면 CREATE 가 빈 새
+#: 테이블을 먼저 만들어 001 부터 다시 실행되기 때문이다. 이미 바꾼 DB 와 새 DB 에서는 아무 일도 하지
+#: 않는다.
 _BOOTSTRAP = f"""
 CREATE SCHEMA IF NOT EXISTS ardp;
 DO $$ BEGIN
@@ -62,7 +48,10 @@ CREATE TABLE IF NOT EXISTS {_MIGRATIONS} (
 
 
 def _number_of(path: Path) -> int:
-    """001_foo.sql 을 1 로 바꾼다. **문자열 정렬을 쓰지 않는다.** 010 이 002 앞에 오기 때문이다."""
+    """`001_foo.sql` 에서 번호 1 을 꺼낸다.
+
+    문자열로 정렬하면 자릿수가 다를 때 순서가 틀리기 때문이다.
+    """
     try:
         return int(path.name.split("_", 1)[0])
     except ValueError as exc:
@@ -80,14 +69,10 @@ def pending(applied: set[str]) -> list[Path]:
 
 
 async def apply_all(pool: asyncpg.Pool) -> list[str]:
-    """아직 안 돌린 것만 번호 순서대로. **파일 하나가 한 트랜잭션이다.**
+    """적용하지 않은 마이그레이션을 번호 순서대로 실행하고 실행한 파일 이름을 반환한다.
 
-    실행한 파일 이름을 반환한다. 두 번째 호출은 빈 목록을 반환한다(멱등).
-
-    **동시 호출은 advisory lock 으로 줄 세운다.** 파일 하나의 트랜잭션은 원자적이어도,
-    두 프로세스가 같은 순간에 아직 실행되지 않았다고 판단하면 둘 다 같은 CREATE TABLE 을
-    실행하고, 나중에 커밋하는 쪽이 실패한다. 세션 락(`pg_advisory_lock`)을 쓴다. 트랜잭션 락은
-    트랜잭션이 끝나는 순간 풀리는데, 여기는 여러 트랜잭션에 걸쳐 잡고 있어야 한다.
+    파일마다 한 트랜잭션으로 실행한다. 동시 호출은 세션 advisory lock 으로 순서대로 실행한다.
+    트랜잭션 락은 파일 하나가 끝나면 풀리기 때문이다.
     """
     async with pool.acquire() as lock_conn:
         await lock_conn.execute("SELECT pg_advisory_lock($1)", _LOCK_KEY)
@@ -109,5 +94,5 @@ async def apply_all(pool: asyncpg.Pool) -> list[str]:
                 done.append(path.name)
             return done
         finally:
-            # 안 놓으면 다음 배포가 이 세션이 끊길 때까지 영원히 기다린다.
+            # 락을 풀지 않으면 다음 배포의 마이그레이션이 이 세션이 끊길 때까지 기다린다.
             await lock_conn.execute("SELECT pg_advisory_unlock($1)", _LOCK_KEY)

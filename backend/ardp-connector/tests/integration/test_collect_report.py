@@ -13,8 +13,9 @@ import httpx
 from src.domain import RunReport
 from src.enums import CollectErrorCode, ItemStatus
 from src.repositories.collect_runs import CollectRunRepository
-from src.services import collect as collect_service
-from src.services.collect import CollectRunner, callback_payload
+from src.services.collect import CollectRunner
+from src.services.collect import reporting as collect_reporting
+from src.services.collect.reporting import callback_payload
 
 
 def _callback(run_id: str) -> str:
@@ -86,7 +87,7 @@ async def test_a_finished_run_is_sent_to_its_own_callback(pool, settings, monkey
         sent.append((str(request.url), json.loads(request.content)))
         return httpx.Response(200)
 
-    monkeypatch.setattr(collect_service, "_new_http_client", _mock_client_factory(handler))
+    monkeypatch.setattr(collect_reporting, "_new_http_client", _mock_client_factory(handler))
     (run_id,) = await _seed_succeeded(repository, count=1)
 
     runner = CollectRunner(pool, settings)
@@ -127,7 +128,7 @@ async def test_each_run_goes_to_a_different_address(pool, settings, monkeypatch)
         urls.append(str(request.url))
         return httpx.Response(200)
 
-    monkeypatch.setattr(collect_service, "_new_http_client", _mock_client_factory(handler))
+    monkeypatch.setattr(collect_reporting, "_new_http_client", _mock_client_factory(handler))
     run_ids = await _seed_succeeded(repository, count=3)
 
     dispatched = await CollectRunner(pool, settings).report_once()
@@ -146,7 +147,7 @@ async def test_a_failed_callback_is_retried_next_time(pool, settings, monkeypatc
         sent.append(json.loads(request.content))
         return httpx.Response(next(statuses, 200))
 
-    monkeypatch.setattr(collect_service, "_new_http_client", _mock_client_factory(handler))
+    monkeypatch.setattr(collect_reporting, "_new_http_client", _mock_client_factory(handler))
     (run_id,) = await _seed_succeeded(repository, count=1)
     runner = CollectRunner(pool, settings)
 
@@ -172,7 +173,7 @@ async def test_a_cycle_sends_at_most_the_batch_size(pool, settings, monkeypatch)
         sent.append(json.loads(request.content))
         return httpx.Response(200)
 
-    monkeypatch.setattr(collect_service, "_new_http_client", _mock_client_factory(handler))
+    monkeypatch.setattr(collect_reporting, "_new_http_client", _mock_client_factory(handler))
     run_ids = await _seed_succeeded(repository, count=7)
     runner = CollectRunner(pool, settings.model_copy(update={"collect_report_batch_size": 3}))
 
@@ -195,7 +196,7 @@ async def test_a_connection_failure_does_not_stop_the_others(pool, settings, mon
         delivered.append(str(request.url))
         return httpx.Response(200)
 
-    monkeypatch.setattr(collect_service, "_new_http_client", _mock_client_factory(handler))
+    monkeypatch.setattr(collect_reporting, "_new_http_client", _mock_client_factory(handler))
 
     dispatched = await CollectRunner(pool, settings).report_once()
 
@@ -215,7 +216,7 @@ async def test_a_failed_run_reports_its_error(pool, settings, monkeypatch):
         sent.append(json.loads(request.content))
         return httpx.Response(200)
 
-    monkeypatch.setattr(collect_service, "_new_http_client", _mock_client_factory(handler))
+    monkeypatch.setattr(collect_reporting, "_new_http_client", _mock_client_factory(handler))
 
     run_id = str(uuid4())
     await repository.accept(

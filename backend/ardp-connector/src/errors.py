@@ -1,7 +1,7 @@
-"""도메인 예외. HTTP 를 알지 못하며, 상태 코드로 옮기는 것은 api/problem.py 의 일이다.
+"""커넥터가 의도해서 내는 예외와 각 예외의 `code`·HTTP 상태를 정의한다.
 
-code 는 화면이 분기하는 안정적인 키다. 사람이 읽을 문장(detail)을 파싱해
-분기하면 문구를 고치는 순간 깨진다.
+화면은 바뀔 수 있는 `detail` 이 아니라 `code` 로 분기한다. 오케스트레이터의 응답 코드 해석은 루트
+`docs/design/0001-job-registration-and-collection.md` 의 `어긋나는 흐름` 절에 있다.
 """
 
 from __future__ import annotations
@@ -10,10 +10,10 @@ from src.enums import CollectErrorCode
 
 
 class ConnectorError(Exception):
-    """이 서비스가 의도해서 내는 실패다.
+    """커넥터가 의도해서 내는 예외의 기반 클래스다.
 
-    대개 4xx 다. 원천이 사라진 경우처럼 잘못한 쪽이 우리도 고객도 아닌 상황은
-    경우로, 그때는 5xx 다 (`ScanSourceLost`).
+    대부분 4xx 다. 원천 연결이 끊긴 경우처럼 커넥터나 요청이 아니라 원천의 문제면 5xx
+    다(`ScanSourceLost`).
     """
 
     code = "connector_error"
@@ -35,10 +35,10 @@ class InvalidConfig(ConnectorError):
 
 
 class UnsupportedDirection(ConnectorError):
-    """이 유형은 그 방향으로 쓸 수 없다.
+    """커넥션 유형이 요청한 방향을 지원하지 않는다.
 
-    PostgreSQL 이 destination 이 될 수 없는 것이 그 예다. 팩은 파일이고,
-    목적지가 될 수 있는 것은 파일을 받는 유형뿐이다.
+    예를 들어 PostgreSQL 은 destination 이 될 수 없다. 목적지는 파일인 팩을 받으므로 파일을 받을 수
+    있는 유형만 destination 이 된다.
     """
 
     code = "unsupported_direction"
@@ -46,10 +46,9 @@ class UnsupportedDirection(ConnectorError):
 
 
 class DirectionUnverified(ConnectorError):
-    """등록하려는 방향으로 실제 접속·권한을 확인하지 못했다.
+    """등록하려는 방향으로 접속이나 권한을 확인하지 못했다.
 
-    422 인 이유는 같은 값을 다시 보내도 원천 쪽 상태가 그대로면 같은 결과이기
-    때문이다. 고칠 것은 요청이 아니라 원천이거나 요청의 값이다.
+    422 인 이유는 원천 상태나 요청 값을 고치지 않고 다시 보내면 결과가 같기 때문이다.
     """
 
     code = "direction_unverified"
@@ -67,11 +66,10 @@ class NotFound(ConnectorError):
 
 
 class InvalidQuery(ConnectorError):
-    """쿼리 파라미터가 범위를 벗어났다 (예: `size` 가 상한 초과).
+    """쿼리 파라미터가 범위를 벗어났다. 예를 들어 `size` 가 상한을 넘었다.
 
-    **`RequestValidationError` 를 쓰지 않는다.** 그것은 FastAPI 기본 핸들러로 가서
-    `{"detail": [...]}` 를 반환하는데, 이 API 가 약속한 problem+json 과 형식이 다르다.
-    에러 모양이 두 벌이면 화면이 분기를 두 벌 갖는다.
+    `RequestValidationError` 를 쓰지 않는다. FastAPI 기본 처리기가 `{"detail": [...]}` 로 응답해
+    이 API 의 problem+json 형식과 다르기 때문이다.
     """
 
     code = "invalid_query"
@@ -79,9 +77,9 @@ class InvalidQuery(ConnectorError):
 
 
 class UnknownFieldName(ConnectorError):
-    """이 유형에 없는 필드 이름으로 선택 목록을 요청했다.
+    """커넥션 유형에 없는 필드 이름으로 선택 목록을 요청했다.
 
-    빈 목록으로 돌려주면 오타가 선택지 없음으로 보인다.
+    빈 목록을 반환하면 필드 이름 오타가 선택지 없음과 구분되지 않기 때문에 예외로 알린다.
     """
 
     code = "unknown_field_name"
@@ -91,8 +89,8 @@ class UnknownFieldName(ConnectorError):
 class OptionLookupFailed(ConnectorError):
     """원천에서 선택 목록을 받지 못했다.
 
-    연결 시험과 달리 200 으로 끝나지 않는다. 여기는 목록을 달라는 요청이고,
-    받지 못한 것은 결과가 아니라 실패다.
+    연결 테스트는 실패도 200 결과로 반환하지만, 선택 목록 요청은 목록을 받지 못하면 요청 자체가
+    실패한 것이므로 오류로 응답한다.
     """
 
     code = "option_lookup_failed"
@@ -100,11 +98,10 @@ class OptionLookupFailed(ConnectorError):
 
 
 class InvalidExecuteRequest(ConnectorError):
-    """수집 요청의 값이 계약을 벗어났다. `callback_url` 에 run_id 가 없거나
-    `output_uri` 가 프리픽스가 아닌 경우다.
+    """수집 요청 값이 계약을 벗어났다.
 
-    422 인 이유는 다시 보내도 같기 때문이다. 오케스트레이터는 4xx 를 영구 실패로
-    해석해 그 run 을 1회에 닫는다 (루트 설계문서 0001 의 어긋나는 흐름 C).
+    `callback_url` 에 run_id 가 없거나 `output_uri` 가 프리픽스가 아닌 경우다. 다시 보내도 결과가
+    같아 422 이고, 오케스트레이터는 재시도 없이 run 을 실패로 확정한다.
     """
 
     code = "invalid_execute_request"
@@ -112,10 +109,10 @@ class InvalidExecuteRequest(ConnectorError):
 
 
 class UnknownJobConnection(ConnectorError):
-    """`job_connection_id` 로 접속 정보 사본을 찾지 못했다. 조회는 됐는데 행이 없다.
+    """`job_connection_id` 에 해당하는 접속 정보 사본이 없다. 조회는 성공했지만 행이 없다.
 
-    400 인 이유는 없는 것이 경로가 아니라 본문 안의 값이기 때문이다. Job 이 삭제됐거나
-    번호가 틀린 것이라 다시 보내도 같다.
+    404 가 아니라 400 인 이유는 없는 것이 경로가 아니라 요청 본문의 값이기 때문이다. Job 이
+    삭제됐거나 번호가 틀린 경우라 다시 보내도 결과가 같다.
     """
 
     code = "unknown_job_connection"
@@ -123,11 +120,10 @@ class UnknownJobConnection(ConnectorError):
 
 
 class JobConnectionUnavailable(ConnectorError):
-    """접속 정보 사본을 조회하는 것 자체가 실패했다. DB 에 못 닿거나 표가 없다.
+    """접속 정보 사본 조회 자체가 실패했다. DB 에 연결하지 못했거나 테이블이 없다.
 
-    400 이 아니라 503 인 이유가 있다. 400 은 다시 보내도 같다는 뜻이라 오케스트레이터가
-    그 배치를 통째로 영구 실패로 닫는다. 설정 문제 하나가 데이터 손실이 되면 안 된다
-    (루트 설계문서 0001 의 설계에서 막아야 하는 것 1번).
+    400 이 아니라 503 을 반환한다. 400 이면 오케스트레이터가 요청한 run 을 모두 실패로 확정해,
+    설정 문제 하나 때문에 수집 요청이 사라지기 때문이다.
     """
 
     code = "job_connection_unavailable"
@@ -135,10 +131,10 @@ class JobConnectionUnavailable(ConnectorError):
 
 
 class StorageNotConfigured(ConnectorError):
-    """오브젝트 스토리지 설정이 없다. 옮길 곳이 없으므로 수집만 하지 못한다.
+    """오브젝트 스토리지 설정이 없어 수집 요청을 받을 수 없다.
 
-    503 인 이유는 요청은 옳은데 우리가 받을 수 없는 상태이기 때문이다. 서비스는 떠 있고 커넥션
-    관리와 스캔은 정상 동작한다 (설계문서 0002 4장).
+    503 인 이유는 요청은 올바르지만 커넥터가 받을 수 없는 상태이기 때문이다. 커넥션 관리와 스캔은
+    정상 동작한다.
     """
 
     code = "storage_not_configured"
@@ -151,13 +147,10 @@ class ScanAlreadyRunning(ConnectorError):
 
 
 class ScanNotCancellable(ConnectorError):
-    """**이미 끝난 스캔이라 취소할 것이 없다.** done · failed · interrupted 가 해당한다.
+    """이미 끝난 스캔(done, failed, interrupted)을 취소하려 했다.
 
-    200 으로 답하면 화면이 취소에 성공한 것과 너무 늦어서 못 한 것을 구분하지
-    못한다. 항목이 적은 원천은 스캔이 0.3초에 끝나 이 경우가 흔하다.
-
-    이미 `cancelled` 인 것은 여기로 오지 않고 200 이다. 부탁한 상태가 이미 된
-    것이라 안내할 내용이 다르다 (docs/contract/api.md).
+    200 으로 응답하면 화면이 취소 성공과 취소할 수 없는 경우를 구분하지 못한다. 항목이 적은 원천은
+    스캔이 0.3초 만에 끝나 이 경우가 흔하다. 이미 `cancelled` 인 스캔은 이 예외 없이 200 이다.
     """
 
     code = "scan_not_cancellable"
@@ -165,11 +158,10 @@ class ScanNotCancellable(ConnectorError):
 
 
 class ScanTargetUnreadable(ConnectorError):
-    """**고객이 지목한 경로 자체를 못 읽었다.**
+    """스캔 요청에 지정한 경로 자체를 읽지 못했다.
 
-    아래 하위 폴더 하나를 못 읽는 것과 다른 사건이다. 지목한 곳을 못 읽고
-    빈 목록을 0개였다는 뜻으로 반환하면, 경로 오타나 권한 누락이 화면에는
-    그 폴더가 비었다는 안내로 보인다. 가장 나쁜 종류의 조용한 실패다.
+    하위 폴더 하나를 읽지 못한 경우와 다르다. 빈 목록으로 끝내면 경로 오타나 권한 누락이 화면에
+    빈 폴더로 보이므로 스캔을 실패로 끝낸다.
     """
 
     code = "scan_target_unreadable"
@@ -177,13 +169,10 @@ class ScanTargetUnreadable(ConnectorError):
 
 
 class ScanSourceLost(ConnectorError):
-    """**훑는 도중에 원천과의 연결이 죽었다.**
+    """스캔 탐색 도중 원천과의 연결이 끊겼다.
 
-    하위 폴더 하나에 권한이 없는 것과는 다른 사건이다. 앞의 경우는 건너뛰어도 되지만
-    이것은 남은 전부를 읽지 못했다는 뜻이고, 그대로 두면 잘린 목록이 완전한 목록으로
-    나간다.
-
-    502 인 이유는 잘못한 것이 우리도 고객의 요청도 아니기 때문이다. 원천이 사라졌다.
+    하위 폴더 하나의 권한 오류와 달리 남은 경로를 모두 읽지 못한 것이므로, 완료로 끝내면 잘린 목록이
+    완전한 목록처럼 보인다. 커넥터나 요청이 아니라 원천의 문제라 502 다.
     """
 
     code = "scan_source_lost"
@@ -191,10 +180,10 @@ class ScanSourceLost(ConnectorError):
 
 
 class CollectFailure(Exception):
-    """전송이 실패했다. **왜 실패했는지가 코드로 붙어 있다.**
+    """수집 run 1건의 전송이 실패했다. 실패 원인을 수집 오류 코드로 함께 전달한다.
 
-    스캔은 예외 클래스 이름이 붙은 문자열만 남겨서, 화면이 사유를 알려면
-    그 문자열을 파싱해야 한다. 수집은 처음부터 코드를 갖는다.
+    스캔 실패는 예외 클래스 이름이 붙은 문자열만 기록하지만, 수집 실패는 화면과 오케스트레이터가
+    분기할 수 있도록 오류 코드를 함께 기록한다.
     """
 
     def __init__(self, code: CollectErrorCode, message: str) -> None:

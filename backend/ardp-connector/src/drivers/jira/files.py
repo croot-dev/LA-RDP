@@ -1,6 +1,7 @@
-"""첨부를 본문 이미지 / 댓글 이미지 / 순수 첨부로 나눈다. 파일명이 아니라 첨부 ID 로 대조한다.
+"""JIRA 첨부파일을 분류하고 산출물 파일 이름을 정한다.
 
-jira-collector 의 files.py 와 storage.py(safe_filename·place_filename) 를 이식했다.
+첨부는 본문 이미지, 댓글 이미지, 참조되지 않은 첨부로 나누고, 파일명이 아니라 첨부 ID 로 대조한다.
+jira-collector 의 `files.py` 와 `storage.py`(`safe_filename`, `place_filename`)를 옮겨 왔다.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ class Slot:
 
 
 def extract_attachment_ids(html: str | None) -> list[str]:
-    """렌더링 HTML 에서 참조된 첨부 ID 를 등장 순서대로, 중복 없이 뽑는다."""
+    """렌더링된 HTML 에서 참조된 첨부 ID 를 처음 나온 순서대로 중복 없이 추출한다."""
     if not html:
         return []
     found: list[str] = []
@@ -42,10 +43,10 @@ def classify_attachments(
     body_html: str | None,
     comment_htmls: Sequence[tuple[int, str]],
 ) -> dict[str, Slot]:
-    """첨부마다 저장 위치를 하나씩 배정한다.
+    """첨부마다 분류 하나를 배정한다.
 
-    한 첨부가 여러 곳에서 참조되면 우선순위대로 한 곳에만 둔다:
-    본문 이미지 > 댓글 > 미참조. 이슈에 없는 ID 를 가리키는 참조는 무시한다(삭제된 첨부 등).
+    한 첨부가 여러 곳에서 참조되면 본문 이미지, 댓글, 미참조 순으로 우선해 한 곳에만 배정한다.
+    이슈에 없는 ID 를 가리키는 참조(삭제된 첨부 등)는 무시한다.
     """
     known = {str(attachment_id) for attachment_id in all_ids}
     slots: dict[str, Slot] = {}
@@ -73,10 +74,10 @@ def file_records(
     local_paths: dict[str, str],
     skipped_links: dict[str, str],
 ) -> list[dict[str, Any]]:
-    """issue.md 의 Attachments 표가 쓰는 첨부 목록. 목록 순서 그대로, 분류를 함께 담는다.
+    """`issue.md` 의 Attachments 표에 쓸 첨부 목록을 원본 순서대로 분류와 함께 만든다.
 
-    `path` 는 상대경로이고 없으면 내려받지 않은 것이다. 정책상 받지 않은 첨부는
-    `url` 에 원본 주소가 담긴다. 나머지 필드는 원본 첨부 객체를 그대로 옮긴 것이다.
+    `path` 는 산출물 상대 경로이고, 없으면 내려받지 않은 첨부다. 확장자 정책으로 받지 않은 첨부는
+    `url` 에 원본 주소를 넣는다. 나머지 필드는 원본 첨부 객체의 값을 그대로 옮긴다.
     """
     records = []
     for attachment in attachments:
@@ -108,7 +109,10 @@ _RESERVED |= {f"LPT{i}" for i in range(1, 10)}
 
 
 def safe_filename(name: str, fallback: str) -> str:
-    """API 가 준 파일명을 로컬에 쓸 수 있는 이름으로 바꾼다."""
+    """API 가 반환한 파일명을 로컬과 스토리지에서 쓸 수 있는 이름으로 바꾼다.
+
+    경로 부분, 금지 문자, Windows 예약 이름을 정리한다. 결과가 비면 `fallback` 을 쓴다.
+    """
     candidate = (name or "").replace("\\", "/")
     candidate = candidate.split("/")[-1]
     candidate = _FORBIDDEN.sub("_", candidate)
@@ -124,16 +128,16 @@ def safe_filename(name: str, fallback: str) -> str:
     return candidate
 
 
-#: S3 키 한 칸의 길이 상한이다. 원본은 Windows 경로 250자를 맞췄는데 우리는
-#: 폴더가 없어서 이름만 본다. 확장자를 살리려고 뒤에서 자른다.
+#: 첨부 파일 이름의 최대 길이다. 원본 코드는 Windows 경로 250자에 맞췄지만, 여기서는 하위
+#: 폴더가 없어 파일 이름만 제한한다. 넘치면 확장자를 남기고 앞쪽 이름을 자른다.
 MAX_NAME = 120
 
 
 def place_filename(raw_name: str, attachment_id: str, taken: set[str]) -> str:
-    """안전화하고 길이를 맞추고 충돌을 피한다. `taken` 에 등록하고 최종 이름을 돌려준다.
+    """겹치지 않는 최종 첨부 파일 이름을 정해 `taken` 에 등록하고 반환한다.
 
-    첨부 ID 접두 한 번으로는 충분하지 않다. 원본 파일명이 이미 다른 ID 접두를
-    가진 형태일 수 있어서, 실제로 비어 있는 이름을 찾을 때까지 센다.
+    이미 쓴 이름과 겹치면 첨부 ID 접두어를 붙인다. 원본 파일명이 이미 그 접두어 형태일 수 있어,
+    겹치지 않을 때까지 `ID-번호` 접두어로 다시 시도한다.
     """
     base = _fit(safe_filename(raw_name, "file_" + attachment_id))
 
@@ -152,7 +156,7 @@ def place_filename(raw_name: str, attachment_id: str, taken: set[str]) -> str:
 
 
 def _fit(name: str) -> str:
-    """`MAX_NAME` 을 넘으면 확장자를 남기고 앞쪽을 자른다."""
+    """이름이 `MAX_NAME` 을 넘으면 확장자를 남기고 앞쪽 이름을 자른다."""
     if len(name) <= MAX_NAME:
         return name
     stem, dot, suffix = name.rpartition(".")
@@ -168,9 +172,9 @@ def download_exts_of(raw: str) -> frozenset[str]:
 
 
 def should_skip(attachment: dict[str, Any], download_exts: frozenset[str]) -> bool:
-    """받을 확장자 목록에 없으면 내려받지 않는다. 크기는 따지지 않는다.
+    """첨부의 확장자가 받을 확장자 목록에 없으면 `True` 를 반환한다. 크기는 보지 않는다.
 
-    본문과 댓글에 삽입된 파일에도 적용한다. 본문에 삽입된 대용량 동영상을 막기 위해서다.
+    본문과 댓글에 삽입된 파일에도 적용한다. 본문에 삽입된 대용량 동영상을 받지 않기 위해서다.
     """
     suffix = PurePosixPath(attachment.get("filename") or "").suffix
     return suffix.lstrip(".").lower() not in download_exts

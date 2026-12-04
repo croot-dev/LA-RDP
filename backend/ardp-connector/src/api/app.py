@@ -1,4 +1,7 @@
-"""FastAPI 조립. **조립은 여기서만 한다.** 서비스는 포트만 알고 어댑터는 자기 일만 안다."""
+"""FastAPI 앱을 만들고 라우터, 예외 처리기, 수명 주기를 연결한다.
+
+의존성 조립은 이 모듈에서만 한다.
+"""
 
 from __future__ import annotations
 
@@ -19,8 +22,8 @@ from src.services.scans import ScanRunner
 
 _log = logging.getLogger("connector.api")
 
-#: Swagger 첫 화면에 그대로 표시된다. **이것을 읽는 사람은 화면 개발자다.**
-#: 우리끼리 쓰는 설계 용어가 아니라, 이 API 로 무엇을 할 수 있는지를 적는다.
+#: Swagger 첫 화면에 그대로 표시되는 API 설명이다. 읽는 사람은 화면 개발자이므로 내부 설계
+#: 용어가 아니라 이 API 로 무엇을 할 수 있는지를 적는다.
 _DESCRIPTION = """데이터 원천에 접속해 **무엇이 있는지 목록을 만들고,
 고른 것을 옮겨 주는 서비스**입니다.
 
@@ -58,28 +61,25 @@ _DESCRIPTION = """데이터 원천에 접속해 **무엇이 있는지 목록을 
 def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        # 설정 해석도 여기서 한다. /health 처럼 기동 여부만 확인하는 요청은 실제
-        # 설정(.env)이 없어도 앱을 만들 수 있어야 한다. 여기서 하지 않으면
-        # create_app() 을 부르는 순간 항상 .env 를 요구하게 된다.
+        # 설정은 `create_app()` 이 아니라 lifespan 에서 읽는다. `create_app()` 에서 읽으면 `.env`
+        # 없이는 앱 객체를 만들 수 없어, OpenAPI 생성처럼 설정이 필요 없는 작업도 실패하기 때문이다.
         resolved = settings or get_settings()
         configure(resolved.log_level)
         app.state.settings = resolved
 
-        # 테스트는 풀을 미리 등록해 둔다. 그때는 여기서 새로 만들지 않는다.
+        # 테스트가 풀을 미리 등록했으면 새로 만들지 않는다.
         owns_pool = not hasattr(app.state, "pool")
         if owns_pool:
             app.state.pool = await create_pool(resolved)
         app.state.runner = ScanRunner(app.state.pool, resolved)
-        # 중단된 스캔을 running 인 채로 두면 화면이 계속 스캔 중으로 표시한다.
+        # 이전 프로세스가 끝내지 못한 queued·running 스캔을 interrupted 로 바꾼다. running 으로 두면
+        # 화면이 계속 스캔 중으로 표시하기 때문이다.
         await ScanRepository(app.state.pool).mark_orphans_interrupted()
-        # 수집은 여기서만 실행된다. 이것을 띄우지 않으면 접수는 되는데 아무도 옮기지
-        # 않고, 항목이 queued 인 채로 영원히 남는다. 끊긴 전송의 회수는
-        # 별도 정리 작업 없이 러너의 requeue_stale 이 첫 주기에 한다.
-        #
-        # **스토리지가 없으면 안 띄운다.** 옮길 곳이 없으니 집어 봐야 전부
-        # storage_failed 가 되고, 그것은 대기 중이 아니라 실패로 기록되어
-        # 되돌릴 수 없다. 접수도 같은 판단(require_storage)으로 막혀 있으므로
-        # 큐가 늘지도 않는다. 기다리는 편이 옳다.
+        # 수집 워커는 여기서만 시작한다. 시작하지 않으면 접수된 run 이 queued 로 계속 남는다. 이전
+        # 프로세스에서 끊긴 전송은 워커가 첫 주기에 `requeue_stale` 로 대기 상태로 되돌린다.
+        # 스토리지 설정이 없으면 수집 워커를 시작하지 않는다. 시작하면 선점한 run 이 모두
+        # storage_failed 로 확정되기 때문이다. 접수도 `require_storage` 로 거절해 대기 run 이 쌓이지
+        # 않는다.
         app.state.collect_runner = CollectRunner(app.state.pool, resolved)
         if storage_ready(resolved):
             await app.state.collect_runner.start()
@@ -91,8 +91,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
-            # 풀을 닫기 전에 기다린다. 먼저 닫으면 실행 중이던 스캔의 다음
-            # flush() 가 닫힌 풀에서 실패하고, 그 행은 running 인 채로 남는다.
+            # DB 풀을 닫기 전에 스캔 종료를 기다린다. 먼저 닫으면 실행 중인 스캔의 다음 `flush()` 가
+            # 실패해 그 스캔이 running 으로 남기 때문이다.
             await app.state.runner.stop()
             await app.state.collect_runner.stop()
             if owns_pool:

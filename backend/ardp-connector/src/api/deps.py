@@ -1,4 +1,7 @@
-"""요청에서 서비스를 꺼낸다. 조립은 app.py 가 하고 여기서는 꺼내기만 한다."""
+"""라우트가 쓰는 서비스와 저장소를 `app.state` 에서 꺼내 FastAPI 의존성으로 제공한다.
+
+생성은 `app.py` 가 한다.
+"""
 
 from __future__ import annotations
 
@@ -43,24 +46,26 @@ def get_collect_repository(request: Request) -> CollectRunRepository:
 
 
 def get_collect_runner(request: Request) -> CollectRunner | None:
-    """lifespan 이 등록해 둔 러너다. 없으면 접수만 되고 실행이 시작되지 않는다.
+    """lifespan 이 등록한 수집 러너를 반환한다.
 
-    lifespan 없이 앱을 만든 자리에서도 라우트가 서야 한다.
+    없으면 `None` 이고, 접수만 저장되고 즉시 실행은 하지 않는다.
+
+
+    lifespan 없이 만든 앱(테스트)에서도 라우트가 동작하게 하기 위해서다.
     """
     runner: CollectRunner | None = getattr(request.app.state, "collect_runner", None)
     return runner
 
 
 def storage_ready(settings: Settings) -> bool:
-    """수집이 동작할 수 있는가. 오브젝트 스토리지 엔드포인트가 있어야 한다."""
+    """오브젝트 스토리지 엔드포인트가 설정되어 수집을 실행할 수 있으면 `True` 를 반환한다."""
     return ObjectStore(settings).is_configured()
 
 
 def require_storage(request: Request) -> None:
-    """수집 라우트 전체에 한 번 건다. 라우트마다 if 를 두면 하나를 빠뜨린다.
+    """스토리지가 설정되지 않았으면 `StorageNotConfigured`(503)를 낸다. 수집 라우터 전체에 적용한다.
 
-    스토리지가 없으면 옮길 곳이 없다. 접수해 두고 나중에 전부 실패하는 것보다
-    받지 않는 편이 정직하다 (설계문서 0002 4장).
+    접수한 뒤 모두 실패로 확정하는 것보다 요청 단계에서 거절해야 오케스트레이터가 다시 보낼 수 있다.
     """
     settings: Settings = request.app.state.settings
     if not storage_ready(settings):

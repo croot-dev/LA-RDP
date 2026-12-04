@@ -1,4 +1,4 @@
-"""asyncpg 풀. ORM 을 두지 않고 SQL 이 코드에 그대로 보이는 방식을 택했다."""
+"""asyncpg 커넥션 풀을 만든다. ORM 없이 SQL 을 직접 실행한다."""
 
 from __future__ import annotations
 
@@ -8,9 +8,10 @@ from src.config import Settings
 
 
 async def create_pool(settings: Settings) -> asyncpg.Pool:
-    """요청을 동시에 받기 때문에 연결 하나를 공유하지 않는다.
+    """설정의 DSN 과 크기로 커넥션 풀을 만든다.
 
-    공유하면 두 요청이 같은 커서를 밟고, 그 증상은 부하가 있을 때만 나타난다.
+    asyncpg 연결 하나는 동시에 쿼리 하나만 실행할 수 있어, 요청끼리 연결을 공유하면 부하가 있을 때만
+    오류가 난다.
     """
     pool = await asyncpg.create_pool(
         settings.pg_dsn,

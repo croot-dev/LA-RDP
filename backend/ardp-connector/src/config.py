@@ -1,14 +1,7 @@
-"""이 서비스가 읽는 설정 전부다.
+"""커넥터가 읽는 설정 전체를 정의한다. 다른 모듈은 환경변수를 직접 읽지 않고 `get_settings` 를 쓴다.
 
-환경변수 직접 조회 금지. 설정 조회가 흩어지면 어느 값이 실제로 쓰이는지
-코드를 다 읽어야 알 수 있기 때문.
-
-키는 두 갈래다. 커넥터 고유 키는 `ARDP_CONNECTOR_` 접두사이고, DB 와 오브젝트
-스토리지처럼 컴포넌트가 공용으로 쓰는 인프라는 루트 `.env` 와 같은 `ARDP_` 이름을
-그대로 쓴다. 같은 값을 두 이름으로 적으면 한쪽만 고쳐진다.
-
-파일은 루트 `.env` 를 먼저 읽고 이 폴더의 `.env` 가 있으면 그것이 덮어쓴다.
-컨테이너에서는 환경변수로 들어오므로 파일 위치와 무관하다. `.env.example` 이 목차다.
+커넥터 고유 키는 `ARDP_CONNECTOR_` 접두사를 쓰고, DB 와 오브젝트 스토리지처럼 공용 인프라 키는 루트
+`.env` 의 `ARDP_` 이름을 그대로 쓴다. 같은 값을 두 이름으로 두면 한쪽만 고쳐지기 때문이다.
 """
 
 from __future__ import annotations
@@ -21,11 +14,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 def _env_files(here: Path = Path(__file__)) -> tuple[Path | str, ...]:
-    """읽을 `.env` 파일들. 뒤엣것이 앞엣것을 덮어쓴다.
+    """읽을 `.env` 파일 목록을 반환한다. 루트 `.env` 다음에 이 폴더의 `.env` 가 덮어쓴다.
 
-    저장소 루트의 `.env` 는 소스 체크아웃에서만 존재한다. 컨테이너에서는 이 파일이
-    `/app/src/config.py` 라 위로 올라갈 곳이 없고, 그때는 환경변수와
-    작업 디렉터리의 `.env` 만 읽는다. 없는 파일은 pydantic-settings 가 건너뛴다.
+    컨테이너에서는 루트 `.env` 가 없어 환경변수와 작업 디렉터리의 `.env` 만 읽는다. 없는 파일은
+    pydantic-settings 가 건너뛴다.
     """
     parents = here.resolve().parents
     if len(parents) > 3:
@@ -47,20 +39,22 @@ class Settings(BaseSettings):
     )
 
     # ── 공용 인프라. 루트 .env 의 ARDP_ 키를 그대로 쓴다 ───────────────
-    #: 기본값을 두지 않는다. 코드에 박힌 접속 정보가 되고, 키를 빠뜨려도 조용히 기동한다.
+    #: 기본값을 두지 않는다. 기본값이 있으면 코드에 접속 정보가 들어가고, 키를 빠뜨려도 오류 없이
+    #: 기동한다.
     pg_dsn: str = Field(validation_alias="ARDP_PG_DSN")
 
-    #: 비우면 수집 API 가 503 을 낸다. 서비스는 뜨고 스캔은 동작한다.
+    #: 비우면 수집 API 가 503 을 반환하고 수집 워커를 시작하지 않는다. 커넥션 관리와 스캔은
+    #: 동작한다.
     s3_endpoint: str = Field(default="", validation_alias="ARDP_S3_ENDPOINT")
     s3_access_key: str = Field(default="", validation_alias="ARDP_S3_ACCESS_KEY")
     s3_secret_key: str = Field(default="", validation_alias="ARDP_S3_SECRET_KEY")
     s3_region: str = Field(default="us-east-1", validation_alias="ARDP_S3_REGION")
-    #: 전송 위치는 `output_uri` 가 정하므로 전송에는 안 쓴다. `doctor` 가 이 버킷이
-    #: 실제로 있는지 확인하고 `demo` 가 여기에 쓴다.
+    #: 수집 전송은 `output_uri` 의 버킷을 쓰므로 이 값을 쓰지 않는다. `doctor` 가 이 버킷이 있는지
+    #: 확인하고 `demo` 가 이 버킷에 쓴다.
     s3_bucket: str = Field(default="ardp", validation_alias="ARDP_S3_BUCKET")
 
     # ── 이 서비스 고유 ───────────────────────────────────────────────
-    #: asyncpg 는 0 을 허용한다. 필요할 때만 연결을 여는 설정이다.
+    #: 0 이면 미리 연결을 열지 않고 필요할 때만 연다. asyncpg 가 0 을 허용해 하한을 0 으로 둔다.
     pg_pool_min: int = Field(default=1, ge=0)
     pg_pool_max: int = Field(default=10, ge=1)
 
@@ -68,84 +62,88 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     source_timeout_seconds: int = Field(default=10, ge=1)
-    #: 이 값을 넘으면 status = warning (spec §6)
+    #: 연결 테스트 응답 시간이 이 값을 넘으면 커넥션 상태를 warning 으로 기록한다.
     probe_warn_latency_ms: int = Field(default=1000, ge=1)
 
-    #: 0 이면 `asyncio.Semaphore(0)` 이 되어 모든 스캔이 `queued` 에서 영원히
-    #: 멈춘다. 오류도 로그도 남지 않는다.
+    #: 동시 스캔 수다. 0 이면 `asyncio.Semaphore(0)` 이 되어 모든 스캔이 오류나 로그 없이 `queued`
+    #: 에 머무르므로 하한을 1 로 둔다.
     max_concurrent_scans: int = Field(default=4, ge=1)
     scan_batch_size: int = Field(default=500, ge=1)
-    #: 취소 버튼의 최대 반응 시간이기도 하다 (spec §12)
+    #: 스캔 항목을 저장하는 최대 간격이다. 러너가 저장할 때 취소를 확인하므로 취소가 반영되는 최대
+    #: 시간이기도 하다.
     scan_flush_seconds: int = Field(default=5, ge=1)
     scan_max_items: int = Field(default=200_000, ge=1)
     #: 나열할 디렉터리 계층의 수다. 1 이면 최상위만, 2 면 최상위와 그 아래 한 단계다.
-    #: 하한이 1 인 이유는 0 이 1 과 같은 뜻이 되어 버리기 때문이다.
+    #: 하한이 1 인 이유는 0 을 넣어도 최상위는 읽으므로 1 과 같게 동작하기 때문이다.
     scan_max_depth: int = Field(default=20, ge=1)
     #: 종료 신호를 받은 뒤 진행 중인 스캔이 스스로 멈추기를 기다리는 시간이다.
-    #: 넘겨도 강제로 끊지 않는다. 남은 행은 다음 기동 때 interrupted 로 회수한다.
+    #: 이 시간이 지나도 스캔을 취소하지 않는다. 남은 스캔은 다음 기동 때 interrupted 로 바뀐다.
     scan_shutdown_grace_seconds: int = Field(default=10, ge=1)
 
     # ── 수집 ────────────────────────────────────────────────────────
-    #: 프로세스 전체의 동시 전송 수. 우리 프로세스를 보호하는 값이다.
+    #: 커넥터 프로세스 전체의 동시 전송 수다. 커넥터의 부하를 제한한다.
     collect_max_concurrent_transfers: int = Field(default=8, ge=1)
 
-    #: 원천 하나에 대한 동시 전송 수. 고객 원천을 보호하는 값이다.
-    #: 전역만 있으면 10만 건이 한 FTP 로 몰린다.
+    #: 커넥션 하나의 동시 전송 수다. 전체 상한만 있으면 한 원천에 전송이 몰려 고객 원천에 부하가
+    #: 집중되기 때문이다.
     collect_max_transfers_per_connection: int = Field(default=2, ge=1)
 
     #: 일시적 오류를 몇 번 더 시도할지 정한다. 2 면 최초 시도를 포함해 총 3회다.
     collect_max_retries: int = Field(default=2, ge=0)
 
-    #: 첫 재시도까지의 대기. 이후 3배씩 늘어난다.
+    #: 첫 재시도까지의 대기 시간이다. 재시도마다 3배씩 늘어난다.
     collect_retry_delay_seconds: int = Field(default=5, ge=1)
 
-    #: 디스패처가 큐를 확인하는 주기.
+    #: 디스패처가 대기 run 을 확인하는 주기다. 접수가 들어오면 기다리지 않고 바로 확인한다.
     collect_queue_poll_seconds: int = Field(default=1, ge=1)
 
-    #: 진행 중인 run 의 claimed_at 을 갱신하는 주기.
+    #: 바이트를 기록 중인 run 의 claimed_at 을 갱신하는 주기다.
     collect_claim_refresh_seconds: int = Field(default=60, ge=1)
 
-    #: 갱신이 이 시간 동안 없으면 대기로 되돌린다. 워커가 죽었다는 뜻이다.
+    #: claimed_at 이 이 시간 동안 갱신되지 않은 running run 을 워커가 멈춘 것으로 보고 대기로
+    #: 되돌린다.
     collect_requeue_after_minutes: int = Field(default=5, ge=1)
 
-    #: 전송 중인 파일이 잠시 놓이는 곳. 비우면 시스템 임시 디렉터리를 쓴다.
+    #: 전송 중 임시 파일을 쓰는 디렉터리다. 비우면 시스템 임시 디렉터리를 쓴다.
     collect_temp_dir: str = ""
 
-    #: 콜백 보고 주기.
+    #: 콜백 보고 루프의 실행 주기다.
     collect_report_interval_seconds: int = Field(default=5, ge=1)
 
-    #: 보고 한 주기에 보내는 콜백 수의 상한. run 마다 주소가 달라 묶을 수 없으므로
-    #: 이 값은 한 주기가 얼마나 오래 도는지를 정한다.
+    #: 보고 한 주기에 보내는 콜백 수의 상한이다. run 마다 주소가 달라 묶어 보낼 수 없으므로 이 값이
+    #: 한 주기의 실행 시간을 정한다.
     collect_report_batch_size: int = Field(default=200, ge=1)
 
-    #: 종료 신호를 받은 뒤 진행 중인 전송을 기다리는 시간.
+    #: 종료 신호를 받은 뒤 진행 중인 전송을 기다리는 시간이다.
     collect_shutdown_grace_seconds: int = Field(default=30, ge=1)
 
     # ── JIRA 수집 ───────────────────────────────────────────────────
-    #: 이 확장자의 첨부만 받는다. 나머지는 issue.md 에 원본 주소로만 남긴다. 쉼표로 구분한다.
-    #: 크기는 따지지 않는다. 본문·댓글에 삽입된 파일에도 똑같이 적용한다.
+    #: 내려받을 첨부 확장자 목록이다(쉼표 구분). 나머지는 issue.md 에 원본 주소로만 남긴다. 크기는
+    #: 보지 않고, 본문과 댓글에 삽입된 파일에도 같이 적용한다.
     jira_download_attachment_ext: str = _JIRA_DOWNLOAD_EXT
 
-    #: 켜면 raw/issue.json 을 낸다. 끄면 커스텀 필드 값과 위키 마크업 원문은
-    #: issue.md 에 없으므로 어디에도 남지 않는다.
+    #: 켜면 API 응답 원문을 raw/issue.json 산출물로 쓴다. 끄면 issue.md 에 없는 커스텀 필드 값과
+    #: 위키 마크업 원문은 어디에도 남지 않는다.
     jira_save_raw: bool = False
 
-    #: 0 이면 `math.ceil(total / 0)` 이 되어 모든 목록 요청이 500 이 된다.
+    #: 목록의 기본 페이지 크기다. 0 이면 `math.ceil(total / 0)` 으로 모든 목록 요청이 500 이 된다.
     page_size_default: int = Field(default=10, ge=1)
     page_size_max: int = Field(default=200, ge=1)
 
     @field_validator("jira_download_attachment_ext")
     @classmethod
     def _blank_ext_means_default(cls, value: str) -> str:
-        """`KEY=` 처럼 비워 두면 기본값을 쓴다. 빈 목록이면 아무 첨부도 받지 않게 된다."""
+        """`KEY=` 처럼 비워 두면 기본값을 쓴다.
+
+        빈 목록을 그대로 쓰면 첨부를 하나도 받지 않기 때문이다.
+        """
         return value.strip() or _JIRA_DOWNLOAD_EXT
 
     @model_validator(mode="after")
     def _bounds_make_sense_together(self) -> Settings:
-        """개별 필드가 모두 유효해도 값 사이의 관계가 틀리면 기동 직후 고장난다.
+        """설정 값 사이의 관계를 검증하고, 틀리면 예외를 내 기동을 멈춘다.
 
-        설정이 틀리면 서비스가 뜨지 않아야 한다. 조용히 이상한 상태로 실행되는
-        것보다 낫다.
+        개별 값이 모두 유효해도 관계가 틀리면 기동 후 오류 없이 잘못 동작하기 때문이다.
         """
         if self.pg_pool_max < self.pg_pool_min:
             raise ValueError(

@@ -1,6 +1,6 @@
-"""SQL 은 여기에 상수로 모은다. 흩어지면 어떤 쿼리가 실행되는지 알기 위해 코드를 전부 읽어야 한다.
+"""커넥션 테이블의 SQL 을 실행한다. 쿼리는 모듈 상수로 모으고 값은 모두 `$n` 파라미터로 넘긴다.
 
-값은 언제나 $1 파라미터다. 문자열 조립으로 SQL 을 만들지 않는다.
+쿼리가 여러 곳에 흩어지면 어떤 SQL 이 실행되는지 알기 위해 코드를 전부 읽어야 하기 때문이다.
 """
 
 from __future__ import annotations
@@ -26,12 +26,13 @@ _GET = "SELECT * FROM ardp.con_connections WHERE connection_id = $1"
 
 _GET_SECRET = "SELECT secret FROM ardp.con_connections WHERE connection_id = $1"  # noqa: S105 (SQL 문자열이다. 자격증명 값이 아니다)
 
-#: 값이 지정된 조건만 골라서 덧붙인다. WHERE ($1 = '' OR ...) 로 묶으면 인덱스를 타지 못한다.
+#: 목록 조건은 `_filters` 가 값이 있는 것만 WHERE 에 추가한다. 모든 조건을 `($1 = '' OR ...)` 로
+#: 넣으면 인덱스를 쓰지 못하기 때문이다.
 _LIST_BASE = "SELECT * FROM ardp.con_connections"
 _COUNT_BASE = "SELECT count(*) AS total FROM ardp.con_connections"
 
-#: keep_secret 이 true 면 secret 을 건드리지 않는다.
-#: COALESCE 를 쓰지 않는 이유는 비밀번호를 지우는 것과 보내지 않은 것을 구분해야 하기 때문이다.
+#: `keep_secret` 이 참이면 이 문장으로 secret 을 바꾸지 않는다. COALESCE 로 합치지 않는 이유는
+#: secret 을 지우는 요청과 secret 을 보내지 않은 요청을 구분해야 하기 때문이다.
 _UPDATE_KEEPING_SECRET = """
 UPDATE ardp.con_connections
 SET name = $2, config = $3::jsonb, description = $4, updated_at = now()
@@ -49,7 +50,7 @@ RETURNING *
 
 _DELETE = "DELETE FROM ardp.con_connections WHERE connection_id = $1"
 
-#: FK 가 없으므로 CASCADE 도 없다. 자식 행부터 한 트랜잭션으로 지운다.
+#: FK 가 없어 CASCADE 삭제도 없다. `delete` 가 하위 행부터 한 트랜잭션에서 지운다.
 _DELETE_ITEMS_OF_CONNECTION = """
 DELETE FROM ardp.con_scan_items
  WHERE scan_id IN (SELECT scan_id FROM ardp.con_scans WHERE connection_id = $1)
@@ -74,7 +75,7 @@ def _filters(
 
     if q:
         params.append(f"%{like_safe(q)}%")
-        # config 만 본다. 자격증명은 그 밖에 있으므로 검색이 비밀번호를 안 훑는다.
+        # 이름과 config 만 검색한다. 자격증명은 config 밖에 있으므로 검색 대상에 들어가지 않는다.
         clauses.append(f"(name ILIKE ${len(params)} OR config::text ILIKE ${len(params)})")
     if connection_type:
         params.append(connection_type)
@@ -90,10 +91,7 @@ def _filters(
 
 
 def _connection_of(row: asyncpg.Record) -> Connection:
-    """행을 도메인 객체로 바꾼다.
-
-    ORM 이 해주던 일을 직접 쓰므로, 컬럼을 더하면 여기도 고쳐야 한다.
-    """
+    """DB 행을 `Connection` 으로 바꾼다. 컬럼을 추가하면 이 함수도 함께 고친다."""
     return Connection(
         connection_id=row["connection_id"],
         name=row["name"],
@@ -124,10 +122,9 @@ class ConnectionRepository:
         secret: str | None,
         description: str,
     ) -> Connection:
-        """이름 중복은 **DB 유니크 위반을 잡는다.**
+        """커넥션을 저장한다. 이름 중복은 DB 유니크 제약 위반으로 판정한다.
 
-        미리 SELECT 해서 확인하면 그 사이에 다른 요청이 같은 이름을 넣는
-        경쟁 상태가 남는다.
+        미리 SELECT 로 확인하면 그 사이 다른 요청이 같은 이름을 넣는 경쟁 상태가 남기 때문이다.
         """
         try:
             async with self._pool.acquire() as conn:
@@ -153,7 +150,10 @@ class ConnectionRepository:
         return _connection_of(row) if row else None
 
     async def get_secret(self, connection_id: int) -> str | None:
-        """평문 컬럼을 그대로 읽는다 (MVP 범위, spec §18)."""
+        """자격증명을 평문 컬럼에서 그대로 읽는다.
+
+        암호화 여부는 아직 정하지 않았다 (`docs/design/0001-connection-management.md` 의 미정 항목).
+        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(_GET_SECRET, connection_id)
         if row is None:
@@ -174,20 +174,15 @@ class ConnectionRepository:
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
 
         rows_sql = (
-            # `connection_id` 를 덧붙여 전순서로 만든다. created_at 만으로는 값이 같을 때
-            # 페이지 경계에서 같은 행이 두 번 나오거나 하나가 사라진다.
+            # `connection_id` 를 정렬 키에 추가해 순서를 하나로 고정한다. created_at 이 같은 행이
+            # 있으면 페이지 경계에서 같은 행이 두 번 나오거나 빠질 수 있기 때문이다.
             f"{_LIST_BASE}{where} ORDER BY created_at DESC, connection_id DESC "
             f"OFFSET ${len(params) + 1} LIMIT ${len(params) + 2}"
         )
         async with self._pool.acquire() as conn:
-            # **`total` 과 행 목록이 같은 시점을 조회해야 한다.** 두 문장을 그냥
-            # 이어서 실행하면 문장마다 스냅샷이 새로 잡혀서, 그 사이에 다른 요청이
-            # 행을 넣으면 총 4건이라고 하면서 목록은 3건인 응답이 나간다. 페이지
-            # 경계에서는 2페이지가 통째로 비기도 한다.
-            #
-            # **`read_committed` 로는 해결되지 않는다.** 그 격리 수준은 문장마다
-            # 스냅샷을 새로 잡기 때문이다. `repeatable_read` 여야 트랜잭션 전체가
-            # 같은 시점을 조회한다.
+            # `total` 과 행 목록을 같은 시점 기준으로 조회하도록 `repeatable_read` 트랜잭션을 쓴다.
+            # `read_committed` 는 쿼리마다 스냅샷을 새로 만들어, 그 사이 다른 요청이 행을 추가하면
+            # 전체 건수와 목록 건수가 어긋나기 때문이다.
             async with conn.transaction(isolation="repeatable_read"):
                 total = await conn.fetchval(f"{_COUNT_BASE}{where}", *params)
                 rows = await conn.fetch(rows_sql, *params, (page - 1) * size, size)
@@ -218,12 +213,10 @@ class ConnectionRepository:
         return _connection_of(row) if row else None
 
     async def delete(self, connection_id: int) -> bool:
-        """**진짜로 지운다.** soft delete 면 이름 유니크를 계속 잡고 있어서
-        지웠는데 같은 이름으로 다시 만들 수 없는 상태가 된다.
+        """커넥션과 그 스캔·항목을 한 트랜잭션에서 실제로 삭제한다.
 
-        **자식부터, 한 트랜잭션으로.** FK 가 없으므로 DB 가 대신 해 주지 않는다.
-        나눠서 지우면 그 사이에서 중단됐을 때 주인 없는 스캔과 항목이 남는다.
-        화면에는 보이지 않으면서 DB 에는 계속 남아 있는 행이 된다.
+        soft delete 로 남기면 이름 유니크 제약 때문에 같은 이름으로 다시 만들 수 없다. FK 가 없어
+        DB 가 하위 행을 지우지 않으므로, 중간에 중단되어 고아 행이 남지 않게 한 트랜잭션에서 지운다.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(_DELETE_ITEMS_OF_CONNECTION, connection_id)
@@ -234,7 +227,7 @@ class ConnectionRepository:
     async def record_probe(
         self, connection_id: int, *, status: str, latency_ms: int, error: str | None
     ) -> Connection | None:
-        """status 를 기록하는 경로는 **여기 하나뿐이다.** 그래서 값이 두 갈래로 갈리지 않는다."""
+        """연결 테스트 결과로 커넥션 상태를 기록한다. 등록 후 상태를 바꾸는 곳은 이 메서드뿐이다."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(_RECORD_PROBE, connection_id, status, latency_ms, error)
         return _connection_of(row) if row else None

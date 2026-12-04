@@ -1,4 +1,7 @@
-"""수집 요청 접수. HTTP 요청을 저장소 호출로 옮기는 일만 하고, 전송은 CollectRunner 가 한다."""
+"""수집 요청(`POST /main/execute`)을 검증해 저장소에 접수한다.
+
+실제 전송은 `CollectRunner` 가 한다.
+"""
 
 from __future__ import annotations
 
@@ -20,12 +23,15 @@ from src.schemas import ExecuteAcceptedOut, ExecuteIn
 from src.services.collect import CollectRunner, component_version
 from src.storage import parse_s3_uri
 
-# 스토리지 확인을 라우터에 한 번만 건다. 라우트마다 if 를 두면 하나를 빠뜨린다.
+# 스토리지 설정 확인을 라우터 의존성으로 한 번만 적용한다. 라우트마다 두면 빠뜨리기 쉽기 때문이다.
 router = APIRouter(prefix="/main", tags=["main"], dependencies=[Depends(require_storage)])
 
 
 def run_id_of(callback_url: str) -> str:
-    """`callback_url` 경로의 마지막 세그먼트가 run_id 다. UUID 가 아니면 계약 위반이다."""
+    """`callback_url` 경로의 마지막 세그먼트를 run_id 로 꺼낸다.
+
+    UUID 가 아니면 `InvalidExecuteRequest` 를 낸다.
+    """
     path = urlsplit(callback_url).path.rstrip("/")
     last = path.rsplit("/", 1)[-1]
     try:
@@ -37,10 +43,7 @@ def run_id_of(callback_url: str) -> str:
 
 
 def output_prefix_of(output_uri: str) -> str:
-    """`s3://버킷/키/` 프리픽스인지 확인해 그대로 돌려준다.
-
-    슬래시로 끝나지 않으면 프리픽스가 아니다.
-    """
+    """`output_uri` 가 슬래시로 끝나는 `s3://버킷/키/` 프리픽스인지 확인하고 그대로 반환한다."""
     if not output_uri.endswith("/"):
         raise InvalidExecuteRequest(
             f"output_uri 는 슬래시로 끝나는 프리픽스여야 한다: {output_uri!r}"
@@ -92,8 +95,8 @@ async def execute(
     output_prefix = output_prefix_of(payload.output_uri)
     job_connection_id = payload.parameters.job_connection_id
 
-    # 워커가 쓰는 것과 같은 조회다. 여기서만 다르게 해석하면 접수는 통과하고
-    # 전송이 connection_not_found 로 실패한다.
+    # 워커와 같은 조회로 접속 정보 사본을 확인한다. 조회 방식이 다르면 접수는 통과하고 전송이
+    # connection_not_found 로 실패하기 때문이다.
     if await repository.fetch_connection(job_connection_id) is None:
         raise UnknownJobConnection(
             f"접속 정보 사본을 찾지 못했다: job_connection_id={job_connection_id}"
@@ -107,7 +110,7 @@ async def execute(
         callback_url=payload.callback_url,
     )
     if runner is not None:
-        # 폴링 주기를 기다리지 않고 바로 한 주기 실행하게 한다.
+        # 디스패처가 폴링 주기를 기다리지 않고 바로 대기 run 을 확인하게 한다.
         runner.wake()
 
     return ExecuteAcceptedOut(component_version=component_version())

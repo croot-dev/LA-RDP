@@ -1,9 +1,7 @@
-"""손으로 불러 볼 자리.
+"""커넥터를 직접 실행하고 점검하는 명령줄 진입점이다.
 
-python -m src migrate    스키마를 적용하고 끝낸다
-python -m src doctor     의존하는 것에 하나씩 연결해 본다
-python -m src demo       대표 동작을 한 번 보여준다
-python -m src serve      서비스를 띄운다
+`migrate` 는 스키마를 적용하고, `doctor` 는 의존 대상에 하나씩 접속해 보고, `demo` 는 대표 동작을
+1회 실행하고, `serve` 는 서비스를 기동한다.
 """
 
 from __future__ import annotations
@@ -31,10 +29,8 @@ from src.repositories.health import job_connection_table_exists, ping
 from src.services.collect import transfer_one
 from src.storage import ObjectStore
 
-#: doctor 한 줄의 상태다. 셋을 서로 다른 말로 표시하는 것이 이 명령의 전부다.
-#: 연결 실패라는 한 줄로 끝내면 무엇이 문제인지 몰라 설정을 세 번 고치게 된다.
-#: **미설정은 실패가 아니다.** 그 기능만 안 도는 것이고, 형제가 없어도 혼자
-#: 뜬다는 것이 이 저장소의 대전제다 (설계문서 0002 4장).
+#: doctor 출력 한 줄의 상태 표시다. 정상, 실패, 미설정을 구분한다. 미설정은 실패가 아니다. 해당
+#: 기능만 동작하지 않고 커넥터는 다른 컴포넌트 없이 단독으로 기동할 수 있어야 하기 때문이다.
 _OK = "정상"
 _MISSING = "미설정"
 _FAILED = "실패"
@@ -42,7 +38,7 @@ _FAILED = "실패"
 
 @dataclass(frozen=True, slots=True)
 class _Check:
-    """doctor 출력 한 줄. **항목마다 따로 만든다.**"""
+    """doctor 출력 한 줄이다. 점검 항목마다 하나씩 만든다."""
 
     name: str
     state: str
@@ -69,10 +65,9 @@ async def _migrate() -> int:
 
 # ── doctor ──────────────────────────────────────────────────────────
 def _where(dsn: str) -> str:
-    """비밀번호를 지운 접속 대상.
+    """DSN 에서 비밀번호를 뺀 접속 대상(`호스트:포트/DB`)을 반환한다.
 
-    doctor 출력은 그대로 붙여넣어 공유되는 자리다. 원문을 찍으면 비밀번호가
-    같이 나간다.
+    doctor 출력은 그대로 복사해 공유하는 경우가 많아, DSN 원문을 출력하면 비밀번호가 함께 노출된다.
     """
     parsed = urlparse(dsn)
     host = parsed.hostname or "?"
@@ -81,7 +76,7 @@ def _where(dsn: str) -> str:
 
 
 async def _check_database(settings: Settings) -> _Check:
-    """우리 DB. migrate 도 serve 도 이것부터 필요하다."""
+    """커넥터 DB 에 접속할 수 있는지 확인한다. migrate 와 serve 모두 이 DB 가 먼저 필요하다."""
     name = "데이터베이스"
     where = _where(settings.pg_dsn)
     try:
@@ -98,11 +93,10 @@ async def _check_database(settings: Settings) -> _Check:
 
 
 async def _check_storage(settings: Settings) -> _Check:
-    """오브젝트 스토리지. **못 닿은 것과 닿았는데 거절당한 것을 가른다.**
+    """오브젝트 스토리지에 연결할 수 있는지 확인한다. 연결 실패와 연결 후 거절을 구분한다.
 
-    둘을 한 줄로 합치면 엔드포인트를 고쳐야 하는지 자격증명을 고쳐야 하는지
-    모른 채 양쪽을 번갈아 고치게 된다. `services/collect.py` 의
-    `_of_upload_exception` 이 재시도 여부를 가르는 기준과 같은 자리다.
+    둘을 구분해야 엔드포인트와 자격증명 중 무엇을 고칠지 알 수 있다. 구분 기준은
+    `services/collect/transfer.py` 의 `_of_upload_exception` 과 같다.
     """
     name = "오브젝트 스토리지"
     store = ObjectStore(settings)
@@ -114,14 +108,12 @@ async def _check_storage(settings: Settings) -> _Check:
     endpoint = settings.s3_endpoint
     try:
         buckets = await store.list_buckets()
-    # `except` 절은 튜플만 받는다. `X | Y` 는 isinstance 와 타입 표기의 문법이라
-    # 여기 쓰면 TypeError 가 발생한다. `services/collect.py` 쪽은 isinstance 라 그 형태다.
+    # `except` 절에는 `X | Y` 가 아니라 튜플을 쓴다. `X | Y` 를 쓰면 예외가 났을 때 TypeError 가
+    # 발생한다.
     except (BotoConnectionError, ReadTimeoutError) as exc:
-        # **`ReadTimeoutError` 는 `ConnectionError` 의 하위 클래스가 아니다.**
-        # (`botocore/exceptions.py` 에서 `HTTPClientError` 쪽이다). 이름만 보고
-        # 앞엣것에 들어 있다고 믿으면 스토리지가 느릴 때 아래 갈래로 떨어져
-        # 자격증명을 확인하라고 표시한다. 운영자를 엉뚱한 곳으로 보내게 된다.
-        # `services/collect.py` 의 `_of_upload_exception` 이 잡는 둘과 같다.
+        # `ReadTimeoutError` 는 botocore 의 `ConnectionError` 하위 클래스가 아니라 함께 잡는다.
+        # 빠뜨리면 스토리지 응답이 느릴 때 아래 분기로 넘어가 자격증명을 확인하라는 잘못된 안내가
+        # 나간다.
         return _Check(name, _FAILED, f"{endpoint} 에 연결하지 못했다. {type(exc).__name__}: {exc}")
     except Exception as exc:  # noqa: BLE001 (연결은 됐고 거절당했다)
         return _Check(
@@ -130,7 +122,8 @@ async def _check_storage(settings: Settings) -> _Check:
             f"{endpoint} 가 거절했다. 자격증명과 권한을 확인한다: {type(exc).__name__}: {exc}",
         )
     if settings.s3_bucket not in buckets:
-        # 버킷이 없으면 전송이 전부 storage_failed 로 끝나고 그것은 되돌릴 수 없다.
+        # 설정한 버킷이 없으면 demo 가 실패하고, 같은 버킷을 `output_uri` 로 받는 수집 run 은
+        # 모두 storage_failed 로 확정된다.
         return _Check(
             name,
             _FAILED,
@@ -140,10 +133,9 @@ async def _check_storage(settings: Settings) -> _Check:
 
 
 async def _check_job_connection_table(settings: Settings) -> _Check:
-    """오케스트레이터의 접속 정보 사본 표. 같은 DB 의 `ardp.orc_job_connection` 이다.
+    """오케스트레이터의 `ardp.orc_job_connection` 테이블을 읽을 수 있는지 확인한다.
 
-    없으면 오케스트레이터 migrate 가 안 돈 것이고, 수집 접수가 전부 503 이 된다.
-    배포 전에 여기서 잡는다.
+    테이블이 없으면 오케스트레이터 migrate 가 실행되지 않은 것이고, 수집 접수가 모두 503 이 된다.
     """
     name = "오케스트레이터 job_connection"
     try:
@@ -165,12 +157,10 @@ async def _check_job_connection_table(settings: Settings) -> _Check:
 
 
 def _check_temp_dir(settings: Settings) -> _Check:
-    """전송 중인 파일이 놓이는 곳. **쓸 수 있는지와 남은 공간을 둘 다 본다.**
+    """전송 중 임시 파일을 쓰는 디렉터리에 쓸 수 있는지와 남은 공간을 확인한다.
 
-    여기가 틀리면 `tmp.open("wb")` 가 맨 `OSError` 를 내고, 그 오류는
-    `UNKNOWN` 으로 분류된다. **`UNKNOWN` 은 재시도 대상이 아니다.** 우리 쪽
-    설정 실수 하나로 고객 항목 10만 건이 회복 불가로 죽는다. 그것을 미리
-    잡는 장치가 여기뿐이다.
+    경로나 권한 설정이 틀리면 임시 파일 생성이 `OSError` 로 실패하고, 디스크 부족이 아니면 재시도
+    대상이 아닌 `UNKNOWN` 으로 확정된다. 설정 실수로 모든 run 이 실패하므로 수집 전에 확인한다.
     """
     name = "임시 디렉터리"
     configured = bool(settings.collect_temp_dir)
@@ -226,11 +216,10 @@ async def _doctor() -> int:
 
 # ── demo ────────────────────────────────────────────────────────────
 def _self_as_source(settings: Settings) -> tuple[PostgresConfig, str | None]:
-    """**우리 DB 를 원천으로 삼는다.**
+    """커넥터 자신의 DB 를 PostgreSQL 원천으로 쓰는 설정을 만든다.
 
-    demo 는 밖에서 준비할 것이 없어야 한다. 고객 FTP 를 요구하면 아무도 못
-    돌리고, 못 돌리는 demo 는 없는 것과 같다. 우리 DB 는 doctor 가 이미
-    닿는 것을 확인한 자리라 여기서 실패하면 원인이 분명하다.
+    demo 를 외부 원천 준비 없이 실행하기 위해서다. 커넥터 DB 는 doctor 가 접속을 확인하는 대상이라
+    demo 가 실패했을 때 원인을 좁히기 쉽다.
     """
     parsed = urlparse(settings.pg_dsn)
     config = PostgresConfig(
@@ -238,8 +227,7 @@ def _self_as_source(settings: Settings) -> tuple[PostgresConfig, str | None]:
         port=parsed.port or 5432,
         database=parsed.path.lstrip("/") or "postgres",
         username=unquote(parsed.username or ""),
-        # 로컬 컨테이너와 개발서버 둘 다 SSL 을 안 쓴다. demo 가 붙는 곳은
-        # 우리가 아는 그 DB 하나뿐이라 여기서 정한다.
+        # demo 는 커넥터 자신의 DB 에만 접속하고, 로컬 컨테이너와 개발서버 DB 는 SSL 을 쓰지 않는다.
         is_ssl=False,
     )
     return config, unquote(parsed.password) if parsed.password else None
@@ -248,7 +236,7 @@ def _self_as_source(settings: Settings) -> tuple[PostgresConfig, str | None]:
 async def _demo_transfer(
     settings: Settings, config: PostgresConfig, secret: str | None, source_path: str
 ) -> None:
-    """항목 하나를 실제로 옮긴다. 눈으로 보고 맞다·틀리다를 말할 수 있게."""
+    """항목 1개를 실제로 오브젝트 스토리지에 전송하고 결과를 출력한다."""
     store = ObjectStore(settings)
     buckets = await store.list_buckets()
     if settings.s3_bucket not in buckets:
@@ -256,7 +244,7 @@ async def _demo_transfer(
         return
 
     driver = get_driver("postgres")
-    # 오케스트레이터가 주는 것과 같은 모양의 프리픽스다. 파일 이름은 드라이버가 정한다.
+    # 오케스트레이터가 보내는 `output_uri` 와 같은 형태의 프리픽스다. 파일 이름은 드라이버가 정한다.
     run = CollectRun(
         run_id=str(uuid4()),
         job_connection_id=0,
@@ -277,7 +265,7 @@ async def _demo_transfer(
 
 
 async def _demo() -> int:
-    """대표 동작을 한 번 실행한다. 연결 테스트, 목록 조회, 수집 한 건이다."""
+    """연결 테스트, 목록 조회, 수집 1건을 차례로 실행한다."""
     print("ardp-connector demo: 우리 DB 를 원천으로 삼아 한 바퀴 실행한다")
     settings = get_settings()
     config, secret = _self_as_source(settings)
@@ -306,10 +294,9 @@ async def _demo() -> int:
     if not ObjectStore(settings).is_configured():
         print("  ARDP_S3_ENDPOINT 가 비어 있어 건너뛴다. 옮길 곳이 없다")
         return 0
-    # **아무 테이블이나 고르지 않는다.** `ardp.con_connections` 에는 고객 자격증명이
-    # 평문으로 들어 있고(설계문서 0001 8장), demo 한 번이 그것을 오브젝트
-    # 스토리지로 내보내면 되돌릴 수 없다. `con_migrations` 는 우리가 만든
-    # 마이그레이션 파일 이름만 담는다.
+    # 수집 테이블을 마이그레이션 파일 이름만 있는 `con_migrations` 로 고정한다.
+    # `ardp.con_connections` 에는 고객 자격증명이 평문으로 있어 오브젝트 스토리지로 내보내면 안 되기
+    # 때문이다.
     target = next((item for item in items if item.name == "con_migrations"), None)
     if target is None:
         print("  ardp.con_migrations 가 없다. `python -m src migrate` 를 먼저 실행한다")
@@ -333,8 +320,8 @@ def _serve() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    # Windows 콘솔은 기본이 cp949 라 한국어 출력이 깨진다.
-    # 컨테이너(UTF-8)에서는 아무 일도 안 일어난다.
+    # Windows 콘솔의 기본 인코딩 cp949 에서 한국어 출력이 깨지지 않도록 UTF-8 로 바꾼다. 컨테이너는
+    # 이미 UTF-8 이라 바뀌는 것이 없다.
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")

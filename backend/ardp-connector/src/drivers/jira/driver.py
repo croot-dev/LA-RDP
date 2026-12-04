@@ -1,14 +1,7 @@
-"""JIRA 드라이버.
+"""JIRA Server 원천의 연결 테스트, 선택 목록 조회, 이슈 탐색, 세션 생성을 구현한다.
 
-JIRA Server 6.4.9 를 겨냥한다. 이 버전은 API 토큰이 없어 아이디와 비밀번호를 쓰고,
-본문은 `renderedFields` 로 HTML 이 온다.
-
-온프레미스의 다른 버전은 `/rest/api/2/` 경로가 같아 대체로 동작한다. 실측한 것은
-6.4.9 하나뿐이다. 버전 차이는 없는 필드를 `None` 으로 두는 방식으로 흡수한다.
-
-Cloud 는 본문이 ADF(JSON)라 여기 렌더링 코드를 한 줄도 쓸 수 없고 검색의 `startAt`
-이 폐기되어 페이지네이션이 다르다. Cloud 가 필요해지면 이 파일을 고치지 않고
-`jira_cloud.py` 를 더한다.
+확인한 버전은 6.4.9 다. 아이디와 비밀번호로 인증하고 본문은 `renderedFields` 의 HTML 로 받는다. JIRA
+Cloud 는 본문 형식과 페이지 처리가 달라 별도 드라이버로 추가한다.
 """
 
 from __future__ import annotations
@@ -44,32 +37,31 @@ from src.errors import (
     UnknownFieldName,
 )
 
-#: 선택 목록으로 고를 수 있는 칸이다. 모르는 값은 422 로 거절한다.
+#: 선택 목록 조회를 지원하는 등록 폼 필드다. 그 밖의 필드 이름은 422 로 거절한다.
 OPTION_FIELDS = ("project", "statuses")
 
-#: 한 번에 요청하는 건수다. 서버가 이보다 적게 돌려줄 수 있다.
-#:
-#: 서버 상한은 1000 이지만 그만큼 받으면 응답이 3MB 가 되고, 느린 망에서는 덩어리
-#: 사이 간격이 읽기 제한을 넘는다. 100 이면 응답이 290KB 다. 실측에서 1803건을
-#: 받는 전체 시간은 두 값이 거의 같았다.
+#: 검색 요청 한 번에 요청하는 이슈 수다. 서버 상한 1000 으로 받으면 응답이 3MB 라 느린 네트워크에서
+#: 읽기 제한 시간을 넘을 수 있다. 100 이면 응답이 290KB 이고, 실측한 1803건의 전체 조회 시간은
+#: 1000 과 거의 같았다.
 PAGE_SIZE = 100
 
-#: 목록에 필요한 것만 받는다. 본문과 댓글은 스캔에서 읽지 않는다.
+#: 스캔 목록에 필요한 필드만 요청한다. 본문과 댓글은 스캔에서 읽지 않는다.
 WALK_FIELDS = "key,summary,issuetype,updated,attachment"
 
 _log = logging.getLogger("connector.driver.jira")
 
 
 def probe_code_of(exc: Exception) -> ProbeCode:
-    """실패한 이유를 사용자가 무엇을 고쳐야 하는지로 나눈다.
+    """JIRA 요청 실패 예외를 사용자가 조치할 대상에 맞는 연결 테스트 코드로 변환한다.
 
-    순서가 규칙이다. `TimeoutException` 이 `TransportError` 의 하위라 먼저 본다.
+    검사 순서를 바꾸면 안 된다. `TimeoutException` 은 `TransportError` 의 하위 클래스라 먼저
+    확인한다.
     """
     if isinstance(exc, httpx.TimeoutException):
         return ProbeCode.TIMEOUT
     if isinstance(exc, httpx.HTTPStatusError):
         if exc.response.status_code in (401, 403):
-            # 비밀번호가 틀린 경우와 권한이 없는 경우가 합쳐진다. 고칠 곳이 같다.
+            # 비밀번호 오류와 권한 없음을 함께 분류한다. 둘 다 계정 설정을 고쳐야 한다.
             return ProbeCode.AUTH_FAILED
         if exc.response.status_code == 404:
             return ProbeCode.PATH_NOT_FOUND
@@ -84,7 +76,7 @@ class JiraDriver:
     label: str = "JIRA"
     config_model: type[BaseModel] = JiraConfig
     probe_config_model: type[BaseModel] = JiraProbeConfig
-    #: 이슈를 수집해 오기만 한다. 파일을 받을 수 없으므로 목적지가 될 수 없다.
+    #: 이슈를 읽어 오기만 한다. 파일을 받을 수 없으므로 목적지(destination)로 쓸 수 없다.
     supported_directions: frozenset[str] = frozenset({"source"})
 
     def __init__(
@@ -92,9 +84,10 @@ class JiraDriver:
         transport: httpx.AsyncBaseTransport | None = None,
         settings: Settings | None = None,
     ) -> None:
-        """`transport` 와 `settings` 는 테스트가 끼우는 자리다. 운영에서는 둘 다 None 이다.
+        """테스트용 `transport` 와 `settings` 를 받는다. 운영에서는 둘 다 None 이다.
 
-        설정은 세션을 열 때 읽는다. 레지스트리가 import 시점에 드라이버를 만들기 때문이다.
+        설정은 생성 시점이 아니라 세션을 열 때 읽는다. 레지스트리가 import 시점에 드라이버를
+        만들기 때문이다.
         """
         self._transport = transport
         self._settings = settings
@@ -102,7 +95,10 @@ class JiraDriver:
     def _client(
         self, config: JiraConnectConfig, timeout_seconds: int, secret: str | None
     ) -> httpx.AsyncClient:
-        """타임아웃을 드라이버가 정하지 않는다. 설정이 실제와 달라지면 안 된다."""
+        """JIRA REST API 용 HTTP 클라이언트를 만든다.
+
+        제한 시간은 드라이버가 정하지 않고 인자로 받는다. `.env` 설정과 실제 동작을 맞추기 위해서다.
+        """
         return httpx.AsyncClient(
             base_url=base_url_of(config),
             auth=(config.username, secret or ""),
@@ -114,22 +110,25 @@ class JiraDriver:
         )
 
     async def _get(self, client: httpx.AsyncClient, url: str, **params: Any) -> Any:
-        """4xx 와 5xx 를 예외로 올린다. 부르는 쪽이 분류한다.
+        """GET 요청을 보내고 JSON 본문을 반환한다. 4xx·5xx 응답은 예외로 내고 호출자가 분류한다.
 
-        본문이 JSON 이 아니면 `response.json()` 이 `ValueError` 를 낸다. 200 이라도
-        HTML 페이지가 오면 발생하므로 부르는 쪽이 `httpx.HTTPError` 와 함께 잡는다.
+        본문이 JSON 이 아니면 `response.json()` 이 `ValueError` 를 낸다. 200 이어도 HTML 페이지가
+        올 수 있으므로 호출자는 `httpx.HTTPError` 와 `ValueError` 를 함께 잡는다.
         """
         response = await client.get(url, params=params or None)
         response.raise_for_status()
         return response.json()
 
     def list_columns(self) -> list[Column]:
-        """상태 컬럼을 두지 않는다. 커넥션이 상태를 고정해서 모든 행이 같은 값이다."""
+        """스캔 목록 열을 반환한다.
+
+        상태 열은 두지 않는다. 커넥션이 수집할 상태를 고정하므로 모든 행의 값이 같기 때문이다.
+        """
         return [
             Column("source_path", "이슈키", "text"),
             Column("name", "제목", "text"),
             Column("item_type", "유형", "text"),
-            #: 이슈 본문의 크기는 알 수 없다. 라벨이 첨부라고 말한다.
+            # 이슈 본문 크기는 알 수 없어 첨부파일 크기를 표시한다. 열 이름도 첨부로 둔다.
             Column("size_bytes", "첨부", "bytes"),
             Column("modified_at", "수정일", "datetime"),
         ]
@@ -154,14 +153,14 @@ class JiraDriver:
         path: str | None = None,
         timeout_seconds: int = 10,
     ) -> ProbeResult:
-        """붙는가. `path` 가 있으면 그 프로젝트까지 확인한다.
+        """JIRA 에 로그인할 수 있는지 확인한다. `path` 가 있으면 그 프로젝트까지 확인한다.
 
-        서버 버전을 함께 읽어 결과 문장에 담는다. 겨냥하지 않는 버전에 붙었을 때
-        사람이 즉시 확인할 수 있고, 나중에 Cloud 를 분리할 때 기록으로 남는다.
+        서버 버전도 함께 조회해 결과 문장에 넣는다. 대상 버전이 아닌 서버에 접속했을 때 바로
+        확인할 수 있고, 나중에 Cloud 지원을 분리할 때 참고 기록이 되기 때문이다.
         """
         assert isinstance(config, JiraConnectConfig)
 
-        #: URL 경로에 그대로 들어간다. walk 와 같은 검사다.
+        # 프로젝트 키는 URL 경로에 그대로 들어가므로 형식을 먼저 확인한다. `walk` 와 같은 검사다.
         if path is not None and not PROJECT_KEY.fullmatch(path):
             return ProbeResult(
                 connected=False,
@@ -209,18 +208,19 @@ class JiraDriver:
         path: str | None = None,
         timeout_seconds: int = 10,
     ) -> ProbeResult:
-        """그 프로젝트를 실제로 읽을 수 있는가. 등록과 연결 시험이 같이 부른다.
+        """프로젝트의 이슈를 실제로 읽을 수 있는지 확인한다. 등록과 연결 테스트가 함께 호출한다.
 
-        건수를 셀 때 `statuses` 를 JQL 에 함께 넣는다. 상태 이름이 전역에 없으면
-        여기서 400 이 나므로 추가 요청 없이 잡힌다.
+        이슈 수를 조회할 때 `statuses` 를 JQL 에 함께 넣는다. 서버에 없는 상태 이름이면 이
+        요청이 400 을 반환하므로 추가 요청 없이 확인할 수 있다.
         """
         assert isinstance(config, JiraProbeConfig)
         assert direction_type == "source"
         target = path or config.project
-        #: 등록 전 연결 테스트에서 프로젝트를 아직 고르지 않았다. 로그인까지만 확인한다.
+        # 등록 전 연결 테스트에서 프로젝트를 아직 고르지 않은 경우다. 로그인까지만 확인한다.
         if target is None:
             return await self.probe(config, secret, timeout_seconds=timeout_seconds)
-        #: URL 경로와 JQL 에 그대로 들어간다. walk 와 같은 검사다.
+        # 프로젝트 키는 URL 경로와 JQL 에 그대로 들어가므로 형식을 먼저 확인한다. `walk` 와 같은
+        # 검사다.
         if not PROJECT_KEY.fullmatch(target):
             return ProbeResult(
                 connected=False,
@@ -242,8 +242,8 @@ class JiraDriver:
                 except httpx.HTTPStatusError as exc:
                     if exc.response.status_code != 400:
                         raise
-                    #: 없는 상태 이름인지 없는 프로젝트인지를 _explain 이 가린다.
-                    #: walk 가 스캔 실패에 쓰는 것과 같은 문장을 여기서도 쓴다.
+                    # 없는 상태 이름 때문인지 없는 프로젝트 때문인지는 `_explain` 이 판별한다.
+                    # `walk` 의 스캔 실패와 같은 메시지를 쓰기 위해서다.
                     explained = await self._explain(client, config, target, exc)
                     return ProbeResult(
                         connected=False,
@@ -267,11 +267,14 @@ class JiraDriver:
         )
 
     def output_name(self, source_path: str) -> str:
-        """대표 산출물이다. 실제 이름은 `JiraSession.copy_all` 이 정한다."""
+        """대표 산출물 이름 `issue.md` 를 반환한다.
+
+        실제 산출물 이름은 `JiraSession.copy_all` 이 정한다.
+        """
         return "issue.md"
 
     def lineage_path(self, config: BaseModel, source_path: str) -> str:
-        """이슈 키가 곧 원천 안의 이름이다."""
+        """원천 안의 항목 이름으로 이슈 키를 그대로 반환한다."""
         return source_path
 
     async def options(
@@ -282,10 +285,10 @@ class JiraDriver:
         field_name: str,
         timeout_seconds: int = 10,
     ) -> list[Option]:
-        """등록 폼의 한 칸에 넣을 수 있는 값을 원천에 물어본다.
+        """등록 폼의 `project` 또는 `statuses` 필드에 넣을 수 있는 값을 JIRA 에서 조회한다.
 
-        검증된 모델이 아니라 원본 `dict` 를 받는다. 프로젝트 목록을 요청하는 시점에는
-        `project` 가 아직 없는데 그 필드는 필수라 `config_model` 을 통과할 수 없다.
+        검증된 모델이 아니라 원본 `dict` 를 받는다. 프로젝트 목록을 요청할 때는 필수 필드인
+        `project` 가 아직 없어 `config_model` 검증을 통과할 수 없기 때문이다.
         """
         if field_name not in OPTION_FIELDS:
             known = ", ".join(OPTION_FIELDS)
@@ -298,8 +301,8 @@ class JiraDriver:
             raise InvalidConfig(f"접속 정보가 올바르지 않다: {fields}") from exc
 
         project = str(config.get("project") or "")
-        #: 없는 것과 틀린 것은 고칠 곳이 다르다. 형식이 아닌 값을 조용히 전역
-        #: 목록으로 물러나면 오타가 섞여도 알 방법이 없어진다. 원천에 묻기 전에 거절한다.
+        # 프로젝트 키가 없는 경우와 형식이 틀린 경우는 조치가 다르다. 형식이 틀린 값을 전역 상태
+        # 목록 조회로 대신 처리하면 오타를 알아챌 수 없으므로, 원천에 요청하기 전에 거절한다.
         if field_name == "statuses" and project and not PROJECT_KEY.fullmatch(project):
             raise InvalidConfig(f"프로젝트 키 형식이 아니다: {project}")
 
@@ -318,14 +321,14 @@ class JiraDriver:
             ) from exc
 
     async def _status_options(self, client: httpx.AsyncClient, project: str) -> list[Option]:
-        """프로젝트가 정해졌으면 그 프로젝트의 상태만 돌려준다.
+        """상태 선택 목록을 반환한다. 프로젝트가 정해졌으면 그 프로젝트의 상태만 반환한다.
 
-        전역 목록에는 그 프로젝트에서 쓰이지 않는 상태가 있고, 그것을 고르면 JQL 이
-        400 이 아니라 200 과 0건을 돌려주어 원인을 알 방법이 없어진다.
+        전역 목록에는 그 프로젝트에서 쓰지 않는 상태도 있다. 그런 상태를 고르면 JQL 이 400 이
+        아니라 200 과 0건을 반환해 원인을 알 수 없기 때문이다.
         """
         if project:
             found = await self._get(client, f"/rest/api/2/project/{project}/statuses")
-            #: 이슈 유형마다 상태 묶음이 따로 오고 이름이 겹친다.
+            # 이슈 유형마다 상태 목록이 따로 오고 이름이 겹친다.
             names = [
                 status["name"]
                 for issue_type in found
@@ -334,7 +337,7 @@ class JiraDriver:
         else:
             found = await self._get(client, "/rest/api/2/status")
             names = [status["name"] for status in found]
-        #: 순서를 지키면서 이름으로 합친다.
+        # 처음 나온 순서를 유지하면서 같은 이름을 하나로 합친다.
         return [Option(value=name, label=name) for name in dict.fromkeys(names)]
 
     async def walk(
@@ -346,9 +349,9 @@ class JiraDriver:
         max_depth: int,
         timeout_seconds: int = 10,
     ) -> AsyncIterator[ScannedItem]:
-        """프로젝트의 이슈 목록을 만든다. 이슈 본문은 읽지 않는다.
+        """프로젝트의 이슈 목록을 페이지 단위로 조회해 하나씩 반환한다. 이슈 본문은 읽지 않는다.
 
-        `max_depth` 는 여기서 의미가 없다. 프로젝트 아래에 계층이 없기 때문이다.
+        프로젝트 아래에는 계층이 없어 `max_depth` 는 쓰지 않는다.
         """
         assert isinstance(config, JiraConfig)
         target = path or config.project
@@ -357,8 +360,8 @@ class JiraDriver:
 
         jql = jql_of(target, config.statuses)
         start = 0
-        #: 첫 페이지에서만 고정한다. 이후 페이지가 이 키를 빠뜨려도 매번 다시 읽으면
-        #: 그 값이 담은 수와 같아져 언제나 종료 조건을 만족하게 된다.
+        # 전체 건수는 첫 페이지 값으로 고정한다. 매 페이지마다 다시 읽으면 `total` 이 빠진
+        # 페이지에서 기본값 0 이 되어 종료 조건이 바로 참이 되기 때문이다.
         total: int | None = None
         async with self._client(config, timeout_seconds, secret) as client:
             while True:
@@ -374,10 +377,9 @@ class JiraDriver:
                 except httpx.HTTPStatusError as exc:
                     raise await self._explain(client, config, target, exc) from exc
                 except httpx.HTTPError as exc:
-                    #: 첫 페이지도 못 받았으면 대상 자체의 문제다. 이미 몇 건을
-                    #: 받은 뒤라면 남은 것을 못 읽은 것이라 사건이 다르다.
-                    #: 예외 타입 이름을 함께 넣는다. httpx.ReadTimeout 은 str() 이 비어
-                    #: 있어서 이것이 없으면 사용자가 아무 정보도 못 받는다.
+                    # 첫 페이지에서 실패하면 `ScanTargetUnreadable`, 일부를 받은 뒤 실패하면
+                    # `ScanSourceLost` 를 낸다. `httpx.ReadTimeout` 은 `str()` 이 비어 있어 예외
+                    # 타입 이름도 메시지에 넣는다.
                     reason = f"{type(exc).__name__}: {exc}"
                     if start > 0:
                         raise ScanSourceLost(
@@ -392,7 +394,8 @@ class JiraDriver:
                 issues = page.get("issues") or []
                 for issue in issues:
                     yield item_of(issue)
-                #: 요청한 수가 아니라 실제로 받은 수만큼 전진한다. 서버가 상한을 깎는다.
+                # 요청한 수가 아니라 실제로 받은 수만큼 다음 시작 위치를 옮긴다. 서버가 페이지
+                # 크기를 줄여 반환할 수 있기 때문이다.
                 start += len(issues)
                 if not issues or start >= total:
                     if start < total:
@@ -411,10 +414,10 @@ class JiraDriver:
         target: str,
         exc: httpx.HTTPStatusError,
     ) -> ConnectorError:
-        """400 의 원인이 상태 이름인지 프로젝트인지 여기서만 가린다.
+        """검색 400 응답의 원인이 상태 이름인지 프로젝트인지 판별해 예외로 반환한다.
 
-        JQL 은 상태 이름을 전역 목록으로 검증한다. 프로젝트별로 대조하면 200 으로
-        끝날 정상 조합을 거절하게 된다. 정상 스캔에는 이 요청이 나가지 않는다.
+        JQL 이 상태 이름을 전역 상태 목록으로 검증하므로 전역 목록과 비교한다. 이 추가 요청은 400 을
+        받았을 때만 보낸다.
         """
         fallback = ScanTargetUnreadable(f"{target} 의 목록을 만들지 못했다: {exc}")
         if exc.response.status_code != 400:
@@ -441,10 +444,10 @@ class JiraDriver:
         *,
         timeout_seconds: int = 10,
     ) -> AsyncIterator[Session]:
-        """접속 하나를 열어 둔다. 이슈 여러 건을 같은 클라이언트로 받는다.
+        """HTTP 클라이언트 하나를 만들어 여러 이슈 수집에 재사용하는 세션을 반환한다.
 
-        오류 분류는 `JiraSession.copy_all` 이 한다. 여기서는 `httpx.AsyncClient`
-        를 만들기만 하고 실제 요청은 전부 `copy_all` 안에서 일어난다.
+        여기서는 `httpx.AsyncClient` 만 만들고 요청은 보내지 않는다. 실제 요청과 오류 분류는
+        `JiraSession.copy_all` 이 한다.
         """
         assert isinstance(config, JiraConnectConfig)
         settings = self._settings or get_settings()

@@ -1,7 +1,7 @@
-"""FTP 드라이버.
+"""FTP 원천의 연결 테스트, 탐색, 수집을 구현한다.
 
-sftp 는 **별개 유형**이다. 목업의 TYPE 배지에도 FTP 와 SFTP 가 따로 있다.
-여기에 섞지 않는다.
+SFTP 는 별개 유형이므로 이 드라이버에서 처리하지 않는다. 화면 목업의 TYPE 배지도 FTP 와
+SFTP 를 따로 구분한다.
 """
 
 from __future__ import annotations
@@ -31,24 +31,26 @@ from src.drivers.base import (
 from src.enums import CollectErrorCode, ProbeCode
 from src.errors import CollectFailure, ScanSourceLost, ScanTargetUnreadable
 
-#: 압축 파일은 파일 하나가 아니라 그 안에 담긴 것들이 대상이다. 스캔은 전부 담고 표시만 해 둔다.
+#: 압축 파일로 볼 확장자다. 압축 파일은 안에 든 파일이 실제 대상이므로 스캔 결과에 표시해 둔다.
 ARCHIVE_SUFFIXES = frozenset({"zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "xz", "jar"})
 
-#: 한 번에 읽는 크기. 너무 작으면 왕복이 늘고, 너무 크면 진행 표시가 뜸해진다.
+#: 데이터 소켓에서 한 번에 읽는 크기다. 너무 작으면 호출 횟수가 늘고, 너무 크면 진행 갱신이
+#: 드물어진다.
 _CHUNK = 1 << 20  # 1MB
 
 _log = logging.getLogger("connector.driver.ftp")
 
 
 def collect_error_of(exc: BaseException) -> CollectErrorCode:
-    """예외를 우리 분류로 옮긴다. **유형별 판별은 여기서 끝난다.**
+    """FTP 수집 중 발생한 예외를 수집 오류 코드로 변환한다.
 
-    이 판별이 서비스 층으로 나가면 거기 유형별 분기가 생긴다.
+    FTP 예외 판별은 드라이버 안에서 끝낸다. 서비스 계층에서 판별하면 서비스에 유형별 분기가
+    생기기 때문이다.
     """
     if isinstance(exc, TimeoutError):
         return CollectErrorCode.TIMEOUT
-    # errno 28(디스크 부족)을 ConnectionRefusedError 검사보다 먼저 본다.
-    # 순서가 바뀌면 디스크 부족이 UNREACHABLE 로 분류되어 엉뚱한 안내가 나간다.
+    # errno 28(디스크 부족)을 연결 오류 검사보다 먼저 확인한다. 순서가 바뀌면 디스크 부족이
+    # 아래의 OSError 분기에서 UNREACHABLE 로 분류되어 잘못된 안내가 나간다.
     if isinstance(exc, OSError) and exc.errno == 28:
         return CollectErrorCode.DISK_FULL
     if isinstance(exc, ConnectionRefusedError | ConnectionResetError):
@@ -61,7 +63,10 @@ def collect_error_of(exc: BaseException) -> CollectErrorCode:
 
 
 def _of_reply(raw: str) -> CollectErrorCode:
-    """FTP 응답의 앞 세 자리로 나눈다."""
+    """FTP 응답 문자열의 앞 3자리 응답 코드로 수집 오류 코드를 정한다.
+
+    550 은 권한 거부와 파일 없음에 함께 쓰이므로 메시지 문구로 둘을 구분한다.
+    """
     reply_code = raw[:3]
     if reply_code == "421":
         return CollectErrorCode.SOURCE_BUSY
@@ -75,16 +80,16 @@ def _of_reply(raw: str) -> CollectErrorCode:
     return CollectErrorCode.UNKNOWN
 
 
-# 목업의 FTP 폼 그대로다 (spec 16장). 비밀번호는 **여기 없고** secret 컬럼에
-# 따로 산다. 그래서 이 모델을 그대로 응답에 실어도 자격증명이 안 샌다.
+# 필드는 화면 목업의 FTP 등록 폼과 같다. 비밀번호는 이 모델에 두지 않고 secret 컬럼에 따로
+# 저장하므로, 이 모델을 응답에 그대로 넣어도 자격증명이 노출되지 않는다.
 class FtpConfig(BaseModel):
     """FTP 원천에 붙는 데 필요한 접속 정보입니다.
 
     비밀번호는 이 안에 넣지 않습니다. 요청 본문의 `secret` 으로 따로 보내세요.
     """
 
-    #: 모르는 필드를 **거절한다.** 기본값(ignore)이면 자격증명을 실수로 넘겨도
-    #: 조용히 사라져서 값을 넘기지 않은 것과 넘겼는데 무시된 것을 구분할 수 없다.
+    #: 정의하지 않은 필드는 거절한다. 기본값(ignore)이면 실수로 넣은 자격증명이 오류 없이
+    #: 무시되어, 값을 보내지 않은 경우와 보냈지만 무시된 경우를 구분할 수 없기 때문이다.
     model_config = ConfigDict(extra="forbid")
 
     host: str = Field(min_length=1, description="예: ftp.company.internal")
@@ -120,18 +125,18 @@ class FtpDriver:
         )
 
     def output_name(self, source_path: str) -> str:
-        """경로의 마지막 세그먼트다. 원본 파일 이름을 그대로 남긴다."""
+        """경로의 마지막 부분을 반환한다. 산출물에 원본 파일 이름을 그대로 쓴다."""
         return source_path.rstrip("/").rsplit("/", 1)[-1]
 
     def lineage_path(self, config: BaseModel, source_path: str) -> str:
-        """전체 경로가 곧 원천 안의 이름이다."""
+        """원천 안의 항목 이름으로 전체 경로를 그대로 반환한다."""
         return source_path
 
     def resolve_path(self, config: BaseModel, path: str | None) -> str:
-        """`path` 를 `base_path` 아래에 이어 붙인다. 대체하는 것이 아니다.
+        """`path` 를 `base_path` 로 대체하지 않고 `base_path` 아래 경로로 붙인다.
 
-        디렉터리 경계 하나만 남기고 양쪽의 슬래시를 정리한다. 예)
-        base_path="/download/", path="/upload" → "/download/upload".
+        두 값 사이에는 슬래시를 하나만 남긴다. 예를 들어 `base_path="/download/"`,
+        `path="/upload"` 이면 `"/download/upload"` 를 반환한다.
         """
         assert isinstance(config, FtpConfig)
         if path is None:
@@ -146,7 +151,7 @@ class FtpDriver:
         field_name: str,
         timeout_seconds: int = 10,
     ) -> list[Option]:
-        """목록에서 고를 값이 없다. 빈 목록은 직접 입력한다는 뜻이다."""
+        """빈 목록을 반환한다. FTP 등록 폼에는 목록에서 고르는 필드가 없어 값을 직접 입력한다."""
         return []
 
     async def verify_direction(
@@ -158,7 +163,7 @@ class FtpDriver:
         path: str | None = None,
         timeout_seconds: int = 10,
     ) -> ProbeResult:
-        """probe 와 같은 이유로 to_thread 로 감싼다. ftplib 는 blocking 이다."""
+        """방향별 권한을 확인한다. `probe` 와 같은 이유로 `to_thread` 에서 실행한다."""
         assert isinstance(config, FtpConfig)
         target = self.resolve_path(config, path)
         return await asyncio.to_thread(
@@ -178,11 +183,10 @@ class FtpDriver:
         direction_type: str,
         timeout_seconds: int,
     ) -> ProbeResult:
-        """**FTP 에는 권한을 묻는 명령이 없다.** 해 보는 것이 유일하게 확실한 방법이라
-        읽기는 목록을, 쓰기는 임시 파일을 실제로 시도한다.
+        """접속, 로그인, 경로 이동 후 읽기 또는 쓰기를 실제로 시도해 권한을 확인한다.
 
-        `_probe_blocking` 과 같은 이유로 단계마다 예외를 따로 잡는다. 접속이 안 된 것과
-        권한이 없는 것이 같은 code 로 나가면 사용자가 무엇을 고쳐야 할지 모른다.
+        FTP 에는 권한을 조회하는 명령이 없어 읽기는 경로 이동(`cwd`), 쓰기는 빈 임시 파일 업로드로
+        확인한다. 사용자가 고칠 곳을 알 수 있도록 단계마다 예외를 따로 잡아 결과 코드를 정한다.
         """
 
         def failed(code: ProbeCode, exc: BaseException) -> ProbeResult:
@@ -214,11 +218,9 @@ class FtpDriver:
                 return failed(ProbeCode.PATH_NOT_FOUND, exc)
 
             if direction_type == "source":
-                # **목록을 읽지 않는다.** `cwd` 까지가 읽기 확인이다. 목록을 받으면
-                # 항목이 수백만인 원천에서 확인 한 번이 그 전부를 전송받는다
-                # (`test_probing_never_opens_a_data_connection` 참고). 목록 권한만
-                # 따로 없는 계정은 여기서 안 걸리고 스캔에서 걸린다 — 그 대가를
-                # 알고 고른 것이다.
+                # `cwd` 성공을 읽기 권한 확인으로 본다. 목록을 받으면 항목이 수백만 개인 원천에서
+                # 확인 한 번에 목록 전체를 받기 때문이다. 대신 목록 권한만 없는 계정은 여기서
+                # 통과하고 스캔에서 실패한다 (`test_probing_never_opens_a_data_connection`).
                 return ProbeResult(
                     connected=True,
                     detail=f"{target} 에 들어갈 수 있습니다.",
@@ -226,12 +228,9 @@ class FtpDriver:
                     code=ProbeCode.OK,
                 )
 
-            # **점으로 시작하지 않는다.** pure-ftpd 는 숨김 파일의 쓰기를 553 으로
-            # 거절해서, 점을 붙이면 목적지 등록이 어떤 서버에서도 되지 않는다.
-            # 2026-09-18 에 실제 인프라에서 걸렸다.
-            #
-            # uuid 를 붙이는 이유는 다르다 — 같은 목적지를 동시에 등록해도 서로의
-            # 검증 파일을 덮거나 지우지 않는다.
+            # 검증 파일 이름을 점으로 시작하지 않는다. pure-ftpd 는 숨김 파일 쓰기를 553 으로
+            # 거절한다. uuid 를 붙여 같은 목적지를 동시에 등록해도 서로의 검증 파일을 덮어쓰거나
+            # 지우지 않게 한다.
             probe_name = f"ardp_write_probe_{uuid.uuid4().hex}.tmp"
             try:
                 ftp.storbinary(f"STOR {probe_name}", io.BytesIO(b""))
@@ -241,8 +240,8 @@ class FtpDriver:
             try:
                 ftp.delete(probe_name)
             except ftplib.all_errors:
-                # 쓰기는 됐으므로 검증 자체는 성공이다. 다만 흔적이 남았다는 사실은
-                # 남겨 둔다. 지울 권한이 없는 목적지가 있다는 뜻이다.
+                # 쓰기는 성공했으므로 검증은 성공으로 처리하고, 목적지에 남은 검증 파일을 경고
+                # 로그로 남긴다.
                 _log.warning("쓰기 검증용 임시 파일을 못 지웠다: %s", probe_name)
 
             return ProbeResult(
@@ -260,8 +259,10 @@ class FtpDriver:
         path: str | None = None,
         timeout_seconds: int = 10,
     ) -> ProbeResult:
-        """ftplib 는 **blocking 이다.** to_thread 로 감싸지 않으면 FTP 하나가
-        안 붙는 동안 이벤트 루프 전체가 멈춘다.
+        """FTP 서버에 접속할 수 있는지 확인한다. `path` 가 있으면 그 경로까지 확인한다.
+
+        ftplib 는 blocking 이므로 `to_thread` 로 실행한다. 그렇지 않으면 FTP 서버 하나가 응답하지
+        않는 동안 이벤트 루프 전체가 멈춘다.
         """
         assert isinstance(config, FtpConfig)
         target = self.resolve_path(config, path)
@@ -273,12 +274,10 @@ class FtpDriver:
     def _probe_blocking(
         config: FtpConfig, secret: str | None, target: str, path_given: bool, timeout_seconds: int
     ) -> ProbeResult:
-        """**단계마다 예외를 따로 잡는다.** 그것이 `code` 를 나누는 유일한 근거다.
+        """접속, 로그인, 경로 이동을 차례로 실행하고, 실패한 단계에 맞는 결과 코드를 반환한다.
 
-        FTP 는 예외의 종류로 인증 실패와 경로 없음을 구분하지 못한다. 둘 다 `error_perm`
-        이고 응답 코드만 530 · 550 으로 갈린다. 그 숫자를 보는 방법도 있지만
-        서버마다 쓰는 코드가 다를 수 있고, **어느 명령에서 났는지는 우리가 아는
-        사실**이라 추측할 필요가 없다.
+        인증 실패와 경로 없음은 둘 다 `error_perm` 이고 서버마다 응답 코드가 다를 수 있다. 실패한
+        명령(login, cwd)으로 결과 코드를 정하면 응답 코드를 해석하지 않아도 된다.
         """
 
         def failed(code: ProbeCode, exc: BaseException) -> ProbeResult:
@@ -294,8 +293,8 @@ class FtpDriver:
                 try:
                     ftp.connect(config.host, config.port, timeout=timeout_seconds)
                 except TimeoutError as exc:
-                    # TimeoutError 는 OSError 의 하위라 아래 all_errors 에도 걸린다.
-                    # 먼저 잡아야 서버가 없는 경우와 느린 경우가 구분된다.
+                    # TimeoutError 는 OSError 의 하위 클래스라 아래 `all_errors` 에도 해당한다.
+                    # 먼저 잡아야 서버가 없는 경우와 응답이 느린 경우를 구분할 수 있다.
                     return failed(ProbeCode.TIMEOUT, exc)
                 except ftplib.all_errors as exc:
                     return failed(ProbeCode.UNREACHABLE, exc)
@@ -308,19 +307,15 @@ class FtpDriver:
                 ftp.set_pasv(config.is_passive)
 
                 try:
-                    # CWD 로 경로만 확인하고 목록은 읽지 않는다. NLST 로 이름을 다
-                    # 받으면 항목이 수백만 개인 원천에서 연결 테스트 한 번이 그 전부를
-                    # 전송받는다.
-                    #
-                    # 대신 passive 모드가 방화벽에 막힌 경우를 여기서 못 잡는다. 데이터
-                    # 커넥션은 전송 명령에서만 열리고 CWD 는 제어 커넥션만 쓰기 때문이다.
-                    # 그런 원천은 스캔에서 처음 실패한다 (docs/STATUS.md 참고).
+                    # CWD 로 경로만 확인하고 목록은 받지 않는다. 항목이 수백만 개인 원천에서 목록
+                    # 전체를 받지 않기 위해서다. CWD 는 데이터 커넥션을 열지 않으므로 passive 모드가
+                    # 방화벽에 막힌 원천은 여기서 통과하고 스캔에서 처음 실패한다.
                     ftp.cwd(target)
                 except ftplib.all_errors as exc:
                     return failed(ProbeCode.PATH_NOT_FOUND, exc)
         except ftplib.all_errors as exc:
-            # 위 세 단계 밖에서 실패한 경우다. 대개 with 를 빠져나가며 QUIT 이 실패한다.
-            # 어느 단계인지 우리가 모르므로 안다고 하지 않는다.
+            # 위 3단계 밖의 실패로, 대부분 `with` 블록을 나가며 보내는 QUIT 의 실패다. 실패한
+            # 단계를 알 수 없어 UNKNOWN 으로 반환한다.
             return failed(ProbeCode.UNKNOWN, exc)
 
         return ProbeResult(
@@ -339,10 +334,10 @@ class FtpDriver:
         max_depth: int,
         timeout_seconds: int = 10,
     ) -> AsyncIterator[ScannedItem]:
-        """제너레이터로 만든다. 목록을 통째로 모으지 않기 위해서다.
+        """`path` 아래 파일을 `max_depth` 깊이까지 탐색해 하나씩 반환한다.
 
-        리스트로 돌려주면 20만 개짜리 원천에서 커넥터가 그 목록 때문에 죽는다.
-        ftplib 이 blocking 이라 디렉터리 하나씩 to_thread 로 감싼다.
+        항목이 20만 개인 원천에서도 메모리가 부족하지 않도록 목록을 모으지 않고 하나씩 반환한다.
+        ftplib 가 blocking 이므로 디렉터리 하나를 읽을 때마다 `to_thread` 로 실행한다.
         """
         assert isinstance(config, FtpConfig)
 
@@ -363,13 +358,14 @@ class FtpDriver:
                 for name, facts in entries:
                     child = f"{current.rstrip('/')}/{name}"
                     if facts.get("type") == "dir":
-                        # 상한이 없으면 최상위 경로 하나가 커넥터를 계속 붙잡는다.
+                        # `max_depth` 까지만 내려간다. 상한이 없으면 깊은 디렉터리 구조 하나 때문에
+                        # 스캔이 끝나지 않는다.
                         if depth + 1 < max_depth:
                             pending.append((child, depth + 1))
                         continue
                     if facts.get("type") != "file":
-                        # 심볼릭 링크를 따라가지 않는다. NAS 에는 상위를 가리키는
-                        # 링크가 흔하고, 따라가면 중복되거나 순환에 빠진다.
+                        # 심볼릭 링크는 따라가지 않는다. NAS 에는 상위 디렉터리를 가리키는 링크가
+                        # 흔해서, 따라가면 항목이 중복되거나 순환에 빠지기 때문이다.
                         continue
                     yield _item_of(child, name, facts)
         finally:
@@ -383,9 +379,9 @@ class FtpDriver:
         *,
         timeout_seconds: int = 10,
     ) -> AsyncIterator[Session]:
-        """접속 하나를 열어 두고 여러 파일을 읽게 한다.
+        """FTP 접속 하나를 열어 여러 파일 전송에 재사용하는 세션을 반환한다.
 
-        probe·walk 와 같은 이유로 ftplib 호출을 to_thread 로 감싼다.
+        `probe`, `walk` 와 같은 이유로 ftplib 호출을 `to_thread` 로 실행한다.
         """
         assert isinstance(config, FtpConfig)
 
@@ -396,9 +392,8 @@ class FtpDriver:
                 ftp.login(config.username, secret or "")
                 ftp.set_pasv(config.is_passive)
             except ftplib.all_errors:
-                # connect() 는 됐는데 login() 이 실패하면 열린 소켓을 아무도
-                # 닫지 않는다. 여기서 닫고 다시 던진다. probe() 가 `with
-                # ftplib.FTP()`로 이미 피한 것과 같은 문제다.
+                # `connect()` 후 `login()` 이 실패하면 열린 소켓을 닫는 곳이 없으므로 여기서 닫고
+                # 예외를 다시 낸다.
                 _close_quietly(ftp)
                 raise
             return ftp
@@ -415,31 +410,28 @@ class FtpDriver:
 
 
 class FtpSession:
-    """FTP 접속 하나. `FtpDriver.open_session` 이 만들고, 여러 파일을 순서대로 옮긴다."""
+    """`FtpDriver.open_session` 이 만드는 FTP 세션이다. 여러 파일을 순서대로 전송한다."""
 
     def __init__(self, ftp: ftplib.FTP) -> None:
         self._ftp = ftp
 
     async def copy_all(self, source_path: str, open_sink: SinkFactory) -> dict[str, object]:
-        """파일 하나를 원본 이름 그대로 낸다. 팩토리를 한 번만 부른다."""
+        """FTP 파일 하나를 원본 이름의 `primary` 산출물로 쓴다. `open_sink` 는 한 번만 호출한다."""
         async with open_sink(source_path.rstrip("/").rsplit("/", 1)[-1], role="primary") as sink:
             try:
                 await asyncio.to_thread(self._copy_blocking, source_path, sink)
-            except Exception as exc:  # noqa: BLE001 (sink.write 가 ftplib 예외가 아닌 것도 낼 수 있다)
+            except Exception as exc:  # noqa: BLE001 (sink.write 가 ftplib 예외가 아닌 예외도 낼 수 있다)
                 raise CollectFailure(collect_error_of(exc), str(exc)) from exc
         return {}
 
     def _copy_blocking(self, source_path: str, sink: Sink) -> None:
-        """스레드에서 도는 부분. `recv` 도 `sink.write` 도 여기서 끝난다.
+        """작업 스레드에서 데이터 소켓으로 파일을 받아 `sink` 에 쓴다.
 
-        **중간에 실패해도 `voidresp` 는 소켓을 닫은 뒤 반드시 한 번 부른다.**
-        안 부르면 서버가 남긴 226/426 응답이 제어 채널에 그대로 남아 다음
-        명령의 응답으로 잘못 읽힌다. `voidresp` 자신이 실패해도 원래
-        예외를 덮지 않고 그대로 올린다. 원인은 그 예외이지 제어 채널
-        응답이 아니다.
+        실패해도 데이터 소켓을 닫고 `voidresp` 를 호출해 226/426 응답이 다음 명령의 응답으로 읽히지
+        않게 한다. `voidresp` 실패는 무시하고 원래 예외를 낸다.
         """
-        # 기본값인 ASCII 모드면 서버가 줄바꿈을 바꿔 보낸다 (pure-ftpd).
-        # retrbinary 처럼 전송할 때마다 보낸다. 목록 조회가 모드를 ASCII 로 되돌린다.
+        # 전송할 때마다 바이너리 모드로 바꾼다. ASCII 모드에서는 서버(pure-ftpd)가 줄바꿈을 바꿔
+        # 보내고, ftplib 의 목록 명령은 모드를 ASCII 로 되돌리기 때문이다.
         self._ftp.voidcmd("TYPE I")
         sock = self._ftp.transfercmd(f"RETR {source_path}")
         try:
@@ -458,37 +450,29 @@ class FtpSession:
 
 
 def _list_dir(ftp: ftplib.FTP, path: str, *, is_root: bool) -> list[tuple[str, dict[str, str]]]:
-    """MLSD 는 유형과 크기, 수정일을 구조화해서 준다. LIST 파싱은 서버마다 다르다.
+    """MLSD 로 디렉터리 하나의 항목과 유형·크기·수정일을 읽는다.
 
-    **실패를 셋으로 가른다.**
-
-    | 무엇 | 어떻게 |
-    |---|---|
-    | 최상위 경로를 못 읽음 | 실패. 고객이 지목한 곳이라 빈 목록으로 답할 수 없다 |
-    | 연결이 끊김 | 실패. 남은 전부를 못 읽었다는 뜻이다 |
-    | 하위 폴더 하나만 못 읽음 | 건너뛰고 계속한다 (설계 ① §18 의 미정 항목) |
-
-    `mlsd` 의 `type` 을 그대로 믿는다. 서버가 심볼릭 링크를 `dir` 로 보고하면
-    따라가며, 막을 방법이 프로토콜에 없다.
+    최상위 경로를 못 읽으면 `ScanTargetUnreadable`, 연결이 끊기면 `ScanSourceLost` 를 낸다. 하위
+    폴더 하나의 실패는 경고 로그를 남기고 건너뛴다.
     """
     try:
         return [(name, facts) for name, facts in ftp.mlsd(path) if name not in (".", "..")]
     except ftplib.all_errors as exc:
         if is_root:
             raise ScanTargetUnreadable(f"{path} 를 읽지 못했다: {exc}") from exc
-        # **이 폴더 하나를 못 읽은 것과 연결이 끊긴 것은 다른 사건이다.**
-        # 확인하지 않으면 둘이 같아 보이고, 그러면 끊긴 연결이 그 아래는
-        # 비었다는 결과로 나간다. 20만 개가 조용히 사라지는 것이다.
+        # 연결이 끊긴 경우를 폴더 하나의 실패로 처리하면 남은 항목이 빠진 목록이 완료로 끝나므로
+        # NOOP 으로 연결 상태를 확인해 구분한다.
         if not _still_connected(ftp):
             raise ScanSourceLost(f"{path} 를 읽던 중 연결이 끊겼다: {exc}") from exc
-        # **건너뛴 것을 기록한다.** 이것이 없으면 이 스캔에 왜 그 폴더가 없는지
-        # 아무도 답할 수 없다. 설계 §18 의 미정 항목이 여기 걸려 있었다.
+        # 건너뛴 폴더를 로그로 남긴다. 기록이 없으면 스캔 결과에 그 폴더가 없는 이유를 확인할 수
+        # 없다. 하위 폴더를 건너뛴 스캔을 완료로 볼지는 미정이다
+        # (`docs/design/0001-connection-management.md` 의 미정 항목).
         _log.warning("건너뛴다: %s (%s)", path, exc)
         return []
 
 
 def _still_connected(ftp: ftplib.FTP) -> bool:
-    """NOOP 은 아무것도 하지 말라는 명령이다. 살아 있는지만 확인하는 가장 가벼운 질문이다."""
+    """NOOP 명령으로 제어 연결이 유지되고 있는지 확인한다. NOOP 은 서버 상태를 바꾸지 않는다."""
     try:
         ftp.voidcmd("NOOP")
     except ftplib.all_errors:
@@ -509,8 +493,9 @@ def _item_of(source_path: str, name: str, facts: dict[str, str]) -> ScannedItem:
 
 
 def _modified_at(raw: str | None) -> datetime | None:
-    """MLSD 의 modify 는 YYYYMMDDHHMMSS(UTC) 형식이다. 읽지 못하면 **None 으로 둔다.**
-    오늘 날짜로 채우면 모른다는 뜻이 방금 바뀌었다는 뜻으로 바뀌기 때문이다.
+    """MLSD 의 `modify` 값(YYYYMMDDHHMMSS, UTC)을 시각으로 바꾼다. 해석하지 못하면 `None` 이다.
+
+    오늘 날짜로 채우면 수정일을 모르는 항목이 방금 수정된 항목으로 보이기 때문이다.
     """
     if not raw:
         return None
@@ -521,8 +506,9 @@ def _modified_at(raw: str | None) -> datetime | None:
 
 
 def _close_quietly(ftp: ftplib.FTP) -> None:
-    """**닫기는 절대 예외를 내지 않는다.** `finally` 에서 새면 이미 올라가던
-    진짜 예외를 덮는다. postgres.py 의 probe 가 한 라운드 전에 정한 것과 같다.
+    """FTP 접속을 닫는다. 닫는 중 발생한 예외는 밖으로 내지 않는다.
+
+    `finally` 에서 예외가 나면 이미 전달 중이던 원래 예외를 덮기 때문이다.
     """
     with contextlib.suppress(Exception):
         try:
