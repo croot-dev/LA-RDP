@@ -22,7 +22,7 @@ export function PanelHeader({ title, children, level = "panel" }: PanelHeaderPro
   return (
     <div
       className={cn(
-        "flex shrink-0 items-center gap-2 border-b px-3",
+        "flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3",
         level === "section"
           ? "bg-primary/[0.07] border-primary/15 min-h-11 py-2"
           : "bg-primary/[0.03] min-h-9 py-1.5",

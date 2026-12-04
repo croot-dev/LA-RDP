@@ -11,10 +11,10 @@ import {
   extractionTextQueryOptions,
 } from "@/lib/queries/extractions";
 
-import { ExtractionContent } from "./extraction-content";
+import { ArtifactWorkspace } from "./artifact-workspace";
 
 vi.mock("@/components/ardp/copy-button", () => ({ CopyButton: () => null }));
-vi.mock("./text/source-text", () => ({
+vi.mock("./extraction/text/source-text", () => ({
   SourceText: ({ jobId, runId, fileType }: { jobId: number; runId: string; fileType: string }) =>
     createElement(
       "section",
@@ -27,7 +27,7 @@ vi.mock("./text/source-text", () => ({
       "원본",
     ),
 }));
-vi.mock("./pdf/source-pdf", () => ({
+vi.mock("./extraction/pdf/source-pdf", () => ({
   SourcePdf: ({ fileType }: { fileType: string }) =>
     createElement("section", { "aria-label": "pdf-original", "data-file-type": fileType }, "원본"),
 }));
@@ -75,7 +75,13 @@ function renderContent(inputName: string, inputUri?: string) {
         createElement(
           TooltipProvider,
           null,
-          createElement(ExtractionContent, { jobId, runId, inputName }),
+          createElement(ArtifactWorkspace, {
+            jobId,
+            runId,
+            semanticRunId: null,
+            inputName,
+            view: "extract",
+          }),
         ),
       ),
     );

@@ -20,9 +20,6 @@ import { apiClient, detailOf } from "./client";
  */
 export interface ExtractionFiles {
   run_id: string;
-  input_name?: string;
-  /** 추출 run의 실제 입력 파일 경로. 표시명은 확장자 없는 Jira 제목일 수 있다. */
-  input_uri?: string;
   /** `extracted.md`. 읽기용 표현이며 원본 문서가 아님 */
   markdown?: string | null;
   /** `blocks.jsonl`. 블록 정보의 기준 */

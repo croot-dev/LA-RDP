@@ -34,6 +34,9 @@ function baseUrl() {
  */
 const BASE_PLACEHOLDER = "http://ardp-app-api.invalid";
 
+/** 브라우저로 여는 스토리지(SeaweedFS filer)의 산출물 버킷 주소. */
+export const STORAGE_BROWSER_URL = "http://10.240.1.10:8888/buckets/ardp";
+
 /** 개발 빌드 여부. */
 export const IS_DEV = process.env.NODE_ENV !== "production";
 

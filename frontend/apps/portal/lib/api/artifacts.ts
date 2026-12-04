@@ -1,7 +1,7 @@
 import type { components } from "@ardp/api-client";
 
 import { readTextPreview } from "@/lib/text-preview";
-import { artifactApiClient, detailOf, fetchPresignedFile } from "./client";
+import { artifactApiClient, detailOf, fetchPresignedFile, STORAGE_BROWSER_URL } from "./client";
 
 export type RunArtifactUrl = components["schemas"]["Orchestrator_DownloadUrlOut"];
 
@@ -18,6 +18,18 @@ export async function getStorageDownloadUrl(
   if (!match) throw new ArtifactError(`run 산출물 경로가 아닙니다: ${uri}`, 400);
   const [, jobId, runId, filename] = match;
   return getRunFileUrl(Number(jobId), runId, filename, signal);
+}
+
+/** 산출물 경로에 쓰이는 단계별 `component_id`. `ardp.orc_component` 의 값과 일치 필요 */
+const STAGE_COMPONENT_ID = { extract: 4, semantic: 5 } as const;
+
+/** run 산출물 폴더의 스토리지 화면 주소. */
+export function runFolderUrl(
+  jobId: number,
+  stage: keyof typeof STAGE_COMPONENT_ID,
+  runId: string,
+): string {
+  return `${STORAGE_BROWSER_URL}/job/${jobId}/${STAGE_COMPONENT_ID[stage]}/${runId}/`;
 }
 
 /** 파일 누락과 실행/접속 오류를 화면에서 구분한다. */
