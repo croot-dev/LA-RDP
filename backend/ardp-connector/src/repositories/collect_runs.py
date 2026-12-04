@@ -1,4 +1,7 @@
-"""수집 run 의 SQL. 값은 언제나 $n 이다."""
+"""수집 run 의 접수, 선점, 상태 기록, 보고 조회 SQL 을 실행한다. 값은 모두 `$n` 파라미터로 넘긴다.
+
+run_id 상태별 접수 처리의 근거는 `docs/design/0002-collection.md` 의 `접수의 4갈래` 절에 있다.
+"""
 
 from __future__ import annotations
 
@@ -11,11 +14,11 @@ from src.domain import CollectRun, RunReport
 from src.enums import CollectErrorCode, ItemStatus
 from src.errors import JobConnectionUnavailable
 
-#: 접수의 결과 4가지다. 부르는 쪽은 넷 다 202 로 답한다 (설계문서 0002 8장).
+#: `accept` 의 결과 4가지다. `/main/execute` 는 어느 결과든 202 로 응답한다.
 AcceptOutcome = Literal["queued", "already", "requeued", "resend"]
 
-#: 접수는 행을 잠근 채 상태를 보고 갈래를 정한다. 같은 run_id 가 동시에 두 번 와도
-#: 한쪽이 끝난 뒤 다른 쪽이 그 결과를 본다.
+#: 기존 행을 잠근 채 상태를 읽는다. 같은 run_id 접수가 동시에 오면 한쪽 트랜잭션이 끝난 뒤
+#: 다른 쪽이 바뀐 상태를 읽는다.
 _STATUS_FOR_UPDATE = "SELECT status FROM ardp.con_collect_runs WHERE run_id = $1::uuid FOR UPDATE"
 
 _INSERT = """
@@ -24,7 +27,7 @@ INSERT INTO ardp.con_collect_runs
 VALUES ($1::uuid, $2, $3, $4, $5)
 """
 
-#: 오케스트레이터가 재시도를 만들어 다시 보낸 것이다. 처음 온 것과 같은 상태로 되돌린다.
+#: failed 로 끝난 run 이 다시 접수되면 오케스트레이터의 재시도로 보고 처음 접수한 상태로 되돌린다.
 _REQUEUE = """
 UPDATE ardp.con_collect_runs
    SET status = 'queued',
@@ -40,13 +43,13 @@ UPDATE ardp.con_collect_runs
  WHERE run_id = $1::uuid
 """
 
-#: 콜백이 유실되어 다시 온 것이다. 전송하지 않고 보고만 다시 한다.
+#: succeeded 로 끝난 run 이 다시 접수되면 콜백 유실로 보고, 전송 없이 보고만 다시 하도록 표시한다.
 _RESEND = """
 UPDATE ardp.con_collect_runs SET reported_at = NULL, callback_url = $2 WHERE run_id = $1::uuid
 """
 
-#: 선점은 두 문장을 한 트랜잭션에 넣고 곧바로 커밋한다. 파일을 옮기는 동안
-#: 트랜잭션을 열어 두면 그 행이 계속 잠겨 있고, 긴 트랜잭션이 autovacuum 을 막는다.
+#: 선택(`FOR UPDATE SKIP LOCKED`)과 갱신을 한 문장으로 실행해 바로 커밋한다. 전송하는 동안
+#: 트랜잭션을 열어 두면 행 잠금이 유지되고 긴 트랜잭션이 autovacuum 을 막기 때문이다.
 _CLAIM_ONE = """
 WITH picked AS (
     SELECT run_id
@@ -68,14 +71,14 @@ UPDATE ardp.con_collect_runs r
 RETURNING r.run_id, r.job_connection_id, r.source_path, r.output_prefix, r.retry_count
 """
 
-#: 진행 중인 행만 갱신한다. 조건이 없으면 이미 종료된 행까지 살아 있는 것으로 보인다.
+#: running 인 행만 갱신한다. 조건이 없으면 이미 종료된 행의 `claimed_at` 까지 바뀐다.
 _REFRESH_CLAIMS = """
 UPDATE ardp.con_collect_runs SET claimed_at = now()
  WHERE run_id = ANY($1::uuid[]) AND status = 'running'
 """
 
-#: 회수는 갱신 시각만 본다. 디스패처가 살아 있는 워커의 claimed_at 을 주기적으로
-#: 갱신하므로, 갱신이 멈춘 것만 여기 걸린다.
+#: `claimed_at` 이 기한보다 오래된 running 행을 대기로 되돌린다. 디스패처는 최근 바이트를 기록한
+#: run 의 `claimed_at` 만 갱신하므로 진행이 멈춘 run 만 회수된다.
 _REQUEUE_STALE = """
 UPDATE ardp.con_collect_runs
    SET status = 'queued', claimed_at = NULL, claimed_by = NULL
@@ -84,8 +87,8 @@ UPDATE ardp.con_collect_runs
 RETURNING run_id
 """
 
-#: `status = 'running'` 가드는 mark_succeeded · mark_failed 와 같은 이유로 필요하다.
-#: 회수된 뒤 뒤늦게 온 워커의 갱신이 새 워커의 선점을 되돌리면 안 된다.
+#: `status = 'running'` 조건으로, 이미 succeeded·failed 로 끝났거나 회수되어 queued 로 돌아간
+#: run 은 바꾸지 않는다.
 _DEFER = """
 UPDATE ardp.con_collect_runs
    SET status = 'queued',
@@ -96,8 +99,8 @@ UPDATE ardp.con_collect_runs
  WHERE run_id = $1::uuid AND status = 'running'
 """
 
-#: 커넥션 계층에서 실패한 것은 그 행을 시도한 적이 없다는 뜻이다. 재시도 예산을
-#: 쓰지 않고 미루기만 한다 (설계문서 0002 6장).
+#: 커넥션 단계에서 실패한 run 은 전송을 시도하지 않은 것이므로, 재시도 횟수를 차감하지 않고
+#: 대기 상태로 되돌린다.
 _DEFER_WITHOUT_RETRY = """
 UPDATE ardp.con_collect_runs
    SET status = 'queued',
@@ -107,8 +110,8 @@ UPDATE ardp.con_collect_runs
  WHERE run_id = $1::uuid AND status = 'running'
 """
 
-#: `status = 'running'` 가드가 없으면 같은 run 을 두 번 끝낼 수 있다. 회수된 워커가
-#: 사실 살아 있어서 전송을 마치면 두 워커가 이 문장을 부른다. 늦게 온 쪽이 0행이다.
+#: `status = 'running'` 조건으로 같은 run 을 두 번 끝내지 않는다. 회수된 워커가 실제로는 살아 있어
+#: 두 워커가 모두 전송을 마치면, 나중에 실행한 쪽은 0행을 갱신한다.
 _MARK_SUCCEEDED = """
 UPDATE ardp.con_collect_runs
    SET status = 'succeeded',
@@ -130,7 +133,7 @@ UPDATE ardp.con_collect_runs
  WHERE run_id = $1::uuid AND status = 'running'
 """
 
-#: 커넥션 단위 집계라 파일 수와 무관하게 결과가 몇 줄뿐이다.
+#: 지금 선점할 수 있는 대기 run 수를 커넥션별로 센다. 결과 행 수는 커넥션 수만큼이다.
 _WAITING_BY_CONNECTION = """
 SELECT job_connection_id, count(*) AS waiting
   FROM ardp.con_collect_runs
@@ -138,7 +141,8 @@ SELECT job_connection_id, count(*) AS waiting
  GROUP BY job_connection_id
 """
 
-#: 보고 루프가 한 주기에 보는 것. 부분 인덱스 `collect_runs_unreported` 를 그대로 탄다.
+#: 보고 루프가 한 주기에 보낼 종료 run 을 조회한다. 부분 인덱스 `con_collect_runs_unreported` 를
+#: 쓴다.
 _UNREPORTED = """
 SELECT run_id, callback_url, status, output_uri, size_bytes, source_hash, error_code, error,
        source_path, started_at, finished_at, outputs, extra
@@ -153,8 +157,8 @@ _MARK_REPORTED = "UPDATE ardp.con_collect_runs SET reported_at = now() WHERE run
 
 _GET = "SELECT * FROM ardp.con_collect_runs WHERE run_id = $1::uuid"
 
-#: 오케스트레이터의 접속 정보 사본이다. 같은 DB 의 같은 `ardp` 스키마에 있어서
-#: 우리 풀로 읽는다. 읽기 전용이다. 쓰면 그 표의 소유가 두 곳이 된다 (설계문서 0002 13장).
+#: 오케스트레이터가 소유한 접속 정보 사본을 같은 DB 의 커넥터 커넥션 풀로 읽는다. 테이블 소유자가
+#: 오케스트레이터이므로 읽기만 한다.
 _FETCH_JOB_CONNECTION = """
 SELECT connection_type, config, secret
   FROM ardp.orc_job_connection
@@ -203,10 +207,10 @@ class CollectRunRepository:
         output_prefix: str,
         callback_url: str,
     ) -> AcceptOutcome:
-        """run_id 로 상태를 보고 4가지 중 하나를 한다 (설계문서 0002 8장).
+        """run_id 의 상태에 따라 신규 접수, 재접수, 보고 재전송, 무시 중 하나를 처리한다.
 
-        같은 run_id 가 동시에 두 번 오면 한쪽의 INSERT 가 유니크 위반으로 진다.
-        그때는 이미 접수된 것이므로 `already` 다.
+        같은 새 run_id 가 동시에 오면 한쪽 INSERT 가 유니크 위반으로 실패하고, 그쪽은 `already` 를
+        반환한다.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             row = await conn.fetchrow(_STATUS_FOR_UPDATE, run_id)
@@ -259,7 +263,10 @@ class CollectRunRepository:
             await conn.execute(_MARK_FAILED, run_id, str(code), message)
 
     async def defer(self, run_id: str, *, delay_seconds: int, count_retry: bool = True) -> None:
-        """다시 하기로 하고 미룬다. `count_retry` 가 거짓이면 재시도 예산을 안 쓴다."""
+        """run 을 나중에 다시 시도하도록 대기 상태로 되돌린다.
+
+        `count_retry` 가 거짓이면 재시도 횟수를 차감하지 않는다.
+        """
         sql = _DEFER if count_retry else _DEFER_WITHOUT_RETRY
         async with self._pool.acquire() as conn:
             await conn.execute(sql, run_id, delay_seconds)
@@ -290,7 +297,7 @@ class CollectRunRepository:
             await conn.execute(_MARK_REPORTED, run_id)
 
     async def get(self, run_id: str) -> dict[str, Any] | None:
-        """행 하나를 그대로 돌려준다. 테스트와 demo 가 눈으로 확인하는 자리다."""
+        """run 행 전체를 dict 로 반환한다. 테스트와 demo 가 결과를 확인할 때 쓴다."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(_GET, run_id)
         return dict(row) if row else None
@@ -298,10 +305,12 @@ class CollectRunRepository:
     async def fetch_connection(
         self, job_connection_id: int
     ) -> tuple[str, dict[str, Any], str | None] | None:
-        """접속 정보 사본을 읽는다. 행이 없으면 None 이고, 조회 자체가 실패하면 예외다.
+        """접속 정보 사본을 읽는다.
 
-        둘을 나누는 이유는 HTTP 코드가 다르기 때문이다. 없으면 400 이고 못 읽으면
-        503 이다 (`errors.JobConnectionUnavailable`).
+        행이 없으면 None 을, 조회가 실패하면 `JobConnectionUnavailable` 을 낸다.
+
+
+        두 경우를 나누는 이유는 `/main/execute` 의 응답이 각각 400 과 503 으로 다르기 때문이다.
         """
         try:
             async with self._pool.acquire() as conn:

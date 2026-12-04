@@ -433,7 +433,7 @@ class Session(Protocol):
 수집 요청에는 파일 크기가 오지 않으므로 받기 전에 확인할 수는 없습니다.
 
 **임시 파일 I/O 의 분류는 드라이버가 아니라 서비스에서 합니다**
-(`services/collections.py` 의 `_of_temp_file_exception`). 드라이버의
+(`services/collect/transfer.py` 의 `_of_temp_file_exception`). 드라이버의
 `collect_error_of` 가 잡는 것은 `copy_to` 가 실행되는 동안 나는 것뿐이라,
 버퍼드 쓰기의 마지막 플러시(파일을 닫을 때)나 파일을 여는 시점의 `ENOSPC` 는
 거기 안 걸립니다. 원천 유형과 무관한 우리 로컬 디스크 오류이므로 자리도 여기가
@@ -581,7 +581,7 @@ POST {callback_url}
 | `failed` | 실패했습니다 |
 
 콜백에는 `succeeded` 가 `COMPLETED` 로, `failed` 가 `FAILED` 로 나갑니다. 계약이
-그 둘만 정했기 때문이고, 옮기는 자리는 `services/collect.py` 의 `callback_payload` 하나입니다.
+그 둘만 정했기 때문이고, 옮기는 자리는 `services/collect/reporting.py` 의 `callback_payload` 하나입니다.
 
 ### 실패 사유에 코드를 붙입니다
 
@@ -608,7 +608,7 @@ POST {callback_url}
 **업로드 실패는 한 코드로 묶지 않고 갈라서 분류합니다.** 연결 자체가 서지 않는 것은
 `unreachable` 이고 다시 시도합니다. 스토리지를 재시작하거나 교체하는 몇 초는 실패가
 아니라 아직입니다. 닿았는데 거절당한 것은 `storage_failed` 이고, 다시 보내도 같은
-결과라 재시도하지 않습니다. 판별은 `services/collect.py` 의
+결과라 재시도하지 않습니다. 판별은 `services/collect/transfer.py` 의
 `_of_upload_exception` 이 botocore 예외 타입으로 합니다.
 
 ### 두 이름공간을 섞지 않습니다

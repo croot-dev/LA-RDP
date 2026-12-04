@@ -1,4 +1,4 @@
-"""자기 자신만 말한다. 뒤쪽을 모아 보여주지 않는다."""
+"""커넥터 자신의 상태만 응답하는 헬스 체크 라우트다. DB 나 다른 컴포넌트 상태는 확인하지 않는다."""
 
 from __future__ import annotations
 
@@ -10,10 +10,11 @@ from src.services.collect import component_version
 
 router = APIRouter(tags=["system"])
 
-#: 계약(루트 contracts/interface.md)이 부르는 이름이다. 패키지 이름과 다르다.
+#: 헬스 체크 응답의 컴포넌트 이름이다. 루트 `contracts/interface.md` 의 `GET /health` 응답 규격에서
+#: 쓰는 이름이며 패키지 이름과 다르다.
 COMPONENT = "ardp-connector"
 
-#: 이 컴포넌트가 여는 모듈이다. 오케스트레이터가 파이프라인 표와 대조한다.
+#: 커넥터가 제공하는 모듈 목록이다. 오케스트레이터가 파이프라인 정의와 대조한다.
 RUNS = ["main"]
 
 

@@ -28,8 +28,8 @@ from src.drivers.jira.driver import JiraDriver
 from src.enums import CollectErrorCode, ItemStatus
 from src.errors import CollectFailure
 from src.repositories.collect_runs import CollectRunRepository
-from src.services import collect as collect_service
 from src.services.collect import CollectRunner
+from src.services.collect import runner as collect_runner
 
 #: moto 는 기본적으로 실제 AWS 엔드포인트 패턴만 가로챈다. 임의의 호스트를
 #: endpoint_url 로 주면 미리 등록해 두어야 한다.
@@ -440,7 +440,7 @@ async def test_drain_picks_the_primary_output_and_sums_every_outputs_size(
         repository = CollectRunRepository(pool)
         jc = await _register_connection(pool, config={}, secret=None)
         driver = _MultiOutputDriver()
-        monkeypatch.setattr(collect_service, "get_driver", lambda _type: driver)
+        monkeypatch.setattr(collect_runner, "get_driver", lambda _type: driver)
         await _accept(repository, jc, ["/issue.json"])
 
         runner = CollectRunner(
@@ -490,7 +490,7 @@ async def test_a_temporary_failure_is_retried_and_then_reported_as_failed(
         jc = await _register_connection(pool, config={}, secret=None)
         stalled = CollectFailure(CollectErrorCode.TIMEOUT, "원천이 응답을 멈췄다")
         driver = _ScriptedDriver([stalled] * 5)
-        monkeypatch.setattr(collect_service, "get_driver", lambda _type: driver)
+        monkeypatch.setattr(collect_runner, "get_driver", lambda _type: driver)
         await _accept(repository, jc, ["/a.csv"])
 
         runner = CollectRunner(
@@ -554,7 +554,7 @@ async def test_a_real_jira_driver_classifies_failures_through_drain(
             collect_max_transfers_per_connection=1,
         )
         driver = JiraDriver(transport=httpx.MockTransport(handle), settings=settings)
-        monkeypatch.setattr(collect_service, "get_driver", lambda _type: driver)
+        monkeypatch.setattr(collect_runner, "get_driver", lambda _type: driver)
         await _accept(repository, jc, ["XM-1"])
 
         runner = CollectRunner(pool, settings)
@@ -612,7 +612,7 @@ async def test_a_real_jira_driver_places_three_outputs_in_real_storage(
             jira_save_raw=True,
         )
         driver = JiraDriver(transport=httpx.MockTransport(handle), settings=settings)
-        monkeypatch.setattr(collect_service, "get_driver", lambda _type: driver)
+        monkeypatch.setattr(collect_runner, "get_driver", lambda _type: driver)
         (run_id,) = await _accept(repository, jc, ["XM-7"])
 
         runner = CollectRunner(pool, settings)
@@ -779,7 +779,7 @@ async def test_a_worker_drops_a_session_that_may_have_died(
         repository = CollectRunRepository(pool)
         jc = await _register_connection(pool, config={}, secret=None)
         driver = _ScriptedDriver([CollectFailure(CollectErrorCode.UNREACHABLE, "접속이 끊겼다")])
-        monkeypatch.setattr(collect_service, "get_driver", lambda _type: driver)
+        monkeypatch.setattr(collect_runner, "get_driver", lambda _type: driver)
         await _accept(repository, jc, ["/a.csv", "/b.csv"])
 
         runner = CollectRunner(
@@ -899,7 +899,7 @@ async def test_stopping_waits_for_a_transfer_that_is_still_running(
         jc = await _register_connection(pool, config={}, secret=None)
         driver = _ScriptedDriver([])
         driver.release = asyncio.Event()
-        monkeypatch.setattr(collect_service, "get_driver", lambda _type: driver)
+        monkeypatch.setattr(collect_runner, "get_driver", lambda _type: driver)
         await _accept(repository, jc, ["/a.csv"])
 
         runner = CollectRunner(pool, _settings(postgres_dsn, tmp_path))

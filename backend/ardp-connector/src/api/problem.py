@@ -1,7 +1,6 @@
-"""RFC 9457 형식의 오류 응답(application/problem+json).
+"""모든 오류를 RFC 9457 형식(application/problem+json)으로 응답하는 예외 처리기를 등록한다.
 
-code 를 따로 두는 이유: 화면이 사람 읽을 문장을 파싱해 분기하면 문구를 고치는
-순간 깨진다.
+`code` 를 따로 두는 이유는 화면이 `detail` 문장으로 분기하면 문구를 고칠 때 화면이 깨지기 때문이다.
 """
 
 from __future__ import annotations
@@ -59,14 +58,10 @@ def install(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _handle_validation(_request: Request, exc: Exception) -> JSONResponse:
-        """**요청이 틀린 것도 이 API 의 계약이다.**
+        """요청 검증 오류를 problem+json 형식의 422 응답으로 바꾼다.
 
-        이것이 없으면 FastAPI 기본 처리기가 `code` 없는 다른 형식으로 답해서,
-        화면이 오류 종류를 응답 형식으로 구분하게 된다.
-
-        `errors` 는 싣고 `input` 은 뺀다. pydantic 의 `missing` 오류는 그 자리에
-        **본문 전체**를 담아서, 비밀번호를 입력한 폼에서 필수 항목 하나를 빠뜨리면
-        그 비밀번호가 평문으로 돌아간다. `loc` 만으로도 어느 필드인지 알 수 있다.
+        `errors` 에서 `input` 을 뺀다. pydantic 의 `missing` 오류는 요청 본문 전체를 `input` 에 넣어
+        비밀번호가 응답에 평문으로 포함되기 때문이다.
         """
         assert isinstance(exc, RequestValidationError)
         return JSONResponse(
@@ -85,20 +80,15 @@ def install(app: FastAPI) -> None:
             },
         )
 
-    #: 프레임워크가 라우팅 단계에서 내는 것들. 상태 코드마다 안정적인 `code` 를 준다.
+    #: Starlette 이 라우팅 단계에서 내는 오류의 상태 코드별 `code` 다.
     _ROUTING_CODES = {404: "not_found", 405: "method_not_allowed"}
 
     @app.exception_handler(StarletteHTTPException)
     async def _handle_http(_request: Request, exc: Exception) -> JSONResponse:
-        """라우팅 단계의 오류도 같은 모양으로 내보냅니다.
+        """없는 경로나 맞지 않는 메서드 같은 라우팅 오류도 problem+json 으로 응답한다.
 
-        경로가 없거나 메서드가 안 맞으면 Starlette 이 자기 처리기로 답합니다.
-        그 응답은 `{"detail": "Not Found"}` 여서 `code` 가 없습니다. 화면은 `code`
-        로 분기하도록 만들어져 있으므로, 오타 난 URL 하나 때문에 처리 못 하는
-        응답을 받게 됩니다.
-
-        `api.md` 는 오류가 RFC 9457 형식으로 나간다고 조건 없이 적어 두었습니다.
-        그 약속을 지키는 자리입니다.
+        Starlette 기본 응답(`{"detail": "Not Found"}`)에는 `code` 가 없어, `code` 로 분기하는 화면이
+        처리할 수 없기 때문이다.
         """
         assert isinstance(exc, StarletteHTTPException)
         code = _ROUTING_CODES.get(exc.status_code, "http_error")
@@ -117,16 +107,9 @@ def install(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def _handle_unexpected(_request: Request, exc: Exception) -> JSONResponse:
-        """예상 못 한 예외도 problem+json 으로 나갑니다.
+        """다른 처리기가 잡지 않은 예외를 problem+json 형식의 500 으로 응답한다.
 
-        위 둘(`ConnectorError`, `RequestValidationError`)이 못 잡는 예외는
-        여기로 옵니다. 없으면 Starlette 기본 처리기가 받아 맨 500(problem+json
-        이 아닌)을 내고, 화면이 `code` 로 분기하도록 만들어 놓은 계약이 가장
-        다급한 순간에 깨집니다.
-
-        `detail` 에는 예외 메시지를 싣지 않습니다. 내부 사정이 그대로 응답에
-        나가면 안 되기 때문입니다. 대신 로그에 `exception` 수준으로 남기며,
-        request id 는 로깅 미들웨어가 자동으로 붙입니다.
+        내부 정보가 노출되지 않도록 예외 메시지는 `detail` 에 넣지 않고 로그에만 남긴다.
         """
         _log.exception("처리하지 못한 예외", exc_info=exc)
         return JSONResponse(

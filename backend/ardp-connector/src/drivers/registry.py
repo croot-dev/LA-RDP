@@ -1,4 +1,7 @@
-"""유형 -> 드라이버. **새 유형을 더할 때 고치는 곳은 여기 한 줄뿐이다.**"""
+"""커넥션 유형 이름으로 드라이버를 찾는 레지스트리다.
+
+새 커넥션 유형을 추가할 때는 `REGISTRY` 의 드라이버 목록에 한 줄만 추가한다.
+"""
 
 from __future__ import annotations
 
@@ -14,7 +17,7 @@ REGISTRY: dict[str, Driver] = {
 
 
 def get_driver(connection_type: str) -> Driver:
-    """모르는 유형은 조용히 넘기지 않고 422 로 반환한다."""
+    """커넥션 유형에 맞는 드라이버를 반환한다. 등록되지 않은 유형이면 422 가 되는 예외를 낸다."""
     try:
         return REGISTRY[connection_type]
     except KeyError:

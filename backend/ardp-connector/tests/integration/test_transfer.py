@@ -15,7 +15,7 @@ from src.domain import CollectRun
 from src.drivers.ftp import FtpConfig, FtpDriver
 from src.enums import RETRYABLE_ERROR_CODES, CollectErrorCode
 from src.errors import CollectFailure
-from src.services.collect import Output, _Hashing, transfer_one
+from src.services.collect.transfer import Output, _Hashing, transfer_one
 from src.storage import ObjectStore
 
 #: moto 는 기본적으로 실제 AWS 엔드포인트 패턴만 가로챈다. 임의의 호스트를
@@ -420,7 +420,7 @@ async def test_multiple_outputs_all_reach_storage_in_order(tmp_path: Path) -> No
 
     지금까지의 검사는 sink 팩토리가 가짜이거나(`test_jira_collect.py`) 산출물이
     하나뿐이었다(`test_transfer_reports_one_primary_output`). `outputs` 가 둘
-    이상인 경로가 진짜 S3 를 지나는 곳이 없어, `services/collect.py` 의 primary
+    이상인 경로가 진짜 S3 를 지나는 곳이 없어, `services/collect/` 의 primary
     선택과 `size_bytes` 합산이 N>1 에서 실행된 적이 없었다.
     """
     raw = b'{"key": "value"}'

@@ -1,4 +1,4 @@
-"""커넥션 API. HTTP 요청을 서비스 호출로 옮기는 일만 하고, 규칙은 여기 두지 않는다."""
+"""커넥션 API 라우트를 정의한다. 요청을 `ConnectionService` 호출로 옮기고 규칙은 서비스에 둔다."""
 
 from __future__ import annotations
 
@@ -83,8 +83,8 @@ async def list_connections(
     """
     resolved_size = size or settings.page_size_default
     if resolved_size > settings.page_size_max:
-        # RFC 9457 형식으로 반환해야 한다. 이 경로만 응답 모양이 다르면
-        # 화면이 오류 처리 분기를 두 벌 갖게 된다.
+        # `RequestValidationError` 대신 `InvalidQuery` 로 RFC 9457 형식 오류를 낸다. 경로마다 오류
+        # 형식이 다르면 화면이 오류 처리를 두 가지로 만들어야 하기 때문이다.
         raise InvalidQuery(f"size 는 최대 {settings.page_size_max} 다: {resolved_size}")
 
     found = await service.list_page(
@@ -104,8 +104,8 @@ async def list_connections(
     )
 
 
-# 리터럴 경로를 파라미터 경로보다 먼저 선언한다. 나중에 POST /connections/{connection_id} 가
-# 생겨도 test 가 id 로 먹히지 않는다.
+# 고정 경로 `/test` 를 파라미터 경로보다 먼저 선언한다. 나중에 POST /connections/{connection_id} 가
+# 추가되어도 `test` 가 connection_id 로 해석되지 않게 하기 위해서다.
 @router.post("/test", response_model=ProbeOut, summary="커넥션 설정 테스트")
 async def test_connection_config(
     payload: ProbeRequest,
@@ -327,7 +327,7 @@ async def update_connection(
         config=payload.config,
         secret=payload.secret,
         description=payload.description,
-        # 값을 보내지 않은 것과 null 로 보낸 것은 다른 사건이다.
+        # `secret` 을 보내지 않은 요청은 기존 값을 유지하고, null 로 보낸 요청은 값을 지운다.
         secret_given="secret" in payload.model_fields_set,
     )
     return ConnectionOut.of(connection, service.info_of(connection))

@@ -1,11 +1,7 @@
-"""오브젝트 스토리지에 파일을 올립니다.
+"""오브젝트 스토리지에 산출물 파일을 올린다. boto3 는 blocking 이라 `asyncio.to_thread` 로 호출한다.
 
-boto3 는 blocking 이라 asyncio.to_thread 로 감쌉니다. FTP 드라이버가
-ftplib 을 그렇게 다루는 것과 같습니다.
-
-버킷 이름을 설정에 두지 않습니다. output_uri 가 s3://버킷/키 형태로 오므로
-그 안에 이미 있습니다. 설정에 또 두면 둘이 어긋났을 때 어느 쪽이 이기는지
-실행해 봐야 알게 됩니다.
+업로드 버킷은 설정이 아니라 `output_uri`(`s3://버킷/키`)에서 읽는다. 설정에도 두면 두 값이 다를 때
+어느 쪽이 쓰이는지 코드를 실행해 봐야 알 수 있기 때문이다.
 """
 
 from __future__ import annotations
@@ -23,10 +19,10 @@ SCHEME = "s3://"
 
 
 def parse_s3_uri(uri: str) -> tuple[str, str]:
-    """`s3://버킷/키` 를 둘로 나눕니다.
+    """`s3://버킷/키` 를 버킷과 키로 나눈다.
 
-    형식이 아니면 ValueError 를 냅니다. 조용히 기본 버킷으로 넘어가면
-    다른 실행의 산출물 자리에 쓰고도 성공한 것처럼 보입니다.
+    형식이 맞지 않으면 `ValueError` 를 낸다. 기본 버킷으로 대신 쓰면 다른 run 의 산출물 위치에
+    쓰고도 성공한 것처럼 보이기 때문이다.
     """
     if not uri.startswith(SCHEME):
         raise ValueError(f"{uri!r}: s3:// 로 시작해야 한다")
@@ -45,12 +41,10 @@ class ObjectStore:
         return bool(self._settings.s3_endpoint)
 
     def _ensure_client(self) -> Any:
-        """path-style 을 강제한다.
+        """path-style 주소를 쓰는 S3 클라이언트를 처음 호출할 때 만든다.
 
-        boto3 기본값은 virtual-host 스타일(http://버킷.호스트/)이다.
-        SeaweedFS 도 사내 MinIO 도 그 이름을 DNS 로 풀지 못한다. 기본값
-        그대로 두면 연결은 되는데 버킷을 못 찾는 형태로 실패하고, 그
-        메시지는 자격증명 문제처럼 보인다.
+        boto3 기본값인 virtual-host 스타일은 SeaweedFS 와 사내 MinIO 에서 버킷 이름이 DNS 로 풀리지
+        않아, 연결은 되지만 자격증명 문제처럼 보이는 오류가 난다.
         """
         if self._client is None:
             self._client = boto3.client(
@@ -68,13 +62,10 @@ class ObjectStore:
         return self._client
 
     async def list_buckets(self) -> list[str]:
-        """엔드포인트에 닿는지 확인하고 버킷 이름을 돌려준다.
+        """엔드포인트에 연결할 수 있는지 확인하고 버킷 이름 목록을 반환한다.
 
-        **예외를 감싸지 않는다.** 호출하는 쪽이 연결하지 못한 경우와 연결은
-        됐지만 거절당한 경우를 구분해서 보여줘야 하는데, 그 구분은 botocore 예외
-        타입에만 있기 때문이다. `services/collect.py` 의 `_of_upload_exception` 이
-        재시도 여부를 가르는 기준과 같다. 여기서 한 번 감싸면 그 정보가
-        문자열이 되어 `doctor` 가 다시 파싱해야 한다.
+        botocore 예외를 감싸지 않고 그대로 낸다. 호출자(`doctor`)가 연결 실패와 연결 후 거절을
+        예외 타입으로 구분해야 하기 때문이다.
         """
         client = self._ensure_client()
 
@@ -85,14 +76,14 @@ class ObjectStore:
         return await asyncio.to_thread(_list)
 
     def upload_sync(self, local_path: Path, output_uri: str) -> None:
-        """blocking 업로드입니다. `upload` 가 `asyncio.to_thread` 로 감싸 부릅니다.
+        """파일을 blocking 방식으로 업로드한다. `upload` 가 `asyncio.to_thread` 로 호출한다.
 
-        upload_fileobj 가 큰 파일을 알아서 멀티파트로 나눠 올립니다.
+        큰 파일은 `upload_fileobj` 가 멀티파트로 나눠 올린다.
         """
         bucket, key = parse_s3_uri(output_uri)
         with local_path.open("rb") as fh:
             self._ensure_client().upload_fileobj(fh, bucket, key)
 
     async def upload(self, local_path: Path, output_uri: str) -> None:
-        """파일 하나를 올립니다. 이벤트 루프를 막지 않게 스레드로 보냅니다."""
+        """파일 하나를 업로드한다. 이벤트 루프를 막지 않도록 작업 스레드에서 실행한다."""
         await asyncio.to_thread(self.upload_sync, local_path, output_uri)

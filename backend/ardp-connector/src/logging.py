@@ -1,19 +1,7 @@
-"""로그의 형식과 맥락을 한 곳에서 정한다.
+"""`connector` 로거의 JSON 한 줄 로그 형식과 요청별 request id 를 설정한다.
 
-형식이 제각각이면 모아 놓고 읽을 수 없다. 그래서 한 줄에 JSON 객체 하나를
-기록한다. 사람이 보기에는 답답하지만, 이 로그를 읽는 것은 대개 사람이 아니라
-수집기다.
-
-필드는 `time` · `level` · `logger` · `message` 넷이 언제나 있고, 요청 안에서 나온
-줄에는 `request_id` 가, 예외가 있으면 `exception` 이 더 붙는다. `time` 은 UTC 의
-ISO8601 이다.
-
-**이 형식은 이 컴포넌트의 것이다.** 리포 전체의 로그 형식은 아직 정해지지 않았고
-(루트 `CLAUDE.md` 0장), 컴포넌트마다 다르다. 정해지면 그때 맞춘다.
-
-**request id 를 인자로 들고 다니지 않는다.** 함수 서명마다 그것을 끼우면
-언젠가 한 곳에서 빠뜨리고, 빠뜨린 그 줄이 하필 우리가 찾는 줄이다.
-contextvar 는 같은 요청을 처리하는 동안 계속 따라다닌다.
+각 줄에는 `time`(UTC), `level`, `logger`, `message` 와 상황에 따라 `request_id`, `exception` 이
+들어간다. request id 는 빠뜨리지 않도록 인자 대신 contextvar 로 전달한다.
 """
 
 from __future__ import annotations
@@ -28,13 +16,13 @@ from uuid import uuid4
 from starlette.requests import Request
 from starlette.responses import Response
 
-#: 게이트웨이가 붙인 값이 있으면 그것을 쓴다. 우리가 새로 만들면 두 로그를 이을 수 없다.
+#: 요청에 이 헤더가 있으면 그 값을 request id 로 쓴다. 새로 만들면 게이트웨이 로그와 연결할 수 없다.
 REQUEST_ID_HEADER = "X-Request-Id"
 
 _request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 
-#: 이 이름 아래에만 붙인다. 다른 라이브러리의 로거를 우리 형식으로 바꾸지 않는다.
-#: 그것은 그쪽의 형식이고 우리가 정할 자리가 아니다.
+#: JSON 핸들러를 설정할 로거 이름이다. 이 이름 아래의 로거만 바꾸고 다른 라이브러리의 로거
+#: 형식은 바꾸지 않는다.
 _ROOT = "connector"
 
 
@@ -43,17 +31,15 @@ def current_request_id() -> str | None:
 
 
 class _JsonLines(logging.Formatter):
-    """한 줄에 사건 하나를 기록한다. 예외도 그 안에 문자열로 넣는다.
+    """로그 레코드 하나를 JSON 한 줄로 만든다. 예외 스택트레이스도 문자열 필드로 넣는다.
 
-    여러 줄로 뱉으면 수집기가 그것을 여러 사건으로 읽고,
-    스택트레이스의 가운데 줄만 검색에 걸리는 일이 생긴다.
+    여러 줄로 기록하면 로그 수집기가 스택트레이스의 각 줄을 별개의 로그로 읽기 때문이다.
     """
 
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, object] = {
-            #: 수집기가 가장 먼저 찾는 값이다. 없으면 언제 일어난 일인지 답할 수 없다.
-            #: 도커가 앞에 붙여 주는 시각은 로그를 파일이나 수집기로 넘기면 사라진다.
-            #: UTC 로 적는다. 컨테이너의 지역 시간대는 환경마다 다르다.
+            # 시각을 직접 기록한다. 도커가 붙이는 시각은 로그를 파일이나 수집기로 옮기면 사라진다.
+            # 컨테이너의 지역 시간대는 환경마다 달라 UTC 로 기록한다.
             "time": datetime.fromtimestamp(record.created, tz=UTC).isoformat(
                 timespec="milliseconds"
             ),
@@ -70,7 +56,10 @@ class _JsonLines(logging.Formatter):
 
 
 def configure(level: str) -> None:
-    """**한 번만** 부른다 (lifespan). 두 번 부르면 핸들러가 겹쳐 두 줄씩 찍힌다."""
+    """`connector` 로거의 기존 핸들러를 모두 지우고 JSON 핸들러 하나를 등록한다.
+
+    기존 핸들러를 먼저 지우므로 여러 번 호출해도 핸들러가 중복되지 않는다.
+    """
     logger = logging.getLogger(_ROOT)
     logger.setLevel(level.upper())
     logger.handlers.clear()
@@ -78,16 +67,16 @@ def configure(level: str) -> None:
     handler = logging.StreamHandler()
     handler.setFormatter(_JsonLines())
     logger.addHandler(handler)
-    # 루트로 다시 올려보내지 않는다. uvicorn 의 핸들러가 같은 줄을 한 번 더 기록한다.
+    # 루트 로거로 전파하지 않는다. 전파하면 uvicorn 의 핸들러가 같은 로그를 한 번 더 기록한다.
     logger.propagate = False
 
 
 async def request_id_middleware(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    """받은 것을 쓰고, 없으면 만들고, **언제나 돌려준다.**
+    """요청 헤더의 request id 를 쓰거나 새로 만들어 contextvar 와 응답 헤더에 넣는다.
 
-    돌려주지 않으면 화면이 이 요청이 로그의 어느 줄이었는지 확인할 수 없다.
+    응답 헤더로 돌려주지 않으면 화면이 요청과 로그 줄을 연결할 수 없다.
     """
     request_id = request.headers.get(REQUEST_ID_HEADER) or uuid4().hex
     token = _request_id.set(request_id)

@@ -374,7 +374,7 @@ ardp-connector/
 ```
 api/scans.py             요청 수신 · 형식 확인
    ↓
-services/scans.py        커넥션 조회 · 절차 진행
+services/scans/          커넥션 조회 · 절차 진행
    ├─▶ drivers/registry   유형에 맞는 드라이버 선택
    │      └─▶ drivers/ftp   FTP 접속 · 파일 목록 읽기
    └─▶ repositories/scans  DB 에 저장

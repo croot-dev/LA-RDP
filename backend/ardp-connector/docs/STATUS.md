@@ -88,6 +88,63 @@ ardp_bak  팀의 기존 테이블 7개 (job · source_connection · source_scan 
 
 ---
 
+## 코드 읽는 순서
+
+요청 한 건이 접수된 곳에서 실제 작업과 결과 처리까지 따라가는 순서입니다.
+워커는 앱이 뜰 때 `api/app.py` 의 `lifespan` 에서 만들어지고, 끝날 때 스캔 워커,
+수집 워커, DB 풀 순서로 정리됩니다.
+
+### 수집 (`POST /main/execute`)
+
+```
+api/execute.py              execute(): 요청 검증, 202 응답
+   │                        repositories/collect_runs.py accept() 로 큐에 접수
+   │                        CollectRunner.wake() 로 디스패처를 깨운다
+   ▼
+services/collect/runner.py  CollectRunner._loop() → tick_once()
+   │                        requeue_stale() 로 끊긴 run 회수, 커넥션별 워커 보충
+   │                        _worker(): fetch_connection() → get_driver() → open_session()
+   │                        _drain(): claim_one() 으로 run 을 선점해 같은 세션으로 반복
+   ▼
+services/collect/transfer.py  transfer_one(): Session.copy_all() 에 출력 파일을 열어 주고
+   │                          임시 파일 → sha256 계산 → 오브젝트 스토리지 업로드
+   ▼
+services/collect/runner.py  성공은 mark_succeeded(), 실패는 _settle() 이 defer() 또는 mark_failed()
+   ▼
+services/collect/runner.py  _report_loop() → report_once(): unreported() 로 보고 대상을 읽는다
+   ▼
+services/collect/reporting.py  send_reports(): callback_payload() 로 본문을 만들어 run 마다 POST,
+                               2xx 를 받은 run 만 mark_reported()
+```
+
+원천별 다운로드와 변환은 `drivers/` 의 세션(`FtpSession` · `PostgresSession` ·
+`JiraSession`)이 `copy_all()` 안에서 처리합니다. 앱, API, CLI 는
+`src.services.collect` 에서 `CollectRunner` · `component_version` · `transfer_one` 을 가져갑니다.
+
+### 스캔 (`POST /scans`)
+
+```
+api/scans.py               start_scan(): 요청 검증, 202 응답
+   ▼
+services/scans/service.py  ScanService.start(): 커넥션 조회, 드라이버가 탐색 경로를 정한다
+   │                       repositories/scans.py insert() 로 queued 행 생성
+   │                       ScanRunner.launch() 로 백그라운드 태스크 시작
+   ▼
+services/scans/runner.py   ScanRunner._run(): 슬롯을 얻고 running 으로 전이
+   │                       _drain(): driver.walk() 결과를 배치로 insert_items()
+   │                       배치 경계마다 취소(cancelled)와 서비스 종료를 확인
+   ▼
+repositories/scans.py      set_status(): done · failed · interrupted 로 종료.
+                           취소면 clear_items() 로 그때까지 저장한 항목을 지운다
+```
+
+취소(`POST /scans/{scan_id}/cancel`)와 재실행(`POST /scans/{scan_id}/rerun`)은
+`ScanService.cancel()` · `ScanService.rerun()` 이 처리합니다. 앱이 다시 뜰 때
+`running` 으로 남은 스캔은 `mark_orphans_interrupted()` 가 `interrupted` 로 바꿉니다.
+앱과 API 는 `src.services.scans` 에서 `ScanService` · `ScanRunner` 를 가져갑니다.
+
+---
+
 ## 조심할 것
 
 **테스트는 매번 스키마를 `DROP SCHEMA ardp CASCADE` 합니다.**

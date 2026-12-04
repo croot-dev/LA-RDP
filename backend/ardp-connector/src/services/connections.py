@@ -1,6 +1,6 @@
-"""유즈케이스. HTTP 도 SQL 문자열도 모른다.
+"""커넥션 등록, 수정, 삭제, 연결 테스트를 처리한다. HTTP 와 SQL 에 의존하지 않는다.
 
-**유형별 분기가 여기 생기면 안 된다.** 레지스트리에 묻고 드라이버가 처리한다.
+커넥션 유형별 분기는 두지 않는다. 레지스트리에서 드라이버를 찾아 드라이버가 처리한다.
 """
 
 from __future__ import annotations
@@ -47,16 +47,15 @@ class ConnectionService:
         secret: str | None,
         description: str,
     ) -> Connection:
-        # 모르는 유형이면 UnknownConnectionType 이 여기서 난다 (422).
+        # 모르는 유형이면 `get_driver` 가 UnknownConnectionType(422)을 낸다.
         driver = get_driver(connection_type)
-        # 설정 검증보다 먼저 본다. 방향이 애초에 불가능한데 config 가 틀렸다고
-        # 알려주면 사용자가 config 를 고치고 다시 막힌다.
+        # 방향 지원 여부를 설정 검증보다 먼저 확인한다. 지원하지 않는 방향인데 config 오류를 먼저
+        # 알리면 사용자가 config 를 고친 뒤 다시 거절되기 때문이다.
         self._check_direction(driver, connection_type, direction_type)
         validated = self._validate(driver, config)
 
-        # **등록 시점에 실제로 붙어 본다.** 방향을 적어 두기만 하면 그 방향으로
-        # 쓸 수 있는지는 아무도 확인하지 않고, 그 사실이 수집이나 적재가 돌 때
-        # 드러난다.
+        # 등록할 때 원천에 실제로 접속해 확인한다. 확인하지 않으면 그 방향으로 쓸 수 없다는
+        # 사실을 수집이나 적재를 실행할 때야 알게 되기 때문이다.
         verified = await driver.verify_direction(
             validated,
             secret,
@@ -85,9 +84,8 @@ class ConnectionService:
         page: int = 1,
         size: int = 10,
     ) -> Page:
-        # `UnknownConnectionType` 이 아니라 `InvalidQuery` 다. 등록은 특정 유형으로
-        # 만들어 달라는 요청이라 유형 자체가 잘못이지만, 목록은 특정 조건으로
-        # 걸러 달라는 요청이라 잘못된 것은 쿼리 파라미터이기 때문이다.
+        # 모르는 유형이면 `UnknownConnectionType` 이 아니라 `InvalidQuery` 를 낸다. 목록 조회에서
+        # 잘못된 것은 등록할 유형이 아니라 쿼리 파라미터이기 때문이다.
         if connection_type and connection_type not in REGISTRY:
             known = ", ".join(sorted(REGISTRY))
             raise InvalidQuery(f"모르는 connection_type 이다: {connection_type} (아는 것: {known})")
@@ -112,16 +110,10 @@ class ConnectionService:
         return connection
 
     def info_of(self, connection: Connection) -> ConnectionInfo:
-        """목록에 보여줄 두 줄을 만듭니다.
+        """커넥션 목록의 접속 정보 두 줄을 만든다. `config` 를 해석할 수 없어도 예외를 내지 않는다.
 
-        `config` 가 현재 드라이버 모델과 맞지 않아도 여기서 예외를 올리지 않습니다.
-        이 값은 목록의 각 행마다 계산되므로, 한 행이 예외를 올리면 목록 전체가
-        500이 되고 사용자는 그 행을 찾을 수도 고칠 수도 없게 됩니다.
-
-        `config` 는 jsonb 라 마이그레이션을 따라가지 않습니다. 드라이버 모델에서
-        필드를 바꾸면 이미 저장된 행이 그 순간 모델과 어긋납니다. 그런 행도
-        목록에서 숨기지 않고, 사용자가 무엇이 문제인지 알 수 있는 문구를 대신
-        넣습니다. 삭제는 여전히 가능해야 하므로 행 자체는 그대로 둡니다.
+        jsonb `config` 는 드라이버 모델이 바뀌어도 마이그레이션되지 않는다. 한 행의 예외로 목록
+        전체가 500 이 되면 그 행을 찾아 삭제할 수도 없으므로, 대신 해석 실패 문구를 반환한다.
         """
         try:
             driver = get_driver(connection.connection_type)
@@ -148,10 +140,9 @@ class ConnectionService:
         merged = config if config is not None else current.config
         validated = self._validate(driver, merged)
 
-        # **원천을 향하는 값이 바뀔 때만 붙어 본다.** 등록만 검사하고 수정을 열어 두면
-        # 못 붙는 커넥션이 수정으로 들어오고, 등록 검사는 한 단계 늘린 것으로 끝난다.
-        # 반대로 이름이나 설명까지 붙어 보면, 원천이 죽어 있는 동안 고장 난 커넥션의
-        # 이름조차 고치지 못해 정리할 방법이 없어진다.
+        # 접속 정보(config, secret)가 바뀔 때만 원천에 접속해 확인한다. 수정을 확인하지 않으면
+        # 접속할 수 없는 커넥션이 수정으로 저장되고, 이름이나 설명 수정까지 확인하면 원천이
+        # 중단된 동안 커넥션 이름조차 고칠 수 없기 때문이다.
         if config is not None or secret_given:
             verified = await driver.verify_direction(
                 validated,
@@ -169,8 +160,8 @@ class ConnectionService:
             config=validated.model_dump(mode="json"),
             secret=secret,
             description=description if description is not None else current.description,
-            # 비밀번호가 오지 않으면 기존 값을 유지한다. 그러지 않으면 이름만
-            # 고치려다 비밀번호까지 지워진다.
+            # 요청에 secret 이 없으면 기존 값을 유지한다. 그러지 않으면 이름만 고치는 요청이
+            # 비밀번호까지 지운다.
             keep_secret=not secret_given,
         )
         if updated is None:
@@ -182,7 +173,7 @@ class ConnectionService:
             raise NotFound(f"커넥션을 찾지 못했다: {connection_id}")
 
     async def secret_of(self, connection_id: int) -> str | None:
-        """평문 값은 **드라이버를 부르는 그 순간에만** 조회한다."""
+        """커넥션의 자격증명을 조회한다. 평문 값은 드라이버를 호출할 때만 조회한다."""
         return await self._repository.get_secret(connection_id)
 
     async def probe_config(
@@ -194,11 +185,10 @@ class ConnectionService:
         secret: str | None,
         path: str | None,
     ) -> tuple[ProbeResult, int]:
-        """등록하기 전에 하는 연결 시험이다. **아무것도 저장하지 않는다.**
+        """등록 전 연결 테스트를 실행하고 결과는 저장하지 않는다.
 
-        등록과 **같은 검사**를 부른다. 둘이 갈리면 테스트를 통과한 값이
-        등록에서 거절되고, 사용자는 어느 쪽을 믿어야 할지 모르게 된다.
-        설정 모델만 `probe_config_model` 을 쓴다. Jira 는 프로젝트 없이 로그인만 확인할 수 있다.
+        통과한 값이 등록에서 거절되지 않도록 등록과 같은 검사를 호출한다. Jira 프로젝트를 아직
+        고르지 않았을 수 있어 설정은 `probe_config_model` 로 검증한다.
         """
         driver = get_driver(connection_type)
         self._check_direction(driver, connection_type, direction_type)
@@ -208,8 +198,11 @@ class ConnectionService:
     async def probe_saved(
         self, connection_id: int, *, path: str | None
     ) -> tuple[ProbeResult, int, Connection]:
-        """등록된 커넥션의 연결 시험이다. **결과를 상태로 기록하며**, 목록 화면의
-        배지가 이 값을 보여준다."""
+        """등록된 커넥션의 연결 테스트를 실행하고 결과를 커넥션 상태로 기록한다.
+
+        응답 시간이 `warn_latency_ms` 를 넘으면 연결은 성공했지만 응답이 느린 상태(warning)로
+        기록한다.
+        """
         connection = await self.get(connection_id)
         driver = get_driver(connection.connection_type)
         validated = self._validate(driver, connection.config)
@@ -258,7 +251,7 @@ class ConnectionService:
     def _validate(
         driver: Driver, config: dict[str, Any], model: type[BaseModel] | None = None
     ) -> BaseModel:
-        """접속정보의 모양은 **드라이버가** 정한다."""
+        """접속 정보를 드라이버의 설정 모델로 검증한다. 접속 정보 형식은 드라이버가 정한다."""
         try:
             return (model or driver.config_model).model_validate(config)
         except ValidationError as exc:

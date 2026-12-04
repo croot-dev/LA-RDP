@@ -1,4 +1,7 @@
-"""요청과 응답 모델. **필드 이름은 DB 컬럼 이름과 같다.** 다르면 매핑 표가 하나 더 생긴다."""
+"""API 요청과 응답 모델을 정의한다.
+
+필드 이름은 DB 컬럼 이름과 같게 둔다. 다르면 변환 표가 하나 더 필요하기 때문이다.
+"""
 
 from __future__ import annotations
 
@@ -14,18 +17,18 @@ from src.drivers.base import ConnectionInfo
 class ConnectionCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     connection_type: str
-    #: 이 커넥션을 수집 원천으로 쓰는지 적재 목적지로 쓰는지 나타낸다. 기본값을 두지
-    #: 않는다. 기본값이 있으면 목적지로 쓸 커넥션이 조용히 원천으로 등록된다.
+    #: 커넥션을 수집 원천(source)으로 쓸지 목적지(destination)로 쓸지 나타낸다. 기본값이 있으면
+    #: 목적지로 쓸 커넥션이 값을 빠뜨렸을 때 오류 없이 원천으로 등록되므로 기본값을 두지 않는다.
     direction_type: str
-    #: 유형별 접속정보. 모양은 드라이버의 config_model 이 정한다.
+    #: 유형별 접속 정보다. 필드는 드라이버의 `config_model` 이 정한다.
     config: dict[str, Any] = Field(default_factory=dict)
-    #: 비밀번호. **응답 모델에는 이 필드가 없다.**
+    #: 비밀번호다. 응답 모델에는 이 필드가 없다.
     secret: str | None = None
     description: str = ""
 
 
-# **보내지 않은 것과 빈 값으로 보낸 것을 구분한다.** `model_fields_set` 이 그 구분을
-# 들고 있다. 이 구분이 없으면 이름만 고치려던 요청이 비밀번호를 지운다.
+# 보내지 않은 필드와 빈 값으로 보낸 필드를 `model_fields_set` 으로 구분한다. 구분하지 않으면
+# 이름만 고치려던 요청이 비밀번호를 지우기 때문이다.
 class ConnectionUpdate(BaseModel):
     """커넥션 수정 요청입니다. 보낸 필드만 반영되고 나머지는 그대로 남습니다.
 
@@ -40,26 +43,10 @@ class ConnectionUpdate(BaseModel):
 
     @model_validator(mode="after")
     def _null_is_not_a_way_to_say_nothing(self) -> ConnectionUpdate:
-        """**명시적 `null` 은 거절한다. 조용히 무시하지 않는다.**
+        """`secret` 을 제외한 필드에 명시적으로 보낸 `null` 을 거절한다.
 
-        모든 필드가 선택이라서 바꾸지 않겠다는 표현이 이미 있다. 필드를 빼는 것이다.
-        그래서 `null` 을 보낸 것은 보내지 않은 것과 같은 뜻일 수 없고, 실제로는
-        값을 비우고 싶다는 뜻으로 온다.
-
-        전에는 둘을 똑같이 취급해 아무 일도 하지 않고 200 을 반환했다. 호출자는
-        비웠다고 믿는데 값은 그대로 남는다. **오류도 변화도 없는 응답이 가장 나쁘다.**
-        잘못됐다는 사실을 알 방법이 없기 때문이다.
-
-        **`secret` 만 예외다.** 거기서는 `null` 이 자격증명을 지운다는 뜻이고,
-        그것이 지우는 유일한 방법이다. 빈 문자열은 비밀번호가 빈 문자열이라는 뜻이지
-        비밀번호가 없다는 뜻이 아니다. 서비스가 `secret_given` 으로 보내지 않은 것과
-        이미 구분하고 있다.
-
-        나머지 셋에는 그런 뜻이 없다. `description` 은 `""` 로 비우고, `name` 은
-        애초에 비울 수 없으며(`min_length=1`), `config` 는 빈 객체로 보낸다.
-
-        `model_fields_set` 이 값을 보냈는지 여부를 갖고 있다. 기본값 `None` 과 명시적
-        `None` 을 가르는 것이 이 속성뿐이다.
+        바꾸지 않을 필드는 빼서 보내므로 `null` 은 값을 비우려는 요청이다. 무시하고 200 을 반환하면
+        호출자는 비웠다고 믿지만 값이 남는다. `secret` 의 `null` 은 자격증명 삭제라서 허용한다.
         """
         nulled = sorted(
             name
@@ -74,8 +61,8 @@ class ConnectionUpdate(BaseModel):
         return self
 
 
-# **`secret` 은 마스킹하는 것이 아니라 아예 없다** (spec 8장). 응답 모델에 필드 자체가
-# 없으므로, 어느 라우트에서 이 모델을 쓰든 자격증명이 샐 자리가 없다.
+# `secret` 은 마스킹하지 않고 필드 자체를 두지 않는다. 어느 라우트에서 이 모델을 쓰든 자격증명이
+# 응답에 포함되지 않게 하기 위해서다.
 class ConnectionOut(BaseModel):
     """커넥션 한 건입니다. 비밀번호는 어떤 응답에도 실리지 않습니다."""
 
@@ -86,7 +73,8 @@ class ConnectionOut(BaseModel):
     config: dict[str, Any]
     description: str
     status: str
-    #: 목록의 CONNECTION INFO 두 줄. 유형을 아는 곳이 서버뿐이라 서버가 만든다.
+    #: 커넥션 목록의 CONNECTION INFO 두 줄이다. 유형별 표시 규칙은 드라이버에 있으므로 서버가
+    #: 만든다.
     info_primary: str
     info_secondary: str
     last_tested_at: datetime | None
@@ -125,12 +113,12 @@ class ConnectionPage(BaseModel):
 
 class ProbeRequest(BaseModel):
     connection_type: str
-    #: 어느 방향으로 쓸지. 기본값을 두지 않는다 — 목적지로 쓸 값을 원천으로
-    #: 시험하면 읽기만 확인하고 통과하고, 쓰기는 등록을 눌러야 알게 된다.
+    #: 커넥션을 쓸 방향이다. 목적지로 쓸 설정을 원천으로 테스트하면 읽기만 확인하고 통과해 쓰기
+    #: 권한 문제를 등록할 때 알게 되므로 기본값을 두지 않는다.
     direction_type: str
     config: dict[str, Any] = Field(default_factory=dict)
     secret: str | None = None
-    #: 없으면 접속만, 있으면 그 경로까지 확인한다 (spec 9장).
+    #: 생략하면 접속만 확인하고, 지정하면 그 경로까지 확인한다.
     path: str | None = None
 
 
@@ -138,10 +126,8 @@ class SavedProbeRequest(BaseModel):
     path: str | None = None
 
 
-# **`reachable` 이 아니라 `connected` 인 이유가 있다.** 이 필드가 답하는 것은
-# 네트워크가 연결되는지가 아니라, 이 설정으로 접속해서 그 경로까지 사용할 수
-# 있는지다. 비밀번호가 틀리거나 경로가 없으면 서버에는 연결됐는데도 이 값은
-# false 다. `reachable` 로 두면 화면이 그 경우에 네트워크 문제라고 안내하게 된다.
+# 필드 이름은 `reachable` 이 아니라 `connected` 다. 이 값은 네트워크 연결 여부가 아니라 이 설정으로
+# 접속해 그 경로까지 쓸 수 있는지를 나타내므로, 비밀번호가 틀리거나 경로가 없으면 false 다.
 class ProbeOut(BaseModel):
     """연결 테스트 결과입니다.
 
@@ -174,8 +160,8 @@ class ProbeOut(BaseModel):
     path_checked: bool = Field(description="요청에 path 를 넣어서 경로까지 확인했으면 true 입니다.")
 
 
-# RFC 9457 형식이다. `code` 는 화면이 분기하는 안정적인 키다. `detail` 문구는 바뀔 수
-# 있지만 `code` 는 안 바뀐다. 화면이 문구를 파싱하지 않게 하는 것이 이 필드의 값이다.
+# RFC 9457 형식의 오류 응답이다. `detail` 문구는 바뀔 수 있으므로 화면은 바뀌지 않는 `code` 로
+# 분기한다.
 class ProblemDetail(BaseModel):
     """오류 응답입니다. RFC 9457 형식을 따릅니다.
 
@@ -192,16 +178,16 @@ class ProblemDetail(BaseModel):
 class ColumnOut(BaseModel):
     field: str
     label: str
-    #: text · bytes · datetime · number 중 하나로, 화면이 표시 형식을 정하는 근거다
+    #: text, bytes, datetime, number 중 하나다. 화면은 이 값으로 표시 형식을 정한다.
     type: str
 
 
 class ConnectionTypeOut(BaseModel):
     connection_type: str
     label: str
-    #: 등록 폼을 그린다 (JSON Schema)
+    #: 화면이 등록 폼을 만드는 JSON Schema 다.
     config_schema: dict[str, Any]
-    #: 스캔 목록 표를 그린다
+    #: 화면이 스캔 목록 표의 열을 만드는 정의다.
     list_columns: list[ColumnOut]
 
 
@@ -236,9 +222,8 @@ class OptionList(BaseModel):
 
 class ScanCreate(BaseModel):
     connection_id: int
-    #: 생략하면 드라이버의 기본 경로를 쓴다. FTP 는 커넥션의 base_path,
-    #: PostgreSQL 은 public 스키마다. FTP 는 값을 줘도 base_path 를 대체하지
-    #: 않고 그 아래에 이어 붙인다. PostgreSQL 의 스키마 지정과는 다른 의미다.
+    #: 생략하면 드라이버의 기본 경로(FTP 는 base_path, PostgreSQL 은 커넥션의 schema_name)를 쓴다.
+    #: FTP 는 값을 base_path 아래에 이어 붙이고, PostgreSQL 은 스키마 이름으로 그대로 쓴다.
     source_path: str | None = Field(
         default=None,
         description=(
@@ -248,7 +233,7 @@ class ScanCreate(BaseModel):
     )
 
 
-# 필드 이름은 DB 컬럼 이름과 같다. 컬럼도 `scan_id` 다. 다르면 매핑 표가 하나 더 생긴다.
+# 필드 이름을 DB 컬럼 이름(`scan_id` 등)과 같게 둔다. 다르면 이름 변환 표를 따로 관리해야 한다.
 class ScanOut(BaseModel):
     """스캔 한 건의 진행 상태와 집계입니다."""
 
@@ -258,8 +243,8 @@ class ScanOut(BaseModel):
     status: str
     item_count: int
     total_bytes: int
-    #: total_bytes 는 이 개수만큼을 0 으로 계산해서 더한 합계다. 화면이 1.2 GB 이며
-    #: 그중 3개는 크기를 모른다는 안내를 그릴 수 있도록 함께 내보낸다.
+    #: 크기를 모르는 항목 수다. `total_bytes` 는 이 항목들을 빼고 더한 합계이므로, 화면이 합계와
+    #: 함께 크기를 모르는 항목 수를 안내할 수 있도록 같이 반환한다.
     unknown_size_count: int
     error: str | None
     started_at: datetime | None
@@ -283,8 +268,8 @@ class ScanOut(BaseModel):
         )
 
 
-# 재실행은 **새 scan_id** 를 반환하며 이전 스캔을 덮지 않는다. 화면은 그 값으로
-# Source 행을 갱신하고, `previous_scan_id` 로 무엇을 대체했는지 알 수 있다.
+# 재실행은 이전 스캔을 덮어쓰지 않고 새 scan_id 를 반환한다. 화면은 새 scan_id 로 Source 행을
+# 갱신하고 `previous_scan_id` 로 대체된 스캔을 확인한다.
 class RerunOut(ScanOut):
     """재실행으로 새로 만들어진 스캔입니다. 이전 스캔은 그대로 남습니다."""
 
@@ -299,9 +284,8 @@ class ScanPage(BaseModel):
     total_pages: int
 
 
-# **응답 형식이 커넥션 유형과 무관하게 같다.** 컬럼이 6개로 공통이기 때문이다.
-# 유형마다 다른 것은 어느 컬럼을 어떤 이름으로 보여줄지뿐이고, 그것은
-# GET /connection-types 의 list_columns 가 정한다.
+# 응답 형식은 커넥션 유형과 관계없이 같다. 유형마다 다른 것은 표시할 열과 이름뿐이고, 그것은
+# GET /connection-types 의 `list_columns` 가 정한다.
 class ScanItemOut(BaseModel):
     """스캔이 찾아낸 항목 하나입니다. 파일일 수도 테이블일 수도 있습니다.
 
@@ -338,29 +322,26 @@ class ScanItemPage(BaseModel):
     size: int
     total: int
     total_pages: int
-    #: 목업에 있는 선택 236개에 해당하는 값이다. 페이지 안에서는 셀 수 없다.
+    #: 필터에 맞는 전체 항목 중 선택된 항목 수다. 현재 페이지의 항목만으로는 셀 수 없어 따로
+    #: 반환한다.
     selected_count: int
 
 
 class SelectionUpdate(BaseModel):
     is_selected: bool
-    #: 지정한 것만. all 이 true 면 무시한다.
+    #: 선택 상태를 바꿀 항목 id 목록이다. `all` 이 true 면 무시한다.
     item_ids: list[int] | None = None
-    #: 현재 필터에 맞는 항목 전체를 뜻한다. 237개의 id 를 본문에 싣지 않게 하는 장치다
+    #: true 면 현재 필터에 맞는 항목 전체를 바꾼다. 항목 id 를 모두 요청 본문에 넣지 않기 위해서다.
     all: bool = False
     q: str = ""
     include_archives: bool = False
 
     @model_validator(mode="after")
     def _needs_exactly_one_target(self) -> SelectionUpdate:
-        """**전체 선택과 개별 지정 중 하나는 반드시 있어야 한다.**
+        """전체 선택과 개별 지정 중 정확히 하나만 지정했는지 확인한다.
 
-        없으면 `item_ids=None` 이 저장소에서 필터에 맞는 항목 전체로 해석된다.
-        즉 `{"is_selected": true}` 한 줄이 **237개를 통째로 바꾼다.**
-        본문이 잘려서 도착했거나 클라이언트가 필드 이름을 틀렸을 때 그렇게 된다.
-        **가장 큰 동작이 가장 적게 적은 요청의 기본값이면 안 된다.**
-
-        둘 다 지정한 것도 거절한다. 무엇을 의도했는지 우리가 정할 일이 아니다.
+        둘 다 없으면 저장소가 `item_ids=None` 을 필터에 맞는 항목 전체로 해석해, 본문이 잘리거나
+        필드 이름이 틀린 요청이 전체 항목을 바꾼다. 둘 다 지정하면 의도를 알 수 없어 거절한다.
         """
         if self.all == bool(self.item_ids):
             raise ValueError(
@@ -375,9 +356,8 @@ class SelectionResult(BaseModel):
 
 
 # ── 수집 ──────────────────────────────────────────────────────────────
-# **입력 모델은 `extra="forbid"` 다.** 오케스트레이터가 `callbackUrl` 처럼 이름을
-# 틀리면 그 값은 조용히 버려지고, 콜백이 오지 않는데 아무도 그 이유를 모르게 된다.
-# 거절하면 그 자리에서 드러난다.
+# 입력 모델은 `extra="forbid"` 다. 오케스트레이터가 `callbackUrl` 처럼 필드 이름을 틀리면 값이
+# 무시되어 콜백이 오지 않는 원인을 찾기 어려우므로 요청 단계에서 거절한다.
 class MainParameters(BaseModel):
     """`POST /main/execute` 의 `parameters` 입니다. 커넥터가 읽는 것은 하나뿐이고
     나머지 키는 그대로 통과합니다.

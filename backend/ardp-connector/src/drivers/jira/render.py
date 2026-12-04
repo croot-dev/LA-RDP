@@ -1,4 +1,7 @@
-"""Jira 의 렌더링 HTML 을 Markdown 으로 바꾼다. jira-collector 에서 이식했다."""
+"""JIRA 가 렌더링한 HTML 을 Markdown 으로 바꾸고 `issue.md` 의 표와 절을 만든다.
+
+jira-collector 의 코드를 옮겨 왔다.
+"""
 
 from __future__ import annotations
 
@@ -17,7 +20,8 @@ _IMG_TAG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
 _SRC_ATTR = re.compile(r'src\s*=\s*"([^"]*)"', re.IGNORECASE)
 _ALT_ATTR = re.compile(r'alt\s*=\s*"([^"]*)"', re.IGNORECASE)
 
-#: 이슈 키 끝의 번호만 뽑는다. issues.py 는 이식 대상이 아니라서 여기서 자체로 둔다.
+#: 이슈 키 끝의 번호를 추출하는 패턴이다. jira-collector 의 `issues.py` 는 옮겨 오지 않아 여기에
+#: 둔다.
 _NUMBER = re.compile(r"(\d+)$")
 
 
@@ -29,13 +33,10 @@ def _issue_number(issue_key: str) -> str:
 
 
 def rewrite_image_sources(html: str | None, local_paths: dict[str, str]) -> str:
-    """첨부 참조를 이슈 폴더 기준 상대경로로 바꾼다.
+    """HTML 의 첨부 참조를 `issue.md` 기준 상대 경로나 원본 주소로 바꾼다.
 
-    `src` 와 `href` 를 모두 본다. JIRA 는 이미지가 아닌 첨부(PDF 등)를
-    `<a href>` 로 그려 주므로 src 만 보면 그 링크가 서버 경로로 남는다.
-    썸네일 경로도 원본 이미지의 로컬 경로로 바꾼다. 썸네일을 따로 저장하지 않는다.
-    값이 절대주소(받지 않은 첨부의 원본 주소)면 이미 인코딩된 것이라 그대로 쓴다.
-    목록에 없는 ID 는 건드리지 않고 원래 URL 을 남긴다.
+    이미지가 아닌 첨부는 `<a href>` 로 표시되므로 `src`·`href` 를 모두 바꾸고 썸네일도 원본 경로로
+    바꾼다. 절대 주소는 다시 인코딩하지 않고, `local_paths` 에 없는 ID 는 그대로 둔다.
     """
     if not html:
         return ""
@@ -52,11 +53,10 @@ def rewrite_image_sources(html: str | None, local_paths: dict[str, str]) -> str:
 
 
 def strip_icon_images(html: str | None) -> str:
-    """`/images/icons/` 를 가리키는 `<img>` 를 issue.md 변환 전에 걷어낸다.
+    """`/images/icons/` 를 가리키는 `<img>` 태그를 Markdown 변환 전에 제거한다.
 
-    장식 아이콘과 이모티콘은 서버 정적 자산이라 로컬로 옮겨지지 않아 그대로 두면
-    깨진 링크가 된다. alt 문구가 있으면 남기고 없으면 지운다. 실제 첨부 이미지는
-    `/secure/attachment/`, `/secure/thumbnail/` 경로라 이 치환 대상이 아니다.
+    장식 아이콘은 수집하지 않는 서버 정적 파일이라 깨진 링크가 되기 때문이다. `alt` 문구가 있으면
+    남기고, 첨부 이미지(`/secure/...`)는 제거하지 않는다.
     """
     if not html:
         return ""
@@ -80,10 +80,10 @@ def html_to_markdown(html: str | None) -> str:
 
 
 def to_markdown(html: str | None, local_paths: dict[str, str]) -> str:
-    """치환을 먼저, 변환을 나중에 한다. 순서를 바꾸면 src 가 사라져 ID 를 못 찾는다.
+    """HTML 의 첨부 참조를 바꾸고 장식 아이콘을 제거한 뒤 Markdown 으로 변환한다.
 
-    장식 아이콘 제거는 첨부 치환과 마크다운 변환 사이 어디에 두어도 된다.
-    아이콘 src 는 첨부 치환 대상이 아니기 때문이다.
+    첨부 참조는 Markdown 변환 전에 바꿔야 한다. 변환 후에는 `src` 속성이 사라져 첨부 ID 를
+    찾을 수 없기 때문이다.
     """
     html = strip_icon_images(rewrite_image_sources(html, local_paths))
     return html_to_markdown(html).strip()
@@ -125,9 +125,9 @@ def issue_links(fields: dict[str, Any]) -> list[str]:
 
 
 def comment_pairs(issue: dict[str, Any]) -> list[tuple[int, dict[str, Any], str]]:
-    """(순번, 원본 댓글, 렌더링 HTML) 을 시간순으로 돌려준다.
+    """댓글마다 (순번, 원본 댓글, 렌더링된 HTML) 을 시간순으로 반환한다.
 
-    렌더링본은 `id` 로 찾는다. 순서가 같다는 관찰에 기대지 않는다.
+    렌더링된 댓글은 `id` 로 찾는다. 원본과 렌더링 결과의 순서가 같다고 가정하지 않기 위해서다.
     """
     raw = ((issue.get("fields") or {}).get("comment") or {}).get("comments") or []
     rendered = ((issue.get("renderedFields") or {}).get("comment") or {}).get("comments") or []
@@ -138,9 +138,9 @@ def comment_pairs(issue: dict[str, Any]) -> list[tuple[int, dict[str, Any], str]
     ]
 
 
-#: (값 이름, JIRA UI 라벨) 고정 22칸. 라벨이 None 이면 표에는 싣지 않는다
-#: (summary 는 H1 제목이 담는다). 앞의 넷은 이슈를 특정하는 신원 정보라
-#: 제목과 겹치더라도 맨 위에 둔다. 표 하나만 떼어 봐도 어느 이슈인지 알 수 있다.
+#: Issue Info 표의 고정 22행이다. 각 항목은 (값 이름, JIRA 화면 라벨)이고, 라벨이 None 이면 표에
+#: 넣지 않는다(summary 는 H1 제목에 쓴다). 앞의 4행은 이슈를 식별하는 정보라 제목과 겹쳐도 맨
+#: 위에 둔다. 표만 따로 봐도 어느 이슈인지 알 수 있게 하기 위해서다.
 _FIXED_FIELDS: list[tuple[str, str | None]] = [
     ("key", "Key"),
     ("number", "Number"),
@@ -168,7 +168,10 @@ _FIXED_FIELDS: list[tuple[str, str | None]] = [
 
 
 def _project_label(project: dict[str, Any] | None) -> str:
-    """`XCAL Mobile (XM)`. 한쪽이 없으면 있는 쪽만 적는다. 빈 괄호를 만들지 않는다."""
+    """프로젝트를 `XCAL Mobile (XM)` 형식으로 표시한다.
+
+    이름과 키 중 하나가 없으면 있는 값만 쓴다.
+    """
     project = project or {}
     name = (project.get("name") or "").strip()
     key = (project.get("key") or "").strip()
@@ -178,7 +181,11 @@ def _project_label(project: dict[str, Any] | None) -> str:
 
 
 def _browse_url(base_url: str, key: str) -> str:
-    """주소를 모르면 빈 값을 돌려준다. 빈 값은 행이 되지 않으므로 깨진 링크가 남지 않는다."""
+    """이슈의 브라우저 주소를 만든다.
+
+    접속 주소나 키가 없으면 빈 문자열을 반환한다. 빈 값은 표에 행을 만들지 않으므로 깨진 링크가
+    남지 않는다.
+    """
     if not base_url or not key:
         return ""
     return "{}/browse/{}".format(base_url.rstrip("/"), key)
@@ -214,15 +221,15 @@ def _fixed_values(issue: dict[str, Any], base_url: str = "") -> dict[str, str]:
 
 
 def _escape_cell(value: str) -> str:
-    """마크다운 표 칸이 깨지지 않도록 줄바꿈과 `|` 를 다듬는다."""
+    """Markdown 표 칸이 깨지지 않도록 줄바꿈을 공백으로 바꾸고 `|` 를 이스케이프한다."""
     text = str(value).replace("\r\n", " ").replace("\n", " ")
     return text.replace("|", "\\|")
 
 
 def render_details_table(issue: dict[str, Any], base_url: str = "") -> str:
-    """issue.md 의 유일한 메타데이터 표. 빈 값은 행을 만들지 않는다.
+    """`issue.md` 의 Issue Info 표를 만든다. 값이 빈 항목은 행을 만들지 않는다.
 
-    `base_url` 은 URL 행을 만들 때만 쓴다. 비어 있으면 그 행만 빠진다.
+    `base_url` 은 URL 행에만 쓴다. 비어 있으면 URL 행만 빠진다.
     """
     values = _fixed_values(issue, base_url)
     rows = [
@@ -234,9 +241,10 @@ def render_details_table(issue: dict[str, Any], base_url: str = "") -> str:
 
 
 def format_size(size: int | None) -> str:
-    """JIRA 화면과 같은 규칙을 따른다: 1024 미만 B, 그 다음 반올림한 kB, 1024kB
-    부터 소수 1자리 MB, 1024MB 부터 소수 1자리 GB. kB 는 half-up 으로 반올림한다
-    (Python 내장 round() 는 짝수로 반올림해 2.5 kB 를 "2 kB" 로 만든다).
+    """바이트 크기를 JIRA 화면과 같은 규칙(B, 정수 kB, 소수 1자리 MB·GB)의 문자열로 바꾼다.
+
+    kB 는 0.5 를 올림한다. 내장 `round()` 는 짝수 쪽으로 반올림해 2.5 kB 를 "2 kB" 로 만들기
+    때문이다.
     """
     if not isinstance(size, int):
         return ""
@@ -251,25 +259,28 @@ def format_size(size: int | None) -> str:
     return f"{mb / 1024:.1f} GB"
 
 
-#: files.py 의 분류(CATEGORY_*)를 사람이 읽는 말로 옮긴 것. 값 자체를 import 하면
-#: files.py 가 render.py 를 쓰고 있어 순환 import 가 된다.
+#: `files.py` 의 첨부 분류(`CATEGORY_*`)별 표시 문구다. 상수를 import 하지 않고 값을 다시 적는다.
+#: `files.py` 가 이 모듈을 import 하므로 순환 import 가 되기 때문이다.
 _SOURCE_LABELS = {"image": "Description", "comment": "Comment {}"}
 _SOURCE_NONE = "—"
 
 
 def _source(record: dict[str, Any]) -> str:
-    """이 첨부가 어디에서 참조되는지. 평평한 files/ 가 담지 못하는 분류를 표가 대신 담는다."""
+    """첨부가 참조된 위치를 Attachments 표의 Source 열 문구로 반환한다.
+
+    `files/` 는 하위 폴더 없이 저장하므로 첨부의 분류를 이 열로 표시한다.
+    """
     label = _SOURCE_LABELS.get(cast(str, record.get("category")))
     if label is None:
-        return _SOURCE_NONE  # 어디에서도 참조되지 않는 순수 첨부
+        return _SOURCE_NONE  # 본문과 댓글 어디에서도 참조되지 않은 첨부
     return label.format(record.get("commentIndex"))
 
 
 def render_attachments(files: list[dict[str, Any]]) -> str:
-    """`## Attachments` 절 본문(표). 내려받았거나(`path`) 정책상 링크만 남긴(`url`) 것만 싣는다.
+    """`## Attachments` 절의 표를 만든다.
 
-    `url` 은 이미 완성된 절대주소라 `quote` 로 다시 인코딩하면 `:`·`?` 같은
-    문자가 깨진다. 로컬 상대경로만 인코딩한다.
+    내려받은 첨부(`path`)와 링크만 남긴 첨부(`url`)를 넣는다. `url` 은 완성된 절대 주소라 다시
+    인코딩하지 않고 산출물 상대 경로만 인코딩한다.
     """
     stored = [record for record in files if record.get("path") or record.get("url")]
     if not stored:
@@ -295,7 +306,10 @@ def render_attachments(files: list[dict[str, Any]]) -> str:
 
 
 def render_comments(issue: dict[str, Any], local_paths: dict[str, str]) -> str:
-    """local_paths 는 이슈 폴더 기준 상대경로여야 한다(issue.md 가 거기 있다)."""
+    """`## Comments` 절의 내용을 만든다.
+
+    `local_paths` 의 경로는 `issue.md` 가 있는 위치 기준 상대 경로여야 한다.
+    """
     pairs = comment_pairs(issue)
     if not pairs:
         return ""

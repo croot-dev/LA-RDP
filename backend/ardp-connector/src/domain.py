@@ -1,8 +1,6 @@
-"""값의 모양. FastAPI 도 asyncpg 도 드라이버도 모른다.
+"""서비스와 저장소가 주고받는 도메인 값 객체를 정의한다.
 
-**Connection 에 secret 필드가 없다.** 도메인이 자격증명을 들고 다니지 않으면
-실수로 응답에 실을 수가 없다. 복호화한 값은 드라이버를 호출하는 그 순간에만
-존재한다.
+`Connection` 에는 `secret` 필드를 두지 않는다. 자격증명이 실수로 응답에 들어가지 않게 하기 위해서다.
 """
 
 from __future__ import annotations
@@ -61,8 +59,9 @@ class ScanItem:
 
 @dataclass(frozen=True)
 class Page:
-    """오프셋 페이지네이션이다. 화면이 페이지 번호 목록과 전체 개수를 그리려면
-    총 개수와 페이지 이동이 필요한데, 커서 방식은 둘 다 제공하지 못한다 (spec 10장).
+    """오프셋 방식의 목록 페이지다.
+
+    화면이 전체 개수와 페이지 번호 목록을 표시해야 하는데, 커서 방식은 둘 다 제공하지 못한다.
     """
 
     items: list[Any] = field(default_factory=list)
@@ -72,16 +71,16 @@ class Page:
 
     @property
     def total_pages(self) -> int:
-        """0 페이지짜리 화면은 없다. 빈 목록도 1페이지로 센다."""
+        """전체 페이지 수를 반환한다. 빈 목록도 화면에는 1페이지로 표시하므로 최솟값은 1이다."""
         return max(1, math.ceil(self.total / self.size))
 
 
 @dataclass(frozen=True, slots=True)
 class CollectRun:
-    """워커가 선점한 수집 run 하나. 옮기는 데 필요한 것만 담는다.
+    """워커가 선점한 수집 run 하나의 전송 정보다.
 
-    `output_prefix` 는 오케스트레이터가 준 자리(`s3://…/{run_id}/`)다. 그 안의
-    파일 이름은 드라이버가 정한다.
+    `output_prefix` 는 오케스트레이터가 지정한 산출물 위치(`s3://…/{run_id}/`)이고, 그 아래 파일
+    이름은 드라이버가 정한다.
     """
 
     run_id: str
@@ -93,10 +92,10 @@ class CollectRun:
 
 @dataclass(frozen=True, slots=True)
 class RunReport:
-    """밖으로 나가는 결과 하나. 보고 루프가 `callback_url` 로 보낸다.
+    """보고 루프가 `callback_url` 로 보낼 수집 run 1건의 결과다.
 
-    size_bytes 와 source_hash 가 None 인 것은 아직 안 옮겼다는 뜻이다.
-    0 으로 채우면 0 바이트 파일과 구분되지 않는다.
+    `size_bytes` 와 `source_hash` 가 `None` 이면 전송하지 못한 run 이다. 0 으로 채우면 0바이트
+    파일과 구분되지 않는다.
     """
 
     run_id: str
@@ -107,13 +106,14 @@ class RunReport:
     source_hash: str | None
     error_code: str | None
     error: str | None
-    #: 원천 안의 주소다. 계약 LINEAGE_INFO 의 `inputs[0].uri` 가 이 값이다.
+    #: 원천 안의 항목 경로다. 콜백 LINEAGE_INFO 의 `inputs[0].uri` 에 들어간다.
     source_path: str | None = None
-    #: 이 run 이 걸린 구간이다. `steps[0]` 의 두 시각이 된다.
+    #: run 의 시작·종료 시각이다. 콜백 LINEAGE_INFO 의 `steps[0]` 에 들어간다.
     started_at: datetime | None = None
     finished_at: datetime | None = None
-    #: run 이 놓은 파일 목록이다. `None` 은 008 이전에 끝난 run 이다 (schema/008).
+    #: run 이 쓴 산출물 목록이다. `schema/008` 적용 전에 끝난 run 은 `None` 이고, 보고할 때
+    #: `output_uri` 로 산출물 1개를 채운다.
     outputs: list[dict[str, object]] | None = None
-    #: 드라이버 부가 정보와 공통 `source` 칸이다. 이 칸 이전에 끝난 run 은 `None` 일 수 있다
-    #: (schema/009).
+    #: 드라이버 부가 정보와 공통 `source` 항목이다. `schema/009` 적용 전에 끝난 run 은 `None` 일 수
+    #: 있다.
     extra: dict[str, object] | None = None
