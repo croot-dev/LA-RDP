@@ -5,7 +5,6 @@
     GET  /jobs/{job_id}              OR-IF-005   GET  /runs/{run_id}         OR-IF-006
     GET  /runs/{run_id}/lineage      OR-IF-007   GET  /jobs/{job_id}/lineage OR-IF-007
     GET  /jobs/{job_id}/runs/{run_id}/download?filename=…   run 산출물 다운로드 URL
-    GET  /storage/download?uri=s3://…                       S3 URI 다운로드 URL
     GET  /jobs/{job_id}/lineage/documents · …/lineage/documents/{document_nm} ·
          …/lineage/components/{component_nm} ·
          …/lineage/graph                                    OR-IF-014 (화면용 · run 객체)
@@ -1326,7 +1325,7 @@ class RunAttemptRowOut(BaseModel):
 
 
 class DownloadUrlOut(BaseModel):
-    """`GET /jobs/{job_id}/runs/{run_id}/download` · `GET /storage/download` 의 응답입니다."""
+    """`GET /jobs/{job_id}/runs/{run_id}/download` 의 응답입니다."""
 
     url: str = Field(description="다운로드용 Presigned URL 입니다")
     expires_in: int = Field(description="`url` 의 유효 시간(초)입니다. 발급 시점부터 계산합니다")
@@ -3597,50 +3596,6 @@ def create_app(
         expires_in = config.s3_presigned_url_expires_seconds
         return DownloadUrlOut(
             url=store.download_url(prefix.bucket, key, expires_in), expires_in=expires_in
-        )
-
-    @app.get(
-        "/storage/download",
-        tags=["storage"],
-        summary="S3 URI 다운로드 URL",
-        response_model=DownloadUrlOut,
-        responses=_errors(
-            (400, "s3:// 가 아니거나 버킷 · 키가 비었거나 `..` 를 포함한 uri"),
-            (404, "그 위치에 객체가 없다"),
-            (503, "`ARDP_S3_PRESIGNED_URL_HOST` 가 없다"),
-        ),
-    )
-    def read_storage_download(
-        value: str = Query(
-            alias="uri",
-            description="객체의 완전한 S3 URI 입니다. 버킷은 제한하지 않습니다",
-            examples=["s3://ardp/job/145/7/f6ff3170-…/145_f6ff3170-….tar.gz"],
-        ),
-    ) -> DownloadUrlOut | JSONResponse:
-        """S3 URI 하나의 다운로드용 Presigned URL 을 발급합니다.
-
-        - `s3://` 가 아니거나 버킷 · 키가 비었으면 400 을 반환합니다.
-        - 키에 `..` · `.` · 빈 칸이 있으면 400, 없는 객체는 404 를 반환합니다.
-        - URL 은 발급 시점부터 `expires_in` 초 동안 유효합니다.
-        """
-        try:
-            location = uri.parse(value)
-        except MalformedUri as exc:
-            return _refuse(400, str(exc))
-        if location.scheme != "s3":
-            return _refuse(400, f"s3:// 가 아니다: {value}")
-        if any(part in ("", ".", "..") for part in location.key.split("/")):
-            return _refuse(400, f"키가 비었거나 `..` 를 포함한다: {value}")
-        if not config.s3_presigned_url_host:
-            return _refuse(503, "ARDP_S3_PRESIGNED_URL_HOST 가 없다 — 브라우저가 열 주소가 없다")
-
-        # 서명은 객체가 없어도 성공하므로 존재를 먼저 확인
-        if not store.exists(location.bucket, location.key):
-            return _refuse(404, f"객체가 없다: {value}")
-        expires_in = config.s3_presigned_url_expires_seconds
-        return DownloadUrlOut(
-            url=store.download_url(location.bucket, location.key, expires_in),
-            expires_in=expires_in,
         )
 
     # ── 계보 (`OR-IF-007`) ────────────────────────────────────────────

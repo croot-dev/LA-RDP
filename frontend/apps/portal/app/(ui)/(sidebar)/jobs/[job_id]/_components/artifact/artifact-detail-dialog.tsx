@@ -10,9 +10,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { ArtifactView } from "./_components/block-link";
-import { ExtractionContent } from "./extraction/extraction-content";
-import { SemanticContent } from "./semantic/semantic-content";
+import type { ArtifactView } from "./_components/block-selection";
+import { StagePending } from "./_components/stage-pending";
+import { ArtifactWorkspace } from "./artifact-workspace";
 
 /** {@link ArtifactDetailDialog} 의 props. */
 export interface ArtifactDetailDialogProps {
@@ -87,48 +87,19 @@ export function ArtifactDetailDialog({
         </DialogHeader>
         <div className="flex min-h-0 flex-1 flex-col">
           {!open ? null : runId ? (
-            <ExtractionContent
+            <ArtifactWorkspace
               key={jobId + ":" + runId}
               jobId={jobId}
               runId={runId}
+              semanticRunId={semanticRunId}
               inputName={inputName}
               view={view}
-              renderSide={(link) =>
-                semanticRunId ? (
-                  <SemanticContent
-                    key={jobId + ":" + semanticRunId}
-                    jobId={jobId}
-                    runId={semanticRunId}
-                    link={link}
-                  />
-                ) : (
-                  <SemanticPending />
-                )
-              }
-            />
-          ) : view === "extract" ? (
-            <p className="text-muted-foreground p-5 text-sm">
-              아직 추출 단계에 도달하지 않아 볼 수 있는 결과가 없습니다.
-            </p>
-          ) : semanticRunId ? (
-            <SemanticContent
-              key={jobId + ":" + semanticRunId}
-              jobId={jobId}
-              runId={semanticRunId}
             />
           ) : (
-            <SemanticPending />
+            <StagePending stage={view === "extract" ? "추출" : "의미 분석"} />
           )}
         </div>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function SemanticPending() {
-  return (
-    <p className="text-muted-foreground p-5 text-sm">
-      아직 의미 분석 단계에 도달하지 않아 볼 수 있는 결과가 없습니다.
-    </p>
   );
 }

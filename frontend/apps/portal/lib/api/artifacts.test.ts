@@ -39,34 +39,46 @@ describe("API artifact downloads", () => {
     getFile
       .mockResolvedValueOnce(new Response("RequestExpired", { status: 403 }))
       .mockResolvedValueOnce(new Response("# 원본\n"));
-    const uri = "s3://bucket/input/original.md";
+    const uri = "s3://bucket/job/7/3/run-1/original.md";
     const controller = new AbortController();
     expect((await getStorageTextPreview(uri, controller.signal)).text).toBe("# 원본\n");
     expect(getUrl).toHaveBeenCalledTimes(2);
-    expect(getUrl).toHaveBeenLastCalledWith("/api/v1/jobs/definitions/storage/download", {
-      params: { query: { uri } },
-      signal: controller.signal,
-    });
+    expect(getUrl).toHaveBeenLastCalledWith(
+      "/api/v1/jobs/definitions/jobs/{job_id}/runs/{run_id}/download",
+      {
+        params: { path: { job_id: 7, run_id: "run-1" }, query: { filename: "original.md" } },
+        signal: controller.signal,
+      },
+    );
     expect(getFile).toHaveBeenLastCalledWith("signed-file", controller.signal);
   });
 
   it("does not display failed original downloads as document text", async () => {
     getFile.mockResolvedValue(new Response("AccessDenied", { status: 403 }));
-    await expect(getStorageTextPreview("s3://bucket/input.txt")).rejects.toMatchObject({
+    await expect(
+      getStorageTextPreview("s3://bucket/job/7/3/run-1/input.txt"),
+    ).rejects.toMatchObject({
       status: 403,
     });
     expect(getUrl).toHaveBeenCalledTimes(1);
   });
-  it("passes the complete S3 URI to the storage download API", async () => {
-    const uri = "s3://bucket/job/7/package.tar.gz";
-    await expect(getStorageDownloadUrl(uri)).resolves.toEqual({
-      url: "signed-file",
-      expires_in: 300,
+  it("resolves a run artifact URI to the run download API", async () => {
+    await getStorageDownloadUrl("s3://bucket/job/7/6/run-1/docs/# 가이드.md");
+    expect(getUrl).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        params: {
+          path: { job_id: 7, run_id: "run-1" },
+          query: { filename: "docs/# 가이드.md" },
+        },
+      }),
+    );
+  });
+  it("rejects a URI outside a run folder", async () => {
+    await expect(getStorageDownloadUrl("s3://bucket/common/a.pdf")).rejects.toMatchObject({
+      status: 400,
     });
-    expect(getUrl).toHaveBeenCalledWith("/api/v1/jobs/definitions/storage/download", {
-      params: { query: { uri } },
-      signal: undefined,
-    });
+    expect(getUrl).not.toHaveBeenCalled();
   });
   it("loads MD through the download API from the run folder", async () => {
     getFile.mockResolvedValue(new Response("markdown"));

@@ -34,6 +34,9 @@ function baseUrl() {
  */
 const BASE_PLACEHOLDER = "http://ardp-app-api.invalid";
 
+/** 브라우저로 여는 스토리지(SeaweedFS filer)의 산출물 버킷 주소. */
+export const STORAGE_BROWSER_URL = "http://10.240.1.10:8888/buckets/ardp";
+
 /** 개발 빌드 여부. */
 export const IS_DEV = process.env.NODE_ENV !== "production";
 
@@ -150,17 +153,6 @@ export function requestPendingContract(
   signal?: AbortSignal,
 ): Promise<Response> {
   return routedFetch(new Request(`${BASE_PLACEHOLDER}${path}`, { method, signal }));
-}
-
-/** Storage의 목록과 ZIP 응답도 공통 API 라우팅을 사용한다. */
-export function requestStorage(path: string, signal?: AbortSignal): Promise<Response> {
-  return routedFetch(
-    new Request(`${BASE_PLACEHOLDER}/api/v1/storage/${path}`, {
-      signal,
-      headers: { Accept: path.startsWith("archive?") ? "application/zip" : "application/json" },
-    }),
-    false,
-  );
 }
 
 /**

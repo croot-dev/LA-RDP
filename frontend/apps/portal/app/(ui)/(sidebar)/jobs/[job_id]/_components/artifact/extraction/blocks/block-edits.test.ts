@@ -5,7 +5,6 @@ import { applyBlockTextEdits, updateBlockTextEdit } from "./block-edits";
 function sourceModel() {
   return buildExtractionModel({
     run_id: "extract-run",
-    input_name: "sample.pdf",
     document: JSON.stringify({
       sections: [
         { sec_id: "sec-0001", title: "원래 제목", block_range: ["block-0001", "block-0001"] },

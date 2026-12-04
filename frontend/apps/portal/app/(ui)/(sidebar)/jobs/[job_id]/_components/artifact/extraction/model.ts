@@ -100,8 +100,6 @@ export interface ExtractionModel {
   blocksLoaded: boolean;
   markdownLoaded: boolean;
   markdown: string;
-  documentName: string;
-  fileType: string | null;
   /** MD 가 원본 문서인지. 산출물 기록이 없으면 `false` */
   renderIsOriginal: boolean;
   segments: MdSegment[];
@@ -201,6 +199,16 @@ function tableOf(raw: Json): BlockTable | null {
 function fileExtension(path: string | undefined): string | null {
   const filename = path?.split(/[\\/]/).at(-1);
   return filename?.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase() ?? null;
+}
+
+/**
+ * 추출 대상 원본의 파일 유형.
+ *
+ * @param inputUri - 추출 run 의 실제 입력 파일 경로
+ * @param inputName - 화면 표시명. 확장자 없는 Jira 제목일 수 있어 `inputUri` 가 없을 때만 사용
+ */
+export function sourceFileType(inputUri: string | undefined, inputName: string): string | null {
+  return fileExtension(inputUri) ?? fileExtension(inputName);
 }
 
 /** 산출물 원문으로 화면 모델 생성. */
@@ -359,8 +367,6 @@ export function buildExtractionModel(files: ExtractionFiles): ExtractionModel {
     blocksLoaded: files.blocks !== undefined,
     markdownLoaded: files.markdown !== undefined,
     markdown: files.markdown ?? "",
-    documentName: files.input_name ?? "이름 없는 문서",
-    fileType: fileExtension(files.input_uri) ?? fileExtension(files.input_name),
     renderIsOriginal: false,
     segments,
     blocks,

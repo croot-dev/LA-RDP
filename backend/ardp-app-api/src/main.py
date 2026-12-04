@@ -4,7 +4,6 @@ ardp-app-api는 프론트엔드의 단일 진입점으로 동작하며, 요청�
 전달한다. 인증, 관측 및 공통 오류 처리는 이 계층에서 일관되게 적용한다. 도메인 로직은
 각 컴포넌트에서 처리하며 app-api에는 포함하지 않는다.
 
-Storage 폴더 탐색과 ZIP 다운로드는 app-api에서 직접 제공한다.
 각 컴포넌트의 OpenAPI 스키마는 런타임에 조회하여 `/docs/specs/{component}`로 제공한다.
 스키마를 하나로 병합하거나 별도의 OpenAPI 파일을 생성하지 않는다.
 """
@@ -26,7 +25,6 @@ from .gateway.router import build_gateway_router
 from .observability import ObservabilitySettings
 from .observability import configure as configure_observability
 from .settings import ApiSettings
-from .storage_browser import build_storage_router
 from .swagger import build_swagger_router
 
 API_PREFIX = "/api/v1"
@@ -118,7 +116,6 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
 
     # 컴포넌트 Gateway route를 등록한다.
     app.include_router(build_gateway_router(resolved.gateway), prefix=API_PREFIX)
-    app.include_router(build_storage_router(), prefix=API_PREFIX)
 
     # app-api와 컴포넌트별 OpenAPI를 선택할 수 있는 Swagger UI를 등록한다.
     app.include_router(
