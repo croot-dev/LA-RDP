@@ -1,4 +1,7 @@
-"""도메인 계층은 코드로 계산하고, 용어·표현·규칙 관계는 저장된 참조로 연결한다."""
+"""관계 탐색 그래프 조회.
+
+도메인 계층은 코드 규칙으로 계산하고, 용어·표현·규칙 관계는 저장된 참조로 연결.
+"""
 
 from __future__ import annotations
 
@@ -10,10 +13,10 @@ from .domain_options import domain_options
 from .domain_scope import DomainHierarchy, load_hierarchy
 from .errors import NotFound
 
-# refs는 이 객체가 참조하는 상위 객체다. 관계 유형은 _edges에서 구분한다.
-# NOT MATERIALIZED로 ID/검색 조건을 각 테이블까지 전달할 수 있게 한다.
-# 검토 대기(CANDIDATE)는 승인 전 제안이라 탐색 대상 제외. 기준 용어가 검토 대기인
-# 변형표현도 연결할 상위 객체가 없어 제외.
+#: 노드 CTE. `refs` 는 이 노드가 참조하는 상위 노드 ID 목록이며 관계 유형은 `_edges`
+#: 가 구분. `NOT MATERIALIZED` 로 ID·검색 조건을 각 테이블까지 전달.
+#: 검토 대기(`CANDIDATE`)는 승인 전 제안이라 제외. 기준 용어가 검토 대기인 변형표현도
+#: 연결할 상위 노드가 없어 제외.
 _NODES_SQL = """
 WITH domain_parents AS (
     SELECT * FROM unnest(%(hierarchy_codes)s::text[], %(hierarchy_parents)s::text[])
@@ -55,6 +58,7 @@ WITH domain_parents AS (
 """
 
 _ORDER = "CASE kind WHEN 'term' THEN 0 WHEN 'rule' THEN 1 WHEN 'expression' THEN 2 ELSE 3 END"
+#: 응답에서 제거하는 내부 컬럼.
 _INTERNAL = {"refs", "object_id", "ref_domain_cd", "ref_term_id"}
 
 
@@ -77,14 +81,14 @@ def _filters(
         clauses.append("domain_cd = ANY(%(domain_codes)s)")
         args["domain_codes"] = hierarchy.subtree_codes(domain_cd)
     if statuses:
-        # 도메인은 검토 상태가 없다. 상위 객체는 별도로 읽어 관계 맥락을 유지한다.
+        # 도메인은 상태가 없어 상태 필터를 통과. 상위 노드는 별도로 읽어 관계 맥락 유지.
         clauses.append("(status IS NULL OR status = ANY(%(statuses)s))")
         args["statuses"] = statuses
     return " AND ".join(clauses), args
 
 
 def _identities(ids: list[str]) -> tuple[str, dict[str, Any]]:
-    """합성 문자열 대신 원래 PK로 비교해 선택한 객체 조회에 인덱스를 쓸 수 있게 한다."""
+    """노드 ID 목록의 조회 조건. 합성 ID 대신 원래 PK 로 비교해 인덱스를 쓰기 위함."""
     clauses = []
     args: dict[str, Any] = {}
     for kind in ("domain", "term", "expression", "rule"):
@@ -93,7 +97,7 @@ def _identities(ids: list[str]) -> tuple[str, dict[str, Any]]:
             continue
         key = kind + "_ids"
         column = "domain_cd" if kind == "domain" else "object_id"
-        # bigint 범위를 넘는 임의 focus는 DB 오류 대신 없는 객체로 처리한다.
+        # bigint 범위를 넘는 focus 는 DB 오류 대신 없는 노드로 처리.
         args[key] = values if kind == "domain" else [int(v) for v in values if int(v) < 2**63]
         clauses.append(f"(kind = '{kind}' AND {column} = ANY(%({key})s))")
     return "(" + " OR ".join(clauses) + ")" if clauses else "false", args
@@ -141,11 +145,14 @@ def relation_graph(
     focus_id: str | None,
     limit: int,
 ) -> dict[str, Any]:
-    """검색 결과/지정 객체와 인접 객체, 그 상위 맥락을 반환한다.
+    """검색 결과 또는 지정 노드와 그 이웃, 상위 맥락으로 구성한 그래프.
 
-    기본 조회는 등록 용어·표현·규칙에서 시작한다. 비어 있을 때만 최상위 도메인으로
-    시작한다. 명시한 focus는 필터와 무관하게 보존하지만, 이웃에는 필터를 적용한다.
-    상위 참조 객체는 상태·도메인 필터 밖이어도 관계를 설명하기 위해 포함한다.
+    기본 조회는 등록 용어·표현·규칙에서 시작하고, 결과가 없을 때만 도메인에서 시작.
+    지정한 `focus_id` 는 필터와 무관하게 포함하되 이웃에는 필터 적용. 상위 참조
+    노드는 상태·도메인 필터 밖이어도 관계 설명을 위해 포함.
+
+    Raises:
+        NotFound: `focus_id` 노드가 없을 때.
     """
     hierarchy = load_hierarchy(conn)
     hierarchy_args = {
@@ -164,7 +171,7 @@ def relation_graph(
         if not seeds:
             raise NotFound(f"관계 탐색 객체 {focus_id} 이 없다")
     elif q:
-        # %, _도 사용자가 입력한 문자 그대로 찾는다.
+        # `%` · `_` 를 와일드카드가 아닌 입력 글자 그대로 검색.
         literal = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         seeds = fetch(
             filters
@@ -175,8 +182,9 @@ def relation_graph(
     else:
         seeds = fetch(filters + " AND kind <> 'domain'", args, cap)
         if not seeds and not statuses:
-            # 하위 도메인만 필터링한 경우에도 빈 화면 대신 선택한 도메인에서 시작한다.
-            # 상태 필터의 빈 결과를 도메인으로 대체하면 검토 대상이 있는 것처럼 보인다.
+            # 데이터가 없는 도메인을 골라도 빈 화면 대신 그 도메인(미지정 시 최상위)에서
+            # 시작. 상태 필터가 있으면 미대체. 빈 결과를 도메인으로 채우면 해당 상태의
+            # 대상이 있는 것처럼 보이기 때문.
             seed_where = "domain_cd = %(domain_id)s" if domain_cd else "ref_domain_cd IS NULL"
             seeds = fetch(
                 "kind = 'domain' AND " + seed_where,
@@ -184,8 +192,8 @@ def relation_graph(
                 cap,
             )
 
-    # 처음부터 수천 개의 도메인이나 검색 결과로 화면을 채우지 않는다.
-    # 소수의 시작 객체, 이웃, 나머지 검색 결과 순으로 표시 공간을 배분한다.
+    # 표시 공간 배분: 소수의 시작 노드(`limit // 8`) → 이웃 → 나머지 검색 결과.
+    # 수천 개의 도메인이나 검색 결과로 화면을 채우지 않기 위함.
     anchors = seeds[: max(1, limit // 8)]
     anchor_ids = [row["id"] for row in anchors]
     references = list({ref for row in anchors for ref in row["refs"]})
@@ -210,7 +218,8 @@ def relation_graph(
     )
     candidates = anchors + neighbors + seeds[len(anchors) :]
     known = {row["id"]: row for row in candidates}
-    # 순환 참조가 있어도 방문한 ID를 다시 읽지 않는다. 반환뿐 아니라 메모리 사용도 제한한다.
+    # 상위 맥락 확장. 방문한 ID 는 다시 읽지 않아 순환 참조에도 종료하고,
+    # `context_cap` 으로 메모리 사용도 제한.
     context_cap = 4 * cap
     visited = set(known)
     frontier = {ref for row in candidates for ref in row["refs"]} - visited

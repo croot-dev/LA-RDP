@@ -1,4 +1,4 @@
-"""게이트웨이의 업스트림 HTTP 요청과 응답 변환을 담당한다."""
+"""게이트웨이의 업스트림 요청 전달과 응답 변환."""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ from fastapi.responses import Response
 
 logger = logging.getLogger(__name__)
 
-# 요청을 업스트림으로 전달할 때 제거해야 하는 hop-by-hop 헤더 목록이다.
-# Host와 Content-Length는 httpx가 대상 요청에 맞게 다시 생성한다.
+#: 요청 · 응답 전달 시 제거하는 헤더. hop-by-hop 헤더에 더해 `host` · `content-length` 는
+#: httpx 와 응답 객체가 전달 대상에 맞게 다시 생성하기 때문에 제외.
 _HOP_BY_HOP = frozenset(
     {
         "host",
@@ -24,14 +24,14 @@ _HOP_BY_HOP = frozenset(
         "transfer-encoding",
         "upgrade",
         "content-length",
-        # httpx는 응답 본문을 자동으로 압축 해제하므로 원래 인코딩 헤더를 전달하지 않는다.
+        # httpx 가 응답 본문을 자동 압축 해제하므로 원래 인코딩 헤더 전달 불가.
         "content-encoding",
     }
 )
 
 
 class ComponentUnreachable(HTTPException):
-    """업스트림 컴포넌트에 연결할 수 없음을 나타낸다."""
+    """업스트림 컴포넌트 연결 실패. 502 응답."""
 
     def __init__(self, component_name: str) -> None:
         super().__init__(
@@ -41,13 +41,17 @@ class ComponentUnreachable(HTTPException):
 
 
 def create_forward_handler(component_name: str, base_url: str):
-    """지정한 컴포넌트로 요청을 전달하는 FastAPI 핸들러를 생성한다."""
+    """`base_url` 로 요청을 그대로 전달하는 라우트 핸들러.
+
+    Args:
+        component_name: 로그와 502 응답에 표시할 컴포넌트 이름.
+        base_url: 컴포넌트 내부 주소. 끝 `/` 없음.
+    """
 
     async def forward(request: Request, rest: str) -> Response:
-        # 접두사는 «게이트웨이 쪽 이름»이다 — 컴포넌트는 자기 경로를 루트에 서비스한다.
-        # 붙인 채로 넘기면 계약(`/api/v1/data-connector/connections` → 커넥터의
-        # `/connections`)과 어긋나 404 가 된다. 계약 타입을 만드는 codegen 도
-        # 「접두사 + 컴포넌트 경로」로 합친다.
+        # 게이트웨이 접두사는 떼고 전달. 컴포넌트는 자기 경로를 루트에서 제공하기 때문
+        # (`/api/v1/data-connector/connections` → 커넥터 `/connections`).
+        # 프론트 codegen 도 `접두사 + 컴포넌트 경로` 로 타입을 생성.
         target = f"{base_url}/{rest}" if rest else base_url
         body = await request.body()
 
@@ -60,7 +64,7 @@ def create_forward_handler(component_name: str, base_url: str):
                 headers=_forwarded_request_headers(request),
             )
         except httpx.HTTPError as exc:
-            # 내부 주소와 라이브러리 예외는 서버 로그에만 남기고 공개 응답에는 노출하지 않는다.
+            # 내부 주소와 예외 정보는 서버 로그에만 기록. 공개 응답에 노출 금지.
             logger.warning(
                 "업스트림 컴포넌트 요청 실패: component=%s method=%s target=%s error=%s",
                 component_name,
@@ -76,9 +80,9 @@ def create_forward_handler(component_name: str, base_url: str):
 
 
 def _forwarded_request_headers(request: Request) -> list[tuple[bytes, bytes]]:
-    """공통 요청 헤더 정책을 적용한다.
+    """업스트림에 전달할 요청 헤더. `_HOP_BY_HOP` 제외.
 
-    인증 헤더 추가나 추적 ID 전파 등 횡단 관심사는 이 함수에서 확장한다.
+    인증 헤더 추가 · 추적 ID 전파 같은 공통 요청 정책의 확장 지점.
     """
     return [
         (key, value)
@@ -88,14 +92,14 @@ def _forwarded_request_headers(request: Request) -> list[tuple[bytes, bytes]]:
 
 
 def _to_response(upstream: httpx.Response) -> Response:
-    """공통 응답 정책을 적용하고 업스트림 본문과 헤더를 보존한다."""
+    """업스트림 응답의 상태 코드 · 본문 · 헤더를 보존한 응답."""
     response = Response(content=upstream.content, status_code=upstream.status_code)
     response.raw_headers = _forwarded_response_headers(upstream)
     return response
 
 
 def _forwarded_response_headers(upstream: httpx.Response) -> list[tuple[bytes, bytes]]:
-    """hop-by-hop 헤더를 제외한다. 공통 응답 헤더는 이 함수에서 확장한다."""
+    """클라이언트에 전달할 응답 헤더. `_HOP_BY_HOP` 제외. 공통 응답 헤더의 확장 지점."""
     return [
         (key, value)
         for key, value in upstream.headers.raw

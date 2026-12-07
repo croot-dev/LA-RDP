@@ -17,11 +17,10 @@ SYSTEM_ACTOR = "ardp"
 
 
 def create_pool(dsn: str) -> ConnectionPool:
-    """연결 풀을 만든다.
+    """Postgres 연결 풀.
 
-    `min_size=0` 이라 생성 시점에 접속하지 않는다. 형제 컴포넌트 없이 단독 기동이
-    가능해야 하기 때문(CLAUDE.md 0장). `open=False` 는 첫 요청이 `PoolClosed` 로
-    실패하므로 사용 불가.
+    `min_size=0` 이라 생성 시점에 미접속. DB 없이도 단독 기동이 가능해야 하기
+    때문(CLAUDE.md 0장). `open=False` 는 첫 요청이 `PoolClosed` 로 실패하므로 사용 불가.
 
     Args:
         dsn: Postgres 접속 문자열. 루트 `.env` 의 `ARDP_PG_DSN`.
@@ -31,10 +30,10 @@ def create_pool(dsn: str) -> ConnectionPool:
 
 @contextmanager
 def writing(pool: ConnectionPool, actor: str = SYSTEM_ACTOR) -> Iterator[psycopg.Connection]:
-    """쓰기 트랜잭션을 연다. 진입 시 `ardp.actor` 를 설정한다.
+    """쓰기 트랜잭션. 진입 시 `ardp.actor` 설정.
 
-    `SET LOCAL` 이라 이 트랜잭션에서만 유효하다. 라우트마다 설정하면 누락 시
-    행위자 없는 이력이 생기므로 여기서 일괄 처리한다.
+    `set_config(..., true)` 라 이 트랜잭션에서만 유효. 라우트마다 설정하면 누락 시
+    행위자 없는 이력이 생기므로 여기서 일괄 처리.
 
     Args:
         pool: 연결 풀.

@@ -1,16 +1,16 @@
-"""샘플 데이터 — 모델을 «눈으로» 확인하는 자리
+"""샘플 데이터. 스키마와 run 모델을 직접 확인하는 용도.
 
-`python -m src seed [--reset]` 이 Job 셋을 서로 다른 단계까지
-밀어 넣는다. 컴포넌트도 콜백도 없이 **행만** 만든다.
+`python -m src seed [--reset]` 이 진행 단계가 다른 Job 셋을 생성. 컴포넌트 · 콜백 없이
+행만 만듦.
 
-    Job 1  7월 배포   DONE     5단계 전부 COMPLETED — 계보 한 바퀴
-    Job 2  8월 배포   RUNNING  extract 에서 1건 FAILED · 파일별 analyze 2건 RUNNING
-    Job 3  9월 초안   DRAFT    1단계 run 이 REGISTERED — 등록만 된 대상 목록
+    Job 1  7월 배포   DONE     6단계 모두 COMPLETED. 계보 전체
+    Job 2  8월 배포   RUNNING  추출 1건 FAILED(시도 3회) · 의미 분석 2건 RUNNING
+    Job 3  9월 초안   DRAFT    1단계 run 이 REGISTERED. 등록만 된 대상 목록
 
-카탈로그(`component` · `component_module` · `run_type`)는 DDL 이 이미 넣는다.
+카탈로그(`orc_component` · `orc_component_module` · `orc_run_type`)는 DDL 이 미리 넣음.
 
-⚠️ **`Transitions` 를 안 거친다.** 시드는 「스키마가 이렇게 생겼다」를 보이는 것이
-목적이라, 어댑터 계층이 바뀌는 중에도 돌아야 한다.
+`Transitions` 를 거치지 않고 SQL 을 직접 실행. 어댑터 계층이 바뀌는 중에도 스키마를
+보여 줄 수 있어야 하기 때문.
 """
 
 from __future__ import annotations
@@ -25,15 +25,16 @@ from psycopg.types.json import Json
 from . import identity
 from .settings import OrchestratorSettings
 
-#: 시드가 만든 Job 을 알아보는 표시. `--reset` 이 이것으로 찾는다.
+#: 시드 Job 제목 접두사. `--reset` 이 이것으로 삭제 대상을 찾음.
 MARK = "[seed]"
 
+#: 시드 URI 의 버킷. 설정 `s3_bucket` 과 무관한 고정값.
 BUCKET = "ardp"
 
 _TERMINAL = frozenset({"COMPLETED", "FAILED", "ABORTED"})
 
-#: 파이프라인 6단계. `(component_nm, module_nm)` 으로 카탈로그를 찾는다 —
-#: `module_id` 는 bigserial 이라 여기 박아 둘 수 없다. 정본은 `stages/table.py`.
+#: 파이프라인 6단계의 `(component_nm, module_nm, run_type)`. 정본은 `stages/table.py`.
+#: `module_id` 는 bigserial 이라 상수로 둘 수 없어 이름으로 카탈로그를 조회.
 ORDER = (
     ("ardp-connector", "main", "1-file"),
     ("ardp-extractor", "main", "1-file"),
@@ -45,7 +46,11 @@ ORDER = (
 
 
 def seed(reset: bool = False) -> int:
-    """Job 셋을 서로 다른 단계까지 넣는다."""
+    """진행 단계가 다른 Job 셋 생성 후 결과 출력.
+
+    Args:
+        reset: `True` 면 이전 시드 Job 을 먼저 삭제(run 은 CASCADE).
+    """
     settings = OrchestratorSettings()
     with psycopg.connect(settings.pg_dsn, row_factory=dict_row) as conn:
         if reset:
@@ -65,9 +70,12 @@ def seed(reset: bool = False) -> int:
 
 
 def _pipeline(conn) -> list[dict]:
-    """5단계를 **DB 에서** 읽는다. 코드 상수를 다시 적지 않는다.
+    """`ORDER` 각 단계에 카탈로그의 `module_id` · `component_id` 를 붙인 목록.
 
-    나오는 것은 `module_id`(run 이 가리키는 것)와 `component_id`(산출물 경로 한 칸).
+    `module_id` 는 run 이 가리키는 값, `component_id` 는 산출물 경로의 한 부분.
+
+    Raises:
+        RuntimeError: 카탈로그에 없는 단계가 있을 때. migrate 미적용 의심.
     """
     rows = conn.execute(
         "SELECT m.module_id, m.module_nm, c.component_id, c.component_nm"
@@ -89,17 +97,17 @@ def _pipeline(conn) -> list[dict]:
 
 
 def _finished_job(conn, stage) -> int:
-    """6단계가 전부 끝난 Job. `publishing` 의 `output_uri` 가 「팩이 어디로 갔나」."""
+    """6단계가 모두 끝난 Job. `publishing` 의 `output_uri` 가 팩 전달 위치."""
     job_id = _job(conn, "7월 정기 배포", "RUNNING", {"domain_code": "insurance"})
     source_id, destination_id = _connections(conn, job_id)
     made = 0
     inputs = _sources(job_id, ["2026_07_약관_생명.pdf", "2026_07_약관_손해.pdf"])
-    #: `inputs` 와 나란한 문서 신원. 수집 run 이 정하고 1-file 단계가 물려받는다.
+    # `inputs` 와 같은 순서의 문서 ID. 수집 run 이 정하고 1-file 단계가 물려받음.
     docs: list[str | None] = [None] * len(inputs)
 
     for i, st in enumerate(stage):
         if st["run_type"] == "n-file":
-            #: 배리어 — 앞 단계가 여럿이어도 여기서 1건으로 접힌다. Job 단위라 문서가 없다.
+            # 배리어. 앞 단계가 여러 건이어도 1건으로 합침. Job 단위라 문서 ID 없음.
             inputs = [_bundle(job_id) if st["module_nm"] == "publishing" else _job_prefix(job_id)]
             docs = [None]
         outputs = []
@@ -128,7 +136,7 @@ def _finished_job(conn, stage) -> int:
 
 
 def _running_job(conn, stage) -> int:
-    """돌고 있는 Job. 추출 1건이 확정 실패하고 의미 분석 2건이 RUNNING."""
+    """진행 중인 Job. 추출 1건이 확정 실패하고 의미 분석 2건이 RUNNING."""
     job_id = _job(conn, "8월 정기 배포", "RUNNING", {"domain_code": "insurance"})
     source_id, destination_id = _connections(conn, job_id)
     made = 0
@@ -147,7 +155,7 @@ def _running_job(conn, stage) -> int:
             minutes=95,
             job_connection_id=source_id,
         )
-        #: 수집 run_id 가 곧 문서 신원이다 (017).
+        # 수집 run_id 가 곧 문서 ID (017).
         extracted.append((_result(job_id, ingest, run_id), run_id))
         made += 1
 
@@ -155,8 +163,7 @@ def _running_job(conn, stage) -> int:
     analyzed_inputs = []
     for i, (source, doc_id) in enumerate(extracted):
         if i == 2:
-            #: 세 번 시도하고 확정 실패 — **행이 셋이다.** 사유가 각자 남는다.
-            #: 옛 모양(`attempt` 카운터 + 사유 한 칸)이면 마지막 한 줄로 뭉개졌을 것이다.
+            # 세 번 시도 후 확정 실패. 시도마다 행이 있어 사유가 각각 남음.
             for seq, (why, mins) in enumerate(
                 (
                     ("연결이 끊겼다 — 읽는 중 EOF", 70),
@@ -182,7 +189,7 @@ def _running_job(conn, stage) -> int:
         analyzed_inputs.append((_result(job_id, extract, run_id), doc_id))
         made += 1
 
-    #: 성공한 추출 파일마다 의미 분석 run 하나가 생긴다.
+    # 성공한 추출 파일마다 의미 분석 run 1건.
     for source, doc_id in analyzed_inputs:
         _run(conn, job_id, stage[2], source, status="RUNNING", minutes=8, doc_id=doc_id)
         made += 1
@@ -190,10 +197,9 @@ def _running_job(conn, stage) -> int:
 
 
 def _draft_job(conn, stage) -> int:
-    """저장만 하고 아직 시작 안 한 Job.
+    """저장만 하고 시작하지 않은 Job.
 
-    **1단계 run 이 `REGISTERED` 로 있다 — 이것이 대상 목록이다.**
-    별도 원장 테이블을 두지 않은 이유가 여기 보인다.
+    1단계 run 이 `REGISTERED` 상태로 대상 목록 역할. 별도 원장 테이블이 없는 이유.
     """
     job_id = _job(conn, "9월 정기 배포 (초안)", "DRAFT", {"domain_code": "insurance"})
     source_id, _ = _connections(conn, job_id)
@@ -215,9 +221,9 @@ def _job(conn, title: str, status: str, parameters: dict) -> int:
 
 
 def _conn_for(stage: dict, source_id: int, destination_id: int) -> int | None:
-    """그 단계가 가리킬 사본. **수집(원천)과 발행(목적지)만 갖는다.**
+    """단계가 가리킬 접속 정보 사본. 수집(원천)과 발행(목적지)만 보유.
 
-    extractor 부터 봉인까지는 원천이 우리 스토리지라 커넥션이 없다.
+    추출부터 봉인까지는 입력이 handler 스토리지라 커넥션 없음.
     """
     if stage["module_nm"] == "publishing":
         return destination_id
@@ -225,10 +231,10 @@ def _conn_for(stage: dict, source_id: int, destination_id: int) -> int | None:
 
 
 def _connections(conn, job_id: int) -> tuple[int, int]:
-    """접속 정보 사본 둘 — 원천과 목적지. `(source_id, destination_id)` 반환.
+    """원천 · 목적지 접속 정보 사본 생성. `(source_id, destination_id)` 반환.
 
-    **Job 등록 시점에 굳는 값이다.** 커넥션 관리에서 원본을 고치거나 지워도
-    진행 중인 Job 이 끝까지 도는 것이 이 표가 사는 이유다.
+    Job 등록 시점에 고정되는 값. 커넥션 원본이 바뀌거나 삭제돼도 진행 중인 Job 이
+    끝까지 돌게 하기 위함.
     """
     made = []
     for direction_type, origin, nm, config in (
@@ -250,28 +256,28 @@ def _connections(conn, job_id: int) -> tuple[int, int]:
 
 
 def _sources(job_id: int, names: list[str]) -> list[str]:
-    """원천 «안»의 경로. **1단계 run 의 `input_uri` 가 되고 그것이 신원 재료다.**
+    """원천 안의 경로 목록. 1단계 run 의 `input_uri` 이자 `run_id` 재료.
 
-    URI 가 아니다 — 어느 서버인지는 `run.job_connection_id` 가 말한다. 유형마다
-    모양이 달라서(FTP 는 경로, PostgreSQL 은 `schema.table`) 감싸지 않는다.
+    URI 가 아님. 서버는 `run.job_connection_id` 가 지정. 유형마다 형태가 달라
+    (FTP 는 경로, PostgreSQL 은 `schema.table`) URI 로 감싸지 않음.
     """
     return [f"/archive/{job_id}/{name}" for name in names]
 
 
 def _job_prefix(job_id: int) -> str:
-    """`n-file` 의 입력 — 개별 파일이 아니라 Job 이 쌓은 것 전부."""
+    """`n-file` 단계 입력. Job 이 쌓은 산출물 전체의 프리픽스."""
     return f"s3://{BUCKET}/job/{job_id}/"
 
 
 def _bundle(job_id: int) -> str:
-    """봉인(`bundling`)이 낸 번들. `publishing` 이 이것을 집어 목적지로 보낸다."""
+    """봉인(`bundling`)이 만든 번들. `publishing` 이 목적지로 전달."""
     return f"s3://{BUCKET}/job/{job_id}/bundle.tar.gz"
 
 
 def _result(job_id: int, stage: dict, run_id: str) -> str:
-    """그 run 이 «실제로 쓴» 자리. 다음 단계의 `input_uri` 가 된다."""
+    """run 의 대표 산출물 URI. 다음 단계의 `input_uri`."""
     name = "bundle.tar.gz" if stage["module_nm"] == "bundling" else "result.json"
-    #: `/{job_id}/{component_id}/{run_id}/` — 계약 §1 의 경로 규격.
+    # `/{job_id}/{component_id}/{run_id}/` 경로 규격(contracts/interface.md §2.2).
     return f"s3://{BUCKET}/job/{job_id}/{stage['component_id']}/{run_id}/{name}"
 
 
@@ -288,13 +294,13 @@ def _run(
     job_connection_id: int | None = None,
     doc_id: str | None = None,
 ) -> str:
-    """run 1행. `run_id` 는 «계산»한다 — 뽑지 않는다.
+    """run 한 행 생성. `run_id` 는 `identity.run_id()` 로 계산.
 
-    `job_connection_id` 는 커넥터의 두 단계만 채운다. 재료이기도 해서, 빼면
-    다른 서버의 같은 경로가 같은 run 이 된다.
+    `job_connection_id` 는 수집 · 발행 단계만 지정. `run_id` 재료라 빠지면 다른 서버의
+    같은 경로가 같은 run 이 됨.
 
-    `doc_id` 는 뒤 1-file 단계가 앞 run 에서 물려받은 값이다. 수집 run 은 자기
-    `run_id` 이므로 받지 않고 여기서 정한다 (017).
+    `doc_id` 는 뒤 1-file 단계가 앞 run 에서 물려받은 값. 수집 run 은 자기 `run_id` 를
+    쓰므로 여기서 결정(017).
     """
     run_id = identity.run_id(job_id, stage["module_id"], job_connection_id, input_uri)
     if stage["component_nm"] == "ardp-connector" and stage["module_nm"] == "main":
@@ -330,11 +336,11 @@ def _run(
     return run_id
 
 
-# ── 넣은 것을 그대로 보여준다 ────────────────────────────────────────
+# ── 결과 출력 ────────────────────────────────────────────────────────
 
 
 def _report(settings: OrchestratorSettings) -> None:
-    """「축으로 물어볼 수 있다」가 여기서 확인된다."""
+    """Job · 시도 이력 · 단계별 run 수를 질의로 출력. 관리 ID 축으로 조회 가능함을 확인."""
     with psycopg.connect(settings.pg_dsn, row_factory=dict_row) as conn:
         print("  Job — 파일 수·배달 자리는 «질의»로 만든다 (컬럼이 아니다)")
         for r in conn.execute(

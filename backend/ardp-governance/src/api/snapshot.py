@@ -1,9 +1,9 @@
-"""판 스냅샷 실행 — 다른 컴포넌트와 같은 표면 (interface.md §2.2).
+"""판 스냅샷 실행 라우트(`GV-IF-001`). 다른 컴포넌트와 같은 실행 표면(interface.md §2.2).
 
-    POST /v1/policy_snapshot/execute   202 → gov.json 을 output_uri 밑에 쓰고 callback_url 로 알린다
+    POST /v1/policy_snapshot/execute   202 → gov.json 을 output_uri 밑에 쓰고 callback_url 로 전송
 
-202 는 「받았다」다. 쓰기와 콜백은 응답 뒤에 한다. 오케스트레이터는 Job 마다 한 번 부르고,
-콜백이 온 뒤에야 의미 분석을 보낸다.
+202 는 접수만 의미. 기록과 콜백은 응답 후 백그라운드에서 수행. 오케스트레이터는 Job 마다
+한 번 호출하고 콜백을 받은 뒤 의미 분석을 전송.
 """
 
 from __future__ import annotations
@@ -24,10 +24,10 @@ from .health import COMPONENT, RUNS, component_version
 
 router = APIRouter(tags=["pipeline"])
 
-#: 이 라우트가 여는 모듈. `/health` 의 `runs` 가 정본이다.
+#: 이 라우트의 모듈 이름. `health.RUNS` 에 있어야 함(import 시 assert).
 MODULE = "policy_snapshot"
 assert MODULE in RUNS
-#: 콜백 전송 시도 횟수. 연결 오류와 5xx 만 다시 시도한다 (component-surface.md §4).
+#: 콜백 전송 시도 횟수. 연결 오류와 5xx 만 재시도(component-surface.md §4).
 CALLBACK_ATTEMPTS = 3
 log = logging.getLogger(COMPONENT)
 _sleep = time.sleep
@@ -63,7 +63,10 @@ def execute(body: ExecuteIn, request: Request, tasks: BackgroundTasks) -> Accept
 
 
 def _storage(request: Request) -> Storage | None:
-    """테스트는 `app.state.storage` 로 갈아 끼운다. 설정이 비면 `None` — 콜백에서 실패를 알린다."""
+    """실행에 쓸 저장소. `app.state.storage` 가 있으면 우선 사용(테스트 주입용).
+
+    S3 설정이 비면 `None`. 호출부가 실패 콜백으로 알림.
+    """
     injected = getattr(request.app.state, "storage", None)
     if injected is not None:
         return injected
@@ -75,6 +78,7 @@ def _storage(request: Request) -> Storage | None:
 
 
 def _run(pool: Any, storage: Storage | None, body: ExecuteIn) -> None:
+    """백그라운드 실행. 모든 실패를 콜백으로 알림. 알리지 않으면 run 이 멈추기 때문."""
     if storage is None:
         _callback(body.callback_url, _failed("storage_unconfigured", "ARDP_S3_* 가 비어 있다"))
         return
@@ -107,6 +111,7 @@ def _run(pool: Any, storage: Storage | None, body: ExecuteIn) -> None:
 
 
 def _failed(error_code: str, message: str) -> dict[str, Any]:
+    """실패 콜백 본문. `status_msg` 는 `error_code` · `error` 를 담은 JSON 문자열."""
     return {
         "status": "FAILED",
         "status_msg": json.dumps({"error_code": error_code, "error": message}, ensure_ascii=False),
@@ -116,7 +121,7 @@ def _failed(error_code: str, message: str) -> dict[str, Any]:
 
 
 def _callback(url: str, body: dict[str, Any]) -> None:
-    """결과를 콜백으로 보낸다. 연결 오류와 5xx 는 다시 시도하고 4xx 는 바로 멈춘다."""
+    """콜백 전송. 연결 오류와 5xx 는 대기(2 · 4초) 후 재시도, 4xx 와 잘못된 URL 은 즉시 중단."""
     for attempt in range(1, CALLBACK_ATTEMPTS + 1):
         try:
             response = httpx.post(url, json=body, timeout=30)

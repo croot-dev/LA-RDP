@@ -1,18 +1,13 @@
-"""오케스트레이터가 «듣는» 문 (:3071)
+"""오케스트레이터가 수신하는 HTTP API (:3071).
 
-    POST /callback/{run_id}?a=…&t=…  OR-IF-001   POST /jobs                  OR-IF-003
-    GET  /health                     OR-IF-002   POST /jobs/{job_id}/start   OR-IF-004
-    GET  /jobs/{job_id}              OR-IF-005   GET  /runs/{run_id}         OR-IF-006
-    GET  /runs/{run_id}/lineage      OR-IF-007   GET  /jobs/{job_id}/lineage OR-IF-007
-    GET  /jobs/{job_id}/runs/{run_id}/download?filename=…   run 산출물 다운로드 URL
-    GET  /jobs/{job_id}/lineage/documents · …/lineage/documents/{document_nm} ·
-         …/lineage/components/{component_nm} ·
-         …/lineage/graph                                    OR-IF-014 (화면용 · run 객체)
+컴포넌트의 콜백(`OR-IF-001`)과 화면의 Job 등록·제어·조회(`OR-IF-002` ~ `OR-IF-021`)를
+받음. 경로별 계약의 정본은 `contracts/interface.md`.
 
-- `/execute` 는 열지 않음 — 오케스트레이터가 «보내는» 자리이지 받는 자리가 아님
-- Dagster 와 다른 프로세스. 이 파일은 `dagster` 를 import 안 함 (`test_03`)
-- 응답 코드가 컨테이너에게 지시 — 200: 끝(이미 끝난 run 도 200) · 404: 재시도 금지 ·
-  422: 요청이 틀림 · 5xx: 재시도. **이미 끝난 run 에 4xx 를 주면 무한히 두드림**
+- `/execute` 는 미제공. 오케스트레이터가 보내는 쪽이기 때문
+- Dagster 와 별도 프로세스. 이 파일은 `dagster` 를 import 하지 않음 (`test_03`)
+- 콜백 응답 코드는 컨테이너에 대한 지시임. 200 은 완료(이미 끝난 run 포함),
+  404 는 재시도 금지, 422 는 잘못된 요청, 5xx 는 재시도. 이미 끝난 run 에 4xx 를
+  주면 컨테이너가 무한 재시도함
 """
 
 from __future__ import annotations
@@ -59,8 +54,7 @@ from .uri import MalformedUri, under
 
 COMPONENT = "ardp-handler"
 
-#: `/docs` 첫 화면에 뜨는 글. **여기 처음 온 사람이 읽는 유일한 문서다** —
-#: 「누가 누구를 부르는가」를 모르면 `/callback` 이 왜 있는지부터 안 보인다.
+#: `/docs` 첫 화면의 설명. 호출 방향을 먼저 알아야 `/callback` 의 용도가 보이기 때문.
 API_DESCRIPTION = """
 `ardp-handler` 가 **듣는** 문입니다 (:3071).
 
@@ -108,7 +102,7 @@ FastAPI 기본값인 `{"detail": …}` 이 아닙니다. 예외는 요청 본문
 때(422)뿐이고 그것은 FastAPI 가 직접 냅니다.
 """
 
-#: 태그 순서가 `/docs` 의 묶음 순서다. 설명을 달아 두지 않으면 이름만 나온다.
+#: `/docs` 의 태그 묶음 순서와 설명. 설명이 없으면 이름만 표시됨.
 API_TAGS = [
     {"name": "system", "description": "이 컨테이너가 떠 있는가."},
     {
@@ -132,22 +126,20 @@ API_TAGS = [
     },
 ]
 
-#: 요청 1건이 쓰는 저장소를 여는 자리.
-#: **테스트가 «DB 없이» 규약을 확인하는 자리**이기도 함 —
-#: 중복 콜백이 두 번 전이하지 않는지는 Postgres 없이도 검사 가능해야 함.
+#: 요청 1건이 쓰는 저장소의 팩토리.
+#: 테스트가 이 자리를 바꿔 끼워 Postgres 없이 콜백 규약(중복 콜백의 재전이 방지 등)을 검사함.
 RepoFactory = Callable[[], Any]
 
-#: 아직 run 이 하나도 없는 단계의 표시. 저장하지 않고 조회 때 만듦 (`OR-206`).
+#: 아직 run 이 없는 단계의 표시. 저장하지 않고 조회 때 생성 (`OR-206`).
 PENDING = "PENDING"
 
-#: 커넥터 `ardp.con_scans.status` 의 「다 훑었다」. **남의 어휘라 여기 한 곳에만 적는다** —
-#: 저쪽이 값을 바꾸면 고칠 자리가 하나여야 한다.
+#: 커넥터 `ardp.con_scans.status` 의 스캔 완료 값. 커넥터 소유 어휘라 이 한 곳에만 둠.
 SCAN_DONE = "done"
 
-#: `GET /jobs` 의 `counts` 가 세는 상태. 순서가 응답 필드 순서다.
+#: `GET /jobs` 의 `counts` 가 세는 상태. 순서가 응답 필드 순서임.
 #:
-#: `JobStatus` 전부가 아니다 — `CANCELED` 는 응답에 넣지 않는다. 넣게 되면 여기
-#: 더한다. 빠뜨리면 `counts.total` 이 전체 Job 수보다 적어진다.
+#: `JobStatus` 전부가 아님. `CANCELED` 는 응답에 넣지 않음. 추가하려면 여기와
+#: `JobCountsOut` 에 함께 추가 필요.
 COUNTED_STATUSES: tuple[JobStatus, ...] = (
     JobStatus.DRAFT,
     JobStatus.RUNNING,
@@ -210,7 +202,7 @@ class CallbackBody(BaseModel):
     )
 
 
-#: 우선순위의 범위. 밖이면 422. 정수만 — 「조금 더 먼저」는 사람이 숫자로 말한다.
+#: 우선순위의 범위. 밖이면 422. 정수만 — 「2.
 PRIORITY_MIN, PRIORITY_MAX = -100, 100
 
 
@@ -236,15 +228,14 @@ class JobIn(BaseModel):
         "connection_id` 이고 `direction_type='destination'` 으로 등록된 것이어야 한다",
         examples=[7],
     )
-    #: **스펙에 `any` 로 나가는 자리다.** 여기 담기는 어휘는 «남의» 것이라
-    #: 오케스트레이터가 모델을 가질 수 없다.
+    #: 스펙에 `any` 로 노출. 뒤쪽 컴포넌트 소유 어휘라 오케스트레이터가 모델을 둘 수 없기 때문.
     parameters: dict[str, Any] = Field(
         default_factory=dict,
         description="컴포넌트의 `parameters` 로 **그대로** 넘어가는 실행 옵션 (§2.2). "
         "`domain_code` 처럼 뒤쪽 컴포넌트만 아는 키가 담긴다 — 오케스트레이터는 읽지 않는다",
         examples=[{"domain_code": "VOC", "ocr": True}],
     )
-    #: 이 Job 이 «대체하는» 이전 Job — 데이터의 버전 사슬 (`OR-IF-008`). 없으면 새 계열.
+    #: 데이터 버전 사슬의 부모 (`OR-IF-008`).
     supersedes_job_id: int | None = Field(
         default=None,
         description="이 Job 이 대체하는 이전 Job. 버전 사슬의 부모다. 새 계열이면 `null`",
@@ -275,19 +266,18 @@ class JobIn(BaseModel):
             raise ValueError(
                 f"검토를 걸 수 없는 칸: {', '.join(unknown)} — {', '.join(REVIEW_STAGES)} 중에서"
             )
-        #: 저장 순서는 칸 순서. 요청 순서를 따르면 같은 설정이 Job 마다 다르게 보인다.
+        # 칸 순서로 정렬. 요청 순서를 따르면 같은 설정이 Job 마다 다르게 보이기 때문.
         return [stage for stage in REVIEW_STAGES if stage in value]
 
 
 # ── 조회 응답의 모양 ──────────────────────────────────────────────
 #
-# **모델을 선언하는 이유** — `ardp-app-api` 는 컴포넌트의 `openapi.json` 을 그대로
-# 중계하고(`swagger.py`), 프론트는 거기서 타입을 만든다. 라우트가 `-> Any` 면
-# 스펙이 비고 화면은 `any` 를 쓴다.
+# 응답 모델을 선언하는 이유: `ardp-app-api` 가 이 컴포넌트의 `openapi.json` 을 그대로
+# 중계하고(`swagger.py`) 프론트가 거기서 타입을 생성하기 때문. 라우트가 `-> Any` 면
+# 스펙이 비어 화면이 `any` 를 씀.
 #
-# 모양을 새로 만들지 않는다. `counts` 는 `GET /jobs/{job_id}/details` 가 이미
-# 내보내는 객체이고, 같은 여섯 수를 배열로 다시 내면 화면 한 곳이 같은 값을 두
-# 방식으로 읽는다.
+# 같은 값을 다른 모양으로 다시 내지 않음. 단계별 수치는 어느 조회든 `StageCounts`
+# 하나로 냄.
 
 
 class StageCounts(BaseModel):
@@ -336,10 +326,10 @@ class JobListRowOut(BaseModel):
 
 
 def _total_pages(total: int, size: int) -> int:
-    """**0 페이지짜리 화면은 없다.** 빈 목록도 1페이지로 센다.
+    """전체 페이지 수. 빈 목록도 1페이지로 계산.
 
-    커넥터의 `Page.total_pages` 와 같은 규칙이다. 두 컴포넌트가 같은 목록 봉투를
-    내기로 했으므로 (contracts/interface.md 공통 페이지네이션) 계산도 같아야 한다.
+    커넥터 `Page.total_pages` 와 같은 규칙. 두 컴포넌트가 같은 목록 형식을 쓰기
+    때문 (`contracts/interface.md` 공통 페이지네이션).
     """
     return max(1, math.ceil(total / size)) if size else 1
 
@@ -580,6 +570,10 @@ class ErrorOut(BaseModel):
 #: 적지 않으면 스펙에 200 과 422 만 남고, 화면은 404 · 409 본문의 모양을 모른 채 짠다.
 #: 생성된 타입에 없는 것을 화면이 읽으면 그것이 곧 `any` 다.
 def _errors(*codes: tuple[int, str]) -> dict[int | str, dict[str, Any]]:
+    """라우트가 `_refuse` 로 내는 응답 코드의 `responses` 선언.
+
+    선언이 없으면 스펙에 200 과 422 만 남아 화면이 404 · 409 본문 타입을 모르기 때문.
+    """
     return {code: {"model": ErrorOut, "description": why} for code, why in codes}
 
 
@@ -1416,9 +1410,9 @@ class JobLineageOut(BaseModel):
 
 
 # ── 화면용 계보 — run «객체» 로 답한다 ────────────────────────────────────
-# `/runs/{run_id}/lineage` 와 `/jobs/{job_id}/lineage` 는 id 와 간선만 준다 — 화면이 run 마다
-# `GET /runs/{run_id}` 를 다시 불러야 이름 · 상태 · 산출물이 보인다. 문서 하나의 흐름을
-# 한 번에 그리려면 그 왕복이 단계 수 × 문서 수가 된다. 아래 셋은 그 왕복을 접은 것이다.
+# `/runs/{run_id}/lineage` 와 `/jobs/{job_id}/lineage` 는 id 와 간선만 반환함. 화면이 run 마다
+# `GET /runs/{run_id}` 를 다시 부르면 왕복이 단계 수 × 문서 수가 되기 때문에, 아래 모델은
+# run 객체를 함께 실음.
 
 
 class LineageRunOut(BaseModel):
@@ -1538,6 +1532,13 @@ def create_app(
     repo_factory: RepoFactory | None = None,
     object_store: Store | None = None,
 ) -> FastAPI:
+    """오케스트레이터 HTTP API 애플리케이션.
+
+    Args:
+        settings: 설정. 미지정 시 루트 `.env` 에서 읽음.
+        repo_factory: 요청마다 저장소를 여는 팩토리. 미지정 시 Postgres. 테스트가 대역을 주입.
+        object_store: 산출물 저장소. 미지정 시 S3 호환 `ObjectStore`.
+    """
     config = settings or OrchestratorSettings()
     open_repo = repo_factory or _postgres_repo(config.pg_dsn)
     store = object_store or ObjectStore(config)
@@ -1624,7 +1625,7 @@ def create_app(
 
         result = CallbackResult.from_payload(body.model_dump())
         if result.status not in (CALLBACK_COMPLETED, CALLBACK_FAILED):
-            #: 계약의 어휘는 둘이다. 다른 값은 재시도해도 같으므로 4xx.
+            # 다른 값은 재시도해도 결과가 같으므로 4xx.
             return _refuse(422, f"status 는 COMPLETED|FAILED 다: {result.status!r}")
 
         with open_repo() as repo:
@@ -1635,8 +1636,8 @@ def create_app(
             result_uri = result.output_uri
             if result_uri:
                 try:
-                    #: 컨테이너는 `s3://` 로 답한다. 형식을 확인하고 우리가 준 자리 밑인지
-                    #: 검사한다. 프리픽스는 저장돼 있지 않다. `run_id` 로 다시 계산한다.
+                    # `s3://` 형식이고 오케스트레이터가 준 run 프리픽스 밑인지 검사.
+                    # 프리픽스는 저장하지 않고 `run_id` 로 다시 계산.
                     if uri.parse(result_uri).scheme != "s3":
                         raise MalformedUri(f"s3:// 가 아니다: {result_uri!r}")
                 except MalformedUri as exc:
@@ -1647,18 +1648,18 @@ def create_app(
             elif result.completed:
                 return _refuse(422, "COMPLETED 인데 output_uri 없음 — 산출물 위치를 못 적음")
 
-            #: 019 — 덮어쓰기. 두 번째 이후 시도가 성공하면, 그 run 폴더에서 «이번 시도를 보낸
-            #: 시각보다 오래된» 파일을 지운다. 다음 단계를 열기 «전»이라 봉인이 옛 파일을
-            #: 볼 틈이 없다. 실패하면 503 — 컴포넌트가 다시 보내고, 콜백은 멱등이다.
-            #: S3 주소가 없으면(정리할 곳이 없다) 건너뛴다 — 503 을 주면 콜백이 영원히 되돌아온다.
+            # 덮어쓰기 (ddl/019). 두 번째 이후 시도가 성공하면 run 폴더에서 이번 시도 전송
+            # 시각보다 오래된 파일을 삭제. 다음 단계를 열기 전이라 봉인이 옛 파일을 읽지 않음.
+            # 정리 실패 시 503. 컴포넌트가 다시 보내며 콜백은 멱등임.
+            # S3 엔드포인트가 없으면 생략. 503 을 주면 콜백이 무한 재전송되기 때문.
             if result.completed and _overwrites(run, a) and config.s3_endpoint:
                 try:
                     _prune_old_outputs(store, prefix, run)
                 except Exception as exc:  # noqa: BLE001 — 스토리지 사정이다. 다시 보내면 된다
                     return _refuse(503, f"옛 산출물 정리 실패 — 잠시 뒤 다시 보낸다: {exc}")
 
-            #: 시도 번호가 있으면 **그 시도만** 정산한다. 시도 1 이 타임아웃으로 접히고
-            #: 시도 2 가 나간 뒤 시도 1 의 콜백이 늦게 오면 열린 시도가 아니라 `already` 다.
+            # 시도 번호가 있으면 그 시도만 정산. 시도 1 이 타임아웃으로 접히고 시도 2 가
+            # 나간 뒤 도착한 시도 1 의 콜백은 `already` 로 처리.
             outcome, settled = repo.settle(
                 run_id,
                 completed=result.completed,
@@ -1670,8 +1671,8 @@ def create_app(
                 **_backoff(config),
             )
 
-            #: 021 — 취소로 접은 시도의 늦은 콜백이다. 좀비 셈을 끝내고, 취소 뒤에 쓰인 파일을
-            #: 지운다 — 버린 결과가 봉인에 섞이지 않게. 정리가 실패하면 503(다시 보낸다).
+            # 취소로 접은 시도의 늦은 콜백 (ddl/021). 좀비 집계를 끝내고 취소 뒤에 쓰인 파일을
+            # 삭제. 버린 결과가 봉인에 섞이지 않게 하기 위함. 정리 실패 시 503.
             if outcome == "already" and result_uri:
                 aborted_at = repo.late_callback_for_abort(run_id, a)
                 if aborted_at is not None and config.s3_endpoint:
@@ -1681,10 +1682,10 @@ def create_app(
                         repo.rollback()
                         return _refuse(503, f"취소된 run 의 산출물 정리 실패 — {exc}")
 
-            #: 다음 단계 run 을 같은 트랜잭션에서 생성한다. 나뉘면 앞 run 은 끝났는데
-            #: 다음 run 이 없는 자리가 생기고, 그 대상은 조용히 멈춘다.
-            #: 실패는 확정됐을 때만 뒤처리한다. 한계 안이면 새 시도 행이 열려 있어
-            #: 배리어도 Job 종료도 0행이지만, 잠금을 잡을 이유가 없다.
+            # 다음 단계 run 을 같은 트랜잭션에서 생성. 트랜잭션이 나뉘면 앞 run 은 끝났는데
+            # 다음 run 이 없는 대상이 멈춘 채 남기 때문.
+            # 실패는 확정(`FAILED`)일 때만 후처리. 재시도 한도 안이면 새 시도가 열려 있어
+            # 후처리할 것이 없고 잠금도 불필요.
             if settled is not None and (
                 outcome == "completed"
                 or (outcome == "failed" and settled.status is RunStatus.FAILED)
@@ -1692,7 +1693,7 @@ def create_app(
                 external.close_run(repo, config, settled, completed=outcome == "completed")
             repo.commit()
 
-        #: `already` 도 200 — 위 모듈 주석 참고.
+        # `already` 도 200. 라우트 docstring 참고.
         return CallbackAckOut(ok=True, outcome=outcome)
 
     # ── Job (`OR-IF-003` ~ `OR-IF-006`) ──────────────────────────────
@@ -1742,8 +1743,7 @@ def create_app(
             if body.supersedes_job_id is not None and repo.job(body.supersedes_job_id) is None:
                 return _refuse(404, f"모르는 job: supersedes_job_id={body.supersedes_job_id}")
 
-            #: **순서가 규칙이다.** 사본을 먼저 굳히고 그 사본을 조인해 run 을 만든다.
-            #: 뒤집으면 run 이 가리킬 `job_connection_id` 가 아직 없다.
+            # 순서 고정. 접속 정보 사본을 먼저 저장해야 run 이 참조할 `job_connection_id` 가 생김.
             job_id = repo.create_job(
                 title=body.job_name,
                 parameters=body.parameters,
@@ -1760,8 +1760,7 @@ def create_app(
                 scan_ids=body.scan_ids,
                 namespace=str(identity.NAMESPACE),
             )
-            #: **한 트랜잭션이다.** 나뉘면 사본은 있는데 대상이 없는 Job 이 남고,
-            #: 사용자는 시작을 누를 수 있다.
+            # 한 트랜잭션. 나뉘면 사본만 있고 대상이 없는 Job 이 남아 시작 가능한 상태가 되기 때문.
             repo.commit()
         return JobCreatedOut(
             job_id=job_id,
@@ -1795,10 +1794,9 @@ def create_app(
             repo.commit()
         return JobStartedOut(job_id=job_id, status=JobStatus.RUNNING)
 
-    # 돌고 있는 Job 은 지우지 않는다 — 지우는 «동안»에도 센서가 그 run 을 집어
-    # 컴포넌트로 보내고 있고, 콜백은 사라진 run_id 로 돌아온다.
-    # 전체 보류가 걸린 Job 은 예외다 — 센서가 더 집지 않으므로 «보내는 중»이 없다.
-    # 단계 보류는 다른 단계가 계속 돌므로 예외가 아니다.
+    # 실행 중인 Job 은 삭제 불가. 삭제하는 동안에도 센서가 run 을 보내고 있어 콜백이
+    # 사라진 run_id 로 돌아오기 때문. 전체 보류가 걸린 Job 은 센서가 더 보내지 않으므로
+    # 예외. 단계 보류는 다른 단계가 계속 실행되므로 예외가 아님.
     @app.delete(
         "/jobs/{job_id}",
         status_code=204,
@@ -1832,11 +1830,10 @@ def create_app(
             repo.commit()
         return Response(status_code=204)
 
-    # 접힌 카드도 단계 항목을 그리므로 따로 받게 하면 목록 한 번에 요청이 열 건 늘어난다.
-    # 진행률 계산은 docs/design/0002-job-list-and-detail-query.md 참고.
-    # `state` 라는 이름을 쓰는 이유 — 화면이 이미 그 이름으로 부른다. `status` 로 지으면
-    # 응답의 `status` 필드와 겹친다.
-    # 칸의 상태별 run 수는 `GET /jobs/{job_id}/details` 가 낸다.
+    # 행마다 단계 요약을 함께 실음. 접힌 카드도 단계를 그리므로 따로 받으면 요청이 늘기 때문.
+    # 진행률 계산은 `docs/design/0002-job-list-and-detail-query.md` 참고.
+    # 필터 이름이 `state` 인 이유는 응답의 `status` 필드와 겹침 방지.
+    # 칸의 상태별 run 수는 `GET /jobs/{job_id}/details` 가 반환.
     @app.get("/jobs", tags=["job"], summary="Job 목록", response_model=JobPageOut)
     def list_jobs(
         q: str = Query(default="", description="제목 부분일치. 대소문자를 안 가린다"),
@@ -1924,7 +1921,7 @@ def create_app(
             if job is None:
                 return _refuse(404, "모르는 job")
             counts = repo.stage_counts(job_id)
-            #: **컬럼이 아니라 질의 결과** — 마지막 단계(발행) run 의 output_uri 다.
+            # 컬럼이 아니라 마지막 단계(발행) run 의 `output_uri` 를 조회한 값.
             deliver = repo.module(last.component_nm, last.module_nm)
             delivered = (
                 repo.stage_output(job_id, deliver.module_id) if deliver is not None else None
@@ -1973,8 +1970,8 @@ def create_app(
 
     # ── 배치 제어 (ddl/012 · docs/design/0003) ────────────────────────────
     #
-    # 정책이 «사는» 곳은 `Transitions.claim()` 이다. 여기는 그 정책이 읽는 표와 컬럼을
-    # 사람이 고치는 문이고, 컴포넌트 축으로 큐를 보는 창이다. 컴포넌트 계약은 안 바뀐다.
+    # 선점 정책의 구현은 `Transitions.claim()`. 여기는 그 정책이 읽는 표와 컬럼을 사람이
+    # 수정하고 컴포넌트별 큐를 조회하는 라우트임.
 
     @app.get(
         "/queues",
@@ -1995,7 +1992,7 @@ def create_app(
             for stage in PIPELINE:
                 module = repo.module(stage.component_nm, stage.module_nm)
                 if module is None:
-                    continue  # migrate 전 — 없는 큐를 0 으로 그리면 「비었다」로 읽힌다
+                    continue  # migrate 전. 없는 큐를 0 으로 표시하면 빈 큐로 오인되기 때문
                 rows.append(
                     QueueRowOut(
                         sequence_no=stage.sequence_no,
@@ -2221,7 +2218,7 @@ def create_app(
                     seen += 1
                 if truncated:
                     break
-            # 다른 Job 도 같은 컨테이너를 쓰므로 이 쪽 기록의 시간대에 처리 중이던 모든 run 으로 셈.
+            # 다른 Job 도 같은 컨테이너를 쓰므로 해당 시간대에 처리 중이던 모든 run 을 집계.
             spans = concurrency.span_of(raw)
             if spans:
                 with open_repo() as repo:
@@ -2250,7 +2247,11 @@ def create_app(
     def _timeline_runs(
         rows: list[dict[str, Any]], job: dict[str, Any], *, now: datetime
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        """시도 행을 run 으로 묶고 구간을 붙인다. `(문서 단위 run, Job 단위 run)`."""
+        """시도 행을 run 별로 묶고 구간을 계산한 `(문서 단위 run, Job 단위 run)`.
+
+        1단계 시도의 `ready_at` 은 Job 의 첫 전송 시각보다 이르지 않게 보정. 등록 후
+        시작 전까지의 시간이 대기로 잡히지 않게 하기 위함.
+        """
         first = PIPELINE[0]
         sent = [
             row["requested_at"]
@@ -2436,7 +2437,7 @@ def create_app(
                             prefix.bucket, prefix.key + "validation_report.json"
                         )
                     except Exception:
-                        # 없는 부가 정보가 타임라인을 가리지 않게.
+                        # 부가 정보라 읽기 실패가 타임라인 응답을 막지 않게 함.
                         block_count = None
 
         grouped: dict[int, list[dict[str, Any]]] = {}
@@ -2639,7 +2640,7 @@ def create_app(
             if repo.job(job_id) is None:
                 return _refuse(404, "모르는 job")
             try:
-                #: `package` 는 봉인 → 발행 순서. 발행의 부모는 봉인이라 이 순서가 곧 규칙이다.
+                # `package` 는 봉인 → 발행 순서 고정. 발행의 부모가 봉인이기 때문.
                 for stage in stages_of(stage_id):
                     done = external.reopen_stage(
                         repo, config, job_id, stage, reopened_by=reopened_by or "api"
@@ -2665,8 +2666,8 @@ def create_app(
 
     # ── 범위 재수행 · standby · 검수 (ddl/019 · docs/design/0008 §3) ─────────────
     #
-    # retry 와 같은 `steps` 규칙 · 같은 화면 칸 어휘다. 여기서도 상태만 바꾼다 — 보내는 것은
-    # 센서, 정산은 콜백이다. 거절(`external.Refused`)이면 아무것도 바뀌지 않는다.
+    # retry 와 같은 화면 칸 어휘를 씀. 여기서는 상태만 바꾸고 전송은 센서, 정산은 콜백이 담당.
+    # 거절(`external.Refused`) 시 롤백하므로 변경 없음.
 
     @app.post(
         "/jobs/{job_id}/steps/rerun-range",
@@ -2912,8 +2913,8 @@ def create_app(
 
     # ── run 한 건 — 정지 · 재시도 ─────────────────────────────────────
     #
-    # 문서 하나가 run 하나인 단계(수집 · 추출 · 의미 분석)만이다. Job 당 1건인 단계는 409 —
-    # 보류 · 검수 · 단계 재실행 · 범위 재수행이 같은 일을 한다.
+    # 문서 하나가 run 하나인 단계(수집 · 추출 · 의미 분석)만 대상. Job 당 1건인 단계는 409.
+    # 그 단계는 보류 · 검수 · 단계 재실행 · 범위 재수행으로 같은 일을 할 수 있기 때문.
 
     @app.post(
         "/runs/{run_id}/cancel",
@@ -3001,6 +3002,7 @@ def create_app(
         )
 
     def _review(action: Callable[[Any, int, str], int], job_id: int, stage_id: str):
+        """검수 승인 · 반려의 공통 처리. `action` 이 옮긴 run 수와 남은 검수 대기 수를 응답."""
         with open_repo() as repo:
             try:
                 moved = action(repo, job_id, stage_id)
@@ -3016,8 +3018,8 @@ def create_app(
 
     # ── 데이터의 버전 (`OR-IF-008` · `OR-IF-009`) ──────────────────────
     #
-    # 버전 단위는 Job 이다 — 완료된 산출물은 덮어써지지 않고 재계산은 새 Job 이다.
-    # 여기서 하는 것은 그 Job 들을 «잇고»(사슬) «되돌리는»(재발행) 것뿐이다.
+    # 버전 단위는 Job. 완료된 산출물은 덮어쓰지 않고 재계산은 새 Job 으로 함.
+    # 여기서는 Job 사슬 조회와 옛 버전 재발행만 담당.
 
     @app.get(
         "/jobs/{job_id}/versions",
@@ -3114,7 +3116,7 @@ def create_app(
             runs = repo.stage_runs(job_id, module.module_id)
             if not runs:
                 return _refuse(409, "발행된 적 없는 Job 이다 — 재발행할 팩이 없다")
-            (run,) = runs  # 발행은 Job 당 1건 — 둘이면 표가 바뀐 것이다
+            (run,) = runs  # 발행은 Job 당 1건. 2건이면 `PIPELINE` 표가 바뀐 것
             if run.status is not RunStatus.COMPLETED:
                 return _refuse(409, f"발행 run 이 {run.status.value} 다 — 성공한 발행만 되돌린다")
             seq = repo.republish(run)
@@ -3192,7 +3194,7 @@ def create_app(
                 namespace=str(identity.NAMESPACE),
             )
             if made == 0:
-                #: 대상 없는 Job 을 남기면 시작한 뒤에야 닫힌다 (`start_jobs` 의 OR-103).
+                # 대상 없는 Job 은 시작 후에야 닫히므로 미리 거절 (`start_jobs` 의 OR-103).
                 repo.rollback()
                 return _refuse(409, "옛 Job 에 다시 돌릴 1단계 대상이 없다")
             started = repo.start_job(new_job_id)
@@ -3236,10 +3238,8 @@ def create_app(
             runs = repo.runs_of_job(job_id, component_nm=component_nm, status=status)
         return JobRunsOut(job_id=job_id, runs=[JobRunRowOut(**_run_row(r)) for r in runs])
 
-    # 목록이 percent·counts 까지 실으면 한 쪽이 20건일 때 쓰지 않는 수가 700개 나간다.
-    # 목록 전체를 다시 받으면 폴링 한 번이 요청 열 건이 된다.
-    # 겹치는 id·status·실패 수는 목록과 언제나 같다.
-    # 펼친 카드 하나만 짧은 주기로 갱신할 때 쓴다.
+    # 펼친 카드 하나만 짧은 주기로 갱신하는 용도. 목록에 percent·counts 를 다 실으면
+    # 쓰지 않는 값이 많아지기 때문에 분리. 겹치는 id·status·실패 수는 목록과 항상 같음.
     @app.get(
         "/jobs/{job_id}/details",
         tags=["job"],
@@ -3273,7 +3273,7 @@ def create_app(
             ),
         )
 
-    # `/details` 의 같은 칸과 값이 언제나 같다. 집계가 한 자리에서 나온다.
+    # `/details` 의 같은 칸과 값이 항상 같음. 같은 `job_progress` 집계를 쓰기 때문.
     @app.get(
         "/jobs/{job_id}/steps/{stage_id}/pipeline",
         tags=["job"],
@@ -3316,10 +3316,8 @@ def create_app(
             held=stage_id in held,
         )
 
-    # 단계 범위가 아니라 Job 범위다 — 커넥션은 Job 에 딸린 것이고, 다른 단계에서
-    # 부르면 늘 빈 배열이 나올 경로를 둘 이유가 없다.
-    # run 이 없는 커넥션도 0 으로 낸다. 빠지면 화면에서 사라진다.
-    # 수치는 1단계 run 을 커넥션별로 센 것이다.
+    # 단계가 아니라 Job 범위. 커넥션은 Job 에 딸리고 1단계 외에는 항상 빈 결과이기 때문.
+    # 수치는 1단계 run 을 커넥션별로 센 값. run 이 없는 커넥션도 0 으로 포함해 화면에서 누락 방지.
     @app.get(
         "/jobs/{job_id}/connections",
         tags=["job"],
@@ -3342,10 +3340,8 @@ def create_app(
             rows = repo.connection_progress(job_id)
         return JobConnectionsOut(job_id=job_id, items=rows)
 
-    # 1행은 run 한 건의 «최신 시도»다. 시도 이력은 `GET /runs/{run_id}` 가 낸다.
-    # 기본은 전체 상태다 — `status` 로 좁히지 않으면 실패·중단 run 도 낸다(그
-    # 경우 `output_uri` 는 없다). 상태별 건수는 같은 화면의
-    # `/steps/{stage_id}/pipeline`(counts) 과 `/connections`(failed) 가 낸다.
+    # 1행은 run 한 건의 최신 시도. 기본은 전체 상태라 실패·중단 run 도 포함(`output_uri` 없음).
+    # 상태별 건수는 `/steps/{stage_id}/pipeline`(counts) 과 `/connections`(failed) 가 반환.
     @app.get(
         "/jobs/{job_id}/steps/{stage_id}/outputs",
         tags=["job"],
@@ -3383,8 +3379,8 @@ def create_app(
             rows, total = repo.stage_outputs(
                 job_id, stage_id, q=q, status=status, page=page, size=size
             )
-            #: 쪽이 범위를 넘으면 행이 없어 건수를 못 읽는다. 1쪽으로 다시 세어
-            #: 채운다 — 0 으로 두면 화면의 페이지가 통째로 사라진다.
+            # 범위를 넘은 페이지는 행이 없어 건수를 읽을 수 없으므로 1페이지로 다시 집계.
+            # 0 으로 두면 화면의 페이지 표시가 사라지기 때문.
             if not rows and page > 1:
                 _, total = repo.stage_outputs(
                     job_id, stage_id, q=q, status=status, page=1, size=size
@@ -3485,7 +3481,7 @@ def create_app(
             rows, total = repo.failed_runs_of_job(
                 job_id, stages=stages, file_name=file_name, run_id=run_id, page=page, size=size
             )
-            #: 쪽이 범위를 넘으면 행이 없어 건수를 못 읽는다 (`read_stage_outputs` 와 같다).
+            # 범위를 넘은 페이지의 건수 보정 (`read_stage_outputs` 와 같음).
             if not rows and page > 1:
                 _, total = repo.failed_runs_of_job(
                     job_id, stages=stages, file_name=file_name, run_id=run_id, page=1, size=size
@@ -3590,7 +3586,7 @@ def create_app(
 
         prefix = uri.parse(uri.run_prefix(config.s3_bucket, job_id, run.component_id, run_id))
         key = prefix.key + filename
-        # 서명은 파일이 없어도 성공하므로 존재를 먼저 확인
+        # 서명은 파일이 없어도 성공하므로 존재를 먼저 확인.
         if not store.exists(prefix.bucket, key):
             return _refuse(404, f"그 run 에 없는 파일: {filename}")
         expires_in = config.s3_presigned_url_expires_seconds
@@ -3648,12 +3644,12 @@ def create_app(
         elif following is None:
             next_state = "TERMINAL"
         elif next_exists and run.status is RunStatus.COMPLETED:
-            #: 이 run 은 끝났고 다음 단계에 run 이 있는데 여기서 나가는 간선이 없다 —
-            #: 007 이전의 자식이다. 안 끝난 run 의 자식은 «아직 없는» 것이 맞다.
+            # 끝난 run 인데 다음 단계 run 은 있고 나가는 간선이 없으면 ddl/007 이전 데이터.
+            # 안 끝난 run 은 자식이 아직 없는 것이 정상이라 `NOT_CREATED`.
             next_state = "UNRECORDED"
         else:
             next_state = "NOT_CREATED"
-        #: 1단계는 부모가 없는 것이 정상이다 — 원천은 run 이 아니다.
+        # 1단계는 부모가 없는 것이 정상. 원천은 run 이 아니기 때문.
         upstream_known = is_source or bool(upstream)
         return {
             "run_id": run_id,
@@ -3704,15 +3700,13 @@ def create_app(
             truncated=len(edges) > limit,
         )
 
-    # ── 문서 단위 계보 — «문 하나»에 옵션 (OR-IF-014) ──────────────────────
+    # ── 문서 단위 계보: 라우트 하나에 필터 옵션 (OR-IF-014) ─────────────────
     #
-    # 문서 하나만 볼 때(`document`)와 컴포넌트가 한 일을 볼 때(`component`)를 따로 열지
-    # 않는다. 셋 다 답하는 것이 같기 때문이다 — 「어느 문서가 어느 run 을 거쳤나」. 경로를
-    # 나누면 화면이 세 모양을 읽고, 쪽 · 필터 · 사슬 계산이 세 벌이 된다.
+    # 문서 하나(`run_id`)와 컴포넌트가 한 일(`component`)을 별도 경로로 두지 않음. 모두
+    # 어느 문서가 어느 run 을 거쳤는지에 답하므로, 나누면 페이지 · 필터 · 사슬 계산이 중복되기 때문.
     #
-    # **사슬은 어떤 필터에도 온전히 낸다.** `component` 는 사슬을 «자르는» 것이 아니라
-    # 그 컴포넌트의 run 이 든 문서를 «고르는» 것이다 — 자르면 그 run 이 무엇을 먹고
-    # 무엇을 낳았는지가 같이 사라진다. 사슬은 파이프라인 순서라 앞뒤가 곧 그 답이다.
+    # 사슬은 어떤 필터에서도 자르지 않음. `component` 는 그 컴포넌트의 run 이 포함된 문서를
+    # 고르는 필터임. 사슬을 자르면 그 run 의 입력과 산출이 함께 사라지기 때문.
     @app.get(
         "/jobs/{job_id}/lineage/documents",
         tags=["lineage"],
@@ -3776,8 +3770,7 @@ def create_app(
                 return _refuse(404, "카탈로그에 1단계 모듈이 없다")
 
             if run_id:
-                #: 뿌리 하나를 «정확히» 고른다 — 이름으로 헤매지 않는다. 화면은 목록에서 받은
-                #: `source_id` 를 그대로 준다. 모호함이 없으므로 409 도 없다.
+                # 목록에서 받은 `source_id` 로 뿌리 하나를 정확히 선택.
                 root = repo.run(run_id)
                 if root is None or root.job_id != job_id:
                     return _refuse(404, f"이 Job 의 run 이 아니다: {run_id!r}")
@@ -3789,9 +3782,9 @@ def create_app(
                     )
                 roots, roots_truncated = [root], False
             else:
-                #: **뿌리를 전부 읽는다.** `status` · `component` 는 사슬을 봐야 판정되므로
-                #: 한 쪽만 읽으면 `total` 을 셀 수 없고, 쪽 번호가 맞지 않는다.
-                #: 상한을 넘으면 `documents_truncated` 로 말한다 — 조용히 자르지 않는다.
+                # 뿌리를 전부 읽음. `status` · `component` 필터는 사슬을 봐야 판정되므로
+                # 한 페이지만 읽으면 `total` 을 셀 수 없기 때문.
+                # 상한 초과는 `documents_truncated` 로 표시.
                 got = repo.root_runs(
                     job_id, root_module.module_id, after_run_id=None, limit=_DOCUMENT_CAP + 1
                 )
@@ -3908,9 +3901,9 @@ def create_app(
 
     @app.exception_handler(psycopg.Error)
     def _db_down(_request: Any, exc: Exception) -> JSONResponse:
-        """5xx 로 답함 — 그래야 컨테이너가 재시도.
+        """DB 오류를 503 으로 응답. 콜백을 보낸 컨테이너가 재시도하게 하기 위함.
 
-        여기서 200 을 주면 그 결과는 영원히 유실되고, 파일은 타임아웃까지 매달림.
+        200 을 주면 그 결과는 유실되고 run 은 타임아웃까지 열린 채 남음.
         """
         return JSONResponse(
             status_code=503, content={"ok": False, "error": f"저장소에 못 씀: {exc}"}
@@ -3920,15 +3913,13 @@ def create_app(
 
 
 def size_of(status_msg: str | None) -> int | None:
-    """`status_msg` 에서 산출물 크기를 읽는다. 못 읽으면 `None`.
+    """`status_msg` 의 `size_bytes` 값. 읽을 수 없으면 `None`.
 
-    커넥터는 `json.dumps({"size_bytes": …, "source_hash": …})` 를 보낸다
-    (`services/collect.py`). 그런데 그 칸은 `text` 이고 JSON 이라는 «보장이 없다» —
-    실패 경로는 평문을 넣고, 컴포넌트가 문자열 대신 객체를 보내면
-    `_as_text`(`adapters/protocol.py`)가 `repr()` 을 씌워 작은따옴표가 된다.
-
-    그래서 예외를 삼킨다. 여기서 500 을 내면 평문 한 줄이 산출물 목록 전체를
-    못 보게 만든다.
+    커넥터는 `{"size_bytes": …, "source_hash": …}` JSON 을 보냄
+    (`ardp-connector` `services/collect/reporting.py`). 그러나 컬럼은 `text` 라 JSON 이
+    보장되지 않음. 실패 경로는 평문을 넣고, 객체는 `_as_text`(`adapters/protocol.py`)가
+    `repr()` 로 바꿔 작은따옴표가 됨. 평문 한 줄 때문에 목록 전체가 500 이 되지 않도록
+    예외를 삼킴.
     """
     if not status_msg:
         return None
@@ -3943,10 +3934,9 @@ def size_of(status_msg: str | None) -> int | None:
 
 
 def size_text(size_bytes: int | None) -> str | None:
-    """바이트 수를 사람이 읽는 문구로 바꾼다. 모르면 `None`.
+    """바이트 수의 표시 문구(`9.7 MB` 등). 값이 없으면 `None`.
 
-    1024 로 나눈다 — 파일 크기를 보는 사람은 OS 의 표기에 익숙하다.
-    값이 10 미만이면 소수 첫째 자리까지 보인다. `9.7 MB` 와 `10 MB` 가 그 경계다.
+    OS 파일 크기 표기와 맞추려고 1024 단위 사용. 10 미만이면 소수 첫째 자리까지 표시.
     """
     if size_bytes is None:
         return None
@@ -3961,9 +3951,10 @@ def size_text(size_bytes: int | None) -> str | None:
 
 
 def _progress(counts: dict[tuple[str, str], dict[str, int]]) -> list[dict]:
-    """`PIPELINE` 표 × run 집계. 행이 없는 단계는 `PENDING` (`OR-206`).
+    """`PIPELINE` 표 × run 집계. run 이 없는 단계는 `PENDING` (`OR-206`).
 
-    **Job 생성 직후에도 5개 항목이 나옴** — 「아직 안 왔다」와 「없다」는 다른 사건.
+    Job 생성 직후에도 표의 모든 단계가 나옴. 아직 도달하지 않은 단계와 없는 단계를
+    구분하기 위함.
     """
     out: list[dict] = []
     for stage in PIPELINE:
@@ -3987,9 +3978,9 @@ def _progress(counts: dict[tuple[str, str], dict[str, int]]) -> list[dict]:
 def _stage_status(by_status: dict[str, int], total: int) -> str:
     """단계 1줄의 표시 상태. run 이 없으면 `PENDING`.
 
-    **한 건 실패는 단계 실패가 아니다.** 나머지 run 은 계속 가고 다음 단계도 그것을
-    받으므로, 도는 중에 「실패」라고 쓰면 멈춘 것으로 읽힌다. 끝난 뒤에도 성공이 0 일
-    때만 `FAILED` 이고, 실패 «건수»는 `counts.failed` 가 따로 답한다.
+    일부 run 실패는 단계 실패가 아님. 나머지 run 과 다음 단계는 계속 진행되므로 실행
+    중에 실패로 표시하면 멈춘 것으로 오인되기 때문. 모두 끝난 뒤 성공이 0건일 때만
+    `FAILED`. 실패 건수는 `failed` 필드가 별도로 표시.
     """
     if total == 0:
         return PENDING
@@ -4007,16 +3998,16 @@ def _stage_status(by_status: dict[str, int], total: int) -> str:
 
 
 def _job_row(job: Job, progress: JobProgress | None, at: Any, *, held: bool = False) -> dict:
-    """목록 한 행을 만든다.
+    """`GET /jobs` 목록 한 행.
 
-    진행률의 기준 시각은 run 이 없으면 Job 생성 시각이다. `null` 을 내보내면
-    화면이 빈칸을 그리고, 사람은 값이 안 온 것으로 읽는다.
+    진행률 기준 시각은 run 이 없으면 Job 생성 시각. `null` 이면 화면이 빈칸을 그려
+    값 누락으로 오인되기 때문.
 
     Args:
         job: `ardp.orc_job` 한 줄.
         progress: 그 Job 의 단계 집계. 조회에서 빠졌으면 `None`.
         at: run 이 마지막으로 움직인 시각. 없으면 `job.created_at` 으로 대체.
-        held: 보류 행이 하나라도 있는가 (012).
+        held: 보류 행이 하나라도 있는지 여부 (ddl/012).
     """
     moved = at or job.created_at
     return {
@@ -4026,7 +4017,7 @@ def _job_row(job: Job, progress: JobProgress | None, at: Any, *, held: bool = Fa
         "priority": job.priority,
         "held": held,
         "created_at": job.created_at.isoformat() if job.created_at else None,
-        #: 1단계 run 수 = 등록할 때 고른 대상 수. 컬럼이 아니라 집계다.
+        # 1단계 run 수 = 등록 시 고른 대상 수. 컬럼이 아니라 집계값.
         "file_count": progress.file_count if progress else 0,
         "progress": {
             "percent": progress.percent if progress else 0,
@@ -4037,11 +4028,10 @@ def _job_row(job: Job, progress: JobProgress | None, at: Any, *, held: bool = Fa
 
 
 def _brief(stages: list[dict]) -> list[dict]:
-    """목록 행이 싣는 단계 셋만 남긴다.
+    """목록 행에 싣는 단계 요약(`id` · `status` · `failed`).
 
-    카드가 그리는 것은 단계 이름과 상태 아이콘, 실패 배지다. `percent` 와
-    `counts` 는 한 쪽이 20건이면 쓰지 않는 수가 700개 실려 나가므로 여기서 뗀다.
-    상세(`GET /jobs/{job_id}/details`)가 그것을 낸다.
+    카드는 단계 이름 · 상태 아이콘 · 실패 배지만 그리므로 `percent` 와 `counts` 는 제외.
+    그 값은 `GET /jobs/{job_id}/details` 가 반환.
     """
     return [
         {"id": stage["id"], "status": stage["status"], "failed": stage["counts"]["failed"]}
@@ -4050,16 +4040,11 @@ def _brief(stages: list[dict]) -> list[dict]:
 
 
 def _counts(by_status: dict[str, int]) -> dict[str, int]:
-    """`COUNTED_STATUSES` 의 상태별 Job 수. 없는 상태도 0 으로 채운다.
+    """`COUNTED_STATUSES` 의 상태별 Job 수. 없는 상태도 0 으로 채움.
 
-    키가 빠지면 화면의 칩이 사라지고, 사람은 그 상태의 Job 이 없는 것이 아니라
-    기능이 없다고 읽는다.
-
-    키는 소문자다. 항목의 `counts` 가 `orc_run.status` 를 소문자로 내보내므로
-    한 응답 안에서 두 규칙이 섞이지 않게 맞춘다. `status` 필드의 값은 대문자
-    그대로다 — `state` 필터가 그 값으로 조회하기 때문.
-
-    `total` 은 `COUNTED_STATUSES` 의 합이라 `CANCELED` Job 을 세지 않는다.
+    키가 빠지면 화면의 상태 칩이 사라져 기능이 없는 것으로 오인되기 때문.
+    키는 소문자. `StageCounts` 의 키 규칙과 맞추기 위함. `status` 필드 값은
+    `state` 필터가 그대로 쓰므로 대문자 유지. `total` 은 `CANCELED` 를 세지 않음.
     """
     out = {status.value.lower(): by_status.get(status.value, 0) for status in COUNTED_STATUSES}
     return {"total": sum(out.values()), **out}
@@ -4084,16 +4069,15 @@ def _run_row(run: Run) -> dict:
     }
 
 
-#: 한 Job 에서 한 번에 읽는 간선의 상한. 넘으면 `edges_truncated=true` 로 알린다.
+#: 문서 단위 계보 조회가 한 Job 에서 읽는 간선의 상한. 초과 시 `edges_truncated=true`.
 _EDGE_CAP = 10000
-#: 한 Job 에서 이 조회가 훑는 문서(1단계 run)의 상한. 넘으면 `documents_truncated=true`.
-#: **전부 훑는 이유** — `status` · `component` 는 사슬을 봐야 판정되고, `total` 이 필터 뒤의
-#: 수여야 화면의 쪽 번호가 맞는다. 한 쪽만 읽으면 그 수를 셀 수 없다.
+#: 문서 단위 계보 조회가 한 Job 에서 읽는 문서(1단계 run)의 상한. 초과 시
+#: `documents_truncated=true`. 필터 판정에 사슬이 필요해 페이지가 아닌 전체를 읽기 때문.
 _DOCUMENT_CAP = 5000
 
 
 def _lineage_info(status_msg: str | None) -> dict[str, Any] | None:
-    """`status_msg` 가 JSON «객체»면 푼다. 아니면 `None` — 문자열을 해석하지 않는다."""
+    """`status_msg` 를 파싱한 JSON 객체. 객체가 아니면 `None`."""
     if not status_msg:
         return None
     try:
@@ -4106,8 +4090,8 @@ def _lineage_info(status_msg: str | None) -> dict[str, Any] | None:
 def _error_of(status_msg: str | None) -> str:
     """실패 `status_msg` 의 `error` 값. 없으면 원문.
 
-    계약상 컴포넌트의 실패는 `{"error_code", "error"}` 지만 오케스트레이터가 직접 쓰는
-    실패(콜백 없음 · 전송 못 함)는 평문이다. 그것도 실패라 원문으로 낸다.
+    컴포넌트의 실패는 `{"error_code", "error"}` 이지만 오케스트레이터가 직접 쓰는
+    실패(콜백 없음 · 전송 실패)는 평문이기 때문.
     """
     info = _lineage_info(status_msg)
     if info is not None and "error" in info:
@@ -4138,7 +4122,7 @@ def _lineage_run(run: Run) -> LineageRunOut:
 
 
 def _descendants(root: str, children: dict[str, set[str]]) -> list[str]:
-    """뿌리에서 간선을 따라 닿는 run 전부 (뿌리 포함). 방문한 것은 다시 세지 않는다."""
+    """뿌리에서 간선을 따라 닿는 run 전부(뿌리 포함, 중복 제외)."""
     seen: list[str] = []
     stack = [root]
     visited: set[str] = set()
@@ -4155,12 +4139,11 @@ def _descendants(root: str, children: dict[str, set[str]]) -> list[str]:
 def _document_lineage(
     root: Run, runs: list[Run], counts: dict[tuple[str, str], dict[str, int]]
 ) -> DocumentLineageOut:
-    """뿌리 하나의 흐름. `runs` 는 뿌리를 포함한 후손 전부 (순서 무관).
+    """뿌리 하나의 문서 흐름. `runs` 는 뿌리를 포함한 후손 전부(순서 무관).
 
-    사슬 밖 단계(판 스냅샷 · 제안 가져오기)는 뺀다. 의미 분석 → 제안 가져오기 간선이 있어
-    후손으로 잡히지만, 문서의 단계가 아니라 Job 의 조건이다. 남겨 두면 `sequence_no` 0 으로
-    수집보다 앞에 정렬되어 화면에 «수집 전 단계»처럼 그려진다. 그 run 의 앞뒤는
-    `/runs/{run_id}/lineage` 가 그대로 낸다.
+    사슬 밖 단계(`SIDE_STAGES`: 판 스냅샷 · 제안 가져오기)는 제외. 의미 분석 → 제안
+    가져오기 간선 때문에 후손으로 잡히지만 문서의 단계가 아니기 때문. 그 run 의 앞뒤는
+    `/runs/{run_id}/lineage` 로 조회.
     """
     side = {(s.component_nm, s.module_nm) for s in SIDE_STAGES}
 
@@ -4173,8 +4156,8 @@ def _document_lineage(
     tail = chain[-1]
     tail_stage = stage_of(tail.component_nm, tail.module_nm)
     following = next_stage(tail.component_nm, tail.module_nm) if tail_stage else None
-    #: 꼬리가 끝났고 다음 단계에 이 Job 의 run 이 있는데 여기서 나가는 간선이 없다 —
-    #: 007 이전의 자식이거나 간선이 잘린 것. 「모른다」로 답한다.
+    # 꼬리가 끝났고 다음 단계에 run 이 있는데 나가는 간선이 없으면 ddl/007 이전 데이터이거나
+    # 간선 상한으로 잘린 것. 관계를 알 수 없으므로 `UNRECORDED`.
     next_has_runs = bool(following and counts.get((following.component_nm, following.module_nm)))
     unrecorded = tail.status is RunStatus.COMPLETED and next_has_runs
     info = _lineage_info(root.status_msg) or {}
@@ -4205,7 +4188,7 @@ def _edge_row(edge: RunEdge) -> dict:
 
 
 def _postgres_repo(dsn: str) -> RepoFactory:
-    """기본 저장소 — 요청 1건에 연결 1개. 끝나면 닫음."""
+    """Postgres 저장소 팩토리. 요청 1건에 커넥션 1개를 열고 끝나면 닫음."""
 
     @contextmanager
     def open_repo() -> Iterator[Transitions]:
@@ -4215,13 +4198,14 @@ def _postgres_repo(dsn: str) -> RepoFactory:
     return open_repo
 
 
-# ── 배치 제어의 어휘 번역 — 화면 칸(stage_id) ↔ 모듈(module_id) ────────────
+# ── 배치 제어의 어휘 변환: 화면 칸(stage_id) ↔ 모듈(module_id) ────────────
 #
-# 보류 표는 모듈만 안다. 화면은 칸만 안다. 둘 사이의 짝은 `PIPELINE` 이 이미 갖고 있다 (0002 §2).
+# 보류 표는 모듈 단위, 화면은 칸 단위. 둘의 대응은 `PIPELINE` 표가 보유
+# (`docs/design/0002-job-list-and-detail-query.md` §2).
 
 
 def _module_ids_of(repo: Any, stage_id: str | None) -> list[int | None]:
-    """칸 → 그 칸을 이루는 모듈들. `None` 이면 `[None]` — Job 전체 한 행."""
+    """칸을 구성하는 모듈 id 목록. `stage_id` 가 `None` 이면 Job 전체 보류를 뜻하는 `[None]`."""
     if stage_id is None:
         return [None]
     ids: list[int | None] = []
@@ -4241,13 +4225,13 @@ def _stage_id_by_module(repo: Any) -> dict[int, str]:
 
 
 def _holds_out(repo: Any, holds: list[Hold]) -> list[HoldOut]:
-    """보류 행 → 화면 어휘. `package` 의 두 모듈은 한 줄로 접는다 (먼저 걸린 것의 시각·사유)."""
+    """보류 행의 화면 칸 단위 변환. `package` 의 두 모듈은 먼저 나온 행 기준 한 줄로 합침."""
     by_module = _stage_id_by_module(repo)
     seen: dict[str | None, HoldOut] = {}
     for hold in holds:
         stage_id = None if hold.module_id is None else by_module.get(hold.module_id)
         if hold.module_id is not None and stage_id is None:
-            continue  # 표에 없는 모듈 — 카탈로그가 바뀐 흔적이고 화면이 그릴 칸이 없다
+            continue  # `PIPELINE` 표에 없는 모듈. 화면에 대응하는 칸이 없음
         if stage_id not in seen:
             seen[stage_id] = HoldOut(
                 stage_id=stage_id, held_at=hold.held_at, held_by=hold.held_by, reason=hold.reason
@@ -4264,7 +4248,7 @@ def _held_stage_ids(repo: Any, holds: list[Hold]) -> set[str]:
 
 
 def _output_rows(rows: list[dict[str, Any]]) -> list[JobOutputRow]:
-    """`job_outputs` 의 (수집 run, 도달한 run) 행을 파일 한 줄과 다섯 칸으로 묶음."""
+    """`job_outputs` 의 (수집 run, 도달한 run) 행을 파일 한 줄과 화면 칸 다섯으로 묶음."""
     by_root: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
         by_root.setdefault(row["root_id"], []).append(row)
@@ -4283,7 +4267,7 @@ def _output_rows(rows: list[dict[str, Any]]) -> list[JobOutputRow]:
 
 
 def _output_stage(stage_id: str, runs: list[dict[str, Any]]) -> JobOutputStageOut:
-    """칸 하나. 상태와 `run_id` 는 칸의 마지막 단계 run, 시간은 칸의 run 전체 범위."""
+    """파일 한 줄의 칸 하나. 상태와 `run_id` 는 칸의 마지막 단계 run, 시간은 칸의 run 전체 범위."""
     if not runs:
         return JobOutputStageOut(
             id=stage_id,
@@ -4335,7 +4319,7 @@ def _refuse(code: int, reason: str) -> JSONResponse:
 
 
 def _backoff(config: OrchestratorSettings) -> dict[str, float]:
-    """실패 콜백이 연 다음 시도의 백오프 (설계 0008 R2). 꺼져 있으면 넘기지 않는다."""
+    """실패 콜백이 연 다음 시도의 백오프 인자 (`docs/design/0008` R2). 비활성이면 빈 dict."""
     if not config.retry_backoff_base_seconds:
         return {}
     return {
@@ -4345,7 +4329,7 @@ def _backoff(config: OrchestratorSettings) -> dict[str, float]:
 
 
 def _overwrites(run: Run, attempt_seq: int | None) -> bool:
-    """이 콜백이 «덮어쓰기» 시도의 성공인가 — 두 번째 이후 시도이고, 지금 열린 그 시도다."""
+    """덮어쓰기 대상 콜백 여부. 두 번째 이후 시도이면서 현재 열린 시도일 때 참."""
     seq = attempt_seq if attempt_seq is not None else run.attempt_seq
     return (
         seq > 1
@@ -4355,15 +4339,16 @@ def _overwrites(run: Run, attempt_seq: int | None) -> bool:
     )
 
 
-#: 성공 뒤 정리의 여유. 컴포넌트와 저장소의 시계가 조금 어긋나도 이번 시도의 파일을 지우지 않게.
+#: 옛 산출물 정리 기준 시각의 여유. 컴포넌트와 저장소의 시계 차이로 이번 시도 파일을
+#: 지우지 않기 위함.
 _PRUNE_MARGIN = timedelta(minutes=1)
 
 
 def _prune_old_outputs(store: Store, prefix: str, run: Run) -> None:
-    """run 폴더에서 «이번 시도를 보낸 시각 − 여유» 보다 오래된 객체를 지운다.
+    """run 폴더에서 이번 시도 전송 시각 − `_PRUNE_MARGIN` 보다 오래된 객체 삭제.
 
-    판(gov.json)은 보내기 «전»에 복사되므로 시각상 옛 파일이라 이름으로 뺀다. 정리할 수
-    없는 저장소(테스트 대역)면 아무것도 안 한다.
+    판(gov.json)은 전송 전에 복사되어 시각상 옛 파일이므로 이름으로 제외. 정리 기능이 없는
+    저장소(테스트 대역)면 미실행.
     """
     prune = getattr(store, "prune_older_than", None)
     if prune is None or run.requested_at is None:
@@ -4374,21 +4359,21 @@ def _prune_old_outputs(store: Store, prefix: str, run: Run) -> None:
 
 
 def _prune_late_outputs(store: Store, prefix: str, aborted_at: datetime) -> None:
-    """취소한 run 이 «취소 뒤에» 쓴 객체를 지운다. 정리할 수 없는 저장소면 아무것도 안 한다."""
+    """취소한 run 이 취소 시각 이후 쓴 객체 삭제. 정리 기능이 없는 저장소면 미실행."""
     prune = getattr(store, "prune_newer_than", None)
     if prune is not None:
         prune(prefix, after=aborted_at, keep=frozenset({external.POLICY_FILENAME}))
 
 
 def _run_ids(body: ReviewIn | None) -> list[str] | None:
-    """검수 본문이 고른 run. 본문이 없거나 비었으면 `None`(칸 전체)."""
+    """검수 본문이 고른 run id 목록. 본문이 없거나 비었으면 칸 전체를 뜻하는 `None`."""
     if body is None or body.run_ids is None:
         return None
     return [str(run_id) for run_id in body.run_ids]
 
 
 def _refused(exc: external.Refused) -> JSONResponse:
-    """`external.Refused` → 응답. 근거(`extra`)를 본문에 같이 싣는다."""
+    """`external.Refused` 의 오류 응답 변환. 근거(`extra`)를 본문에 함께 실음."""
     return JSONResponse(
         status_code=exc.status,
         content={"ok": False, "error": exc.detail, **exc.extra},
@@ -4396,10 +4381,10 @@ def _refused(exc: external.Refused) -> JSONResponse:
 
 
 def _check_scans(repo: Any, scan_ids: list[int]) -> JSONResponse | None:
-    """등록 «전»에 거절할 것. 통과하면 `None`.
+    """Job 등록 전 스캔 검사. 통과하면 `None`, 아니면 거절 응답.
 
-    **여기서 안 거르면 사용자가 이유를 두 번 찾는다.** 저장은 됐는데 시작을 눌러도
-    아무 일이 안 일어나고, 사유는 `job.status_msg` 에만 남는다.
+    등록 시점에 거르지 않으면 Job 은 저장되지만 시작해도 진행되지 않고, 사유가
+    `job.status_msg` 에만 남기 때문.
     """
     found = {s.scan_id: s for s in repo.scans_for_registration(scan_ids)}
     missing = [i for i in scan_ids if i not in found]
@@ -4408,8 +4393,7 @@ def _check_scans(repo: Any, scan_ids: list[int]) -> JSONResponse | None:
 
     unfinished = sorted(s.scan_id for s in found.values() if s.status != SCAN_DONE)
     if unfinished:
-        #: 진행 중인 스캔의 목록은 아직 확정이 아니다. 지금 펼치면 그 뒤에 찾은
-        #: 파일이 이 Job 에 안 들어가고, 아무도 그것을 모른다.
+        # 진행 중인 스캔의 목록은 미확정. 지금 등록하면 이후 찾은 파일이 Job 에서 누락되기 때문.
         return _refuse(400, f"아직 끝나지 않은 스캔: {unfinished}")
 
     wrong_direction = sorted(
@@ -4424,11 +4408,10 @@ def _check_scans(repo: Any, scan_ids: list[int]) -> JSONResponse | None:
 
 
 def _check_destination_connection(repo: Any, connection_id: int) -> JSONResponse | None:
-    """등록 «전» 거절할 것. 통과하면 `None`.
+    """Job 등록 전 목적지 커넥션 검사. 통과하면 `None`, 아니면 거절 응답.
 
-    `_check_scans` 와 같은 이유로 여기서 안 거르면 사용자가 이유를 두 번 찾는다.
-    사본을 뜨는 SQL 이 조건에 안 맞는 행을 그냥 안 넣기 때문에, 여기서 안 막으면
-    목적지 없는 Job 이 조용히 만들어진다.
+    사본을 만드는 SQL 은 조건에 맞지 않는 행을 건너뛰므로, 여기서 막지 않으면 목적지
+    없는 Job 이 생성되기 때문.
     """
     found = repo.connection_for_destination(connection_id)
     if found is None:
@@ -4438,9 +4421,8 @@ def _check_destination_connection(repo: Any, connection_id: int) -> JSONResponse
     return None
 
 
-#: 모듈 수준 `app` 을 두지 않음 — 만들려면 import 시점에 `.env` 를 읽어야 하고,
-#: 그러면 설정이 없는 환경에서 **import 만으로** 죽음.
-#: 기동은 `python -m src serve` 담당.
+# 모듈 수준 `app` 은 두지 않음. import 시점에 `.env` 를 읽게 되어 설정이 없는 환경에서
+# import 만으로 실패하기 때문. 기동은 `python -m src serve` 담당.
 
 
 __all__ = ["CallbackBody", "ErrorOut", "JobIn", "create_app"]

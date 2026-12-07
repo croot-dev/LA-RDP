@@ -1,7 +1,7 @@
 """제안 묶음을 후보로 일괄 등록.
 
-모든 항목은 `CANDIDATE` · `AGENT` 로 들어간다. 판정 기준이 되는 것은 사람이 화면에서
-승인한 뒤이고, 그다음 `release` 로 새 판을 봉인한다.
+모든 항목은 `CANDIDATE` · `AGENT` 로 등록. 사람이 화면에서 승인(`ACTIVE`)한 뒤 다음
+봉인(`release` 또는 판 스냅샷)부터 판에 반영.
 
 처리 규칙:
 
@@ -128,7 +128,8 @@ def apply(
             )
         )
 
-    # 근거 필수 트리거는 DEFERRED 라 커밋 때 터진다. 롤백할 경우에도 미리 확인해 보고.
+    # 근거 필수 트리거는 DEFERRED 라 커밋 시점에 발생. 롤백(dry-run · 거부)할 때도
+    # 위반을 보고하기 위해 미리 확인.
     try:
         with conn.transaction():
             repo.check_deferred_constraints(conn)
@@ -144,6 +145,7 @@ def apply(
 
 
 def _one(conn: psycopg.Connection, kind: str, label: str, work: Any) -> Outcome:
+    """항목 하나를 savepoint 안에서 처리. 거부와 DB 오류는 `rejected` 결과로 변환."""
     try:
         with conn.transaction():
             result, row_id = work()
@@ -231,6 +233,7 @@ def _rule(conn, rule, run_id: str, keys: dict[str, int]) -> tuple[str, int]:
 
 
 def _resolve(conn, ref: TermRef, keys: dict[str, int]) -> int:
+    """`TermRef` 를 `term_id` 로 변환. 거부된 `key` 나 없는 `term_id` 면 `_Rejected`."""
     if ref.key is not None:
         if ref.key not in keys:
             raise _Rejected(f"용어 key {ref.key!r} 가 거부되어 가리킬 수 없음")

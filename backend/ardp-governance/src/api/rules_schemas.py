@@ -1,6 +1,6 @@
 """규칙 API 의 요청·응답 스키마.
 
-필드 이름은 DB 컬럼명을 그대로 쓴다. 화면·API·DB 표기가 갈리면 이름이 바뀐 단계를
+필드 이름은 DB 컬럼명을 그대로 사용. 화면·API·DB 표기가 갈리면 이름이 바뀐 단계를
 추적하는 비용이 계속 발생하기 때문.
 """
 
@@ -12,10 +12,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-#: 상태 어휘. DB 의 `gov_rule_status_known` CHECK 와 일치해야 한다.
+#: 상태 어휘. DB 의 `gov_rule_status_known` CHECK 와 일치 필요.
 Status = Literal["CANDIDATE", "ACTIVE", "INACTIVE", "REJECTED"]
 
-#: 출처. 004 가 재정의한 값이며 `gov_origin` 코드표와 일치해야 한다.
+#: 출처. 004 가 재정의한 값이며 `gov_origin` 코드표와 일치 필요.
 Origin = Literal["AGENT", "EXPERT", "LEGACY"]
 
 
@@ -39,7 +39,7 @@ class RuleOut(BaseModel):
     term_id: int
     term_nm: str
 
-    #: 대상 용어의 상태. 규칙과 용어가 모두 ACTIVE 일 때만 판정에 쓰입니다.
+    #: 대상 용어의 상태. 규칙과 용어가 모두 ACTIVE 일 때만 판에 봉인됩니다.
     term_status: Status
 
     status: Status

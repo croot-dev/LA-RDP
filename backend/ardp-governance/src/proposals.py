@@ -1,11 +1,10 @@
-"""Domain Agent 가 보내는 제안 묶음의 형식과, 파일 안에서 닫히는 검증.
+"""Domain Agent 제안 묶음(`ardp.governance.proposals/1`)의 형식과 파일 내부 검증.
 
-용어 · 표현 · 규칙과 각각의 근거는 한 추론에서 같이 나오는 한 묶음이라 한 문서로
-받는다. 새 용어와 그 용어의 표현 · 규칙을 같은 파일에서 보내야 하므로, 아직 번호가
-없는 용어는 파일 안의 `key` 로 가리킨다.
+용어 · 표현 · 규칙과 각각의 근거는 한 추론의 산출물이라 한 문서로 받음. 번호가 없는
+새 용어는 파일 안의 `key` 로 참조. 형식 정본은 `contracts/governance-policy-exchange.md` §2.
 
 DB 를 봐야 아는 검증(코드표 · 중복 · 존재)은 `proposal_import.py` 담당. 여기서는
-파일만 보고 판단 가능한 것만 확인.
+파일만으로 판단 가능한 것만 확인.
 """
 
 from __future__ import annotations
@@ -18,8 +17,8 @@ from pydantic import BaseModel, Field, model_validator
 FORMAT = "ardp.governance.proposals/1"
 
 
-#: 근거의 종류. `gov_ref_type` 코드표와 일치해야 한다. 값이 늘면 코드표에 INSERT
-#: 한 줄이므로 여기서 Literal 로 묶지 않는다 — 코드표 확인은 서비스가 한다.
+#: 근거의 종류. `gov_ref_type` 코드표와 일치 필요. 값 추가는 코드표 INSERT 한 줄이라
+#: Literal 로 고정하지 않음. 코드표 확인은 `proposal_import` 담당.
 RefType = str
 
 

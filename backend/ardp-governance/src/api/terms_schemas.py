@@ -1,6 +1,6 @@
 """용어·표현 API 의 요청·응답 스키마.
 
-필드 이름은 DB 컬럼명을 그대로 쓴다. 화면·API·DB 표기가 갈리면 이름이 바뀐 단계를
+필드 이름은 DB 컬럼명을 그대로 사용. 화면·API·DB 표기가 갈리면 이름이 바뀐 단계를
 추적하는 비용이 계속 발생하기 때문.
 """
 
@@ -11,11 +11,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-#: 상태 어휘. DB 의 `*_status_known` CHECK 와 일치해야 한다.
+#: 상태 어휘. DB 의 `*_status_known` CHECK 와 일치 필요.
 Status = Literal["CANDIDATE", "ACTIVE", "INACTIVE", "REJECTED"]
 
-#: 출처. 004 가 재정의한 값이며 `gov_origin` 코드표와 일치해야 한다.
-#: `AGENT` 는 Domain Agent 가, `EXPERT` 는 패치 적용 경로가 생성한다.
+#: 출처. 004 가 재정의한 값이며 `gov_origin` 코드표와 일치 필요.
+#: `AGENT` 는 Domain Agent, `EXPERT` 는 패치 적용 경로가 생성.
 Origin = Literal["AGENT", "EXPERT", "LEGACY"]
 
 
@@ -58,8 +58,8 @@ class TermOut(BaseModel):
     updated_at: datetime
     updated_by: str
 
-    #: 검색어에 매칭된 표현. `q` 로 검색했을 때만 채워진다. 표현으로 찾은 결과에서
-    #: 매칭 근거를 목록에 표시하기 위한 값.
+    #: 검색어에 매칭된 표현입니다. `q` 로 검색했을 때만 채워지며, 표현으로 찾은 결과의
+    #: 매칭 근거를 목록에 표시하는 데 씁니다.
     matched_expressions: list[str] = Field(default_factory=list)
 
 
@@ -99,7 +99,7 @@ class StatusChange(BaseModel):
     """상태 전환 요청입니다."""
 
     status: Status
-    #: 판단 근거. `REJECTED` 전환 시 특히 필요.
+    #: 검토 의견입니다. 필수는 아니지만 `REJECTED` 전환 시 사유를 남기는 것이 좋습니다.
     review_comment: str | None = None
 
 

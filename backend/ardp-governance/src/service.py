@@ -1,6 +1,6 @@
-"""용어·표현의 규칙. 질의는 `repository` 가 수행한다.
+"""용어·표현 관리의 검증과 트랜잭션. 질의는 `repository` 담당.
 
-라우트에 규칙을 두면 같은 판단이 화면 수만큼 복제되기 때문.
+라우트에 판단을 두면 같은 판단이 화면 수만큼 복제되기 때문.
 """
 
 from __future__ import annotations
@@ -23,26 +23,29 @@ from .errors import (
     UnknownCode,
 )
 
-#: 화면에서 지정 가능한 상태. `CANDIDATE` 는 제외한다. 후보는 Domain Agent 가
-#: 발견 시 생성하는 상태이고, 승인된 항목을 되돌려 만드는 값이 아니기 때문.
+#: 화면에서 지정 가능한 상태. `CANDIDATE` 제외. 후보는 Domain Agent 가 발견 시
+#: 생성하는 상태이고, 승인된 항목을 되돌려 만드는 값이 아니기 때문.
 ASSIGNABLE = {"ACTIVE", "INACTIVE", "REJECTED"}
 
 #: 상태 어휘. DB 의 `*_status_known` CHECK 와 일치 필요.
 STATUSES = ("CANDIDATE", "ACTIVE", "INACTIVE", "REJECTED")
 
+#: 목록·이력 페이지 크기 상한.
 MAX_PAGE_SIZE = 200
 
 
 class TermService:
+    """용어·표현 서비스. 메서드마다 풀에서 연결을 빌려 한 트랜잭션으로 처리."""
+
     def __init__(self, pool: ConnectionPool) -> None:
         self._pool = pool
 
     def delete_term(self, term_id: int) -> None:
-        """용어와 소속 표현을 함께 지운다.
+        """용어와 소속 표현 삭제.
 
-        `ACTIVE` 는 지울 수 없다. 쓰이고 있는 용어가 사라지면 그 용어로 판정된 과거
-        기록과 그 용어를 가리키던 규칙이 가리킬 곳을 잃기 때문. 비활성화는 별도
-        작업이라 여기서 자동으로 수행하지 않는다.
+        `ACTIVE` 는 삭제 불가. 쓰이는 용어가 사라지면 그 용어로 판정된 과거 기록과
+        그 용어를 가리키던 규칙이 대상을 잃기 때문. 비활성화는 별도 작업이라 자동
+        수행하지 않음.
 
         Raises:
             NotFound: 용어가 없을 때.
@@ -52,7 +55,7 @@ class TermService:
             with writing(self._pool) as conn:
                 if repo.delete_term(conn, term_id):
                     return
-                # 지우지 못한 이유가 부재인지 활성인지는 여기서만 갈린다.
+                # 삭제 실패 원인(부재 · 활성) 구분.
                 if repo.get_term(conn, term_id) is None:
                     raise NotFound(f"용어 {term_id} 이 없다")
                 raise DeletionConflict("활성 용어는 삭제할 수 없습니다. 먼저 비활성화해 주세요.")
@@ -62,6 +65,12 @@ class TermService:
             ) from exc
 
     def delete_expression(self, expression_id: int) -> None:
+        """표현 삭제. 상태와 무관하게 삭제 가능.
+
+        Raises:
+            NotFound: 표현이 없을 때.
+            DeletionConflict: 다른 기록이 참조할 때.
+        """
         try:
             with writing(self._pool) as conn:
                 if not repo.delete_expression(conn, expression_id):
@@ -81,6 +90,11 @@ class TermService:
         page: int = 1,
         size: int = 20,
     ) -> dict[str, Any]:
+        """용어 목록 한 페이지와 도메인 선택지.
+
+        Raises:
+            InvalidQuery: `size` 상한 초과, 정렬 불가 컬럼, 상태 어휘 밖의 값일 때.
+        """
         if size > MAX_PAGE_SIZE:
             raise InvalidQuery(f"size 는 {MAX_PAGE_SIZE} 이하다 — 받은 값 {size}")
         if sort not in repo.SORTABLE:
@@ -107,6 +121,11 @@ class TermService:
         return {"items": rows, "total": total, "page": page, "size": size, "domain_cds": domain_cds}
 
     def get_term(self, term_id: int) -> dict[str, Any]:
+        """용어 상세와 소속 표현 전체(후보 포함).
+
+        Raises:
+            NotFound: 용어가 없을 때.
+        """
         with reading(self._pool) as conn:
             term = repo.get_term(conn, term_id)
             if term is None:
@@ -117,7 +136,12 @@ class TermService:
     def term_history(
         self, term_id: int, *, page: int = 1, size: int = 20, expression_id: int | None = None
     ) -> dict[str, Any]:
-        """용어와 소속 표현의 변경 이력을 페이지 단위로 반환한다."""
+        """용어와 소속 표현의 변경 이력 한 페이지.
+
+        Raises:
+            InvalidQuery: `page` 또는 `size` 가 범위를 벗어날 때.
+            NotFound: 용어가 없을 때.
+        """
         if page < 1 or not 1 <= size <= MAX_PAGE_SIZE:
             raise InvalidQuery(f"page는 1 이상, size는 1~{MAX_PAGE_SIZE}여야 합니다.")
         with reading(self._pool) as conn:
@@ -148,10 +172,10 @@ class TermService:
 
     # ── 용어 ────────────────────────────────────────────────────────
     def create_term(self, *, domain_cd: str, term_nm: str, description: str) -> dict[str, Any]:
-        """용어를 등록한다.
+        """용어 등록.
 
-        중복을 미리 확인한다. DB 유일 인덱스가 최종 방어선이지만 위반 시 제약
-        이름만 올라와 화면이 중복 대상을 안내할 수 없기 때문.
+        중복을 미리 확인. DB 유일 인덱스가 최종 방어선이지만 위반 시 제약 이름만
+        올라와 화면이 중복 대상을 안내할 수 없기 때문.
 
         Raises:
             UnknownCode: 코드표에 없는 도메인일 때.
@@ -168,6 +192,12 @@ class TermService:
         return self.get_term(created["term_id"])
 
     def update_term(self, term_id: int, changes: dict[str, Any]) -> dict[str, Any]:
+        """전달된 필드만 수정. 값이 `None` 인 필드는 미변경.
+
+        Raises:
+            NotFound: 용어가 없을 때.
+            DuplicateTerm: 바꿀 이름이 같은 도메인에 이미 있을 때.
+        """
         given = {k: v for k, v in changes.items() if v is not None}
         if not given:
             return self.get_term(term_id)
@@ -189,6 +219,12 @@ class TermService:
         return self.get_term(term_id)
 
     def change_term_status(self, term_id: int, status: str, comment: str | None) -> dict[str, Any]:
+        """용어 상태 전환. 규칙과 달리 현재 상태별 전환 제한 없음.
+
+        Raises:
+            InvalidStatus: `ASSIGNABLE` 밖의 상태일 때.
+            NotFound: 용어가 없을 때.
+        """
         _check_assignable(status)
         with writing(self._pool) as conn:
             if repo.get_term(conn, term_id) is None:
@@ -200,6 +236,14 @@ class TermService:
     def add_expression(
         self, term_id: int, *, expression: str, expression_type: str, status: str = "ACTIVE"
     ) -> dict[str, Any]:
+        """`LEGACY` 표현 추가.
+
+        Raises:
+            InvalidStatus: `ASSIGNABLE` 밖의 상태일 때.
+            NotFound: 용어가 없을 때.
+            UnknownCode: 코드표에 없는 표현 유형일 때.
+            DuplicateExpression: 같은 용어에 같은 표현이 있을 때.
+        """
         _check_assignable(status)
         with writing(self._pool) as conn:
             if repo.get_term(conn, term_id) is None:
@@ -220,6 +264,13 @@ class TermService:
             return repo.get_expression(conn, created["expression_id"])
 
     def update_expression(self, expression_id: int, changes: dict[str, Any]) -> dict[str, Any]:
+        """전달된 필드만 수정. 값이 `None` 인 필드는 미변경.
+
+        Raises:
+            NotFound: 표현이 없을 때.
+            UnknownCode: 코드표에 없는 표현 유형일 때.
+            DuplicateExpression: 바꿀 표현이 같은 용어에 이미 있을 때.
+        """
         given = {k: v for k, v in changes.items() if v is not None}
         with writing(self._pool) as conn:
             current = repo.get_expression(conn, expression_id)
@@ -246,9 +297,7 @@ class TermService:
     def change_expression_status(
         self, expression_id: int, status: str, comment: str | None
     ) -> dict[str, Any]:
-        """표현의 상태를 전환한다.
-
-        비활성화 사유를 보존할 때 사용한다.
+        """표현 상태 전환. 검토 의견으로 비활성화 사유 보존.
 
         Raises:
             InvalidStatus: `ASSIGNABLE` 밖의 상태일 때.

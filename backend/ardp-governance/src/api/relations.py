@@ -1,4 +1,4 @@
-"""도메인·표준용어·변형표현·규칙의 현재 참조 관계를 탐색한다."""
+"""관계 탐색 라우트(`GET /relations`). 도메인 · 표준용어 · 변형표현 · 규칙의 현재 참조 관계."""
 
 from fastapi import APIRouter, Depends, Query, Request
 from psycopg_pool import ConnectionPool
@@ -12,6 +12,7 @@ router = APIRouter(tags=["relations"])
 
 
 def get_pool(request: Request) -> ConnectionPool:
+    """lifespan 이 연 연결 풀."""
     return request.app.state.pool
 
 

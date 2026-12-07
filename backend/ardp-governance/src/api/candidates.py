@@ -1,4 +1,4 @@
-"""Domain Agent의 용어·표현·규칙 제안 JSON을 하나의 묶음으로 등록한다."""
+"""후보(AGENT 제안) 검토 목록 · 상세 조회와 제안 묶음 등록 라우트."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ router = APIRouter(tags=["candidates"])
 
 
 def get_pool(request: Request) -> ConnectionPool:
+    """lifespan 이 연 연결 풀."""
     return request.app.state.pool
 
 

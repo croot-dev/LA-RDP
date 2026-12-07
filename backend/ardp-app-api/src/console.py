@@ -1,16 +1,12 @@
-"""`doctor`·`demo` 의 뼈대 — **이 컴포넌트가 자기 것으로 갖는다.**
+"""`doctor` · `demo` 명령의 공통 구조.
 
-`ardp-core` 를 지우면서 여섯이 공유하던 40줄이 컴포넌트마다 한 벌씩 들어왔다.
-같은 코드가 넷이 되는 대가로 「형제가 하나도 없어도 자기 혼자 빌드되고 뜬다」를
-산다 (CLAUDE.md 0장). 공유하고 싶어지면 그것은 core 를 되살리자는 말이고,
-core 가 바뀌면 여섯이 전부 재배포된다 — 그 대가가 더 크다 (ADR 0011).
+컴포넌트마다 한 벌씩 보유. 형제 컴포넌트 없이 단독으로 빌드·기동해야 하기 때문
+(CLAUDE.md 0장). 공유 계층으로 묶으면 변경 한 번에 전 컴포넌트 재배포 필요.
 
-명령 이름을 둘로 고정하는 이유는 그대로다.
+    doctor  의존 대상(설정 · DB · 스토리지 · 형제 주소)에 하나씩 접속해 기동 가능 여부 점검
+    demo    대표 동작 1건 실행. 결과를 눈으로 보고 맞고 틀림을 판단
 
-    doctor  내가 «설 수 있는가» — 의존하는 것들에 하나씩 닿아 본다
-    demo    대표 동작을 한 번 — 눈으로 보고 「맞다/틀리다」를 말할 수 있게
-
-컴포넌트마다 이름이 다르면 사람이 여러 개를 외워야 한다. 같으면 하나만 안다.
+명령 이름은 전 컴포넌트 공통. 컴포넌트마다 다른 명령을 외우지 않게 하기 위함.
 """
 
 from __future__ import annotations
@@ -23,11 +19,10 @@ Command = Callable[[], int]
 
 
 def environment(component: str) -> str:
-    """**어느 환경이 답했는지**를 한 줄로. 이것이 없으면 결과를 못 믿는다.
+    """명령을 실행한 venv 경로와 `[자기 환경]` · `[공유 환경]` 구분.
 
-    루트 venv 에는 모듈이 전부 깔려 있다. 거기서 돌리면 형제가 깔아 둔 패키지
-    덕에 도는 것을 「자기 힘으로 선다」로 읽게 된다 — 모듈별 venv 를 만든
-    이유였던 바로 그 함정이다 (ADR 0006).
+    루트 venv 에는 전 컴포넌트 패키지가 설치되어 있음. 거기서 통과한 결과는 형제가
+    설치한 패키지 덕분일 수 있어 독립 빌드의 근거가 되지 못함(CLAUDE.md 6장).
     """
     prefix = Path(sys.prefix)
     own = prefix.parent.name == component and prefix.name == ".venv"
@@ -35,16 +30,24 @@ def environment(component: str) -> str:
 
 
 def line(label: str, detail: object, ok: bool | None = None) -> None:
-    """`doctor` 의 한 줄. **무엇이 안 되는지 개별로 말한다.**
+    """`doctor` 출력 한 줄.
 
-    「연결 실패」 하나로 끝내면 셋 중 무엇이 문제인지 몰라 설정을 세 번 고치게 된다.
+    의존 대상마다 한 줄씩 출력. 한 줄로 뭉치면 어느 대상이 실패했는지 식별 불가.
+
+    Args:
+        label: 점검 항목 이름.
+        detail: 결과 설명.
+        ok: `True` 는 `ok`, `False` 는 `!!`, `None` 은 판정 없는 정보 행.
     """
     mark = "  " if ok is None else ("ok" if ok else "!!")
     print(f"  {mark} {label:22} {detail}")
 
 
 def run(component: str, commands: Mapping[str, Command], argv: list[str] | None = None) -> int:
-    """명령 하나를 고른다. 없는 명령은 «가능한 것»을 같이 말한다."""
+    """첫 인자로 고른 명령 실행. 미지정 시 `doctor`.
+
+    없는 명령이면 가능한 명령 목록을 stderr 로 출력하고 2 반환.
+    """
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")

@@ -1,11 +1,7 @@
-"""Governance 운영 명령의 출력과 실행을 지원한다.
+"""운영 명령(`doctor` 등)의 출력과 명령 선택.
 
-`ardp-core` 를 지우면서 여섯이 공유하던 40줄이 컴포넌트마다 한 벌씩 들어왔다.
-같은 코드가 넷이 되는 대가로 「형제가 하나도 없어도 자기 혼자 빌드되고 뜬다」를
-산다 (CLAUDE.md 0장). 공유하고 싶어지면 그것은 core 를 되살리자는 말이고,
-core 가 바뀌면 여섯이 전부 재배포된다 — 그 대가가 더 크다 (ADR 0011).
-
-지원 명령은 호출자가 전달한 매핑을 따른다.
+컴포넌트마다 한 벌씩 두는 복사본. 형제 없이 단독 빌드·기동하기 위함이며, 공유 계층은
+바뀔 때마다 전 컴포넌트 재배포가 필요하기 때문(CLAUDE.md 0장 · 규칙 8).
 """
 
 from __future__ import annotations
@@ -18,11 +14,10 @@ Command = Callable[[], int]
 
 
 def environment(component: str) -> str:
-    """**어느 환경이 답했는지**를 한 줄로. 이것이 없으면 결과를 못 믿는다.
+    """실행 중인 venv 와 `[자기 환경]` · `[공유 환경]` 구분 한 줄.
 
-    루트 venv 에는 모듈이 전부 깔려 있다. 거기서 돌리면 형제가 깔아 둔 패키지
-    덕에 도는 것을 「자기 힘으로 선다」로 읽게 된다 — 모듈별 venv 를 만든
-    이유였던 바로 그 함정이다 (ADR 0006).
+    루트 venv 에는 모든 컴포넌트가 설치되어 있음. 거기서 통과하면 형제가 설치한
+    패키지 덕일 수 있어 배포 가능 여부 판단 불가(CLAUDE.md 6장).
     """
     prefix = Path(sys.prefix)
     own = prefix.parent.name == component and prefix.name == ".venv"
@@ -30,16 +25,16 @@ def environment(component: str) -> str:
 
 
 def line(label: str, detail: object, ok: bool | None = None) -> None:
-    """`doctor` 의 한 줄. **무엇이 안 되는지 개별로 말한다.**
+    """`doctor` 출력 한 줄. `ok` 가 `None` 이면 정보 표시, 거짓이면 `!!`.
 
-    「연결 실패」 하나로 끝내면 셋 중 무엇이 문제인지 몰라 설정을 세 번 고치게 된다.
+    항목별로 출력해야 함. 실패를 한 줄로 묶으면 어느 설정이 원인인지 알 수 없기 때문.
     """
     mark = "  " if ok is None else ("ok" if ok else "!!")
     print(f"  {mark} {label:22} {detail}")
 
 
 def run(component: str, commands: Mapping[str, Command], argv: list[str] | None = None) -> int:
-    """명령 하나를 고른다. 없는 명령은 «가능한 것»을 같이 말한다."""
+    """명령 하나 실행. 미지정 시 `doctor`, 없는 명령이면 가능한 명령을 출력하고 2 반환."""
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")

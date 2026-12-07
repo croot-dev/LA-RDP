@@ -1,7 +1,7 @@
-"""오브젝트 스토리지 읽기 · 쓰기. `s3://bucket/key` 에 바이트를 놓고 읽는다.
+"""오브젝트 스토리지(`s3://bucket/key`) 읽기 · 쓰기.
 
-boto3 는 이 파일에서만 부른다. 스냅샷 로직은 `Storage` 프로토콜만 알고,
-테스트는 메모리 구현을 쓴다.
+boto3 import 와 클라이언트 생성은 이 파일에서만. 스냅샷 · 제안 가져오기는 `Storage`
+프로토콜만 알고, 테스트는 메모리 구현으로 대체.
 """
 
 from __future__ import annotations
@@ -12,15 +12,20 @@ from .settings import GovernanceSettings
 
 
 class Storage(Protocol):
+    """스냅샷 · 제안 가져오기가 쓰는 저장소 인터페이스."""
+
     def put(self, uri: str, data: bytes, content_type: str) -> None: ...
 
     def get(self, uri: str) -> bytes | None:
-        """그 자리의 바이트. 없으면 `None` — 「없다」는 오류가 아니다."""
+        """URI 의 바이트. 없으면 예외 대신 `None`."""
         ...
 
 
 def split(uri: str) -> tuple[str, str]:
-    """`s3://bucket/key` → `(bucket, key)`. 다른 스킴은 거절한다 (interface.md §2.2)."""
+    """`s3://bucket/key` → `(bucket, key)`.
+
+    다른 스킴이나 버킷 · 키 누락은 `ValueError` (interface.md §2.2).
+    """
     if not uri.startswith("s3://"):
         raise ValueError(f"s3 URI 가 아니다: {uri!r}")
     bucket, _, key = uri[len("s3://") :].partition("/")
@@ -30,7 +35,10 @@ def split(uri: str) -> tuple[str, str]:
 
 
 def create_s3_client(settings: GovernanceSettings) -> Any:
-    """Shared S3 connection settings for snapshots and knowledge build artifacts."""
+    """S3 클라이언트. 스냅샷 · 제안 가져오기 · GD 업로드가 공유.
+
+    SeaweedFS 가 버킷을 경로로 받으므로 경로 방식 주소(`addressing_style=path`) 사용.
+    """
     import boto3
     from botocore.config import Config
 
@@ -45,7 +53,7 @@ def create_s3_client(settings: GovernanceSettings) -> Any:
 
 
 class S3Storage:
-    """S3 게이트웨이에 직접 쓴다. SeaweedFS 는 버킷을 경로로 받는다."""
+    """`Storage` 의 S3 구현. `ARDP_S3_ENDPOINT` 가 비면 생성 시 `ValueError`."""
 
     def __init__(self, settings: GovernanceSettings) -> None:
         if not settings.s3_endpoint:
@@ -64,7 +72,7 @@ class S3Storage:
             return None
 
     def check(self, bucket: str) -> None:
-        """버킷에 닿는가. `doctor` 전용."""
+        """버킷 접근 확인. `doctor` 전용."""
         self._client.head_bucket(Bucket=bucket)
 
 

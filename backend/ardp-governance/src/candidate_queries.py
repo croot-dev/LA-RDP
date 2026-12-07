@@ -1,4 +1,4 @@
-"""기존 candidate 뷰로 용어·표현·규칙의 검토 목록과 발견 근거를 조회한다."""
+"""`candidate` 뷰 기반 후보(용어·표현·규칙) 검토 목록과 발견 근거 조회."""
 
 from __future__ import annotations
 
@@ -11,7 +11,8 @@ from .domain_scope import load_hierarchy
 from .errors import NotFound
 
 _FROM = " FROM ardp.candidate c LEFT JOIN ardp.gov_term t ON t.term_id = c.target_term_id"
-# 참조 URI의 계약상 Job 경로만 사용한다. batch_id는 실행 번호가 아닐 수도 있다.
+#: 근거 `ref_id`(S3 URI)에서 Job ID 를 뽑는 식. 계약상 경로 `s3://{bucket}/job/{job_id}/`
+#: 만 사용. `run_id` 는 묶음의 `batch_id` 일 수 있어 Job 을 알 수 없기 때문.
 _JOB_ID = "substring(ev.ref_id FROM '^s3://[^/?#]+/job/([1-9][0-9]*)/')"
 _EVIDENCE_TARGET = """(
     (c.candidate_type = 'TERM' AND ev.term_id = c.subject_id)
@@ -29,7 +30,8 @@ _COLUMNS = f"""c.*, t.term_nm AS target_term_nm, t.status AS target_term_status,
           WHERE {_EVIDENCE_TARGET} AND {_JOB_ID} IS NOT NULL ORDER BY 1) AS job_ids
 """
 _EVIDENCE_KEYS = {"TERM": "term_id", "EXPRESSION": "expression_id", "RULE": "rule_id"}
-# 유형별 동등 조인으로 분리해 전체 근거 × 후보의 OR 중첩 루프를 피한다.
+#: 전체 AGENT 후보의 Job 선택지 질의. 유형별 동등 조인을 UNION 해 근거 × 후보 OR 조인의
+#: 중첩 루프를 회피.
 _JOB_OPTIONS_SQL = (
     "SELECT DISTINCT job_id FROM ("
     + " UNION ALL ".join(
@@ -53,7 +55,11 @@ def list_candidates(
     size: int,
     job_id: int | None = None,
 ) -> dict[str, Any]:
-    """상태별 건수는 상태 필터를, 선택지는 모든 필터와 페이지를 제외해 집계한다."""
+    """AGENT 후보 목록 한 페이지.
+
+    상태별 건수(`counts`)는 상태 필터만 빼고 집계. Job·도메인 선택지는 모든 필터와
+    페이지를 무시하고 집계.
+    """
     where = ["c.origin = 'AGENT'"]
     args: dict[str, Any] = {}
     hierarchy = load_hierarchy(conn)
@@ -88,9 +94,9 @@ def list_candidates(
         " LIMIT %(size)s OFFSET %(offset)s",
         {**args, "status": status, "size": size, "offset": (page - 1) * size},
     ).fetchall()
-    # 선택지가 현재 페이지나 선택한 Job으로 줄어들면 다른 Job으로 전환할 수 없다.
+    # 선택지를 현재 필터로 좁히면 다른 Job 으로 전환 불가.
     job_ids = [row["job_id"] for row in conn.execute(_JOB_OPTIONS_SQL).fetchall()]
-    # 후보가 하위 코드에만 있어도 상위 계층을 표시·선택할 수 있어야 한다.
+    # 후보가 하위 코드에만 있어도 상위 도메인을 선택지에 포함.
     domain_cds = hierarchy.with_ancestors(
         row["domain_cd"]
         for row in conn.execute(
@@ -113,6 +119,11 @@ def list_candidates(
 def get_candidate(
     conn: psycopg.Connection, candidate_type: str, subject_id: int, *, evidence_page: int = 1
 ) -> dict[str, Any]:
+    """후보 상세와 발견 근거 한 쪽(5건).
+
+    Raises:
+        NotFound: 후보가 없거나 원본 행이 없을 때.
+    """
     row = conn.execute(
         f"SELECT {_COLUMNS}{_FROM}"
         " WHERE c.candidate_type = %s AND c.subject_id = %s AND c.origin = 'AGENT'",
@@ -134,7 +145,7 @@ def get_candidate(
             for key in ("description", "expression_type", "rule_policy", "rule_type", "pattern")
         }
     )
-    # SQL 식별자는 요청 값이 아닌 고정 매핑에서만 가져온다.
+    # 컬럼 식별자는 고정 매핑에서만 가져옴. 요청 값을 SQL 에 잇지 않기 위함.
     key = _EVIDENCE_KEYS[candidate_type]
     row["evidences"] = conn.execute(
         "SELECT evidence_id, run_id, ref_type, ref_id, ref_reason, ref_confidence,"

@@ -1,17 +1,14 @@
-"""governance.bundle — GovernancePort 의 한 구현. **정책 번들을 읽어 판정한다.**
+"""정책 번들 기반 판정(`BundleGovernance`).
 
-`autoconfigure` 가 이 모듈의 «유일한 공개 진입점»이다.
+현재 미연결. `bind` 호출부가 없어 번들은 항상 비어 있고, `doctor` 만 `load_bundle`
+로 그 상태를 표시함. 판정 라우트도 계약 미확정으로 없음(`api/app.py`).
 
-── 판정과 «근거»를 같이 내는 이유 ──────────────────────────────────
-판정만 남기면 6개월 뒤 감사에서 「왜 이 문서가 대외비죠?」에 답할 수 없다.
-그때 답하려면 (a) 어떤 규칙이 (b) 어떤 정책 버전에서 (c) 무엇을 보고 걸렸는지가
-판정과 «같은 레코드»에 있어야 한다. 나중에 재구성하면 그건 추정이다.
+판정과 근거를 한 레코드로 내는 이유: 감사 시점에 어떤 규칙이 어떤 정책 버전에서
+무엇을 보고 걸렸는지 답해야 하기 때문. 사후 재구성은 추정에 불과.
 
-── 정책이 코드가 아니라 데이터인 이유 ──────────────────────────────
-규칙은 `product/governance/policy.yaml` 에 있고 고객 오버레이가 덮을 수 있다.
-규칙을 코드에 두면 고객사마다 브랜치가 갈리고, 그 순간 «하나의 제품»이 아니게 된다.
-다만 등급 «목록» 자체는 제품이 고정한다 — 새 등급이 생기면 DataPack 을 받는
-쪽의 해석이 깨지기 때문이다.
+규칙은 코드가 아니라 번들의 데이터(`rules`). 고객사별 규칙 차이를 코드 분기 없이
+수용하기 위함. 등급 목록(`SEVERITY`)만 제품이 고정. 새 등급이 생기면 DataPack
+수신 측 해석이 깨지기 때문.
 """
 
 from __future__ import annotations
@@ -22,13 +19,14 @@ from typing import Any
 
 from .contract import Decision, Verdict
 
-#: 등급의 «세기» 순서. 여러 규칙에 걸리면 가장 강한 것이 이긴다.
+#: 등급 세기 순서. 여러 규칙이 걸리면 가장 강한 등급이 우선.
 SEVERITY = {"public": 0, "internal": 1, "confidential": 2, "restricted": 3}
+#: 같은 등급끼리 비교할 때의 동작 세기 순서.
 ACTION_RANK = {"allow": 0, "redact": 1, "deny": 2}
 
 
 class BundleGovernance:
-    """규칙 번들 하나를 들고 항목마다 판정을 낸다."""
+    """규칙 번들 하나로 항목별 판정."""
 
     name = "bundle"
 
@@ -39,7 +37,11 @@ class BundleGovernance:
         self.policy_version = "unloaded"
 
     def bind(self, context: Any) -> None:
-        """2단계 조립 — 제품 정의가 만들어진 «뒤에» 번들을 받는다."""
+        """제품 정의(`context.product.governance["policy"]`)에서 번들 적재. 현재 호출부 없음.
+
+        `strict` 이고 규칙이 비면 `GovernanceBundleMissing`. 규칙 없는 판정은 전부
+        통과와 같기 때문.
+        """
         product = getattr(context, "product", None)
         self._bundle = dict((product.governance if product else {}).get("policy", {}))
         self._rules = list(self._bundle.get("rules", []))
@@ -71,9 +73,8 @@ class BundleGovernance:
         return self._decision(subject_id, subject_kind, strongest)
 
     def _decision(self, subject_id: str, subject_kind: str, rule: dict[str, Any]) -> Decision:
-        #: `action` 문자열을 `Verdict` 로 접는다. 모르는 값이면 **거절이 아니라**
-        #: 조건부다 — 정책이 새 동작을 추가했는데 옛 컴포넌트가 그것 때문에
-        #: 데이터를 막으면, 규칙을 하나 더하는 일이 곧 장애가 된다 (ADR 0011 §2).
+        # 모르는 `action` 은 거절이 아니라 조건부. 정책에 새 동작이 추가됐을 때 이전
+        # 버전이 데이터를 막으면 규칙 추가가 곧 장애가 되기 때문.
         action = str(rule.get("action", "allow"))
         verdict = {
             "allow": Verdict.ALLOWED,
@@ -95,11 +96,11 @@ class BundleGovernance:
 
 
 class GovernanceBundleMissing(RuntimeError):
-    """정책 번들이 없다. 조용히 «전부 허용»으로 넘어가지 않는다."""
+    """정책 번들 없음. 규칙 없이 전부 허용으로 넘어가지 않기 위한 예외."""
 
 
 def _subject_of(item: dict[str, Any]) -> tuple[str, str, str]:
-    """청크와 엔티티가 같은 판정을 받는다 — 판정 대상은 «텍스트»이기 때문이다."""
+    """판정 대상의 `(id, 종류, 텍스트)`. 청크와 엔티티 모두 텍스트로 판정하므로 같은 규칙 적용."""
     if "chunk_id" in item:
         return str(item["chunk_id"]), "chunk", str(item.get("text", ""))
     if "entity_id" in item:

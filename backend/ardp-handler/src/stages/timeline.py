@@ -1,7 +1,7 @@
-"""문서 타임라인 — run 시도를 대기 · 처리 구간으로 나눈다.
+"""문서 타임라인. run 시도를 대기 · 처리 구간으로 분할.
 
-시도 하나는 준비(`created_at`) → 보냄(`requested_at`) → 첫 step → 마지막 step → 콜백
-(`completed_at`) 순서. 그 사이를 다음 구간으로 나눈다.
+시도 하나는 준비(`created_at`) → 전송(`requested_at`) → 첫 step → 마지막 step → 콜백
+(`completed_at`) 순서. 그 사이를 다음 구간으로 분할.
 
 - `queue_ms` 보내기 전 대기. 대기열 · 판 스냅샷 대기 · 재시도 백오프. STANDBY(검수 대기)로 열린
   run 은 승인 전 시간도 여기 — 승인 시각이 기록되지 않아 나눌 수 없음
@@ -10,8 +10,8 @@
 - `tail_ms` 기록 없음. 마지막 step 뒤 콜백까지, 또는 계보에 step 시각이 없는 성공 시도 전체
 - `failed_ms` 실패 · 취소 시도가 컴포넌트에 가 있던 시간. 실패 시도는 계보가 없어 안을 모름
 
-step 시간의 합으로 구간을 대신하지 않는다 — 의미 분석은 Chunk 를 한꺼번에 열어 합이 경과의
-수백 배가 되기 때문. 합과 경과의 비(`step_summary` 의 평균 동시 수)는 따로 준다.
+step 시간의 합으로 구간을 대신하지 않음. 의미 분석은 Chunk 를 한꺼번에 열어 합이 경과의
+수백 배가 되기 때문. 합과 경과의 비(평균 동시 수)는 `step_summary` 가 별도 제공.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from .table import STANDBY_HOLD, stage_of
 #: 아직 끝나지 않은 시도의 상태.
 OPEN = frozenset({"REGISTERED", "REQUESTED", "RUNNING", "STANDBY"})
 
+#: 구간 키. 모듈 docstring 의 구간 정의와 같은 순서.
 SEGMENTS = ("queue_ms", "inner_ms", "steps_ms", "tail_ms", "failed_ms")
 
 
@@ -72,7 +73,7 @@ def segments(
 
 
 def lane_of(component_nm: str, module_nm: str) -> str:
-    """화면 줄 이름. 사슬의 칸이면 `stage_id`, 사슬 밖(판 스냅샷 · 제안 가져오기)이면 모듈 이름."""
+    """화면 줄 이름. 사슬 단계면 `stage_id`, 사슬 밖 단계면 모듈 이름."""
     stage = stage_of(component_nm, module_nm)
     return stage.stage_id if stage is not None and stage.stage_id else module_nm
 
@@ -80,7 +81,7 @@ def lane_of(component_nm: str, module_nm: str) -> str:
 def reviewable(
     component_nm: str, module_nm: str, review_stages: Iterable[str], standby_stages: Iterable[str]
 ) -> bool:
-    """STANDBY(검수 대기)로 열렸을 수 있는 run 인가. 그렇다면 `queue_ms` 에 검수 대기가 섞임."""
+    """`STANDBY`(검수 대기)로 열렸을 수 있는 run 여부. 참이면 `queue_ms` 에 검수 대기 포함."""
     stage = stage_of(component_nm, module_nm)
     if stage is None or not stage.stage_id:
         return False
@@ -92,10 +93,13 @@ def reviewable(
 
 
 def summarize(attempts: list[dict[str, Any]], *, now: datetime) -> dict[str, Any]:
-    """시도 여럿(문서 하나의 전 단계)의 구간 합과 경과.
+    """문서 하나의 전 단계 시도에 대한 구간 합과 경과.
 
-    구간은 같은 문서 안에서 차례로 일어나 더해도 됨. 경과는 첫 준비 ~ 마지막 끝.
-    `attempts` 의 각 시도는 `segments` 결과를 `segments` 키로 가짐.
+    같은 문서의 구간은 차례로 일어나므로 합산 가능. 경과는 첫 준비 ~ 마지막 끝.
+
+    Args:
+        attempts: `segments` 결과를 `segments` 키로, 준비 시각을 `ready_at` 키로 가진 시도.
+        now: 끝나지 않은 시도의 끝으로 쓸 시각.
     """
     totals: dict[str, Any] = {
         key: round(sum(a["segments"][key] or 0 for a in attempts), 3) for key in SEGMENTS
@@ -117,10 +121,10 @@ def _stamp(value: str | None) -> datetime | None:
 
 
 def step_summary(points: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """step 별 건수 · 시간 합 · 실제 경과. 계보 순서(`step_seq`)대로.
+    """step 별 건수 · 시간 합 · 실제 경과. 계보 순서(`step_seq`) 기준 정렬.
 
-    실제 경과는 같은 step 실행 구간들의 합집합. 합 ÷ 경과가 평균 동시 수 — 의미 분석에서 이
-    값이 크면 Chunk 들이 동시에 열려 차례를 기다린 것이고, 1건 시간은 처리보다 대기에 가까움.
+    실제 경과는 같은 step 실행 구간의 합집합. 합 ÷ 경과가 평균 동시 수. 의미 분석에서 이 값이
+    크면 Chunk 들이 동시에 열려 차례를 기다린 것이며, 1건 시간은 처리보다 대기에 가까움.
     """
     groups: dict[str, dict[str, Any]] = {}
     for point in points:

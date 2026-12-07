@@ -1,14 +1,14 @@
-"""`python -m src` — 손으로 불러 볼 자리
+"""`python -m src` 운영 명령.
 
-    doctor   내가 설 수 있는가 — 항목을 «개별로» 표시
-    demo     단계 한 장 — 어느 컴포넌트의 어느 모듈이 무엇을 하고, 다음은 무엇인가
-    status   지금 무엇이 돌고 있나 — 살아 있는 run 수 · 단계별 대기열
-    migrate  소유 테이블의 DDL 적용
-    seed     샘플 Job 하나 — 모델을 «눈으로» 확인한다 (`--reset` 으로 다시)
-    serve    듣는 문을 엶 (:3071) — 콜백 · Job API
+    doctor   기동 가능 여부. 의존 대상별로 개별 표시
+    demo     파이프라인 단계표. 컴포넌트 · 모듈 · 묶음 단위 · 다음 단계
+    status   현재 진행 상황. 단계 · 상태별 run 수
+    migrate  소유 테이블 DDL 적용
+    seed     샘플 Job 생성(`--reset` 으로 재생성)
+    serve    콜백 · Job API 서버 기동 (:3071)
 
-Dagster UI 없이도 「정의가 로드되는가」·「담당이 누구인가」·「지금 몇 건이 떠 있나」를
-알 수 있어야 함. UI 를 띄워야만 알면 그 확인은 배포 뒤로 밀림.
+Dagster UI 없이 정의 로드 · 담당 컴포넌트 · 진행 건수를 확인하기 위함. UI 를 띄워야만
+알 수 있으면 그 확인이 배포 뒤로 밀리기 때문.
 """
 
 from __future__ import annotations
@@ -25,22 +25,20 @@ from .settings import OrchestratorSettings
 from .stages.table import PIPELINE, next_stage
 from .storage import ObjectStore
 
-#: DDL 정본은 «컴포넌트 안» (CLAUDE.md 8장) — 컴포넌트를 교체하면 스키마 변경도
-#: 같이 와야 하므로.
+#: DDL 위치. 정본은 컴포넌트 루트 `schema/ddl/`. 컴포넌트를 교체하면 스키마 변경도
+#: 함께 배포되어야 하기 때문.
 #:
-#: DDL 은 컴포넌트 루트 `schema/ddl/` 에 산다 (2026-09-04 폴더 규약).
-#: 소스 트리에서는 패키지(`src/`)의 «옆»이고, 빌드된 휠에서는 force-include 로
-#: 패키지 «안»(`src/schema/ddl`)에 실린다 — 그래서 둘 다 본다.
-#: `importlib.resources` 를 기준으로 삼는 이유는 그대로다: 리포 구조를 가정한
-#: `parents[N]` 계산은 네이티브 아티팩트에서 깨진다 (규칙 4 · `test_08`).
-#: `files(__package__)` — 이름을 박지 않는다. `python -m src` 로 뜨든 검사가
-#: 별칭으로 열든 «자기» 패키지를 가리킨다 (규칙 9: `src` 는 절대 이름으로 안 부른다).
+#: 소스 트리에서는 패키지(`src/`) 옆, 빌드된 휠에서는 force-include 로 패키지 안
+#: (`src/schema/ddl`)에 위치하므로 둘 다 확인.
+#: `importlib.resources` 기준인 이유는 저장소 구조를 가정한 `parents[N]` 계산이 네이티브
+#: 아티팩트에서 깨지기 때문(규칙 4 · `test_08`). `files(__package__)` 는 `python -m src`
+#: 로 뜨든 검사가 별칭으로 열든 자기 패키지를 가리킴.
 _PKG = files(__package__)
 SCHEMA_DIR = _PKG / "schema" / "ddl"
 if not SCHEMA_DIR.is_dir():
     SCHEMA_DIR = Path(str(_PKG)).parent / "schema" / "ddl"
 
-#: `doctor` 가 있는지 확인하는 테이블 — 카탈로그 셋 · 지시서 · 접속 정보 사본 · 실행.
+#: `doctor` 가 존재를 확인하는 테이블(`orc_` 접두사 생략). 카탈로그 셋 · Job · 접속 정보 사본 · run.
 EXPECTED_TABLES = (
     "component",
     "component_module",
@@ -48,43 +46,44 @@ EXPECTED_TABLES = (
     "job",
     "job_connection",
     "run",
-    #: 007 — 실행 «사이»의 계보.
+    # 007. run 사이의 계보 간선.
     "run_edge",
 )
 
-#: 핵심 축 넷 + 그 축이 실제로 서려면 있어야 하는 컬럼.
-#: 마이그레이션이 덜 돌았으면 첫 SQL 에서 죽으므로 미리 확인한다.
+#: 핵심 축 넷과 코드가 의존하는 컬럼. 마이그레이션이 덜 적용되면 첫 SQL 에서 실패하므로
+#: `doctor` 에서 미리 확인.
 EXPECTED_COLUMNS = (
     ("run", "job_id"),  # 축 ①
     ("component", "component_id"),  # 축 ②
     ("run", "run_id"),  # 축 ③
     ("run", "run_type"),  # 축 ④
-    ("run", "module_id"),  # run 이 «가리키는» 것
-    ("run", "attempt_seq"),  # 시도가 행이다
+    ("run", "module_id"),  # run 이 가리키는 모듈
+    ("run", "attempt_seq"),  # 시도마다 한 행
     ("run", "status_msg"),
     ("job", "status_msg"),
-    #: 003 이 안 돌았으면 등록이 첫 INSERT 에서 죽는다. 배포 뒤에 알 일이 아니다.
+    # 003 미적용 시 Job 등록이 첫 INSERT 에서 실패.
     ("run", "job_connection_id"),
     ("job_connection", "secret"),
-    #: 007 이 안 돌았으면 첫 콜백이 간선 INSERT 에서 죽는다.
+    # 007 미적용 시 첫 콜백이 간선 INSERT 에서 실패.
     ("run", "component_version"),
     ("run", "retry_limit"),
     ("run_edge", "input_uri"),
 )
 
-#: **돌아오면 안 되는 것.** 있는지만 보고 없는지를 안 보면
-#: 「옛 스키마 위에 새 코드」가 초록으로 보인다.
+#: 남아 있으면 안 되는 옛 스키마. 존재만 확인하고 부재를 확인하지 않으면 옛 스키마 위의
+#: 새 코드가 정상으로 보이기 때문.
 #:
-#: - 옛 테이블 넷 — 원장·대상·계보가 전부 `run` 하나로 접혔다
-#: - `job.error` — `status_msg` 로 이름을 바꿨다 (run 쪽과 같은 규약)
+#: - 옛 테이블 넷. 원장 · 대상 · 계보가 모두 `run` 하나로 통합됨
+#: - `job.error` · `run.error`. `status_msg` 로 개명
 DROPPED_TABLES = ("job_file", "pipeline_run", "pipeline_run_target", "pipeline_run_event")
 DROPPED_COLUMNS = (("job", "error"), ("run", "error"))
 
 
 def doctor() -> int:
-    """의존 대상에 하나씩 닿아 봄. **항목을 개별로 표시.**
+    """정의 로드 · 설정 · DB · 콜백 · 담당 컴포넌트 · S3 를 개별 점검.
 
-    「연결 실패」 한 줄로 끝내면 무엇이 문제인지 몰라 설정을 세 번 고침.
+    한 줄로 뭉치면 어느 대상이 실패했는지 식별 불가. 형제 컴포넌트 미기동과 S3 접속
+    실패는 기동 불가로 판정하지 않음.
     """
     ok = True
 
@@ -95,7 +94,7 @@ def doctor() -> int:
         sensors = len(list(defs.sensors or []))
         assets = len(list(defs.assets or []))
         line("정의 로드", f"잡 {jobs}개 · 센서 {sensors}개 · 에셋 {assets}개", True)
-    except Exception as exc:  # noqa: BLE001 — 무엇이든 «로드 실패»로 보고
+    except Exception as exc:  # noqa: BLE001 — 어떤 예외든 로드 실패로 표시
         line("정의 로드", f"{type(exc).__name__}: {exc}", False)
         ok = False
 
@@ -108,8 +107,8 @@ def doctor() -> int:
 
     ok = _check_storage(settings) and ok
 
-    #: 콜백 «주소»는 우리가 듣는 자리가 아니라 «컨테이너가 보는» 자리.
-    #: 여기가 비면 컨테이너는 끝을 알릴 곳이 없고, 모든 run 이 타임아웃까지 매달림.
+    # 콜백 주소는 컴포넌트가 접근하는 주소. 비면 컴포넌트가 완료를 알릴 곳이 없어
+    # 모든 run 이 타임아웃까지 RUNNING 으로 남음.
     line(
         "콜백 주소",
         f"{settings.handler_callback_url}/callback/{{run_id}}?a={{attempt_seq}}&t={{token}}"
@@ -117,7 +116,7 @@ def doctor() -> int:
         bool(settings.handler_callback_url),
     )
 
-    #: **값을 찍지 않는다.** 비밀값이 로그·터미널 기록에 남으면 토큰이 계산 가능해짐.
+    # 값 출력 금지. 비밀값이 로그 · 터미널 기록에 남으면 토큰 계산이 가능해지기 때문.
     line(
         "콜백 비밀값",
         f"ARDP_CALLBACK_SECRET 있음 ({len(settings.callback_secret)}자)"
@@ -135,12 +134,11 @@ def doctor() -> int:
 
 
 def _check_storage(settings: OrchestratorSettings) -> bool:
-    """Postgres 와 스키마."""
+    """Postgres 접속 · 테이블 존재 · 마이그레이션 상태 점검."""
     try:
         with psycopg.connect(settings.pg_dsn, connect_timeout=3) as conn:
             line("Postgres", "진행 상태 보관소에 닿는다", True)
-            #: **테이블이 «있는지»까지 확인.** 닿기만 하고 테이블이 없으면
-            #: 첫 런의 첫 SQL 에서 죽음 — 배포 뒤에 알 일이 아님.
+            # 접속뿐 아니라 테이블 존재까지 확인. 테이블이 없으면 첫 런의 첫 SQL 에서 실패.
             missing = _missing_tables(conn)
             line(
                 "스키마",
@@ -180,20 +178,18 @@ def _check_object_store(settings: OrchestratorSettings) -> None:
 
 
 def _check_components(settings: OrchestratorSettings) -> bool:
-    """단계마다 담당 컴포넌트에 «개별로» 닿아 봄.
+    """단계마다 담당 컴포넌트의 `/health` 와 모듈 제공 여부를 개별 점검.
 
-    요청 «전» health 를 보는 것이 계약 (§2.1). 그 확인을 배포 전에 한 번 더 한다.
+    작업 요청 전 `/health` 확인이 계약(contracts/interface.md §2.1). 같은 확인을 배포 전에 수행.
 
-    ── 무엇이 «빨강»이고 무엇이 아닌가 ────────────────────────────
-    | 상황 | 표시 | 왜 |
+    | 상황 | 표시 | 이유 |
     |---|---|---|
-    | 주소 없음 | 회색 | 아직 담당이 없다. 사실이지 고장이 아님 |
-    | 주소 있는데 안 닿음 | 회색 | **형제가 안 떠도 우리는 선다.** run 은 대기열에서 기다림 |
-    | 우리가 부를 모듈을 안 엶 | **빨강** | 우리 표가 틀렸다. 보내 봐야 전부 404 |
-    | 떴고 그 모듈을 엶 | 초록 | |
+    | 주소 없음 | 정보 | 아직 담당 없음. 고장 아님 |
+    | 주소는 있으나 접속 불가 | 정보 | 형제 미기동이어도 handler 는 기동 가능. run 은 대기 |
+    | 호출할 모듈을 제공하지 않음 | 실패 | 단계표 오류. 보내면 전부 404 |
+    | 기동 중이고 모듈 제공 | 정상 | |
 
-    형제가 안 떴다고 「설 수 없다」를 내면 **`doctor` 가 우리 건강이 아니라
-    남의 건강을 말하게 된다.** `/health` 를 자기 자신만 말하게 한 것과 같은 이유다.
+    형제 미기동을 실패로 판정하면 `doctor` 가 자기 상태가 아니라 형제 상태를 보고하게 됨.
     """
     ok = True
     for stage in PIPELINE:
@@ -206,13 +202,13 @@ def _check_components(settings: OrchestratorSettings) -> bool:
             with ComponentClient(url, timeout=3.0) as client:
                 report = client.health()
         except Transient as exc:
-            #: **실패로 세지 않는다.** 지금 없는 것과 우리가 못 서는 것은 다른 사건.
+            # 실패로 세지 않음. 형제 미기동은 handler 의 기동 불가와 별개.
             line(label, f"{url} — 안 닿는다 ({exc}). 뜨면 대기열이 흘러간다", None)
             continue
 
         opens = report.opens(stage.module_nm)
         if opens is False:
-            #: 여기만 우리 잘못이다 — 표가 없는 모듈을 가리키는 중.
+            # handler 단계표가 없는 모듈을 가리키는 경우.
             line(
                 label,
                 f"«{stage.module_nm}» 모듈을 열지 않는다 (여는 것: {list(report.runs)})",
@@ -227,7 +223,7 @@ def _check_components(settings: OrchestratorSettings) -> bool:
 
 
 def demo() -> int:
-    """파이프라인 한 장. 어느 컴포넌트의 어느 모듈이 무엇을 하고, 다음은 무엇인가."""
+    """파이프라인 단계표와 run 모델 요약 출력."""
     print("  #  컴포넌트              모듈                  묶음       다음")
     for stage in PIPELINE:
         following = next_stage(stage.component_nm, stage.module_nm)
@@ -252,9 +248,9 @@ def demo() -> int:
 
 
 def status() -> int:
-    """지금 무엇이 돌고 있나 — **관측 대상은 「살아 있는 run 의 수」**.
+    """단계 · 상태별 run 수 출력.
 
-    콜백 유실은 조용한 사고다. 폴링이 없으므로 그 수가 안 줄면 그것이 유일한 신호.
+    폴링이 없어 콜백 유실은 RUNNING 수가 줄지 않는 것으로만 드러남.
     """
     from .adapters.transitions import Transitions, connect
 
@@ -280,10 +276,10 @@ def status() -> int:
 
 
 def migrate() -> int:
-    """`schema/*.sql` 중 아직 안 돌린 것만 순서대로 적용.
+    """`schema/ddl/*.sql` 중 미적용 파일을 번호 순으로 적용.
 
-    인프라 담당자가 먼저 뭘 해줘야 서는 컴포넌트는 독립 가동이 아님.
-    배포 전에 이 이미지로 이것을 돌림. compose 가 `up` 마다 돌려도 안전하다.
+    인프라 담당자의 선행 작업 없이 컴포넌트 이미지만으로 스키마를 준비하기 위함.
+    멱등이라 compose 가 `up` 마다 실행해도 안전.
     """
     scripts = pending_scripts(applied=set())
     if not scripts:
@@ -303,20 +299,19 @@ def migrate() -> int:
     return 0
 
 
-#: 적용한 파일 이름을 기억하는 표. 이것이 없으면 카탈로그 INSERT 가 `up` 마다
-#: 다시 돌아 같은 이름의 컴포넌트가 쌓인다 (2026-09-03 개발서버, 005 참고).
-#: 커넥터의 `ardp.con_migrations` 와 같은 스키마에 있으므로 이름을 달리 한다 —
-#: 컴포넌트 프리픽스 `orc_` 가 그 역할이다 (006 참고). 옛 이름은
-#: `ardp.orchestrator_migrations` 였고, `apply_pending` 이 만나면 바꾼다.
+#: 적용한 파일 이름 기록 테이블. 없으면 카탈로그 INSERT 가 `up` 마다 다시 돌아 같은 이름의
+#: 컴포넌트가 쌓임(2026-09-03 개발서버, 005 참고).
+#: 커넥터의 `ardp.con_migrations` 와 같은 스키마라 `orc_` 접두사로 구분(006 참고).
+#: 옛 이름 `ardp.orchestrator_migrations` 는 `apply_pending` 이 발견 시 개명.
 _MIGRATIONS = "ardp.orc_migrations"
 
-#: 두 프로세스가 같은 순간에 migrate 를 돌려도 한 줄로 세운다. 값은 고정이면 된다.
+#: `migrate` 동시 실행을 직렬화하는 advisory lock 키. 고정값이면 충분.
 _LOCK_KEY = 3071_0001
 
-#: 기록 표가 생기기 «전»(2026-09-03, 1496d7e)에 있던 파일. 그때의 `migrate` 는 기록
-#: 없이 매번 전부를 돌렸으므로, 005 의 흔적이 있는 DB 는 이 다섯이 전부 적용된 DB 다.
-#: 그런 DB 에서 001 을 다시 돌리면 005 가 건 유니크 인덱스에 걸린다 — 돌리지 않고
-#: 이름만 적는다 (`_baseline`). 006 부터는 기록 표와 같이 태어났으므로 여기 없다.
+#: 기록 테이블 도입 전(2026-09-03, 1496d7e)에 있던 파일. 당시 `migrate` 는 기록 없이 매번
+#: 전부 실행했으므로 005 의 흔적이 있는 DB 는 이 다섯이 모두 적용된 DB.
+#: 그런 DB 에서 001 을 다시 돌리면 005 의 유니크 인덱스에 걸리므로 실행하지 않고 이름만
+#: 기록(`_baseline`). 006 부터는 기록 테이블과 함께 도입되어 제외.
 _PRE_RECORD_SCRIPTS = (
     "001_init.sql",
     "002_run_identity.sql",
@@ -327,7 +322,7 @@ _PRE_RECORD_SCRIPTS = (
 
 
 class MigrationFailed(RuntimeError):
-    """어느 파일에서 멈췄는지를 지닌다. 그 파일의 트랜잭션은 이미 되돌린 뒤다."""
+    """마이그레이션 실패. `filename` 은 멈춘 파일이고 그 파일의 트랜잭션은 이미 롤백됨."""
 
     def __init__(self, filename: str) -> None:
         super().__init__(f"{filename} 적용 실패")
@@ -335,20 +330,23 @@ class MigrationFailed(RuntimeError):
 
 
 def pending_scripts(applied: set[str]) -> list:
-    """번호 순서로 정렬한 아직 안 돌린 .sql. 문자열 정렬이면 010 이 002 앞에 온다."""
+    """`applied` 에 없는 `.sql` 파일을 번호 순으로 정렬한 목록.
+
+    파일명 앞 번호를 정수로 비교. 같은 번호의 파일(`012_*`)끼리는 순서 미보장.
+    """
     found = [p for p in SCHEMA_DIR.iterdir() if p.name.endswith(".sql") and p.name not in applied]
     return sorted(found, key=lambda p: int(p.name.split("_", 1)[0]))
 
 
 def _baseline(conn: psycopg.Connection) -> set[str]:
-    """기록이 비었는데 005 의 유니크 인덱스가 있으면 「기록 표 이전에 적용된 DB」다.
+    """기록 테이블 도입 전에 적용된 DB 이면 001~005 를 적용 완료로 기록.
 
-    개발서버가 그랬다 (2026-09-07). 001~005 는 있는데 `orc_migrations` 가 비어 있어
-    001 이 다시 돌았고, `component_nm_key` 에 걸려 `migrate` 가 매번 죽었다.
-    인덱스가 있다는 것이 005 까지 돌았다는 증거이므로 그 다섯을 기록만 한다.
+    판단 근거는 005 의 유니크 인덱스 존재. 2026-09-07 개발서버에서 001~005 는 적용됐으나
+    `orc_migrations` 가 비어 001 이 다시 실행되고 `component_nm_key` 에 걸려 `migrate` 가
+    매번 실패한 사례 때문.
 
-    006 이 바꾼 새 이름도 본다 — 기록이 지워진 DB 에서 001 이 옛 이름의 표를 «하나
-    더» 만드는 것보다, 006 이 다시 돌다가 파일 이름과 함께 멈추는 쪽이 낫다.
+    006 이 개명한 인덱스 이름도 확인. 기록이 지워진 DB 에서 001 이 옛 이름의 테이블을 하나
+    더 만드는 것보다 006 재실행이 파일 이름과 함께 실패하는 편이 원인 파악에 유리하기 때문.
     """
     marker = conn.execute(
         "SELECT to_regclass('ardp.component_nm_key') IS NOT NULL"
@@ -364,21 +362,24 @@ def _baseline(conn: psycopg.Connection) -> set[str]:
 
 
 def apply_pending(conn: psycopg.Connection) -> list[str]:
-    """아직 안 돌린 파일만 적용하고 이름을 기록한다. 파일 하나가 한 트랜잭션이다.
+    """미적용 파일만 적용하고 이름을 기록. 파일 하나가 트랜잭션 하나.
 
-    두 번째 호출은 빈 목록이다. 기록 표 이전의 DB 는 둘로 나뉜다 — 005 가 아직 안
-    돈 DB 는 001 이 한 번 더 돌고 005 가 중복을 지워 결과가 같다. 005 까지 돈 DB 는
-    001 이 유니크 인덱스에 걸리므로 `_baseline` 이 001~005 를 기록만 한다.
+    두 번째 호출은 빈 목록 반환. 기록 테이블 도입 전의 DB 중 005 미적용 DB 는 001 이
+    다시 돌고 005 가 중복을 지워 결과가 같음. 005 까지 적용된 DB 는 `_baseline` 이
+    001~005 를 기록만 함.
 
-    파일 하나가 실패하면 그 파일의 변경을 되돌리고 `MigrationFailed` 로 파일 이름을
-    말한다. 앞서 적용된 파일들은 이미 기록됐으므로 다음 호출은 그 파일부터 다시 본다.
+    Returns:
+        이번 호출에서 적용한 파일 이름 목록.
+
+    Raises:
+        MigrationFailed: 파일 하나가 실패했을 때. 그 파일만 롤백되고 앞서 적용한 파일은
+            기록이 남아 다음 호출은 실패한 파일부터 재시도.
     """
     conn.execute("SELECT pg_advisory_lock(%s)", (_LOCK_KEY,))
     try:
         conn.execute("CREATE SCHEMA IF NOT EXISTS ardp")
-        # 옛 이름의 적용 기록 표를 먼저 바꾼다. 이것을 006 에 두면 순서가 꼬인다 —
-        # 아래 CREATE 가 «새 이름의 빈 표»를 만들고, 기록이 빈 것으로 보여
-        # 001 부터 전부 다시 돈다. 그래서 CREATE 보다 먼저, 여기서 바꾼다.
+        # 옛 이름의 기록 테이블을 CREATE 보다 먼저 개명. 006 에서 개명하면 아래 CREATE 가
+        # 새 이름의 빈 테이블을 먼저 만들어 기록이 빈 것으로 보이고 001 부터 다시 실행되기 때문.
         conn.execute(
             "DO $$ BEGIN"
             "  IF to_regclass('ardp.orc_migrations') IS NULL THEN"
@@ -410,17 +411,17 @@ def apply_pending(conn: psycopg.Connection) -> list[str]:
             done.append(path.name)
         return done
     finally:
-        # 실패한 트랜잭션 위에서는 어떤 문장도 안 돈다 — unlock 도 그렇다. 되돌리고 푼다.
-        # 잠금은 세션 단위라 rollback 에 풀리지 않으므로 아래 unlock 이 꼭 필요하다.
+        # 실패한 트랜잭션에서는 unlock 도 실행 불가라 먼저 롤백.
+        # advisory lock 은 세션 단위라 롤백으로 풀리지 않으므로 unlock 필요.
         conn.rollback()
         conn.execute("SELECT pg_advisory_unlock(%s)", (_LOCK_KEY,))
         conn.commit()
 
 
 def _seed() -> int:
-    """샘플 Job 하나를 넣는다. `--reset` 이면 앞서 넣은 것을 지우고 다시.
+    """샘플 Job 생성. `--reset` 이면 이전 시드를 지우고 재생성.
 
-    컴포넌트도 콜백도 없이 «행만» 만든다 — 테이블의 모양을 보여주는 것이 목적.
+    컴포넌트 · 콜백 없이 행만 생성. 테이블 구조 확인 목적.
     """
     from .seed import seed
 
@@ -428,18 +429,15 @@ def _seed() -> int:
 
 
 def serve() -> int:
-    """듣는 문을 엶 — 콜백(`OR-IF-001`)과 Job API(`OR-IF-003`~`006`).
+    """콜백(`OR-IF-001`)과 Job API(`OR-IF-003` 이후) 서버 기동.
 
-    Dagster 와 **다른 프로세스** — 콜백 수신은 상시, 배선은 런마다.
+    Dagster 와 별도 프로세스. 콜백 수신은 상시 필요하고 Dagster 런은 단발이기 때문.
 
-    ── `http="h11"` 을 «명시»하는 이유 ─────────────────────────────
-    - 우리 `pyproject.toml` 이 선언한 것은 `uvicorn[standard]` 가 아니라 `uvicorn`
-    - 그런데 uvicorn 은 `httptools` 가 «보이면» 그걸 집는다 —
-      형제가 깔아 둔 패키지로 우리 동작이 갈리는 자리
-    - 실제로 그렇게 깨졌다: 공유 `.venv` 의 httptools 0.8.0 이 `__init__.py` 없이
-      설치돼 있었고, **포트는 LISTENING 인데 모든 요청이 멈췄다.**
-      TCP readiness 는 통과하고 콜백만 전부 유실되는 «조용한» 실패
-    - 선언한 것만으로 도는 것이 독립 빌드다. 그래서 여기서 못 박는다
+    `http="h11"` 을 명시하는 이유는 선언한 의존성만으로 동작을 고정하기 위함.
+    `pyproject.toml` 은 `uvicorn[standard]` 가 아닌 `uvicorn` 만 선언하는데, uvicorn 은
+    설치된 `httptools` 가 있으면 자동 선택함. 공유 `.venv` 에 `__init__.py` 없이 설치된
+    httptools 0.8.0 때문에 포트는 LISTENING 인데 모든 요청이 멈춰 콜백이 전부 유실된
+    사례가 있음.
     """
     import uvicorn
 
@@ -456,7 +454,7 @@ def serve() -> int:
     return 0
 
 
-#: 우리 표는 전부 `orc_` 로 시작한다 (ddl/006). 목록은 «뜻»으로 적고 여기서 이름을 붙인다.
+#: handler 소유 테이블 접두사(ddl/006). `EXPECTED_*` 는 접두사 없이 적고 조회 시 붙임.
 _PREFIX = "orc_"
 
 
@@ -479,7 +477,7 @@ def _missing_columns(conn: psycopg.Connection) -> list[str]:
 
 
 def _leftovers(conn: psycopg.Connection) -> list[str]:
-    """옛 스키마의 흔적이 남아 있나 — 「덜 된 마이그레이션」을 잡는다."""
+    """남아 있는 옛 스키마(`DROPPED_*`) 목록. 덜 적용된 마이그레이션 탐지용."""
     rows = conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'ardp'").fetchall()
     tables = {r[0] for r in rows}
     out = [f"{name} 테이블 남음" for name in DROPPED_TABLES if name in tables]

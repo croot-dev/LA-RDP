@@ -1,11 +1,10 @@
-"""ardp-app-api 애플리케이션을 구성한다.
+"""ardp-app-api 애플리케이션 조립.
 
-ardp-app-api는 프론트엔드의 단일 진입점으로 동작하며, 요청을 각 백엔드 컴포넌트로
-전달한다. 인증, 관측 및 공통 오류 처리는 이 계층에서 일관되게 적용한다. 도메인 로직은
-각 컴포넌트에서 처리하며 app-api에는 포함하지 않는다.
+프론트엔드의 단일 진입점. 요청을 각 백엔드 컴포넌트로 중계하고 CORS · 관측 · 공통 오류
+응답을 이 계층에서 적용. 도메인 로직은 각 컴포넌트 담당이라 미포함(CLAUDE.md 3장).
 
-각 컴포넌트의 OpenAPI 스키마는 런타임에 조회하여 `/docs/specs/{component}`로 제공한다.
-스키마를 하나로 병합하거나 별도의 OpenAPI 파일을 생성하지 않는다.
+컴포넌트 OpenAPI 는 런타임에 조회해 `/docs/specs/{component}` 로 제공. 스키마 병합이나
+OpenAPI 파일 생성은 하지 않음.
 """
 
 from __future__ import annotations
@@ -44,7 +43,7 @@ class Health(BaseModel):
 
 @dataclass(frozen=True)
 class AppConfig:
-    """app-api 구성에 필요한 설정을 관리한다."""
+    """app-api 조립에 쓰는 설정 묶음."""
 
     api: ApiSettings
     gateway: GatewaySettings
@@ -52,7 +51,7 @@ class AppConfig:
 
     @classmethod
     def from_env(cls) -> AppConfig:
-        """환경변수와 `.env` 파일에서 설정을 생성한다."""
+        """루트 `.env` 와 환경변수에서 읽은 설정."""
         return cls(
             api=ApiSettings(),
             gateway=GatewaySettings(),
@@ -61,14 +60,13 @@ class AppConfig:
 
 
 def create_app(config: AppConfig | None = None) -> FastAPI:
-    """app-api FastAPI 애플리케이션을 생성한다.
+    """app-api FastAPI 애플리케이션.
 
     Args:
-        config: 애플리케이션 구성에 사용할 설정. 전달하지 않으면 환경변수와
-            `.env` 파일에서 설정을 읽는다.
+        config: 조립에 쓸 설정. 미지정 시 `AppConfig.from_env()`.
 
     Returns:
-        Gateway, Swagger UI, CORS 및 관측 설정이 적용된 FastAPI 애플리케이션.
+        게이트웨이 · Swagger UI · CORS · 관측이 적용된 애플리케이션.
     """
     resolved = config or AppConfig.from_env()
 
@@ -80,7 +78,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             started_app.state.http_client = http_client
             yield
 
-    # 기본 OpenAPI endpoint를 비활성화하고 컴포넌트 선택형 Swagger UI를 사용한다.
+    # 기본 `/openapi.json` 비활성화. 문서는 `swagger.py` 의 컴포넌트 선택형 Swagger UI 가 제공.
     app = FastAPI(
         title="ARDP Platform API",
         version="1",
@@ -89,8 +87,8 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         lifespan=lifespan,
     )
 
-    # 브라우저는 app-api만 호출하므로 CORS 정책도 이 계층에서 관리한다.
-    # 인증 정보 전달을 지원하기 위해 wildcard origin은 사용하지 않는다.
+    # 브라우저가 호출하는 주소가 app-api 하나라 CORS 도 여기서 관리.
+    # `allow_credentials=True` 는 wildcard origin 과 함께 쓸 수 없어 허용 출처를 명시.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=resolved.api.origins(),
@@ -99,7 +97,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         allow_headers=["*"],
     )
 
-    # 운영 편의를 위한 endpoint는 API 계약에서 제외한다.
+    # 운영 편의용 경로. API 계약(OpenAPI)에서 제외.
     @app.get("/", include_in_schema=False)
     def index() -> RedirectResponse:
         """루트 요청을 Swagger UI로 이동한다."""
@@ -114,10 +112,8 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     def health() -> Health:
         return Health(status="ok", observability=app.state.observability_enabled)
 
-    # 컴포넌트 Gateway route를 등록한다.
     app.include_router(build_gateway_router(resolved.gateway), prefix=API_PREFIX)
 
-    # app-api와 컴포넌트별 OpenAPI를 선택할 수 있는 Swagger UI를 등록한다.
     app.include_router(
         build_swagger_router(
             app,
@@ -128,10 +124,10 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         )
     )
 
-    # 관측 모듈이 설치되지 않았거나 비활성화된 경우에도 애플리케이션은 정상 기동한다.
+    # 관측 SDK 미설치 · 비활성이어도 정상 기동. 활성 여부는 `/health` 의 `observability` 로 노출.
     app.state.observability_enabled = configure_observability(app, resolved.observability)
     return app
 
 
-# Uvicorn 애플리케이션 진입점.
+#: `uvicorn src.main:app` 진입점.
 app = create_app()

@@ -17,8 +17,8 @@ SORTABLE = {
     "status": "t.status",
 }
 
-#: 목록·상세 공통 선택 목록. 표현 수는 저장하지 않고 집계 (001 규칙 ②).
-#: 후보 표현은 후보 관리의 대상이라 표현 수에서 제외.
+#: 목록·상세 공통 선택 컬럼. 표현 수는 저장하지 않고 집계(001 규칙 ②).
+#: 후보 표현은 후보 검토 대상이라 표현 수에서 제외.
 _TERM_COLUMNS = """
     t.term_id, t.domain_cd, t.term_nm, t.description,
     t.status, t.origin, t.updated_at, t.updated_by,
@@ -38,11 +38,11 @@ def list_terms(
     limit: int,
     offset: int,
 ) -> tuple[list[dict[str, Any]], int]:
-    """목록 한 페이지와 전체 건수를 조회한다.
+    """용어 목록 한 페이지와 전체 건수.
 
-    `q` 는 용어명·설명뿐 아니라 변형표현까지 본다. 문서에 적힌 표기로 표준용어를
-    찾는 것이 이 검색의 주된 쓰임이기 때문. `sort` 는 `SORTABLE` 의 키이고
-    호출부가 이미 검증한 값을 받는다. `statuses` 는 빈 목록이면 상태를 거르지 않는다.
+    `q` 는 용어명·설명과 변형표현까지 검색. 문서에 적힌 표기로 표준용어를 찾는 것이
+    주 용도이기 때문. `sort` 는 호출부가 검증한 `SORTABLE` 의 키. `statuses` 가 빈
+    목록이면 상태 필터 미적용. `domain_cd` 는 하위 도메인까지 포함.
 
     Returns:
         행 목록과 필터 적용 후 전체 건수.
@@ -71,8 +71,8 @@ def list_terms(
     ).fetchone()["n"]
 
     order = SORTABLE.get(sort, SORTABLE["updated_at"])
-    # 마지막 정렬 키가 `term_id` 인 이유는 동순위 행의 순서가 페이지마다 달라지면
-    # 일부 행이 중복 노출되거나 누락되기 때문.
+    # 마지막 정렬 키 `term_id`: 동순위 행의 순서가 페이지마다 달라지면 일부 행이
+    # 중복 노출되거나 누락되기 때문.
     direction = "DESC" if desc else "ASC"
     rows = conn.execute(
         f"SELECT {_TERM_COLUMNS} FROM ardp.gov_term t"
@@ -87,9 +87,9 @@ def list_terms(
 
 
 def _attach_matches(conn: psycopg.Connection, rows: list[dict[str, Any]], q: str) -> None:
-    """검색어에 매칭된 표현을 각 행에 붙인다.
+    """검색어에 매칭된 표현을 각 행의 `matched_expressions` 에 추가.
 
-    한 번의 질의로 모아 온다. 행마다 조회하면 페이지 크기만큼 왕복이 발생하기 때문.
+    한 번의 질의로 조회. 행마다 조회하면 페이지 크기만큼 왕복이 발생하기 때문.
     """
     hits = conn.execute(
         "SELECT term_id, expression FROM ardp.gov_term_expression"
@@ -131,11 +131,11 @@ def find_term_by_name(conn: psycopg.Connection, domain_cd: str, term_nm: str) ->
 def insert_term(
     conn: psycopg.Connection, *, domain_cd: str, term_nm: str, description: str
 ) -> dict[str, Any]:
-    """표준용어 한 줄을 등록한다.
+    """표준용어 한 건 등록.
 
-    `status` 와 `origin` 은 요청에서 받지 않고 여기서 고정한다. 화면 등록은 레거시
-    조직 담당자가 넣는 활성 용어이므로 `LEGACY` (004). `EXPERT` 는 `source_ref` 가
-    필수라 별도 경로가 필요하고, `AGENT` 는 Domain Agent 가 생성한다.
+    `status` · `origin` 은 요청에서 받지 않고 `ACTIVE` · `LEGACY` 로 고정. 화면 등록은
+    레거시 조직 담당자가 넣는 활성 용어이기 때문(004). `EXPERT` 는 `source_ref` 가
+    필수라 별도 경로 필요. `AGENT` 는 `insert_candidate_term` 담당.
 
     Returns:
         `term_id` 를 담은 행.
@@ -150,12 +150,10 @@ def insert_term(
 def insert_candidate_term(
     conn: psycopg.Connection, *, domain_cd: str, term_nm: str, description: str, run_id: str
 ) -> dict[str, Any]:
-    """Domain Agent 가 제안한 후보 용어 한 줄을 등록한다.
+    """Domain Agent 가 제안한 후보 용어 한 건 등록.
 
-    `status` · `origin` 은 `insert_term` 과 같은 이유로 여기서 고정한다. 이 경로는
-    기계가 문서에서 추론해 제안한 것이므로 `CANDIDATE` · `AGENT` 다 (004).
-
-    `source_ref` 에 `run_id` 가 들어간다 — `AGENT` 면 그 추론을 낸 run 이다 (004 §3).
+    `status` · `origin` 은 `CANDIDATE` · `AGENT` 로 고정. 기계가 문서에서 추론한
+    제안이기 때문(004). `source_ref` 에는 그 추론을 낸 `run_id` 저장(004 §3).
 
     Returns:
         `term_id` 를 담은 행.
@@ -171,7 +169,7 @@ def insert_candidate_term(
 def insert_candidate_expression(
     conn: psycopg.Connection, *, term_id: int, expression: str, expression_type: str, run_id: str
 ) -> dict[str, Any]:
-    """Domain Agent 가 제안한 후보 표현 한 줄을 등록한다.
+    """Domain Agent 가 제안한 후보 표현 한 건 등록. `status` · `origin` 고정은 후보 용어와 같음.
 
     Returns:
         `expression_id` 를 담은 행.
@@ -196,11 +194,11 @@ def insert_evidence(
     ref_reason: str | None,
     ref_confidence: float | None,
 ) -> None:
-    """제안의 근거 한 줄을 남긴다.
+    """제안의 근거 한 건 등록.
 
-    `term_id` · `expression_id` · `rule_id` 중 «정확히 하나»만 채운다 — 표의
-    `gov_evidence_points_at_exactly_one` CHECK 가 그것을 요구한다. 이유가 대상이
-    아니라 근거에 붙으므로 제안 하나에 근거가 여럿일 수 있다 (008).
+    `term_id` · `expression_id` · `rule_id` 중 정확히 하나만 지정. 표의
+    `gov_evidence_points_at_exactly_one` CHECK 가 요구하기 때문. 이유가 대상이 아니라
+    근거에 붙으므로 제안 하나에 근거가 여럿일 수 있음(008).
     """
     conn.execute(
         "INSERT INTO ardp.gov_evidence"
@@ -217,12 +215,12 @@ def set_actor(conn: psycopg.Connection, actor: str) -> None:
 
 
 def check_deferred_constraints(conn: psycopg.Connection) -> None:
-    """지연 제약을 지금 확인. 커밋 전에 근거 필수 트리거(008) 위반을 보기 위함."""
+    """지연 제약 즉시 확인. 커밋 전에 근거 필수 트리거(008) 위반을 보기 위함."""
     conn.execute("SET CONSTRAINTS ALL IMMEDIATE")
 
 
 def set_term_parent(conn: psycopg.Connection, term_id: int, parent_term_id: int) -> None:
-    """용어의 상위 용어를 지정한다 (006). 자기 자신 지정은 표의 CHECK 가 막음."""
+    """용어의 상위 용어 지정(006). 자기 자신 지정은 표의 CHECK 가 차단."""
     conn.execute(
         "UPDATE ardp.gov_term SET parent_term_id = %s WHERE term_id = %s",
         (parent_term_id, term_id),
@@ -230,7 +228,10 @@ def set_term_parent(conn: psycopg.Connection, term_id: int, parent_term_id: int)
 
 
 def update_term(conn: psycopg.Connection, term_id: int, changes: dict[str, Any]) -> None:
-    """전달된 컬럼만 수정. `updated_at`·`updated_by` 는 트리거가 기록."""
+    """전달된 컬럼만 수정. `updated_at` · `updated_by` 는 트리거가 기록.
+
+    `changes` 의 키는 SQL 에 직접 삽입되므로 요청 스키마로 검증된 필드명만 전달.
+    """
     sets = ", ".join(f"{col} = %({col})s" for col in changes)
     conn.execute(
         f"UPDATE ardp.gov_term SET {sets} WHERE term_id = %(term_id)s",
@@ -241,7 +242,7 @@ def update_term(conn: psycopg.Connection, term_id: int, changes: dict[str, Any])
 def set_term_status(
     conn: psycopg.Connection, term_id: int, status: str, comment: str | None
 ) -> None:
-    """상태를 전환하고 검토 흔적을 함께 기록한다.
+    """상태 전환과 검토 흔적(의견 · 검토자 · 시각) 기록.
 
     상태값만으로는 판단 시점과 주체가 남지 않기 때문.
     """
@@ -289,6 +290,7 @@ def insert_expression(
 def update_expression(
     conn: psycopg.Connection, expression_id: int, changes: dict[str, Any]
 ) -> None:
+    """전달된 컬럼만 수정. `changes` 의 키는 SQL 에 직접 삽입되므로 검증된 필드명만 전달."""
     sets = ", ".join(f"{col} = %({col})s" for col in changes)
     conn.execute(
         f"UPDATE ardp.gov_term_expression SET {sets} WHERE expression_id = %(expression_id)s",
@@ -309,13 +311,13 @@ def set_expression_status(
 
 
 def delete_term(conn: psycopg.Connection, term_id: int) -> bool:
-    """`ACTIVE` 가 아닌 용어 한 줄을 지운다.
+    """`ACTIVE` 가 아닌 용어 한 건 삭제.
 
-    `status <> 'ACTIVE'` 를 DELETE 문 자체에 둔다. 조회 후 판정하고 지우면 그 사이에
-    활성화된 용어가 지워질 수 있기 때문. 소속 표현은 FK 의 CASCADE 로 함께 사라진다.
+    `status <> 'ACTIVE'` 조건을 DELETE 문에 둠. 조회 후 판정하고 지우면 그 사이
+    활성화된 용어가 삭제될 수 있기 때문. 소속 표현은 FK CASCADE 로 함께 삭제.
 
     Returns:
-        지웠으면 True. 용어가 없거나 `ACTIVE` 면 False.
+        삭제 시 True. 용어가 없거나 `ACTIVE` 면 False.
     """
     return (
         conn.execute(
@@ -368,10 +370,10 @@ def expression_types(conn: psycopg.Connection) -> list[dict[str, Any]]:
 
 
 def code_exists(conn: psycopg.Connection, table: str, column: str, value: str) -> bool:
-    """코드표에 그 값이 있는지 확인한다.
+    """코드표에 값이 있는지 확인.
 
-    `table` 과 `column` 은 SQL 에 직접 삽입되므로 고정 문자열만 전달한다.
-    사용자 입력을 넘기면 주입 경로가 된다.
+    `table` · `column` 은 SQL 에 직접 삽입되므로 고정 문자열만 전달. 사용자 입력을
+    넘기면 주입 경로가 되기 때문.
     """
     return (
         conn.execute(f"SELECT 1 FROM ardp.{table} WHERE {column} = %s", (value,)).fetchone()
@@ -387,7 +389,7 @@ def term_history(
     offset: int,
     expression_id: int | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
-    """용어와 소속 표현의 이력을 조회한다. 삭제된 표현은 로그의 이전 값으로 연결한다."""
+    """용어와 소속 표현의 변경 이력. 삭제된 표현은 로그의 `before.term_id` 로 연결."""
     clause = """(
         (table_nm = 'gov_term' AND row_pk = %(term_id)s AND %(expression_id)s IS NULL)
         OR (table_nm = 'gov_term_expression'
@@ -398,7 +400,7 @@ def term_history(
         "term_id": str(term_id),
         "expression_id": str(expression_id) if expression_id is not None else None,
     }
-    # NULL 파라미터도 PostgreSQL이 text로 추론할 수 있도록 명시한다.
+    # NULL 파라미터의 타입을 PostgreSQL 이 추론할 수 있도록 `::text` 명시.
     clause = clause.replace("%(expression_id)s", "%(expression_id)s::text")
     total = conn.execute(
         f"SELECT count(*) AS n FROM ardp.gov_change_log WHERE {clause}", args

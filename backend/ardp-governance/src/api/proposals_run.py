@@ -1,16 +1,15 @@
-"""제안 가져오기 실행 — 다른 컴포넌트와 같은 표면 (interface.md §2.2 · `GV-IF-002`).
+"""제안 가져오기 실행 라우트(`GV-IF-002`). 다른 컴포넌트와 같은 실행 표면(interface.md §2.2).
 
     POST /v1/proposal_import/execute   202 → 문서마다 candidates.json 을 후보로 등록하고 콜백
 
-오케스트레이터가 Job 마다 한 번, 의미 분석이 전부 끝난 뒤 부른다. **읽는 것은 자기 run 폴더뿐이다.**
-의미 분석이 남긴 묶음은 오케스트레이터가 보내기 전에
-`{output_uri}candidates/{document_id}.json` 으로
-옮겨 놓고 `parameters.documents[].uri` 로 알려 준다 — 다른 컴포넌트의 경로를 뒤지지 않는다.
-제안이 없는 문서는 목록에 없다.
+오케스트레이터가 Job 마다 한 번, 의미 분석이 모두 끝난 뒤 호출. 읽는 범위는 자기 run
+폴더뿐. 의미 분석이 남긴 묶음은 오케스트레이터가 전송 전에
+`{output_uri}candidates/{document_id}.json` 으로 복사하고 `parameters.documents[].uri` 로
+전달. 제안이 없는 문서는 목록에서 빠짐.
 
-묶음마다 `apply` 를 따로 돈다 — 묶음 하나가 거부되어도 다른 문서의 후보는 들어간다. 하나라도
-거부되면 `FAILED` 로 알린다. 콜백의 `status_msg` 는 JSON 이고 `created` 가 새로 만든 후보 수다.
-오케스트레이터는 이것이 0 이 아니거나 `FAILED` 이면 관계 분석을 검수 대기로 연다.
+묶음마다 `apply` 를 따로 실행. 묶음 하나가 거부되어도 다른 문서의 후보는 등록하기 위함.
+하나라도 거부되면 `FAILED` 로 콜백. `status_msg` 는 JSON 이며 `created` 는 새로 만든 후보
+수. 오케스트레이터는 이 값이 0 이 아니거나 `FAILED` 이면 관계 분석을 검수 대기로 엶.
 """
 
 from __future__ import annotations
@@ -30,10 +29,10 @@ from .snapshot import AcceptedOut, _callback, _failed, _storage
 
 router = APIRouter(tags=["pipeline"])
 
-#: 이 라우트가 여는 모듈. `/health` 의 `runs` 가 정본이다.
+#: 이 라우트의 모듈 이름. `health.RUNS` 에 있어야 함(import 시 assert).
 MODULE = "proposal_import"
 assert MODULE in RUNS
-#: 이 run 의 `output_uri` 밑에 남기는 항목별 결과. 보낸 쪽에 돌려줄 용도다.
+#: `output_uri` 밑에 남기는 문서별 결과 파일. 보낸 쪽에 돌려줄 용도.
 REPORT = "proposal_report.json"
 log = logging.getLogger(COMPONENT)
 
@@ -65,6 +64,7 @@ def execute(body: ExecuteIn, request: Request, tasks: BackgroundTasks) -> Accept
 
 
 def _run(pool: Any, storage: Storage | None, body: ExecuteIn) -> None:
+    """백그라운드 실행. 보고서 기록 후 콜백. 예외는 모두 실패 콜백으로 알림."""
     if storage is None:
         _callback(body.callback_url, _failed("storage_unconfigured", "ARDP_S3_* 가 비어 있다"))
         return
@@ -101,10 +101,10 @@ def _run(pool: Any, storage: Storage | None, body: ExecuteIn) -> None:
 def _import(
     pool: Any, storage: Storage, documents: list[dict[str, Any]], *, own: str
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """문서마다 묶음을 읽어 등록한다. 항목별 결과와 합계를 돌려준다.
+    """문서마다 묶음을 읽어 등록. 문서별 결과와 합계 반환.
 
-    합계: `created` · `skipped`(이미 있음) · `rejected`(받지 못한 묶음).
-    자기 run 폴더(`own`) 밖을 가리키는 `uri` 는 읽지 않고 거부한다.
+    합계: `documents` · `created` · `skipped`(이미 있음) · `rejected`(받지 못한 묶음).
+    자기 run 폴더(`own`) 밖의 `uri` 는 읽지 않고 거부.
     """
     totals = {"documents": len(documents), "created": 0, "skipped": 0, "rejected": 0}
     results: list[dict[str, Any]] = []

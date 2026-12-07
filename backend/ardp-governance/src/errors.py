@@ -1,4 +1,4 @@
-"""API 가 problem+json 으로 옮기는 실패."""
+"""의도된 실패 예외. `api/problem.py` 가 `status` · `code` 로 problem+json 응답 생성."""
 
 from __future__ import annotations
 
@@ -15,11 +15,15 @@ class GovernanceError(Exception):
 
 
 class DeletionConflict(GovernanceError):
+    """`ACTIVE` 이거나 다른 행이 참조해 삭제 불가."""
+
     status = 409
     code = "deletion_conflict"
 
 
 class NotFound(GovernanceError):
+    """대상 없음."""
+
     status = 404
     code = "not_found"
 
@@ -53,6 +57,8 @@ class InvalidStatus(GovernanceError):
 
 
 class InvalidQuery(GovernanceError):
+    """목록 조회 파라미터 오류. 페이지 크기 · 정렬 키 · 상태 값 등."""
+
     status = 400
     code = "invalid_query"
 

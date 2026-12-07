@@ -1,4 +1,4 @@
-"""`ardp-app-api`의 진단 및 데모 명령을 제공한다."""
+"""`ardp-app-api` 의 `doctor` · `demo` 명령."""
 
 from __future__ import annotations
 
@@ -11,7 +11,11 @@ from .observability import ObservabilitySettings
 
 
 def doctor() -> int:
-    """각 중계 대상의 연결 상태와 관측 설정을 확인한다."""
+    """중계 대상별 `/health` 응답과 관측 설정 점검.
+
+    항상 0 반환. 중계 대상이 내려가 있어도 app-api 자체는 기동 가능하고, 그 요청만
+    502 가 되기 때문.
+    """
     settings = GatewaySettings()
     reachable = 0
 
@@ -38,12 +42,11 @@ def doctor() -> int:
 
     total = len(components)
     print(f"  ─ 중계 대상 {reachable}/{total} 에 닿는다 (안 닿는 것은 502 가 된다)")
-    # 중계 대상의 장애 여부와 관계없이 app-api 자체는 실행할 수 있다.
     return 0
 
 
 def demo() -> int:
-    """공개된 중계 접두사와 OpenAPI 계약 경로를 출력한다."""
+    """중계 접두사 → 컴포넌트 주소 대응과 app-api OpenAPI 에 실린 경로 출력."""
     settings = GatewaySettings()
     for component in configured_components(settings):
         print(f"  {API_PREFIX}{component.gateway_prefix}/*  →  {component.base_url}/*")
@@ -57,7 +60,7 @@ def demo() -> int:
 
 
 def main() -> int:
-    """공통 CLI 실행기에 app-api 명령을 등록한다."""
+    """`doctor` · `demo` 명령 실행기."""
     return run("ardp-app-api", {"doctor": doctor, "demo": demo})
 
 
